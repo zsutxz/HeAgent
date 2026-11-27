@@ -199,7 +199,7 @@ _SEARCH_TOTAL_MAX_CHARS = 20000
 
 @tool(read_only=True)
 async def web_search(query: str, max_results: int = 5) -> str:
-    """Search the web via the configured engine (default Tavily). Returns numbered results (title, URL, snippet). Read-only.
+    """Search the web via the configured engine (default duckduckgo). Returns numbered results (title, URL, snippet). Read-only.
 
     缺引擎密钥/引擎不可达/限流显性报错，不静默返回空结果。返回文本过注入启发式围栏（同 web_fetch）。
 

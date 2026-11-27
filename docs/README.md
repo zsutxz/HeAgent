@@ -30,11 +30,12 @@
 
 - [架构参考](framework.md)：当前数据流、模块边界、配置、运行时治理和已知缺口。
 - [常见问题](faq.md)：配置 / 使用 / 故障排查三栏问答；答案首句给结论、随后给命令，机制细节回指 framework.md。
-- [错误信息索引](errors.md)：传输层 35 码 + 框架 9 异常 + CLI 常见报错的「码 → 原因 → 修法」索引，附关键词跳转表。
+- [错误信息索引](errors.md)：传输层 37 码 + 框架 29 异常 + CLI 常见报错的「码 → 原因 → 修法」索引，附关键词跳转表。
 - [性能调优指南](performance.md)：三层分析方法、常见瓶颈判据、常用开关的推荐值与代价、benchmark 验证闭环。
 - [部署说明](../deploy/README.md)：部署资产的真实适用范围和限制，含 `local` / `lan` / `external` 三种监听姿态与各自代价。
 - `/goal` 声明式工作流契约：`.heagent/skills/he-goal/workflow.md`；`/loop`（v7，票树为规划真源）：`.heagent/skills/loop/workflow.md`。
 - [「沙箱机制」专题](sandbox.md)：`CommandRunner` 四档后端、端到端调用链、会话层，以及 `container` 档（2026-10-21）相对旧形态的变化。
+- [全库审查报告](audit-2026-11-27.md)（2026-11-27：10 分片 104 findings；后续全库审查报告落 `docs/audit-<日期>.md`）。
 
 ## 推荐阅读路径
 

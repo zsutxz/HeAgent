@@ -1,7 +1,7 @@
 # 沙箱机制导读
 
-> **定位**：导读，不是权威。运行行为以 `src/` 为准；架构权威与配置表在
-> [`framework.md`](framework.md)（DockerRunner 段、配置表 `sandbox_*`、已知缺口）。
+> **定位**：导读，不是权威。运行行为以 `src/` 为准；架构权威在
+> [`framework.md`](framework.md)（DockerRunner 段、已知缺口）；配置表在 [`frame/config.md`](frame/config.md)（`sandbox_*` 键）。
 > 本文补三件 `framework.md` 未成篇的内容：**端到端调用链**、**四档后端的行为差异**、
 > **`container` 档（2026-10-21）相对旧形态的变化**。
 >
@@ -212,7 +212,7 @@ MCP stdio 不放松）；② 后端 `tier.can_relax_approval` 为真；③ 后�
 
 ## 9. 配置键
 
-不在此重复。见 [`framework.md`](framework.md) 配置表：`sandbox_backend` / `sandbox_mode` /
+不在此重复。见 [`frame/config.md`](frame/config.md) 配置表：`sandbox_backend` / `sandbox_mode` /
 `sandbox_network` / `sandbox_enforce` / `sandbox_firejail_path` / `sandbox_docker_image` /
 `sandbox_docker_digest` / `sandbox_session_workspace` / `sandbox_session_keep` /
 `sandbox_dir_retention_days` / `sandbox_memory_limit_mb` / `sandbox_cpu_seconds` /

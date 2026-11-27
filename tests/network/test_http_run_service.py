@@ -1080,7 +1080,8 @@ async def test_request_id_merges_in_flight_workspace_submissions() -> None:
         assert a is b
         assert counter["n"] == 1
         assert service.run_records == 1
-        assert a.status is RunStatus.COMPLETED  # 合流者拿到的必须是**真跑完**的记录，不是失败态
+        await _drain(service)
+        assert a.status is RunStatus.COMPLETED  # 窗口在提交时就 resolve（记录是活对象）：等真跑完再认状态
     finally:
         gate.set()
         await service.close()

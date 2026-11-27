@@ -47,7 +47,7 @@ pip install "heagent[keyring]"
 
 ### 2. 配置 Provider
 
-复制配置模板后，至少填写一个 Provider 凭据。配置优先级是：系统环境变量 > 项目 `.env` > 用户 `~/.heagent/.env` > 默认值。
+复制配置模板后，至少填写一个 Provider 凭据。配置优先级是：系统环境变量 > 项目 `.env` > 用户 `~/.heagent/setting.md` > 默认值（旧版用户层 `~/.heagent/.env` 仅是 `heagent init` 的一次性迁移锚点，不再是配置来源）。
 
 ```bash
 cp .env.example .env
@@ -261,7 +261,7 @@ Step 04 / Step 06 是审批门。
 PLAN_MODE=false
 APPROVAL_TOOLS=shell,file_write
 SANDBOX_MODE=workspace-write      # read-only | workspace-write | danger-full-access
-SANDBOX_BACKEND=auto              # auto | passthrough | firejail | winjob
+SANDBOX_BACKEND=auto              # auto | passthrough | firejail | winjob | docker
 SANDBOX_NETWORK=false
 
 # 上下文与路由

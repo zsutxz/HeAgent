@@ -205,10 +205,10 @@ Anthropic，以及四层容错包装：重试中间件（内层）→ 多密钥�
 
 上下文文件**分层发现**（仓库根 → cwd，同层 `CONTEXT.md` > `AGENTS.md` > `CLAUDE.md`，字节预算近端优先）；
 Token 计量（真实 tokenizer + 在线校准）；两条**互斥**的上下文策略——`compressor` 原位摘要（默认）与
-`window_reset` 整窗重置（阈值触发清窗重建 + `resume` 续跑）；旁路调用统一记账 `sidecall.send_accounted`；
+`reset` 整窗重置（`context.window_reset` 模块；阈值触发清窗重建 + `resume` 续跑）；旁路调用统一记账 `sidecall.send_accounted`；
 会话持久化 `SessionStore`（`.heagent/sessions/`，跨进程锁 + 并发写合并）。
 
-**约束**：`compressor` 与 `window_reset` 二选一（构造期断言）；会话 id 走白名单 + Windows 保留设备名拒绝；
+**约束**：`compressor` 与 `reset` 二选一（构造期断言）；会话 id 走白名单 + Windows 保留设备名拒绝；
 摘要提示词单源（`STRUCTURED_SUMMARY_PROMPT`）。
 
 细节（分层语义 / 校准 / 并发写判据）→ [`frame/context.md`](frame/context.md#45-上下文管理-context) 4.5。
@@ -351,27 +351,27 @@ AST 判据钉住：写点必须走 `transition()`，且唯一写点 `_transition
 |---|---|---|---|---|
 | `PENDING` | `start` | 步骤开始执行 | → `RUNNING` | `src/heagent/engine/workflow_transition.py:11` |
 | `PENDING` | `input_missing` | 必需输入缺失，无法开工 | → `BLOCKED` | `src/heagent/engine/workflow_transition.py:11` |
-| `PENDING` · `RUNNING` | `user_pause` | 用户主动暂停（`/goal pause`） | → `WAITING_USER` | `src/heagent/engine/state_machine.py:311` |
-| `RUNNING` | `step_completed` | 普通步骤完成且仍有后续步骤 | → `PENDING` | `src/heagent/engine/state_machine.py:248` |
-| `RUNNING` | `final_step_completed` | 末步完成 | → `COMPLETED` | `src/heagent/engine/state_machine.py:248` |
-| `RUNNING` | `checkpoint_required` | 该步声明了 checkpoint，需人工确认后继续 | → `WAITING_USER` | `src/heagent/engine/state_machine.py:248` |
-| `RUNNING` | `approval_required` | 该步声明 `approval: required`，完成簿记延后 | → `WAITING_USER` | `src/heagent/engine/state_machine.py:228` |
+| `PENDING` · `RUNNING` | `user_pause` | 用户主动暂停（`/goal pause`） | → `WAITING_USER` | `src/heagent/engine/state_machine.py:327` |
+| `RUNNING` | `step_completed` | 普通步骤完成且仍有后续步骤 | → `PENDING` | `src/heagent/engine/state_machine.py:264` |
+| `RUNNING` | `final_step_completed` | 末步完成 | → `COMPLETED` | `src/heagent/engine/state_machine.py:264` |
+| `RUNNING` | `checkpoint_required` | 该步声明了 checkpoint，需人工确认后继续 | → `WAITING_USER` | `src/heagent/engine/state_machine.py:264` |
+| `RUNNING` | `approval_required` | 该步声明 `approval: required`，完成簿记延后 | → `WAITING_USER` | `src/heagent/engine/state_machine.py:243` |
 | `RUNNING` | `gate_failed` | 步骤完成门求值未通过 | → `BLOCKED` | `src/heagent/engine/workflow_transition.py:11` |
-| `RUNNING` | `executor_failed` | 执行器/回调抛非取消异常（见中断语义表） | → `FAILED` | `src/heagent/engine/workflow_runner.py:589` |
-| `RUNNING` | `cancelled` | 用户取消（见中断语义表，可恢复） | → `PENDING` | `src/heagent/engine/workflow_runner.py:589` |
+| `RUNNING` | `executor_failed` | 执行器/回调抛非取消异常（见中断语义表） | → `FAILED` | `src/heagent/engine/workflow_runner.py:590` |
+| `RUNNING` | `cancelled` | 用户取消（见中断语义表，可恢复） | → `PENDING` | `src/heagent/engine/workflow_runner.py:590` |
 | `WAITING_USER` | `user_resume` | 用户回复并恢复执行（**不等于批准**）；`BLOCKED` / `FAILED` 恢复同此事件 | → `PENDING` | `src/heagent/engine/workflow_transition.py:11` |
-| `WAITING_USER` | `user_approve` | 人工批准：唯一把该步标记完成的路径 | → `RUNNING` | `src/heagent/engine/state_machine.py:331` |
-| `WAITING_USER` | `user_reject` | 人工驳回：步骤未完成，修订后 `resume` 重跑 | → `BLOCKED` | `src/heagent/engine/state_machine.py:338` |
-| `WAITING_USER` | `user_amend` | 带补充重跑，补充同时进需求文档「用户补充」段 | → `PENDING` | `src/heagent/engine/state_machine.py:338` |
+| `WAITING_USER` | `user_approve` | 人工批准：唯一把该步标记完成的路径 | → `RUNNING` | `src/heagent/engine/state_machine.py:349` |
+| `WAITING_USER` | `user_reject` | 人工驳回：步骤未完成，修订后 `resume` 重跑 | → `BLOCKED` | `src/heagent/engine/state_machine.py:357` |
+| `WAITING_USER` | `user_amend` | 带补充重跑，补充同时进需求文档「用户补充」段 | → `PENDING` | `src/heagent/engine/state_machine.py:357` |
 
 **中断语义（A39，2026-10-23 裁定，本表只固化不重裁）**：
 
 | 异常类型 | 事件 | 落状态 | 可恢复 | 代码锚点 |
 |---|---|---|---|---|
-| `asyncio.CancelledError` | `cancelled` | `PENDING` | 是（`resume`） | `src/heagent/engine/workflow_runner.py:589` |
-| `KeyboardInterrupt` | `cancelled` | `PENDING` | 是（`resume`） | `src/heagent/engine/workflow_runner.py:589` |
-| `SystemExit` | `cancelled` | `PENDING` | 是（`resume`） | `src/heagent/engine/workflow_runner.py:589` |
-| 其余 `BaseException` | `executor_failed` | `FAILED` | 是（`resume`） | `src/heagent/engine/workflow_runner.py:589` |
+| `asyncio.CancelledError` | `cancelled` | `PENDING` | 是（`resume`） | `src/heagent/engine/workflow_runner.py:590` |
+| `KeyboardInterrupt` | `cancelled` | `PENDING` | 是（`resume`） | `src/heagent/engine/workflow_runner.py:590` |
+| `SystemExit` | `cancelled` | `PENDING` | 是（`resume`） | `src/heagent/engine/workflow_runner.py:590` |
+| 其余 `BaseException` | `executor_failed` | `FAILED` | 是（`resume`） | `src/heagent/engine/workflow_runner.py:590` |
 
 <!-- S-3:transition-matrix:end -->
 

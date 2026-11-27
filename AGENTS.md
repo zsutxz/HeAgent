@@ -34,7 +34,7 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 | 门禁红了怎么分诊、耗时基线、marker 口径 | `docs/testing.md` |
 | 沙箱后端、四档分级与会话目录 | `docs/sandbox.md` |
 | 设计理念与非目标 | `docs/design.md` |
-| 迭代历程与迭代方法 | `docs/iteration.md` |
+| 迭代历程与迭代方法 | `docs/iteration/` |
 | 缺口台账 | `_bmad-output/open-items.md`「活动（未闭合）条目」节 ＋ framework §五 |
 
 ## 硬约束（违反即架构错误；判据 = `tests/test_architecture_contracts.py`）

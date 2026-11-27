@@ -78,6 +78,20 @@ def _winjob_platform_available() -> bool:
         return False
 
 
+def _load_kernel32() -> Any:
+    """Windows-only kernel32 加载单点（Linux 不调用；经 Any 返回避开 typeshed 平台桩）。
+
+    ``use_last_error=True``：``ctypes.get_last_error()`` 只在独立 ``WinDLL`` 实例上返回
+    本模块调用后的真实错误码——共享 ``windll`` 实例不捕获线程本地错误，失败日志恒 0
+    （诊断失效）。模块级函数即测试缝：用例 monkeypatch 本名顶替 kernel32，不再 patch
+    共享 windll 单例（全局状态，波及面大）。
+    """
+    import ctypes
+
+    kernel32: Any = ctypes.WinDLL("kernel32", use_last_error=True)
+    return kernel32
+
+
 class WinJobBackend:
     """Windows Job Objects 沙箱后端（进程级隔离，仅 Windows）。
 
@@ -115,11 +129,10 @@ class WinJobBackend:
         import ctypes
         from ctypes import wintypes
 
-        # 经 Any 访问：windll / get_last_error 是 Windows 平台专属（typeshed 在 Linux
-        # 上不暴露），而 CI 的 mypy 跑在 Ubuntu；Structure / byref / sizeof 等跨平台属性
-        # 保持原样，不受影响。
-        ctypes_win: Any = ctypes
-        kernel32 = ctypes_win.windll.kernel32
+        ctypes_win: Any = ctypes  # get_last_error 经 Any 访问（typeshed 平台桩限制）
+        # kernel32 经模块级缝 _load_kernel32() 加载（use_last_error=True，失败日志才能
+        # 拿到真实错误码，见其 docstring）；Structure / byref / sizeof 等跨平台属性本地直用。
+        kernel32 = _load_kernel32()
 
         # ── Job Object 常量 ──
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000

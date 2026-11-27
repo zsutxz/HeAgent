@@ -18,6 +18,7 @@ import ctypes
 import logging
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -30,6 +31,7 @@ from heagent.tools.sandbox import (
     _run_subprocess_shell,
     bind_sandbox_profile,
     reset_sandbox_profile,
+    winjob as winjob_mod,
 )
 
 
@@ -771,10 +773,14 @@ class TestWinJobBackend:
             captured["active_proc"] = info.BasicLimitInformation.ActiveProcessLimit
             return 1
 
-        monkeypatch.setattr(ctypes.windll.kernel32, "CreateJobObjectW", lambda a, b: 12345)
-        monkeypatch.setattr(ctypes.windll.kernel32, "SetInformationJobObject", fake_set_info)
-        monkeypatch.setattr(ctypes.windll.kernel32, "AssignProcessToJobObject", lambda *a: 1)
-        monkeypatch.setattr(ctypes.windll.kernel32, "CloseHandle", lambda *a: 1)
+        # kernel32 经模块级缝 _load_kernel32 顶替（独立 WinDLL 实例，不能 patch 共享 windll 单例）。
+        fake_kernel32 = SimpleNamespace(
+            CreateJobObjectW=lambda a, b: 12345,
+            SetInformationJobObject=fake_set_info,
+            AssignProcessToJobObject=lambda *a: 1,
+            CloseHandle=lambda *a: 1,
+        )
+        monkeypatch.setattr(winjob_mod, "_load_kernel32", lambda: fake_kernel32)
 
         class _FakePopen:
             def __init__(self, *args, **kwargs):
