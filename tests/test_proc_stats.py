@@ -43,6 +43,9 @@ _CLK_TCK = 100
 _WORKING_SET_BYTES = 52_428_800
 _KERNEL_100NS = 10_000_000  # 1.0 秒
 _USER_HIGHDATETIME = 1  # 1 << 32 个 100ns 单位
+_SELF_PID = 4242
+_FOREIGN_PID = 99
+_SNAPSHOT_HANDLE = 7
 
 
 def _write_proc_fixture(
@@ -67,7 +70,9 @@ class _FileTime:
         self.dwHighDateTime = dwHighDateTime
 
 
-def _fake_ctypes_module(*, memory_ok: bool) -> tuple[ModuleType, SimpleNamespace, SimpleNamespace]:
+def _fake_ctypes_module(
+    *, memory_ok: bool = True, snapshot_ok: bool = True
+) -> tuple[ModuleType, SimpleNamespace, SimpleNamespace]:
     """替身 ``ctypes``：只实现 ``_read_windows`` 用到的那几个符号（连同两个假 DLL 一并返回）。"""
 
     class _Structure:
@@ -89,8 +94,39 @@ def _fake_ctypes_module(*, memory_ok: bool) -> tuple[ModuleType, SimpleNamespace
         user.dwHighDateTime = _USER_HIGHDATETIME
         return 1
 
-    wintypes = SimpleNamespace(DWORD="DWORD", HANDLE="HANDLE", BOOL="BOOL", FILETIME=_FileTime)
-    kernel32 = SimpleNamespace(GetCurrentProcess=GetCurrentProcess, GetProcessTimes=GetProcessTimes)
+    def GetCurrentProcessId() -> int:  # noqa: N802 - 复刻 Win32 名称
+        return _SELF_PID
+
+    calls = {"next": 0}
+
+    def CreateToolhelp32Snapshot(_flags: int, _pid: int) -> int | None:  # noqa: N802 - 复刻 Win32 名称
+        # 真实 API 失败收成 NULL → restype 给 ``None``；fake 用同一个 ``None`` 表示失败。
+        return _SNAPSHOT_HANDLE if snapshot_ok else None
+
+    def Thread32First(_handle: Any, entry: Any) -> int:  # noqa: N802 - 复刻 Win32 名称
+        entry.th32OwnerProcessID = _SELF_PID
+        return 1
+
+    def Thread32Next(_handle: Any, entry: Any) -> int:  # noqa: N802 - 复刻 Win32 名称
+        calls["next"] += 1
+        if calls["next"] == 1:
+            entry.th32OwnerProcessID = _FOREIGN_PID
+            return 1
+        return 0
+
+    def CloseHandle(_handle: Any) -> int:  # noqa: N802 - 复刻 Win32 名称
+        return 1
+
+    wintypes = SimpleNamespace(DWORD="DWORD", HANDLE="HANDLE", BOOL="BOOL", LONG="LONG", FILETIME=_FileTime)
+    kernel32 = SimpleNamespace(
+        GetCurrentProcess=GetCurrentProcess,
+        GetProcessTimes=GetProcessTimes,
+        GetCurrentProcessId=GetCurrentProcessId,
+        CreateToolhelp32Snapshot=CreateToolhelp32Snapshot,
+        Thread32First=Thread32First,
+        Thread32Next=Thread32Next,
+        CloseHandle=CloseHandle,
+    )
     psapi = SimpleNamespace(GetProcessMemoryInfo=GetProcessMemoryInfo)
 
     def WinDLL(name: str, use_last_error: bool = False) -> SimpleNamespace:  # noqa: N802 - 复刻 ctypes 名称
@@ -109,10 +145,10 @@ def _fake_ctypes_module(*, memory_ok: bool) -> tuple[ModuleType, SimpleNamespace
 
 
 def _install_fake_windows(
-    monkeypatch: pytest.MonkeyPatch, *, memory_ok: bool = True
+    monkeypatch: pytest.MonkeyPatch, *, memory_ok: bool = True, snapshot_ok: bool = True
 ) -> tuple[SimpleNamespace, SimpleNamespace]:
     """装好替身 ``ctypes`` 并把平台切成 Windows；返回两个假 DLL 供断言已声明的签名。"""
-    fake, kernel32, psapi = _fake_ctypes_module(memory_ok=memory_ok)
+    fake, kernel32, psapi = _fake_ctypes_module(memory_ok=memory_ok, snapshot_ok=snapshot_ok)
     monkeypatch.setitem(sys.modules, "ctypes", fake)
     monkeypatch.setattr(sys, "platform", "win32")
     return kernel32, psapi
@@ -121,7 +157,8 @@ def _install_fake_windows(
 class TestProcfs:
     def test_reports_exact_rss_and_thread_counts(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         _write_proc_fixture(monkeypatch, tmp_path)
-        monkeypatch.setattr(proc_stats.os, "sysconf", lambda _name: _CLK_TCK)
+        # Windows 的 os 模块没有 sysconf，raising=False 允许跨平台补装这个替身。
+        monkeypatch.setattr(proc_stats.os, "sysconf", lambda _name: _CLK_TCK, raising=False)
 
         stats = proc_stats.read_process_stats()
 
@@ -132,7 +169,8 @@ class TestProcfs:
 
     def test_reads_utime_stime_past_a_parenthesised_name(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         _write_proc_fixture(monkeypatch, tmp_path)
-        monkeypatch.setattr(proc_stats.os, "sysconf", lambda _name: _CLK_TCK)
+        # Windows 的 os 模块没有 sysconf，raising=False 允许跨平台补装这个替身。
+        monkeypatch.setattr(proc_stats.os, "sysconf", lambda _name: _CLK_TCK, raising=False)
 
         stats = proc_stats.read_process_stats()
 
@@ -171,8 +209,9 @@ class TestWindows:
         assert stats.rss_bytes == _WORKING_SET_BYTES
         expected_cpu = _KERNEL_100NS / 10_000_000.0 + (_USER_HIGHDATETIME << 32) / 10_000_000.0
         assert stats.cpu_seconds == expected_cpu
-        # Windows 通路不枚举线程，留 None（填 0 会被读成「没开线程」）。
-        assert stats.threads is None
+        # 线程数经 Toolhelp32Snapshot 按 PID 过滤计数：替身线程表 = 本进程 1 条 + 异进程 1 条，
+        # 异进程线程混入计数即红。
+        assert stats.threads == 1
         # 三个 API 都必须显式声明签名：不声明时 64 位句柄会被截断成 32 位。
         assert getattr(kernel32.GetCurrentProcess, "argtypes", None) == []
         assert getattr(kernel32.GetCurrentProcess, "restype", None) == "HANDLE"
@@ -188,6 +227,15 @@ class TestWindows:
 
     def test_memory_query_failure_degrades_to_unavailable(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _install_fake_windows(monkeypatch, memory_ok=False)
+
+        stats = proc_stats.read_process_stats()
+
+        assert stats.source == "unavailable"
+        assert (stats.rss_bytes, stats.threads, stats.cpu_seconds) == (None, None, None)
+
+    def test_snapshot_failure_degrades_to_unavailable(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """快照失败整次采样收敛为 unavailable——绝不带着 rss/cpu 部分送达。"""
+        _install_fake_windows(monkeypatch, snapshot_ok=False)
 
         stats = proc_stats.read_process_stats()
 

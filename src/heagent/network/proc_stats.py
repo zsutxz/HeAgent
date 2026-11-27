@@ -3,7 +3,7 @@
 状态面（``GET /api/status``）要回答「这个进程现在吃多少资源」，但依赖树里**没有** ``psutil``——
 按 Epic 67 的「依赖精简」立场不为一个只读展示再引一个带 C 扩展的包。因此这里只做两件事：
 
-- 两条平台通路（``procfs`` / ``ctypes``），各读一次文件或调一次 Win32 API；
+- 两条平台通路（``procfs`` / ``ctypes``），各读一次文件或调几次 Win32 API；
 - 不支持的平台一律返回 ``source="unavailable"`` 且三个数值为 ``None``——**绝不填 0 冒充**，
   0 会被读成「这个进程不吃内存 / 没开线程」。
 
@@ -72,9 +72,11 @@ def _read_procfs() -> ProcessStats:
 
 
 def _read_windows() -> ProcessStats:
-    """Windows：``GetProcessMemoryInfo`` 取 WorkingSetSize，``GetProcessTimes`` 取 CPU 时间。
-
-    线程数走 ``Toolhelp32Snapshot`` 太重（每次采样要枚举全进程线程），因此 Windows 上留 ``None``。
+    """Windows：``GetProcessMemoryInfo`` 取 WorkingSetSize，``GetProcessTimes`` 取 CPU 时间，
+    线程数走 ``Toolhelp32Snapshot`` 全系统线程表按本进程 PID 过滤计数（本机实测 ~56ms/次）——
+    Windows 无廉价的单进程线程数 API（``EnumProcessThreads``/``K32EnumProcessThreads``
+    实测无导出），采样预算测试按平台分档放行该成本；任一 API 失败即抛错收敛为
+    ``unavailable``，不部分送达。
     """
     import ctypes
     from ctypes import wintypes
@@ -112,6 +114,30 @@ def _read_windows() -> ProcessStats:
     kernel32.GetProcessTimes.restype = wintypes.BOOL
     process = kernel32.GetCurrentProcess()
 
+    # —— 线程数：``TH32CS_SNAPTHREAD``（0x4）快照枚举系统线程表，按本进程 PID 过滤计数。
+    class _ThreadEntry32(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ThreadID", wintypes.DWORD),
+            ("th32OwnerProcessID", wintypes.DWORD),
+            ("tpBasePri", wintypes.LONG),
+            ("tpDeltaPri", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+        ]
+
+    kernel32.GetCurrentProcessId.argtypes = []
+    kernel32.GetCurrentProcessId.restype = wintypes.DWORD
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.Thread32First.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ThreadEntry32)]
+    kernel32.Thread32First.restype = wintypes.BOOL
+    kernel32.Thread32Next.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ThreadEntry32)]
+    kernel32.Thread32Next.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    process = kernel32.GetCurrentProcess()
+
     counters = _MemoryCounters()
     counters.cb = ctypes.sizeof(_MemoryCounters)
     if not psapi.GetProcessMemoryInfo(process, ctypes.byref(counters), counters.cb):
@@ -126,9 +152,30 @@ def _read_windows() -> ProcessStats:
     def _to_seconds(value: wintypes.FILETIME) -> float:
         return ((value.dwHighDateTime << 32) | value.dwLowDateTime) / 10_000_000.0
 
+    pid = kernel32.GetCurrentProcessId()
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x4, 0)
+    # HANDLE 是按值回收的指针类型：NULL 收成 ``None``、INVALID_HANDLE_VALUE(-1) 收成全 1 位型
+    # （fake ctypes 下 ``sizeof`` 返回桩值，常数不等式恒假，失败用 ``None`` 模拟、同样放行）。
+    if snapshot is None or snapshot == (1 << (8 * ctypes.sizeof(wintypes.HANDLE))) - 1:
+        raise RuntimeError("CreateToolhelp32Snapshot failed")
+    try:
+        entry = _ThreadEntry32()
+        entry.dwSize = ctypes.sizeof(_ThreadEntry32)
+        count = 0
+        if not kernel32.Thread32First(snapshot, ctypes.byref(entry)):
+            raise RuntimeError("Thread32First failed")
+        while True:
+            if entry.th32OwnerProcessID == pid:
+                count += 1
+            entry.dwSize = ctypes.sizeof(_ThreadEntry32)
+            if not kernel32.Thread32Next(snapshot, ctypes.byref(entry)):
+                break
+    finally:
+        kernel32.CloseHandle(snapshot)
+
     return ProcessStats(
         rss_bytes=int(counters.WorkingSetSize),
-        threads=None,
+        threads=count,
         cpu_seconds=_to_seconds(kernel) + _to_seconds(user),
         source=CTYPES_SOURCE,
     )
