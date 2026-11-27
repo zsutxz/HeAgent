@@ -316,3 +316,113 @@ async def test_the_project_run_actually_executed_the_agent_loop(tmp_path: Path) 
         assert stored.exists(), "会话文件没有落盘"
     finally:
         await stack.close()
+
+
+# ── 断线重连恢复（relay）：ack 丢了 → `runs` 找回 → 无游标订阅补回那次回复 ──
+
+
+async def _await_records(service: HttpRunService, expected: int) -> None:
+    """等真实提交在服务端落地（提交帧已被处理）。
+
+    此后断开连接 = 「提交帧发出去了、ack 客户端没收到」的确定性形态：run 确实建起来了，客户端
+    手里却没有 ``run_id``——这正是断线重连丢回复的那一幕，比「send 完立刻 close」的竞态可靠。
+    """
+    for _ in range(200):
+        if service.run_records == expected:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"服务端记录数没有走到 {expected}：{service.run_records}")
+
+
+async def _await_terminal(record: Any) -> None:
+    for _ in range(200):
+        if record.is_terminal:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"run 没有走到终态：{record.status}")
+
+
+async def test_a_run_whose_ack_was_lost_is_recoverable_through_runs_then_a_cursorless_subscribe(
+    tmp_path: Path,
+) -> None:
+    """回复在**断线期间**跑完：重连后用 `runs` 找回 `run_id`，无游标订阅把那段回复补回来。
+
+    断线不是丢消息，而是客户端丢了 `run_id`。三步逐一证：找回（`runs` 帧只给两键、不带 prompt）
+    → 订阅（无游标 = 从头重放）→ 补回终态（`done` 帧的文本 == 真答案）。
+    """
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    provider = _GatedProvider("recovered-answer")
+    provider.gate.set()  # 放行：回复在断线期间就产出
+    stack = await _start(workspace, provider)
+    try:
+        async with websockets.connect(stack.uri("/api/runs/ws")) as cli:
+            await cli.send(json.dumps({"command": "run", "prompt": "断线前提交的内容", "request_id": "req-orphan"}))
+            # ack 一律不读：模拟「帧发出去了、ack 回来前连接断掉」。
+            await _await_records(stack.service, 1)
+        run_id = stack.service.list_runs().runs[0].run_id  # 仅用例自身簿记，客户端视角靠下一帧
+        record = stack.service.run(run_id)
+        assert record is not None
+        await _await_terminal(record)
+
+        async with websockets.connect(stack.uri("/api/runs/ws")) as cli:
+            # ① 找回：真 listener 上的 `runs` 投影
+            await cli.send('{"command":"runs"}')
+            listed = await _recv(cli)
+            assert listed["type"] == "runs"
+            assert {"run_id": run_id, "status": RunStatus.COMPLETED.value} in listed["runs"]
+            assert all(set(entry) == {"run_id", "status"} for entry in listed["runs"])
+            # 帧面不泄露提交内容：任何持 token 的对端都能查这张表。
+            assert "断线前提交的内容" not in json.dumps(listed, ensure_ascii=False)
+
+        # ② 订阅（无游标 = 从头重放）③ 补回终态：断线期间产出的那次回复逐字到手
+        async with websockets.connect(stack.uri(f"/api/runs/{run_id}/ws")) as sub:
+            frames = await _recv_until_terminal(sub)
+        assert frames[0]["event"]["seq"] == 1
+        assert frames[-1]["event"]["kind"] == RunEventKind.DONE.value
+        assert frames[-1]["event"]["text"] == "recovered-answer"
+    finally:
+        await stack.close()
+
+
+async def test_resending_the_same_request_id_after_reconnect_merges_into_the_running_run(
+    tmp_path: Path,
+) -> None:
+    """重连后重发同 `request_id`：在途合流拿回**同一个** `run_id`，不是 `run_conflict` 或第二个 run。
+
+    名额默认只有 1，所以这条同时证「合流不占第二份名额」：真提交只发生一次（`provider.calls == 1`），
+    且 prompt 不同也不比对（键是客户端的不透明承诺）。
+    """
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    provider = _GatedProvider("merged-answer")  # 闸门未放开 ⇒ run 停在 running
+    stack = await _start(workspace, provider)
+    try:
+        async with websockets.connect(stack.uri("/api/runs/ws")) as cli:
+            await cli.send(json.dumps({"command": "run", "prompt": "第一次提交", "request_id": "req-merge"}))
+            await _await_records(stack.service, 1)
+        run_id = stack.service.list_runs().runs[0].run_id
+
+        async with websockets.connect(stack.uri("/api/runs/ws")) as cli:
+            await cli.send('{"command":"runs"}')
+            listed = await _recv(cli)
+            assert {"run_id": run_id, "status": RunStatus.RUNNING.value} in listed["runs"]
+
+            await cli.send(json.dumps({"command": "run", "prompt": "重发的不同内容", "request_id": "req-merge"}))
+            ack = await _recv(cli)
+            assert ack["type"] == "ack" and ack["command"] == "run"
+            assert ack["run_id"] == run_id  # 合流：同一个 run_id，不是第二个 run
+            assert stack.service.run_records == 1
+
+        provider.gate.set()
+        record = stack.service.run(run_id)
+        assert record is not None
+        await _await_terminal(record)
+        assert record.status is RunStatus.COMPLETED
+        assert provider.calls == 1  # 真提交只发生一次
+
+        async with websockets.connect(stack.uri(f"/api/runs/{run_id}/ws")) as sub:
+            frames = await _recv_until_terminal(sub)
+        assert frames[-1]["event"]["text"] == "merged-answer"
+    finally:
+        await stack.close()

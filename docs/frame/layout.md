@@ -44,8 +44,7 @@ src/heagent/
 │   ├── terminal.py          # 终端键盘监听（Esc 暂停 / Enter 恢复 / 双击 Esc 打断；2026-09-26 自顶层迁入）
 │   ├── tls_cmd.py           # heagent tls init|issue|rotate-key|fingerprint|verify：WS TLS 身份材料的唯一入口（Story 73.2）
 │   ├── wiring.py            # provider 呈现薄壳（规则在 providers/composition.py，2026-11-07 迁出）+ ensure_runtime_config / build_cron_job_runner（CLI/GUI 共用；2026-09-26 自顶层迁入）
-│   ├── ws_project_adapter.py # WS 项目通道适配器：控制台项目面 → 项目帧（只翻译不含判据，不碰盘与注册表；Epic 75）
-│   └── ws_submission_cache.py # WS 提交幂等窗口：在途合流 / 成功重放 / 失败移出（60s TTL、256 条上限、纯内存；Epic 77）
+│   └── ws_project_adapter.py # WS 项目通道适配器：控制台项目面 → 项目帧（只翻译不含判据，不碰盘与注册表；Epic 75）
 ├── web/                     # 内置网页资源包（HTML/CSS/JS，随 wheel 分发；经 importlib.resources 读取）
 ├── pub/                     # 公共层：零 heagent 运行栈依赖（任何层可依赖；`__init__.py` 零 import，2026-09-26）
 │   ├── exceptions.py        # 异常层级
@@ -193,7 +192,7 @@ src/heagent/
 │
 ├── network/                 # 网络入口传输层（Epic 49–50 HTTP/SSE + Epic 54–56 WS；协议/生命周期/暴露判定，不依赖运行栈）
 │   ├── http_protocol.py     # HTTP/SSE 协议模型与稳定错误码（含 HttpRunConflictError 的唯一来源）
-│   ├── ws_protocol.py       # WebSocket 帧模型（event/ack/error/notification）、命令枚举（run/cancel/cancel_run/ping/projects）、三条上界与关闭码
+│   ├── ws_protocol.py       # WebSocket 帧模型（event/ack/error/notification/projects/runs）、命令枚举（run/cancel/cancel_run/ping/projects/runs）、三条上界与关闭码
 │   ├── http_server/         # HTTP/SSE 子包（2026-11-15 Story 62.1 自单文件拆出；层序无环：config → assets/records → service → pipeline → endpoints_* → middleware → app → listener，`__init__` 全量再导出）
 │   │   ├── config.py        # HttpServerConfig 与启动失败异常（层序最底层，只依赖 Pydantic + 请求上限常量）
 │   │   ├── assets.py        # 包内静态资源白名单与读取
@@ -213,6 +212,7 @@ src/heagent/
 │   ├── ws_server.py         # WS 端点逻辑：提交 run、单 run 订阅+游标续传、命令处理、连接生命周期
 │   ├── ws_commands.py       # 集合级端点的命令循环簇（分派 / 提交 / 取消 / 项目列表；Story 74.3 自 ws_server 拆出）
 │   ├── ws_auth.py           # 对外模式认证纯逻辑：Bearer 解析 / 常量时间比较 / 按来源失败限速（Epic 56）
+│   ├── ws_submission_cache.py  # WS 提交幂等窗口（两条提交路径各持一份、键域不重叠）：在途合流 / 成功重放 / 失败移出（60s TTL、256 条上限、纯内存；Epic 77 建于 cli/，断线恢复轮迁入 network/）
 │   ├── event_stream_hub.py  # 只读事件流通用核：seq / 环形缓冲 / 游标重放 / 背压踢人 / 有界关停（Epic 58 D3）
 │   ├── cli_event_hub.py     # CLI 终端的旁路流（EventStreamHub 薄适配：本轮 run 语义 + RunEventPayload）
 │   ├── notification_hub.py  # cron 结果通知流（EventStreamHub 薄适配：一次执行一条 + NotificationPayload）

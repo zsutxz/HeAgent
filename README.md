@@ -207,6 +207,7 @@ ws://127.0.0.1:9201/api/runs/<run_id>/ws # → 事件帧（seq 单调）；{"com
 
 - `run` 帧的可选 `project_id` 编址到已登记项目（缺省 = 启动工作区，旧路径逐字不变）；提交前走轻量前置探测，未登记 / 目录失效分别回 `unknown_project` / `project_unavailable`。
 - `{"command":"projects"}` 拉远程项目列表：每条只含 `id` / `name` / `available`（`path` 等宿主信息不出 WS 面），注册表不可读时帧内 `registry_state=unreadable` 显性上报。
+- **断线恢复**（同一集合级端点）：`run` 帧可带可选 `request_id`（1–64、不透明幂等键）——同键在不同连接上重发拿回**同一个** `run_id`（60 s / 256 条内存窗口，在途合流、成功重放、失败不缓存；跨进程重启失效；键不含 prompt）；`{"command":"runs"}` 拉保留窗内的 run 列表，每条只含 `run_id` + 状态、**新→旧**、最多 64 条（标题栏不设项目归属字段：多客户端共用同一 token 时按 新→旧 + 状态 自行认领）。客户端丢了 `run_id` 时凭 `runs` 找回，再无游标订阅 `/api/runs/{run_id}/ws`（不带 `last_event_id` 即从头重放整段回复）。
 - HTTP 面的项目 API（上表）与 WS 编址共享**同一**注册表与同一控制台实例；设计裁定见 [ADR-0005](docs/decisions/adr-0005-ws-remote-project-channel.md)。
 
 **三种监听姿态，按绑定地址与显式开关切换**（`WS_HOST` / `WS_LAN_NO_AUTH` / `WS_TLS_*`）：
