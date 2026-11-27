@@ -87,6 +87,10 @@ _MAX_STATUS_CHARS = 32
 # 依赖态（cron 作业表 / 技能数 / 记忆条数）读的是**盘上文件**：状态面每被轮询一次就读一次盘是
 # 不可接受的，故在来源侧缓存 ``_DEPENDENCY_CACHE_SECONDS``；端点本身仍然只读内存。
 _DEPENDENCY_CACHE_SECONDS = 5.0
+# 资源采样（RSS / 线程 / CPU）同理缓存：Windows 通路为线程数走 Toolhelp 全系统线程表枚举
+# （~56ms/次），逐请求真采样会把这几十毫秒按轮询频率灌进 HTTP 事件循环（端点契约明示
+# 「实现方不得在此做 I/O」）；与依赖态同款同 TTL。
+_RESOURCE_CACHE_SECONDS = 5.0
 
 
 def _clip(value: object, limit: int) -> str:
@@ -290,6 +294,8 @@ class HttpStatusSource:
         self._facts: Any | None = None
         # 依赖态的 5 秒缓存：(取数时刻, 载荷)。``None`` = 还没读过。
         self._dependency_cache: tuple[float, tuple[list[CronJobInfo], int, int]] | None = None
+        # 资源采样的 5 秒缓存：(取数时刻, 载荷)。``None`` = 还没采样过。
+        self._resource_cache: tuple[float, dict[str, Any]] | None = None
         self._metrics: Any | None = None
         deployment = (
             _deployment(settings, sandbox_backend=sandbox_backend, provider=provider)
@@ -370,16 +376,20 @@ class HttpStatusSource:
             error_codes=[ErrorCodeCount(code=code, count=count) for code, count in metrics.error_codes()[:16]],
         )
 
-    @staticmethod
-    def _resources() -> dict[str, Any]:
-        """本进程资源快照（不可得项为 ``None``，并标注采样通路）。"""
+    def _resources(self) -> dict[str, Any]:
+        """本进程资源快照（``_RESOURCE_CACHE_SECONDS`` 内复用同一份采样；不可得项为 ``None``）。"""
+        now = time.monotonic()
+        if self._resource_cache is not None and now - self._resource_cache[0] < _RESOURCE_CACHE_SECONDS:
+            return self._resource_cache[1]
         stats = read_process_stats()
-        return {
+        payload = {
             "rss_bytes": stats.rss_bytes,
             "threads": stats.threads,
             "cpu_seconds": stats.cpu_seconds,
             "resource_source": stats.source,
         }
+        self._resource_cache = (now, payload)
+        return payload
 
     def _started_at(self) -> datetime | None:
         """启动时刻（未启动 / 未绑定 listener 时为 ``None``）。"""

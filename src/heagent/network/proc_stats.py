@@ -136,7 +136,6 @@ def _read_windows() -> ProcessStats:
     kernel32.Thread32Next.restype = wintypes.BOOL
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel32.CloseHandle.restype = wintypes.BOOL
-    process = kernel32.GetCurrentProcess()
 
     counters = _MemoryCounters()
     counters.cb = ctypes.sizeof(_MemoryCounters)

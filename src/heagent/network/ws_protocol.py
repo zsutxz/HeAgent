@@ -383,6 +383,11 @@ class RunWebSocketService(Protocol):
     :func:`build_ws_endpoint` 的 ``max_connections`` 参数注入——端点因此不感知任何配置类。
     Epic 56 D2：``start_run`` 是**集合级端点**（经 WS 提交 run）的入口，与 ``POST /api/runs``
     共用同一个实现（名额判定/记录/任务生成只有一处）。
+
+    ``start_run`` 的 ``request_id`` 参数与 ``list_runs`` 是协议扩展（断线恢复轮）：仍按旧签名
+    ``start_run(self, prompt)`` 实现或缺 ``list_runs`` 的实现方是**版本不匹配**——调用会当场
+    ``TypeError``，经连接骨架收敛成泛化 ``server_error``，客户端看不出是契约违约；仓库外
+    实现者须同步跟上。
     """
 
     _closing: bool

@@ -923,6 +923,26 @@ class TestProcessResources:
 
         assert elapsed < ceiling, f"{reads} 次采样耗时 {elapsed:.3f}s，超出可轮询的量级"
 
+    async def test_resource_sampling_is_cached_within_the_ttl(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """TTL 内的第二次 ``status()`` 复用同一份采样：Windows 线程数采样 ~56ms/次，轮询面
+        不得逐请求真采样（端点契约明示实现方不做 I/O，与依赖态缓存同款）。"""
+        import heagent.cli.http_status as http_status_module
+
+        calls = {"n": 0}
+        original = http_status_module.read_process_stats
+
+        def counting() -> Any:
+            calls["n"] += 1
+            return original()
+
+        monkeypatch.setattr(http_status_module, "read_process_stats", counting)
+        source = _source()
+        async with _client(source) as client:
+            await client.get("/api/status")
+            await client.get("/api/status")
+
+        assert calls["n"] == 1
+
 
 # ═══════════════════════════════════════════════════════════════════
 # 请求计数与延迟（Story 71.5）
