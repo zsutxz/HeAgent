@@ -89,12 +89,13 @@ async def test_recreate_replaces_a_stale_checkout(repo: Path) -> None:
 
 async def test_remove_cleans_both_directory_and_registration(repo: Path) -> None:
     path = await create_worktree(repo, "goal-1", "s1")
-    assert str(path) in await list_worktrees(repo)
+    # git 输出恒用正斜杠，str(Path) 在 Windows 出反斜杠——比较前归一化分隔符。
+    assert str(path).replace("\\", "/") in await list_worktrees(repo)
 
     await remove_worktree(repo, path)
 
     assert not path.exists()
-    assert str(path) not in await list_worktrees(repo)
+    assert str(path).replace("\\", "/") not in await list_worktrees(repo)
 
 
 async def test_create_outside_a_repository_fails_loudly(tmp_path: Path) -> None:

@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import importlib
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -117,12 +118,18 @@ import heagent.tools.mcp
 assert heagent.__version__
 print("IMPORT_OK")
 """
+    # 继承完整环境再覆写：剥环境在 Windows 连 SystemRoot / USERPROFILE 一起剥掉——
+    # 前者炸 asyncio（_overlapped）的 Winsock 初始化（WinError 10106），后者炸 home 目录探测。
+    # 「干净解释器」的隔离意图由 import 拦截器承担，不靠环境变量剥离。
+    env = os.environ.copy()
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONPATH"] = str(_src_root())
     completed = subprocess.run(  # noqa: S603 -- argv 是固定字面量 + 本进程解释器，无外部输入
         [sys.executable, "-c", code],
         capture_output=True,
         text=True,
         encoding="utf-8",
-        env={"PYTHONUTF8": "1", "PYTHONPATH": str(_src_root())},
+        env=env,
         timeout=120,
     )
     assert completed.returncode == 0, completed.stderr
