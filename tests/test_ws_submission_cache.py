@@ -19,7 +19,7 @@ import logging
 
 import pytest
 
-from heagent.cli.ws_submission_cache import (
+from heagent.network.ws_submission_cache import (
     IDEMPOTENCY_MAX_ENTRIES,
     IDEMPOTENCY_TTL_SECONDS,
     SubmissionCache,
@@ -182,7 +182,7 @@ async def test_capacity_eviction_is_observable_without_leaking_the_request_id(ca
     cache.reserve(("p1234abc", "req-old"))
     cache.reserve(("p1234abc", "req-live"))
 
-    with caplog.at_level(logging.DEBUG, logger="heagent.cli.ws_submission_cache"):
+    with caplog.at_level(logging.DEBUG, logger="heagent.network.ws_submission_cache"):
         cache.reserve(("p1234abc", "req-new"))  # 淘汰最旧的 req-old
 
     messages = [record.getMessage() for record in caplog.records if "idempotency_evicted" in record.getMessage()]
@@ -200,7 +200,7 @@ async def test_expired_entry_cleanup_stays_silent(caplog: pytest.LogCaptureFixtu
     future.set_result(_result())
     now[0] += 61.0
 
-    with caplog.at_level(logging.DEBUG, logger="heagent.cli.ws_submission_cache"):
+    with caplog.at_level(logging.DEBUG, logger="heagent.network.ws_submission_cache"):
         cache.reserve(_KEY)
 
     assert not [record for record in caplog.records if "idempotency_" in record.getMessage()]
@@ -212,7 +212,7 @@ async def test_drop_logs_the_reason_only_when_it_removes_something(caplog: pytes
     cache, _ = await _cache()
     cache.reserve(_KEY)
 
-    with caplog.at_level(logging.DEBUG, logger="heagent.cli.ws_submission_cache"):
+    with caplog.at_level(logging.DEBUG, logger="heagent.network.ws_submission_cache"):
         cache.drop(_KEY, reason="cancelled")
         cache.drop(_KEY, reason="cancelled")
 

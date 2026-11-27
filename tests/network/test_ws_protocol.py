@@ -46,6 +46,8 @@ from heagent.network.ws_protocol import (
     WsHelloFrame,
     WsNotificationFrame,
     WsProjectsFrame,
+    WsRunEntry,
+    WsRunsFrame,
     parse_command_frame,
 )
 
@@ -384,6 +386,7 @@ _EXPECTED_REMOTE_FRAME_FIELDS: dict[str, frozenset[str]] = {
     "cancel_run": frozenset({"command", "run_id"}),
     "ping": frozenset({"command"}),
     "projects": frozenset({"command"}),
+    "runs": frozenset({"command"}),
     "run": frozenset({"command", "prompt", "project_id", "request_id"}),
 }
 
@@ -397,6 +400,8 @@ _REMOTE_FRAME_MODELS: dict[str, type[BaseModel]] = {
     "WsCliAckFrame": WsCliAckFrame,
     "WsNotificationFrame": WsNotificationFrame,
     "WsProjectsFrame": WsProjectsFrame,
+    "WsRunEntry": WsRunEntry,
+    "WsRunsFrame": WsRunsFrame,
     "WsErrorFrame": WsErrorFrame,
     "ProjectChannelEntry": ProjectChannelEntry,
     "SubmittedRun": SubmittedRun,
@@ -411,6 +416,8 @@ _EXPECTED_REMOTE_MODEL_FIELDS: dict[str, frozenset[str]] = {
     "WsCliAckFrame": frozenset({"type", "command", "run_id"}),
     "WsNotificationFrame": frozenset({"type", "notification"}),
     "WsProjectsFrame": frozenset({"type", "projects", "registry_state"}),
+    "WsRunEntry": frozenset({"run_id", "status"}),
+    "WsRunsFrame": frozenset({"type", "runs"}),
     "WsErrorFrame": frozenset({"type", "error"}),
     "ProjectChannelEntry": frozenset({"id", "name", "available"}),
     "SubmittedRun": frozenset({"run_id", "status"}),
@@ -450,10 +457,17 @@ def _forbidden_family_names(names: Iterable[str], *, exemptions: Mapping[str, st
     )
 
 
-def test_remote_command_surface_is_exactly_five_values() -> None:
-    """R5：远程命令集合是**集合相等**的封闭契约——多一条即红，不是「包含这五个」。"""
-    assert {command.value for command in WsCommand} == {"cancel", "cancel_run", "ping", "projects", "run"}
-    assert len(WsCommand) == 5
+def test_remote_command_surface_is_exactly_six_values() -> None:
+    """R5：远程命令集合是**集合相等**的封闭契约——多一条即红，不是「包含这六个」。"""
+    assert {command.value for command in WsCommand} == {
+        "cancel",
+        "cancel_run",
+        "ping",
+        "projects",
+        "run",
+        "runs",
+    }
+    assert len(WsCommand) == 6
 
 
 def test_remote_command_frame_fields_are_pinned_per_command() -> None:
@@ -469,9 +483,18 @@ def test_frame_models_stay_at_the_pinned_field_sets() -> None:
     assert actual == _EXPECTED_REMOTE_MODEL_FIELDS
 
 
-def test_server_frame_types_stay_closed_to_six_values() -> None:
-    """帧类型不随命令扩张：``projects`` 是 E75 的响应帧，此后新增类型也要过同一道门。"""
-    assert {item.value for item in WsFrameType} == {"ack", "error", "event", "hello", "notification", "projects"}
+def test_server_frame_types_stay_closed_to_seven_values() -> None:
+    """帧类型不随命令扩张：``projects``（E75）/ ``runs``（断线恢复）都是一问一答的响应帧档，
+    此后新增类型也要过同一道门。"""
+    assert {item.value for item in WsFrameType} == {
+        "ack",
+        "error",
+        "event",
+        "hello",
+        "notification",
+        "projects",
+        "runs",
+    }
 
 
 def test_no_config_register_or_session_family_on_the_remote_surface() -> None:

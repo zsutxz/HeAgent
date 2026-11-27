@@ -15,10 +15,12 @@ from typing import Any
 
 import pytest
 
-from heagent.network.http_protocol import HttpErrorCode
+from heagent.network.http_protocol import HttpErrorCode, RunStatus
 from heagent.network.ws_protocol import (
     WsCommand,
     WsCommandFrame,
+    WsRunEntry,
+    WsRunsFrame,
     WsFrameError,
     WsFrameErrorKind,
     _FRAME_FIELDS,
@@ -138,3 +140,73 @@ def test_overlong_project_id_is_malformed() -> None:
         parse_command_frame(json.dumps({"command": "run", "prompt": "hi", "project_id": "p" * 17}))
 
     assert excinfo.value.kind is WsFrameErrorKind.MALFORMED
+
+
+class _ListRunsService:
+    """带 ``list_runs`` 的替身：本组用例只测 ``runs`` 命令的受理与透传。"""
+
+    _closing = False
+
+    def __init__(self, frame: WsRunsFrame) -> None:
+        self._frame = frame
+        self.list_calls = 0
+
+    async def start_run(self, prompt: str, request_id: str | None = None) -> Any:  # noqa: ARG002
+        raise AssertionError("the runs command must not start a run")
+
+    def list_runs(self) -> WsRunsFrame:
+        self.list_calls += 1
+        return self._frame
+
+    def run(self, run_id: str) -> None:  # pragma: no cover - runs 用例不订阅
+        return None
+
+    def register_ws(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+    def unregister_ws(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+_RUNS_SAMPLE = WsRunsFrame(
+    runs=[
+        WsRunEntry(run_id="run-1", status=RunStatus.RUNNING),
+        WsRunEntry(run_id="run-0", status=RunStatus.COMPLETED),
+    ]
+)
+
+
+@pytest.mark.asyncio
+async def test_runs_command_returns_the_projection_frame() -> None:
+    """集合级端点受理 ``runs``：替身返回的帧**逐字**透传，键不改写、顺序不重排。"""
+    service = _ListRunsService(_RUNS_SAMPLE)
+    endpoint = build_runs_collection_endpoint(
+        service,
+        origin_violation=_ORIGIN_OK,
+        max_connections=4,
+        version="v77-test",
+    )
+    ws = _QueueWebSocket([json.dumps({"command": "runs"})])
+
+    await endpoint(ws)
+
+    assert [json.loads(frame)["type"] for frame in ws.sent] == ["hello", "runs"]
+    assert json.loads(ws.sent[1]) == json.loads(_RUNS_SAMPLE.model_dump_json())
+    assert service.list_calls == 1
+
+
+def test_runs_command_rejects_any_extra_field_as_malformed() -> None:
+    """``runs`` 只带 ``command``：多带任何键即 ``malformed``（与 ``projects`` 同款封闭面）。"""
+    frame = parse_command_frame(json.dumps({"command": "runs"}))
+
+    assert frame.command is WsCommand.RUNS
+    with pytest.raises(WsFrameError) as excinfo:
+        parse_command_frame(json.dumps({"command": "runs", "prompt": "x"}))
+    assert excinfo.value.kind is WsFrameErrorKind.MALFORMED
+
+
+def test_runs_command_frame_fields_mirror_the_whitelist() -> None:
+    """白名单表：``runs`` 的键域恰 ``{command}``——新增字段必须显性过这里。"""
+    from heagent.network.ws_protocol import _FRAME_FIELDS
+
+    assert _FRAME_FIELDS[WsCommand.RUNS] == frozenset({"command"})

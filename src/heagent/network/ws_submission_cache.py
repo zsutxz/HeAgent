@@ -1,7 +1,13 @@
 """WS 提交幂等窗口（Epic 77 D1）：同键在途合流 + 成功结果短窗重放。
 
-住在入口层而不是传输层：幂等是**提交语义**，网络层只把客户端的 `request_id` 原样透传给
-`ProjectChannelService`。本模块不认识项目目录、不读配置、不写盘——只有一个有界的内存字典。
+窗口住**提交实现方**而不是传输层：幂等是**提交语义**，传输层只把客户端的 `request_id` 原样
+透传给实现方。两条实现路径各持一份实例、键域互不重叠：
+
+- **项目径**（入口层 `cli/ws_project_adapter`）：键 = ``(project_id, request_id)``；
+- **启动工作区径**（`network/http_server` 的 `HttpRunService.start_run`）：键 = ``("", request_id)``
+  ——空串不是合法项目 id（帧面 `min_length=1`），两条键域不会相撞。
+
+本模块不认识项目目录、不读配置、不写盘——只有一个有界的内存字典。
 
 三条语义（与 `ProjectChannelService` docstring 同口径）外加一条显式边界：
 
@@ -23,10 +29,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from heagent.network.ws_protocol import SubmittedRun
+from typing import Any
 
 #: 幂等窗口：同一 ``(project_id, request_id)`` 在这段时间内只真正提交一次。
 IDEMPOTENCY_TTL_SECONDS = 60.0
@@ -57,10 +60,10 @@ class SubmissionCache:
         self._ttl = ttl
         self._max_entries = max_entries
         # 键 → (存入时刻, Future)：成功后保留结果直到过期；失败即由调用方移除。
-        self._entries: dict[SubmissionKey, tuple[float, asyncio.Future[SubmittedRun]]] = {}
+        self._entries: dict[SubmissionKey, tuple[float, asyncio.Future[Any]]] = {}
         self._clock = time.monotonic
 
-    def reserve(self, key: SubmissionKey) -> tuple[asyncio.Future[SubmittedRun], bool]:
+    def reserve(self, key: SubmissionKey) -> tuple[asyncio.Future[Any], bool]:
         """查表或登记：返回 ``(future, is_owner)``，只有 owner 负责真正提交并落结果。
 
         过期只清**已完成**项（在途项一条都不踢，见模块 docstring 的第二条）。清理带两层早停：
@@ -96,7 +99,7 @@ class SubmissionCache:
             self._entries.pop(victim, None)
             # 只记 project_id 与 reason：``request_id`` 是客户端的不透明键，不进日志（同 ack 不回显）。
             logger.debug("%s project_id=%s reason=capacity entries=%d", _EVENT_EVICTED, victim[0], len(self._entries))
-        future: asyncio.Future[SubmittedRun] = asyncio.get_running_loop().create_future()
+        future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._entries[key] = (now, future)
         return future, True
 

@@ -378,3 +378,50 @@ def test_project_channel_port_documents_its_three_obligations() -> None:
     assert "错误消息不含路径" in doc
     for method in (ProjectChannelService.ensure_available, ProjectChannelService.start_project_run):
         assert "timeout" not in inspect.signature(method).parameters
+
+
+_RUNS_FRAME = json.dumps({"command": "runs"})
+
+
+@pytest.mark.asyncio
+async def test_runs_on_the_single_run_endpoint_is_rejected_without_closing() -> None:
+    """单 run 连接只看自己绑定的那条：``runs`` 回 ``invalid_request`` 且不断连（镜像 projects 用例）。"""
+    service = _RunServiceStub()
+    ws = _HangingWebSocket([_RUNS_FRAME, _PING_FRAME])
+
+    frames = await _run_until_idle(ws, _bound_run_loop(service, "run-1"))
+
+    assert frames[0]["type"] == "error"
+    assert frames[0]["error"]["error"]["code"] == HttpErrorCode.INVALID_REQUEST.value
+    assert "run collection endpoint" in frames[0]["error"]["error"]["message"]
+    assert frames[1]["type"] == "ack"
+    assert frames[1]["command"] == "ping"
+    assert ws.closed_code is None
+
+
+@pytest.mark.asyncio
+async def test_runs_on_the_cli_bypass_is_rejected() -> None:
+    """CLI 旁路：``runs`` 回 ``invalid_request``，不当成 ping 回 ack（观众席没有 run 视角）。"""
+    ws = _QueueWebSocket([_RUNS_FRAME, _PING_FRAME])
+
+    await _cli_handle_commands(ws, _CliHubStub())  # type: ignore[arg-type] - 只用到 active_run_id
+
+    frames = [json.loads(frame) for frame in ws.sent]
+    assert frames[0]["type"] == "error"
+    assert frames[0]["error"]["error"]["code"] == HttpErrorCode.INVALID_REQUEST.value
+    assert frames[1]["type"] == "ack"
+    assert frames[1]["command"] == "ping"
+
+
+@pytest.mark.asyncio
+async def test_runs_on_the_notification_stream_is_rejected() -> None:
+    """通知流：``runs`` 同样 ``invalid_request``（只读流不提供 run 视角）。"""
+    ws = _QueueWebSocket([_RUNS_FRAME, _PING_FRAME])
+
+    await _notification_handle_commands(ws)
+
+    frames = [json.loads(frame) for frame in ws.sent]
+    assert frames[0]["type"] == "error"
+    assert frames[0]["error"]["error"]["code"] == HttpErrorCode.INVALID_REQUEST.value
+    assert frames[1]["type"] == "ack"
+    assert frames[1]["command"] == "ping"

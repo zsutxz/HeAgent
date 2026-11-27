@@ -9,7 +9,7 @@
 ``HttpRunConflictError``，不改写、不折叠。未登记进 ``HttpErrorCode`` 的码让 ``ValueError``
 直接冒出（漏译必须显性），连接骨架随后把它收敛成 ``server_error``。
 
-幂等表（Epic 77 D1）住 `cli/ws_submission_cache.py`：本模块只负责在提交前后调它
+幂等表（Epic 77 D1）住 `network/ws_submission_cache.py`：本模块只负责在提交前后调它
 （在途合流 / 成功重放 / 失败移出），窗口语义与有界内存都在那边单点实现。
 
 端口超时（「超时是实现方义务」的承兑处）：端口签名不带 ``timeout``（契约钉死），上界住构造期
@@ -26,10 +26,10 @@ import asyncio
 import contextlib
 from typing import TYPE_CHECKING, Final, Literal, TypeVar
 
-from heagent.cli.ws_submission_cache import SubmissionCache, SubmissionKey
 from heagent.network.http_console_protocol import ConsoleOperationError, ProjectRunRequest
 from heagent.network.http_protocol import HttpErrorCode, HttpRunConflictError
 from heagent.network.ws_protocol import ProjectChannelEntry, SubmittedRun, WsProjectsFrame
+from heagent.network.ws_submission_cache import SubmissionCache, SubmissionKey
 from heagent.pub.projects import ProjectRegistryError
 
 if TYPE_CHECKING:

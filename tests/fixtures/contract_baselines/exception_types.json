@@ -98,11 +98,6 @@
       "name": "_InvalidValue"
     },
     {
-      "bases": [],
-      "module": "heagent.cli.ws_submission_cache",
-      "name": "SubmissionCache"
-    },
-    {
       "bases": [
         "BaseModel"
       ],
@@ -982,6 +977,25 @@
       ],
       "module": "heagent.network.ws_protocol",
       "name": "WsProjectsFrame"
+    },
+    {
+      "bases": [
+        "BaseModel"
+      ],
+      "module": "heagent.network.ws_protocol",
+      "name": "WsRunEntry"
+    },
+    {
+      "bases": [
+        "BaseModel"
+      ],
+      "module": "heagent.network.ws_protocol",
+      "name": "WsRunsFrame"
+    },
+    {
+      "bases": [],
+      "module": "heagent.network.ws_submission_cache",
+      "name": "SubmissionCache"
     },
     {
       "bases": [

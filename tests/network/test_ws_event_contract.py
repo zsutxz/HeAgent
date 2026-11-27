@@ -59,7 +59,15 @@ def test_frame_type_set_stays_closed() -> None:
     的字段集合，不是「不许新增任何帧类型」——项目列表既不是 run 事件、也没有 ``run_id`` /
     ``seq``，塞进 ``event`` 才会真破坏事件面。
     """
-    assert {item.value for item in WsFrameType} == {"hello", "event", "ack", "error", "notification", "projects"}
+    assert {item.value for item in WsFrameType} == {
+        "hello",
+        "event",
+        "ack",
+        "error",
+        "notification",
+        "projects",
+        "runs",
+    }
 
 
 def test_golden_event_envelope_is_byte_identical() -> None:
@@ -98,4 +106,4 @@ def test_ws_route_set_matches_the_contract_baseline() -> None:
     assert frozen["RUNS_WS_PATH"] == "/api/runs/{run_id}/ws"
     # 项目通道复用既有订阅端点：取消与提交都不带自己的路径。
     assert "project" not in json.dumps(frozen)
-    assert {item.value for item in WsCommand} == {"run", "cancel", "cancel_run", "ping", "projects"}
+    assert {item.value for item in WsCommand} == {"run", "cancel", "cancel_run", "ping", "projects", "runs"}

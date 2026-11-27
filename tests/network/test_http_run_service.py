@@ -28,6 +28,7 @@ from heagent.network.http_protocol import (
     RunOutcome,
     RunStatus,
 )
+from heagent.network.ws_protocol import WsFrameType
 from heagent.network.http_server import (
     HttpRunConflictError,
     HttpRunService,
@@ -1051,3 +1052,174 @@ def test_subscriber_limit_is_checked_and_registered_in_one_step() -> None:
     assert record.try_add_subscriber(first, 1) is True
     assert record.try_add_subscriber(second, 1) is False
     assert record.subscribers == {first}
+
+
+# ── 断线恢复族：启动工作区径的提交幂等窗口与 runs 列表投影 ──
+
+
+async def test_request_id_merges_in_flight_workspace_submissions() -> None:
+    """同键在途合流：两个等待者拿**同一条**记录，真实提交只发生一次（TTL 内第二个键只等）。"""
+    gate = asyncio.Event()
+    counter = {"n": 0}
+
+    async def counting(prompt: str, publisher: Any) -> RunOutcome:
+        counter["n"] += 1
+        await gate.wait()
+        return RunOutcome(
+            answer="ok", model="stub", usage=HttpUsage(prompt_tokens=1, completion_tokens=1, total_tokens=1)
+        )
+
+    service = HttpRunService(_config(max_inflight_runs=4), counting)
+    try:
+        owner = asyncio.create_task(service.start_run("p1", request_id="req-m"))
+        await asyncio.sleep(0)
+        merger = asyncio.create_task(service.start_run("p2", request_id="req-m"))
+        await asyncio.sleep(0)
+        gate.set()
+        a, b = await asyncio.gather(owner, merger)
+        assert a is b
+        assert counter["n"] == 1
+        assert service.run_records == 1
+        assert a.status is RunStatus.COMPLETED  # 合流者拿到的必须是**真跑完**的记录，不是失败态
+    finally:
+        gate.set()
+        await service.close()
+
+
+async def test_request_id_replays_the_same_run_within_the_window() -> None:
+    """成功重放：窗口内同键重发不触达真实提交，拿回**同一条**记录（``is`` 级同一）。"""
+    counter = {"n": 0}
+
+    async def counting(prompt: str, publisher: Any) -> RunOutcome:
+        counter["n"] += 1
+        return RunOutcome(
+            answer="ok", model="stub", usage=HttpUsage(prompt_tokens=1, completion_tokens=1, total_tokens=1)
+        )
+
+    service = HttpRunService(_config(max_inflight_runs=4), counting)
+    try:
+        a = await service.start_run("p1", request_id="req-r")
+        b = await service.start_run("p2", request_id="req-r")
+        assert b is a
+        await _drain(service)
+        assert a.status is RunStatus.COMPLETED  # 判据要认「跑成功了」，否则执行器构造错也照样绿
+        assert counter["n"] == 1
+        assert service.run_records == 1
+    finally:
+        await service.close()
+
+
+async def test_failed_request_id_submission_is_not_cached() -> None:
+    """失败不缓存：名额满的失败把键移出窗口，重试同键是**新的**真实提交（拿到新记录）。"""
+    gate = asyncio.Event()
+
+    async def blocking(prompt: str, publisher: Any) -> RunOutcome:
+        await gate.wait()
+        return RunOutcome(
+            answer="late", model="stub", usage=HttpUsage(prompt_tokens=1, completion_tokens=1, total_tokens=1)
+        )
+
+    service = HttpRunService(_config(max_inflight_runs=1), blocking)
+    try:
+        await service.start_run("blocker")
+        with pytest.raises(HttpRunConflictError):
+            await service.start_run("p", request_id="req-f")
+        gate.set()
+        deadline = asyncio.get_running_loop().time() + 2.0
+        while service.active_runs and asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(0.01)
+        assert service.active_runs == 0
+        record = await service.start_run("p", request_id="req-f")
+        assert record.run_id != "never-created"
+        assert record.status is RunStatus.RUNNING
+    finally:
+        gate.set()
+        await service.close()
+
+
+async def test_request_id_none_keeps_the_verbatim_old_path() -> None:
+    """无键 = 旧路径逐字等价：两次提交就是两个 run（幂等窗口完全不参与）。"""
+    counter = {"n": 0}
+
+    async def counting(prompt: str, publisher: Any) -> RunOutcome:
+        counter["n"] += 1
+        return RunOutcome(
+            answer="ok", model="stub", usage=HttpUsage(prompt_tokens=1, completion_tokens=1, total_tokens=1)
+        )
+
+    service = HttpRunService(_config(max_inflight_runs=4), counting)
+    try:
+        a = await service.start_run("p1")
+        b = await service.start_run("p2")
+        assert a.run_id != b.run_id
+        await _drain(service)
+        assert counter["n"] == 2
+    finally:
+        await service.close()
+
+
+async def test_list_runs_frame_orders_newest_first_with_two_key_entries() -> None:
+    """``runs`` 投影：保留窗内全部记录、**新→旧**排序、每条恰 ``run_id`` + ``status`` 两键。"""
+
+    async def instant(prompt: str, publisher: Any) -> RunOutcome:
+        return RunOutcome(
+            answer="ok", model="stub", usage=HttpUsage(prompt_tokens=1, completion_tokens=1, total_tokens=1)
+        )
+
+    service = HttpRunService(_config(max_inflight_runs=4), instant)
+    try:
+        first = await service.start_run("p1")
+        second = await service.start_run("p2")
+        frame = service.list_runs()
+        assert frame.type == WsFrameType.RUNS
+        assert [entry.run_id for entry in frame.runs] == [second.run_id, first.run_id]
+        assert all(set(entry.model_dump()) == {"run_id", "status"} for entry in frame.runs)
+    finally:
+        await service.close()
+
+
+async def test_list_runs_stays_within_the_wire_cap_when_history_is_configured_larger() -> None:
+    """配置把保留窗调到 64 以上：帧面仍守**自己的**上界，不抛模型校验错。
+
+    帧面上界是**线上**契约（客户端按它有界缓冲），不能随 `HTTP_RUN_HISTORY_SIZE` 无界膨胀；
+    反过来也不能让「合法配置」把 `runs` 命令变成 `server_error`。截断丢的是**最旧**的那几条。
+    """
+    wire_cap = 64  # 与 WsRunsFrame.runs 的 max_length 同值（线上上界，不是配置默认值）
+
+    async def instant(prompt: str, publisher: Any) -> RunOutcome:
+        return RunOutcome(
+            answer="ok", model="stub", usage=HttpUsage(prompt_tokens=1, completion_tokens=1, total_tokens=1)
+        )
+
+    service = HttpRunService(_config(run_history_size=wire_cap + 8, max_inflight_runs=1), instant)
+    try:
+        created: list[str] = []
+        for index in range(wire_cap + 8):
+            created.append((await service.start_run(f"p{index}")).run_id)
+            await _drain(service)
+        assert service.run_records == wire_cap + 8  # 记录面按配置保留，没被帧面上界反向裁剪
+
+        frame = service.list_runs()
+        assert len(frame.runs) == wire_cap
+        assert frame.runs[0].run_id == created[-1]  # 新→旧：首条是最后一次提交
+        assert created[0] not in {entry.run_id for entry in frame.runs}  # 截断的是最旧的
+    finally:
+        await service.close()
+
+
+async def test_list_runs_on_a_fresh_service_yields_an_empty_frame() -> None:
+    """空保留窗 ⇒ 空列表帧（合法响应，不是错误帧）：重连客户端据此知道没有可找回的 run。"""
+    calls: list[tuple[str, str | None]] = []
+
+    async def recording(prompt: str, publisher: Any) -> RunOutcome:
+        calls.append((prompt, "ran"))
+        return RunOutcome(
+            answer="ok", model="stub", usage=HttpUsage(prompt_tokens=1, completion_tokens=1, total_tokens=1)
+        )
+
+    service = HttpRunService(_config(), recording)
+    try:
+        assert service.list_runs().runs == []
+        assert calls == []
+    finally:
+        await service.close()

@@ -527,7 +527,7 @@ async def test_failed_submission_is_marked_as_failed_in_the_window_log(caplog: p
     adapter = _adapter(console)
 
     with (
-        caplog.at_level(logging.DEBUG, logger="heagent.cli.ws_submission_cache"),
+        caplog.at_level(logging.DEBUG, logger="heagent.network.ws_submission_cache"),
         pytest.raises(HttpRunConflictError),
     ):
         await adapter.start_project_run(_PROJECT_ID, "hi", "req-1")
@@ -543,7 +543,7 @@ async def test_cancelled_owner_is_marked_as_cancelled_in_the_window_log(caplog: 
     task = asyncio.create_task(adapter.start_project_run(_PROJECT_ID, "hi", "req-1"))
     await console.entered.wait()
 
-    with caplog.at_level(logging.DEBUG, logger="heagent.cli.ws_submission_cache"):
+    with caplog.at_level(logging.DEBUG, logger="heagent.network.ws_submission_cache"):
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task

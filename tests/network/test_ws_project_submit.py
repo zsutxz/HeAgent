@@ -105,10 +105,12 @@ class _RunWebSocketServiceStub:
     def __init__(self, calls: list[str]) -> None:
         self._calls = calls
         self.start_run_calls = 0
+        self.start_run_request_ids: list[str | None] = []
 
-    async def start_run(self, prompt: str) -> _RunRecord:
+    async def start_run(self, prompt: str, request_id: str | None = None) -> _RunRecord:
         self.start_run_calls += 1
         self._calls.append(f"start_run:{prompt}")
+        self.start_run_request_ids.append(request_id)
         return _RunRecord("run-from-service")
 
     def register_ws(self, *args: Any, **kwargs: Any) -> None:
@@ -261,11 +263,11 @@ async def test_request_id_is_passed_through_and_never_echoed_in_the_ack() -> Non
 
 
 @pytest.mark.asyncio
-async def test_request_id_without_project_id_never_reaches_the_idempotency_window() -> None:
-    """带 ``request_id`` 却不带 ``project_id``：走启动工作区旧路径，**两次提交就是两个 run**。
+async def test_request_id_without_project_id_reaches_the_startup_workspace_window() -> None:
+    """带 ``request_id`` 不带 ``project_id``：键**透传**给启动工作区径的幂等窗口（住实现方）。
 
-    这一格是显式边界（幂等窗口住项目通道适配器，启动工作区径没有它），用例把它钉住，免得有人
-    以为「request_id 单独也能去重」。同一帧重发两次，`start_run` 必须被调两次、项目端口零触达。
+    去重本身是 :class:`HttpRunService` 的行为（键域 ``""`` 作用域），在该服务的测试里钉；
+    传输层的判据只有一条——同键同帧重发两次，``start_run`` 两次都拿到**同一个**键。
     """
     calls: list[str] = []
     service = _RunWebSocketServiceStub(calls)
@@ -277,6 +279,7 @@ async def test_request_id_without_project_id_never_reaches_the_idempotency_windo
     await _endpoint(service, project_service)(ws)
 
     assert service.start_run_calls == 2
+    assert service.start_run_request_ids == ["req-1", "req-1"]
     assert project_service.start_project_run_calls == 0
     assert [json.loads(item)["type"] for item in ws.sent].count("ack") == 2
 

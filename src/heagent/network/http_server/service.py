@@ -32,6 +32,8 @@ from heagent.network.http_protocol import (
     replay_then_follow,
     sanitize_message,
 )
+from heagent.network.ws_protocol import WS_RUNS_FRAME_MAX_ENTRIES, WsRunEntry, WsRunsFrame
+from heagent.network.ws_submission_cache import SubmissionCache, SubmissionKey
 from heagent.pub.safe_logging import safe_log
 
 from .records import RunEventPublisher, _RunRecord
@@ -102,6 +104,9 @@ class HttpRunService:
         # 连接登记与有界关停委托 WsRegistry（与只读流同一实现，A54⑤）；
         # 关停预算在本服务的方法面上仍取 shutdown_timeout（调用方无参调用，既有签名不变）。
         self._ws_registry = WsRegistry(log_prefix="http", stream_label="run_id")
+        # 启动工作区径的提交幂等窗口（断线恢复）：键域 ("", request_id)，与项目径
+        # 适配器的窗口（(project_id, request_id)）互不重叠；语义单源 SubmissionCache。
+        self._submissions = SubmissionCache()
 
     # ── 查询 ──
 
@@ -139,6 +144,24 @@ class HttpRunService:
         """按 id 取运行记录；已被淘汰或从未存在时返回 ``None``（调用方回 ``unknown_run``）。"""
         return self._runs.get(run_id)
 
+    def list_runs(self) -> WsRunsFrame:
+        """保留窗内的 run 投影（在途 + 已终结，新→旧）；``runs`` 命令的响应面。
+
+        与 ``projects`` 同款模式：翻译留在实现方（``_RunRecord`` 的唯一所有者），传输层只转发帧。
+        只给 ``run_id`` + 当时状态——客户端找回 run 后仍走单 run 订阅恢复内容，本帧不携带事件正文。
+
+        **截断住在这里**：帧面上界 ``WS_RUNS_FRAME_MAX_ENTRIES`` 是线上契约、不跟随
+        ``run_history_size`` 配置，所以投影方只取最新的这么多条（丢最旧的）。不截断的话，
+        「把保留窗调到 64 以上」这个合法配置会让帧模型校验失败、把 ``runs`` 命令变成 ``server_error``。
+        """
+        entries: list[WsRunEntry] = []
+        for run_id in reversed(self._runs):
+            if len(entries) == WS_RUNS_FRAME_MAX_ENTRIES:
+                break
+            record = self._runs[run_id]
+            entries.append(WsRunEntry(run_id=record.run_id, status=record.status))
+        return WsRunsFrame(runs=entries)
+
     def session_snapshot(self) -> SessionResponse:
         """``GET /api/session`` 的投影：会话 id、当前（或最近）运行状态、已完成的对话历史。"""
         current = self._runs.get(self._current_run_id) if self._current_run_id is not None else None
@@ -166,13 +189,51 @@ class HttpRunService:
         executor: RunExecutor | None = None,
         project_id: str | None = None,
         session_id: str | None = None,
+        request_id: str | None = None,
     ) -> _RunRecord:
         """创建并启动一次运行；名额已满或正在关闭 → :class:`HttpRunConflictError`（不排队）。
 
         ``executor`` 缺省为服务级 executor（``POST /api/runs`` 的路径）；项目内运行（Story 50-3）
         传入**按项目 / 会话绑定**的 executor，同时带上不透明的 ``project_id`` / ``session_id`` 供
         在途查询使用（名额仍按**本 service** 计，即每项目各一份 —— 见脊柱 §6 的 D9 口径）。
+
+        ``request_id``（断线恢复扩展）非空时走启动工作区径的幂等窗口：键域 ``("", request_id)``，
+        与项目径适配器的窗口（键域 ``(project_id, request_id)``）互不重叠；窗口语义（在途合流 /
+        成功重放 / 失败不缓存 / 取消连坐）单源 ``SubmissionCache``，与适配器只差键与返回对象
+        （这边存 ``_RunRecord`` 本身：重放 ack 的状态是应答当时的记录状态）。``None`` = 不带幂等
+        语义（``POST /api/runs`` 不传键，与旧路径逐字等价）。
         """
+        if request_id is None:
+            return await self._start_run_now(prompt, executor=executor, project_id=project_id, session_id=session_id)
+        key: SubmissionKey = ("", request_id)
+        future, owner = self._submissions.reserve(key)
+        if not owner:
+            return await asyncio.shield(future)
+        try:
+            record = await self._start_run_now(prompt, executor=executor, project_id=project_id, session_id=session_id)
+        except asyncio.CancelledError:
+            # owner 被取消 ≠ 提交失败：合流者也不该拿到假结果，一律取消并放掉窗口。
+            self._submissions.drop(key, reason="cancelled")
+            future.cancel()
+            raise
+        except Exception as exc:
+            self._submissions.drop(key, reason="failed")
+            future.set_exception(exc)
+            future.exception()
+            raise
+        if not future.done():
+            future.set_result(record)
+        return record
+
+    async def _start_run_now(
+        self,
+        prompt: str,
+        *,
+        executor: RunExecutor | None = None,
+        project_id: str | None = None,
+        session_id: str | None = None,
+    ) -> _RunRecord:
+        """一次**真实**提交（幂等窗口之外的那一半）：名额判定、记录、任务生成只有这一处。"""
         if self._closing:
             raise HttpRunConflictError("server is shutting down")
         if self._inflight_in_scope(project_id) >= self.config.max_inflight_runs:

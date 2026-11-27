@@ -76,7 +76,7 @@ async def _handle_commands(
     *,
     readonly: bool = False,
 ) -> None:
-    """处理单 run 连接上的 cancel / cancel_run / ping 三条命令（run / projects 一律拒绝）；断线异常由调用方收敛为连接结束。
+    """处理单 run 连接上的 cancel / cancel_run / ping 三条命令（run / projects / runs 一律拒绝）；断线异常由调用方收敛为连接结束。
 
     ``projects`` 与 ``run`` 同属集合级能力，在这条连接上一律 ``invalid_request`` 且**不断连**。
 
@@ -111,6 +111,15 @@ async def _handle_commands(
                 websocket,
                 HttpErrorCode.INVALID_REQUEST,
                 "the projects command is only accepted on the run collection endpoint",
+            )
+            continue
+
+        if command is WsCommand.RUNS:
+            # run 列表同属集合级能力：单 run 连接只看自己绑定的那条，回错误帧但**不断连**。
+            await _send_error_frame(
+                websocket,
+                HttpErrorCode.INVALID_REQUEST,
+                "the runs command is only accepted on the run collection endpoint",
             )
             continue
 
@@ -222,8 +231,8 @@ async def _submit_run(
     名额类 ``run_conflict`` / ``total_inflight_limit`` / 关停 ``shutting_down``——与
     ``POST /api/runs`` 的状态码语义一一对应，只是换了传输层。项目径另有 ``timeout``（适配器上界，
     见 ``cli/ws_project_adapter``）与项目侧具名码，两者都由端口抛 ``HttpRunConflictError`` 逐字透传。
-    ``project_id`` 缺省时创建路径逐字不变；带值时改走 :func:`_start_project_run`（项目端口），
-    ``RunRequest`` 校验两条路径共用。
+    ``project_id`` 缺省时走启动工作区径：``request_id`` 原样透传（幂等窗口住实现方，键域 ``""``
+    作用域）；带值时改走 :func:`_start_project_run`（项目端口），``RunRequest`` 校验两条路径共用。
     """
     try:
         request = RunRequest.model_validate({"prompt": prompt})
@@ -233,7 +242,7 @@ async def _submit_run(
         return
     try:
         if project_id is None:
-            record = await service.start_run(request.prompt)
+            record = await service.start_run(request.prompt, request_id=request_id)
         else:
             record = await _start_project_run(websocket, project_service, project_id, request.prompt, request_id)
     except HttpRunConflictError as exc:
@@ -251,7 +260,8 @@ async def _handle_submit_commands(
     service: RunWebSocketService,
     project_service: ProjectChannelService | None = None,
 ) -> None:
-    """集合级连接的命令循环：``run``（提交）、``cancel_run``（按 id 取消）、``projects`` 与 ``ping``。
+    """集合级连接的命令循环：``run``（提交）、``cancel_run``（按 id 取消）、``projects``（项目列表）、
+    ``runs``（run 列表，断线恢复）与 ``ping``。
 
     这条连接**不绑定任何 run**（D2 的期一形状：提交连接不转事件流）。客户端拿到 ack 里的
     ``run_id`` 后经既有 ``/api/runs/{run_id}/ws`` 订阅——单 run 端点形状因此保持不变。
@@ -282,6 +292,9 @@ async def _handle_submit_commands(
             continue
         if frame.command is WsCommand.PROJECTS:
             await _send_projects_frame(websocket, project_service)
+            continue
+        if frame.command is WsCommand.RUNS:
+            await websocket.send_text(service.list_runs().model_dump_json())
             continue
         if frame.command is WsCommand.CANCEL_RUN:
             # 必带字段已在解析期校验过；``or ""`` 只是让类型收窄，空 id 必然落到 ``unknown_run``。

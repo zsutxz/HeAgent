@@ -60,6 +60,9 @@ class WsFrameType(StrEnum):
     非流式结果）。不塞进 ``event`` 是刻意的：事件信封（``{type,event}``）与负载模型已被逐字节
     golden 钉死，项目列表既不是 run 事件、也没有 ``run_id`` / ``seq``，借道 ``event`` 会同时
     破坏那两个契约。新增一档的代价只是客户端要多认一个类型，不认识时可跳过。
+
+    ``runs``（断线恢复）是 ``runs`` 命令的**响应**帧，与 ``projects`` 同档同理由：run 列表是
+    一问一答的非流式结果，借道 ``event`` 同样会破坏事件信封契约。
     """
 
     HELLO = "hello"
@@ -68,6 +71,7 @@ class WsFrameType(StrEnum):
     ERROR = "error"
     NOTIFICATION = "notification"
     PROJECTS = "projects"
+    RUNS = "runs"
 
 
 class WsCommand(StrEnum):
@@ -83,6 +87,10 @@ class WsCommand(StrEnum):
 
     ``projects`` 是**集合级端点**的项目列表查询（E75）：只带 ``command``，没有目标字段——项目
     归属由客户端拿响应帧里的 ``id`` 自行记住，服务端不维护「这条连接在看哪个项目」。
+
+    ``runs`` 是**集合级端点**的 run 列表查询（断线恢复）：只带 ``command``，返回在途 + 保留窗内
+    的全部 run（``run_id`` + 状态）。客户端断线丢失 ``run_id`` 时凭它找回，再带游标（或无游标
+    重放）订阅。
     """
 
     CANCEL = "cancel"
@@ -90,6 +98,7 @@ class WsCommand(StrEnum):
     PING = "ping"
     PROJECTS = "projects"
     RUN = "run"
+    RUNS = "runs"
 
 
 #: 命令 → **允许出现**的键（字段白名单）。解析器与模型校验器共读这一张表：新增命令不登记即
@@ -100,6 +109,7 @@ _FRAME_FIELDS: dict[WsCommand, frozenset[str]] = {
     WsCommand.CANCEL_RUN: frozenset({"command", "run_id"}),
     WsCommand.PING: frozenset({"command"}),
     WsCommand.PROJECTS: frozenset({"command"}),
+    WsCommand.RUNS: frozenset({"command"}),
 }
 
 #: 允许**缺席**（一旦出现仍须合法）的字段：``run`` 的 ``project_id``（缺省即「启动工作区」）与
@@ -244,6 +254,42 @@ class WsProjectsFrame(BaseModel):
     registry_state: Literal["ok", "unreadable"] = "ok"
 
 
+class WsRunEntry(BaseModel):
+    """run 列表帧里的一条：``run_id`` + 当时状态，恰两键、``extra="forbid"``。
+
+    ``prompt`` / 时间戳 / 项目归属一律不进帧面：任何持 token 的对端都能查这张表，帧面越宽
+    泄露越多；客户端找回自己的 run 只需要 ``run_id``（订阅）与 ``status``（判是否还在跑）。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str = Field(min_length=1, max_length=64)
+    status: RunStatus
+
+
+#: ``runs`` 帧的**线上**条目上界（不是配置默认值）。
+#:
+#: ``HTTP_RUN_HISTORY_SIZE`` 可被用户调到 64 以上（该键只有下界 ``ge=1``），但线上一帧不许随之
+#: 膨胀：客户端按这个数做有界缓冲，服务端因此只回**最新**的这么多个（截断的是最旧的）。反过来
+#: 也不能让合法配置把 ``runs`` 命令变成 ``server_error``——上界必须由投影方主动兜住。
+WS_RUNS_FRAME_MAX_ENTRIES = 64
+
+
+class WsRunsFrame(BaseModel):
+    """``runs`` 命令的响应帧：保留窗内的 run（在途 + 已终结），**新→旧**排序。
+
+    排序取创建序的倒序——断线恢复的客户端最可能找的是「刚提交的那条」，放在帧首。
+    条数上界 = :data:`WS_RUNS_FRAME_MAX_ENTRIES`（线上硬上界，与配置默认值同值但**不跟随**配置：
+    保留窗更大时帧只回最新 64 条，投影方负责截断）。列表只是**索要游标的依据**：内容恢复仍走
+    单 run 订阅（``?last_event_id`` 缺省即从头重放），本帧不携带任何事件正文。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: WsFrameType = WsFrameType.RUNS
+    runs: list[WsRunEntry] = Field(max_length=WS_RUNS_FRAME_MAX_ENTRIES)
+
+
 class WsErrorFrame(BaseModel):
     """错误帧；错误码和文案统一来自 HTTP 错误信封。"""
 
@@ -262,10 +308,10 @@ class WsCommandFrame(BaseModel):
     同一张表判一次，好让「字段拼错」在进模型之前就是 ``malformed``。
 
     ``request_id`` 是客户端给提交起的**不透明**幂等键（Epic 77 D1）：服务端只把它当去重键，不解释、
-    不 strip、不回显（ack 四格冻结，客户端按单飞 + ``run_id`` 关联）。缺省即不带幂等语义。它**只在
-    带 ``project_id`` 的项目径生效**——幂等窗口住项目通道适配器，启动工作区径没有它，所以「带键但
-    不带 ``project_id``」的帧合法却不去重（两次提交就是两个 run）；与 HTTP 的 ``x-request-id`` 追踪
-    id 同名不同义，互不填充。
+    不 strip、不回显（ack 四格冻结，客户端按单飞 + ``run_id`` 关联）。缺省即不带幂等语义。两条提交
+    路径各自持窗口（键域不重叠）：项目径键 = ``(project_id, request_id)``、启动工作区径键 =
+    ``("", request_id)``——带键重发同一路径拿到同一个 ``run_id``；跨路径同键是两次独立提交，去重
+    只在各自窗口内发生。与 HTTP 的 ``x-request-id`` 追踪 id 同名不同义，互不填充。
 
     ``project_id`` **不做 strip**：它由项目注册表的 ``project_id_for()``（``"p" + sha256[:8]``）
     或字面量 ``"default"`` 产出，客户端必须原样回传——strip 会造出第二个合法拼写。
@@ -351,8 +397,22 @@ class RunWebSocketService(Protocol):
 
     ...
 
-    async def start_run(self, prompt: str) -> Any:
-        """为一条 prompt 起 run 并返回记录（提交端点背后的一次调用）。"""
+    async def start_run(self, prompt: str, request_id: str | None = None) -> Any:
+        """为一条 prompt 起 run 并返回记录（提交端点背后的一次调用）。
+
+        ``request_id``（断线恢复扩展）原样透传：实现方自带幂等窗口，同键在途合流、成功重放、
+        失败不缓存——与项目径 ``start_project_run`` 同语义、键域互不重叠（``""`` 作用域）。
+        ``None`` = 不带幂等语义，与旧路径逐字等价（HTTP ``POST /api/runs`` 不传键，行为不变）。
+        """
+
+    ...
+
+    def list_runs(self) -> WsRunsFrame:
+        """保留窗内的 run 列表（在途 + 已终结，新→旧），组装成**已投影**的响应帧。
+
+        与 ``projects`` 同款模式：翻译留在实现方（记录类型 ``_RunRecord`` 的唯一所有者），
+        传输层只转发帧，不持有第二份投影逻辑。
+        """
 
     ...
 
@@ -500,6 +560,8 @@ __all__ = [
     "WsFrameType",
     "WsNotificationFrame",
     "WsProjectsFrame",
+    "WsRunEntry",
+    "WsRunsFrame",
     "parse_command_frame",
     "required_frame_fields",
     "error_envelope",
