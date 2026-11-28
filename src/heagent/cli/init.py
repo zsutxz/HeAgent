@@ -144,7 +144,12 @@ def init_cmd(project: bool, interactive: bool) -> None:
     created_file = False
     if not GLOBAL_SETTING_FILE.exists():
         before_settings = snapshot_settings(GLOBAL_SETTING_FILE)
-        GLOBAL_SETTING_FILE.write_text(_INIT_SETTING_TEMPLATE, encoding="utf-8")
+        try:
+            GLOBAL_SETTING_FILE.write_text(_INIT_SETTING_TEMPLATE, encoding="utf-8")
+        except OSError as exc:
+            # 权限/磁盘类失败给可读错误并显性退出，不裸 traceback。
+            click.echo(f"[FAIL] Cannot write {GLOBAL_SETTING_FILE}: {type(exc).__name__}: {exc}", err=True)
+            raise SystemExit(1) from exc
         record_settings_write(target=GLOBAL_SETTING_FILE, before=before_settings)
         created_file = True
 

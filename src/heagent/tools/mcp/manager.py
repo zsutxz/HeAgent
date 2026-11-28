@@ -347,7 +347,13 @@ class MCPClientManager:
         results: list[dict[str, object]] = []
         for name, session in list(self._sessions.items()):
             try:
-                resp = await session.list_resources()
+                async with asyncio.timeout(self._call_timeout):
+                    resp = await session.list_resources()
+            except TimeoutError:
+                logger.warning(
+                    "MCP server '%s' list_resources timed out after %ss; skipping", name, self._call_timeout
+                )
+                continue
             except Exception as exc:  # noqa: BLE001 - 单 server 失败隔离，不崩溃整体
                 logger.warning("MCP server '%s' list_resources 失败，跳过：%s", name, exc)
                 continue
@@ -366,7 +372,12 @@ class MCPClientManager:
         """mcp__read_resource handler：读取指定 server 上某 URI 的资源内容，经注入围栏标记后返回。"""
         session = self._get_session(server)
         try:
-            resp = await session.read_resource(uri)  # type: ignore[arg-type]
+            async with asyncio.timeout(self._call_timeout):
+                resp = await session.read_resource(uri)  # type: ignore[arg-type]
+        except TimeoutError as exc:
+            raise ToolError(
+                f"Failed to read resource '{uri}' from server '{server}': timed out after {self._call_timeout}s"
+            ) from exc
         except Exception as exc:  # noqa: BLE001 - 将任意 read_resource 失败转为 ToolError
             raise ToolError(f"Failed to read resource '{uri}' from server '{server}': {exc}") from exc
         # 转换资源内容为文本（类似 call_result_to_text 但作用于 ReadResourceResult.contents）
@@ -396,7 +407,13 @@ class MCPClientManager:
         if server is not None:
             session = self._get_session(server)
             try:
-                resp = await session.list_prompts()
+                async with asyncio.timeout(self._call_timeout):
+                    resp = await session.list_prompts()
+            except TimeoutError:
+                logger.warning(
+                    "MCP server '%s' list_prompts timed out after %ss; returning []", server, self._call_timeout
+                )
+                return "[]"
             except Exception as exc:  # noqa: BLE001 - 单 server 失败不向上传播
                 logger.warning("MCP server '%s' list_prompts 失败：%s", server, exc)
                 return "[]"
@@ -433,7 +450,12 @@ class MCPClientManager:
         """
         session = self._get_session(server)
         try:
-            resp = await session.get_prompt(name, arguments)
+            async with asyncio.timeout(self._call_timeout):
+                resp = await session.get_prompt(name, arguments)
+        except TimeoutError as exc:
+            raise ToolError(
+                f"Failed to get prompt '{name}' from server '{server}': timed out after {self._call_timeout}s"
+            ) from exc
         except Exception as exc:  # noqa: BLE001 - 将任意 get_prompt 失败转为 ToolError
             raise ToolError(f"Failed to get prompt '{name}' from server '{server}': {exc}") from exc
         (text_content,) = mcp_types("TextContent")

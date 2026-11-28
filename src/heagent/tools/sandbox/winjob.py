@@ -204,11 +204,18 @@ class WinJobBackend:
             # ── 启动子进程 ──
             proc = await asyncio.to_thread(_winjob_spawn, command, get_sandbox_workspace())
 
-            # 加入 Job Object
-            kernel32.AssignProcessToJobObject(
+            # 加入 Job Object（返回值必须检查：失败 = KILL_ON_JOB_CLOSE 对这棵进程树无效
+            # 且限额不生效——显性留痕后走既有超时回收路径，不让失败静默）
+            assigned = kernel32.AssignProcessToJobObject(
                 wintypes.HANDLE(hJob),
                 wintypes.HANDLE(int(proc._handle)),  # type: ignore[attr-defined]  # Windows 私有句柄属性
             )
+            if not assigned:
+                err = ctypes_win.get_last_error()
+                logger.warning(
+                    "AssignProcessToJobObject failed (err=%d); job limits/KILL_ON_JOB_CLOSE inactive for this tree",
+                    err,
+                )
 
             # ── 等待结束 ──
             async def kill_and_reap(catch: type[BaseException], label: str) -> None:

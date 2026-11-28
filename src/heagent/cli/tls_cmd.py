@@ -412,6 +412,11 @@ def _backup(session: _Session) -> Path | None:
     for name in existing:
         # 同 _ensure_identity：不带元数据，否则 9p / drvfs 上备份会半途失败。
         shutil.copyfile(session.directory / name, target / name)
+    # 备份侧私钥收紧（copyfile 不继承收紧位；本体 0600 备份 0644 = 多用户主机可读）。
+    for key_name in ("ca.key", "identity.key"):
+        backup_key = target / key_name
+        if backup_key.is_file():
+            _tighten(backup_key)
     return target
 
 

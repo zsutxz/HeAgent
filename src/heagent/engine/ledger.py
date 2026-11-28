@@ -101,9 +101,10 @@ class LedgerClaim(BaseModel):
 
 
 # ── 日期比较辅助 ─────────────────────────────────────────────────
-# 存储的时间戳来源混杂：``iso_now()`` 输出 naive UTC，测试/外部可能
-# 用 ``.isoformat()`` 输出 aware（带 +00:00）。Python 禁止 naive 与 aware
-# 直接比较（TypeError）——统一 strip tzinfo 后再比。
+# 存储的时间戳来源混杂：``iso_now()``（engine/context.py）实为 naive **本地**时间（与
+# lease/prune 判定用的 naive UTC 混基准，UTC+8 下保留期偏 ±8h——已知偏差挂账
+# audit-2026-11-27 G9）；另测试/外部可能用 ``.isoformat()`` 输出 aware（带 +00:00）。
+# Python 禁止 naive 与 aware 直接比较（TypeError）——统一 strip tzinfo 后再比。
 
 
 def _parse_iso_to_naive(raw: str) -> datetime:

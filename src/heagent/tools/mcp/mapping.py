@@ -23,6 +23,7 @@ from heagent.pub.types import ToolAnnotations, ToolSchema
 from heagent.tools.mcp.sdk import mcp_types
 from heagent.tools.mcp.session_api import input_schema_of, result_is_error
 from heagent.tools.path_safety import WorkspacePathError, resolve_under_root, workspace_root
+from heagent.tools.sandbox.process import cap_channel
 
 if TYPE_CHECKING:
     from mcp.types import CallToolResult, Tool
@@ -288,4 +289,7 @@ def bridge_result(result: CallToolResult) -> str:
     text = call_result_to_text(result)
     if result_is_error(result):
         raise ToolError(text)
-    return guard_content(text)
+    # 内容预算：MCP 结果是全仓唯一无预算的不可信通道（shell/file/web 都有上限）——超限截断
+    # 加尾注，同 shell 512KB 口径；预算在注入围栏之前（围栏标记不被截断吃掉）。
+    capped = cap_channel(text.encode("utf-8", errors="replace"))
+    return guard_content(capped)

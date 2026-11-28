@@ -121,13 +121,25 @@ def build_run_argv(spec: StdioSandboxSpec, cfg: StdioServerConfig) -> list[str]:
     return argv
 
 
+def _merged_env(env: dict[str, str] | None) -> Any:
+    """``cfg.env`` 并入 SDK 默认环境（直接传 dict 会被 SDK 当**完整替换**）。
+
+    声明任意 env 键的 server 曾因此丢 PATH/HOME/SystemRoot（与 69ba60c5 实测过的
+    「子进程剥环境丢 SystemRoot」同型）；None 恒等价于纯 SDK 默认。
+    """
+    merged = dict(import_mcp("mcp.client.stdio").get_default_environment())
+    if env:
+        merged.update(env)
+    return merged
+
+
 def stdio_params(cfg: StdioServerConfig, spec: StdioSandboxSpec | None) -> Any:
     """按 spec 产出 SDK 的 stdio 参数：容器档可用 ⇒ 用 docker 包裹；否则显性降级回宿主。
 
     SDK 类型在调用期解析（``mcp`` 是可选依赖，见 :mod:`.sdk`），故返回类型为 ``Any``。
     """
     StdioServerParameters = import_mcp("mcp.client.stdio").StdioServerParameters
-    host = StdioServerParameters(command=cfg.command, args=cfg.args, env=cfg.env or None)
+    host = StdioServerParameters(command=cfg.command, args=cfg.args, env=_merged_env(cfg.env))
     if spec is None:
         return host
     if not spec.available():
@@ -138,4 +150,4 @@ def stdio_params(cfg: StdioServerConfig, spec: StdioSandboxSpec | None) -> Any:
         )
         return host
     argv = build_run_argv(spec, cfg)
-    return StdioServerParameters(command=argv[0], args=argv[1:], env=cfg.env or None)
+    return StdioServerParameters(command=argv[0], args=argv[1:], env=_merged_env(cfg.env))

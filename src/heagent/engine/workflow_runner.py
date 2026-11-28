@@ -207,6 +207,13 @@ class WorkflowRunner:
             return WorkflowRunResult(
                 status=self.state.status, step_index=self.state.active_step, reason=self.state.reason
             )
+        if not 0 <= self.state.active_step < len(self.workflow.steps):
+            # 恢复态越界（active_step==len(steps) 等）显性失败，不 IndexError 裸崩；
+            # WorkflowGateError 是 ValueError 子类，调用方既有异常面按 FAILED 收口。
+            raise WorkflowGateError(
+                f"restore state inconsistent: active_step={self.state.active_step} "
+                f"out of range for {len(self.workflow.steps)} step(s)"
+            )
         step = self.workflow.steps[self.state.active_step]
         missing = self._missing_inputs(step, inputs or artifacts or {})
         if missing:
@@ -717,7 +724,7 @@ class WorkflowRunner:
             "workflow_amended",
             step=step,
             story=None,
-            reason=supplement,
+            reason=_bounded_reason(supplement),
             transition_event=WorkflowEvent.USER_AMEND.value,
         )
         return self.state.model_copy(deep=True)

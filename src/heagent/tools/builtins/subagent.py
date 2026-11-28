@@ -230,6 +230,10 @@ async def task_delegate(task: str, role: str = "", system: str = "") -> str:
     return outcome.model_dump_json()
 
 
+#: 单次并发拉起的子 Agent 上限（宽度预算）：>8 显性报错，模型自行分批。
+_MAX_PARALLEL_TASKS = 8
+
+
 @tool
 async def task_parallel(tasks_json: str, role: str = "", system: str = "") -> str:
     """Run multiple sub-agent tasks concurrently (same role/system for all).
@@ -255,6 +259,12 @@ async def task_parallel(tasks_json: str, role: str = "", system: str = "") -> st
         return _error_payload("tasks_json must be a non-empty JSON array.")
     if not all(isinstance(task, str) for task in tasks):
         return _error_payload("tasks_json must be an array of strings.")
+    # 宽度预算：每个任务都是一次完整子 Agent run，无上限会限流雪崩、成本失控。
+    # 确定性钳位：>8 显性报错，模型可据此自行分批（与深度预算同一防御风格）。
+    if len(tasks) > _MAX_PARALLEL_TASKS:
+        return _error_payload(
+            f"tasks_json has {len(tasks)} tasks; at most 8 per call — split into multiple task_parallel calls."
+        )
 
     spec, err = _resolve_role(runtime, role)
     if err is not None:
