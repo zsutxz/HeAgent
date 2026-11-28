@@ -538,7 +538,13 @@ class SkillStore:
             if not src.is_dir():
                 return False
             archive_dir.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(src), str(archive_dir / name))
+            target = archive_dir / name
+            if target.is_dir():
+                # 目标已存在同名目录时 shutil.move 会把 src 移进其内部（.archive/<name>/<name>），
+                # 归档凭据损坏。显性拒绝并留痕，不做嵌套移动。
+                logger.warning("archive target %s already exists; refusing nested move", target)
+                return False
+            shutil.move(str(src), str(target))
             return True
 
     # ── 匹配 ──

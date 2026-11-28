@@ -60,7 +60,7 @@ def _replace_leading_key(path: Path, key: str, value: str, *, limit: int | None,
                 return False
             if not dry_run:
                 lines[index] = replacement
-                path.write_text("".join(lines), encoding="utf-8")
+                path.write_text("".join(lines), encoding="utf-8", newline="\n")
             return True
     return False
 

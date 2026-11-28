@@ -10,12 +10,18 @@ DAG：零 heagent 导入——可被任意上层模块依赖而不引入横向�
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from datetime import datetime
 
 __all__ = ["cron_matches", "parse_field"]
+
+logger = logging.getLogger(__name__)
+
+# 已告警过的坏表达式（warn-once：cron_matches 每分钟被调，重复告警会刷屏）。
+_WARNED_EXPRS: set[str] = set()
 
 
 # 标准 cron 五字段（分 时 日 月 周）；周字段允许 7 作周日别名（POSIX/Dow 两种写法都收）。
@@ -27,6 +33,14 @@ def cron_matches(cron_expr: str, dt: datetime) -> bool:
     """求值支持范围 / 步进的 5 字段 cron 表达式（V2）。"""
     parts = cron_expr.strip().split()
     if len(parts) != _CRON_FIELD_COUNT:
+        if cron_expr not in _WARNED_EXPRS:
+            _WARNED_EXPRS.add(cron_expr)
+            logger.warning(
+                "cron expression %r has %d fields, expected %d; job will never fire",
+                cron_expr,
+                len(parts),
+                _CRON_FIELD_COUNT,
+            )
         return False
 
     # weekday：标准 cron 中 Sunday 同时用 0 和 7 表示，此处映射到 0；

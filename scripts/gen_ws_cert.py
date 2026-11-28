@@ -444,6 +444,9 @@ def main(argv: list[str] | None = None) -> int:
     except CertError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
+    except OSError as exc:
+        print(f"错误：写入 TLS 材料失败（{type(exc).__name__}: {exc}）", file=sys.stderr)
+        return 1
 
     print("\n签发完成：")
     print(f"  {verified}")

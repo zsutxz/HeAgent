@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -86,7 +87,9 @@ def load_agent_roles(agents_dirs: list[str | Path] | None = None) -> list[RoleSp
         for path in sorted(base.glob("*.md")):
             try:
                 spec = _parse_role_md(path)
-            except (OSError, ValueError):
+            except (OSError, ValueError) as exc:
+                # 「解析失败静默跳过」的 docstring 契约保留，但跳过必须留痕（此前裸 continue）。
+                logging.getLogger(__name__).warning("role file %s skipped: %s", path, exc)
                 continue
             if spec is None:
                 continue

@@ -355,7 +355,8 @@ class DreamScheduler:
             if not messages:
                 continue
             lines = [f"[session={sid}]"]
-            for m in messages[:_SESSION_MSG_COUNT_CAP]:
+            # Epic 59-3「最新优先」口径：巩固材料取尾部一段（最新意图），头部是旧意图。
+            for m in messages[-_SESSION_MSG_COUNT_CAP:]:
                 role = m.role.value if hasattr(m.role, "value") else str(m.role)
                 content = (m.content or "").strip()
                 if not content:

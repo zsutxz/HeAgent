@@ -137,14 +137,18 @@ async def _prompt_startup_provider(provider: SwitchableProvider) -> None:
     while True:
         try:
             raw = click.prompt("Select (number)", type=str, default=str(default_idx))
-            choice = int(raw)
-            if 1 <= choice <= len(names):
-                await provider.switch(names[choice - 1])
-                display_model = active_model(provider.current) or provider.get_metadata().model
-                click.echo(f"  -> Using {provider.active} ({display_model})", err=True)
-                return
-            click.echo(f"  Please enter 1-{len(names)}", err=True)
-        except (ValueError, click.Abort):
+            try:
+                choice = int(raw)
+                if 1 <= choice <= len(names):
+                    await provider.switch(names[choice - 1])
+                    display_model = active_model(provider.current) or provider.get_metadata().model
+                    click.echo(f"  -> Using {provider.active} ({display_model})", err=True)
+                    return
+                click.echo(f"  Please enter 1-{len(names)}", err=True)
+            except ValueError:
+                # 非数字输入重问，不当 Abort 退整个 CLI（越界数字本来就重问，口径一致）。
+                click.echo(f"  Please enter a number (1-{len(names)})", err=True)
+        except click.Abort:
             raise SystemExit(0) from None
 
 

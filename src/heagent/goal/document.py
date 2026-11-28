@@ -215,12 +215,11 @@ def reserve_goal_id(
     pub）。27 个候选取尽返回 None；呈现与重试由调用方决定——搬规则不搬呈现。
     """
     goal_id = base_id
-    goal_dir = GOALS_DIR / goal_id
     for suffix in [""] + [f"-{chr(ord('a') + index)}" for index in range(26)]:
-        if not goal_dir.exists() and not checkpoint_dir_for(goal_id, workspace_root).exists():
-            break
         goal_id = base_id + suffix
         goal_dir = GOALS_DIR / goal_id
+        if not goal_dir.exists() and not checkpoint_dir_for(goal_id, workspace_root).exists():
+            break
     else:
         return None
     return goal_id

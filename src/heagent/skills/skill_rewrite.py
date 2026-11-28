@@ -25,6 +25,14 @@ def metadata_lines(
     negative_triggers: list[str] | None,
 ) -> list[str]:
     """frontmatter 主体行（不含首尾 ``---``）——渲染与就地改写共用的唯一格式来源。"""
+    # frontmatter 是行式格式：多行 description / 含逗号引号的 trigger 会破坏行结构与
+    # 列表语法，渲染前显性拒绝（游离行形如契约键还会把技能打成 SkillMetaError 永久跳过）。
+    if "\n" in description:
+        raise ValueError("skill description must be single-line")
+    for key, values in (("triggers", triggers), ("negative_triggers", negative_triggers)):
+        for value in values or ():
+            if "," in value or '"' in value:
+                raise ValueError(f"skill {key} entries must not contain commas or quotes: {value!r}")
     lines = [f"name: {name}", f'description: "{description}"']
     for key, values in (("triggers", triggers), ("negative_triggers", negative_triggers)):
         if values:

@@ -111,6 +111,13 @@ class SafetyGuard:
         self._blocked_tools_compiled = [re.compile(p, re.IGNORECASE) for p in (blocked_tools or [])]
         # 用 deque 限长，防止长运行会话无限增长导致内存泄漏
         self._violation_log: deque[str] = deque(maxlen=1000)
+        if mode == SafetyMode.WHITELIST and not self._allowed_compiled:
+            # WHITELIST + 空白名单 = 整层白名单静默失效（fail-open，接线漏传可自查日志发现）。
+            # 行为刻意不变（空白名单仍不拦命令，见 check 的空白名单分支）——这里只补可观测性。
+            logger.warning(
+                "SafetyGuard constructed in WHITELIST mode with EMPTY allowed_commands; "
+                "every command will pass unchecked"
+            )
 
     def _block(self, msg: str) -> NoReturn:
         """记录违规并抛出 SafetyViolation。
