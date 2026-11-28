@@ -223,6 +223,8 @@ class TestCronSchedulerTickPath:
 
         scheduler = CronScheduler(store, tick_seconds=60, engine=EngineContainer(), job_runner=runner)
         await scheduler._check_and_execute()
+        # D7 并发派发：到期 job 在独立 task 中执行，测试需显式收拢。
+        await asyncio.gather(*scheduler._job_tasks)
 
         assert executed == ["hello"]
         jobs = store.list_jobs()
@@ -240,6 +242,8 @@ class TestCronSchedulerTickPath:
 
         scheduler = CronScheduler(store, tick_seconds=60, engine=EngineContainer(), job_runner=runner)
         await scheduler._check_and_execute()
+        # D7 并发派发：到期 job 在独立 task 中执行，测试需显式收拢。
+        await asyncio.gather(*scheduler._job_tasks)
 
         assert store.list_jobs() == []
 

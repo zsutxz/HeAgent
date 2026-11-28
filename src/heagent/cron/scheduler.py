@@ -54,6 +54,7 @@ class CronScheduler:
         self._engine = engine or EngineContainer.default()
         self._job_runner = job_runner
         self._task: asyncio.Task[None] | None = None
+        self._job_tasks: set[asyncio.Task[None]] = set()
         self._running = False
 
     async def start(self) -> None:
@@ -77,6 +78,9 @@ class CronScheduler:
         self._running = False
         if self._task and not self._task.done():
             await self._await_stop(self._task)
+        # 在途 job task 一并按同一硬上界收尾（D7）：立即 cancel + bounded wait，挂死记 ERROR 放弃。
+        for job_task in list(self._job_tasks):
+            await self._await_stop(job_task)
         logger.info("Cron scheduler stopped")
 
     async def _await_stop(self, task: asyncio.Task[None]) -> None:
@@ -137,7 +141,12 @@ class CronScheduler:
                     job.cron,
                 )
                 continue
-            await self._execute_job(job, now=now)
+            # 并发派发（D7）：不再在 tick 循环内 await 串行执行——长 job 阻塞循环会让执行期间
+            # 流逝的分钟对其他 job 永久错过（互相饥饿）。job 间并发、同 job 跨分钟重叠是
+            # 标准 cron 语义；同 key 双跑仍由幂等租约闸（D6 续租保证长 job 租约不过期）。
+            task = asyncio.create_task(self._execute_job(job, now=now))
+            self._job_tasks.add(task)
+            task.add_done_callback(self._on_job_task_done)
 
     async def _execute_job(self, job: CronJob, *, now: datetime) -> None:
         """在执行台账授予租约时执行一个到期 job。"""
@@ -227,6 +236,11 @@ class CronScheduler:
         if not job.recurring:
             await asyncio.to_thread(self._store.remove, job.id)
             logger.info("One-shot cron job '%s' removed after execution", job.id)
+
+    def _on_job_task_done(self, task: asyncio.Task[None]) -> None:
+        """done callback：摘除引用并取回孤儿终态异常（避免「Task exception was never retrieved」）。"""
+        self._job_tasks.discard(task)
+        _retrieve_task_exception(task)
 
     async def _renew_lease_while_active(self, key: str, lease_seconds: int) -> None:
         """执行期周期续租：终态/被清即停（返回 None 视为无需再续，不判定执行失败）。

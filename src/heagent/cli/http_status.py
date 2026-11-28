@@ -294,6 +294,8 @@ class HttpStatusSource:
         self._facts: Any | None = None
         # 依赖态的 5 秒缓存：(取数时刻, 载荷)。``None`` = 还没读过。
         self._dependency_cache: tuple[float, tuple[list[CronJobInfo], int, int]] | None = None
+        # 后台任务数的 5 秒缓存（E4，与依赖态同窗口）：(取数时刻, 计数)。
+        self._bg_tasks_cache: tuple[float, int] | None = None
         # 资源采样的 5 秒缓存：(取数时刻, 载荷)。``None`` = 还没采样过。
         self._resource_cache: tuple[float, dict[str, Any]] | None = None
         self._metrics: Any | None = None
@@ -464,10 +466,18 @@ class HttpStatusSource:
             return 0
 
     def _background_tasks(self) -> int:
-        """后台任务注册表里当前可见的条目数（注册表未注入即 0）。"""
+        """后台任务注册表里当前可见的条目数（注册表未注入即 0）。
+
+        投影绑定时的盘扫随依赖态读数同款 5 秒缓存（E4）：状态端点被轮询，不每次内联扫盘。
+        """
         if self._task_registry is None:
             return 0
-        return len(self._task_registry.snapshot(limit=_BACKGROUND_TASK_WINDOW))
+        now = time.monotonic()
+        if self._bg_tasks_cache is not None and now - self._bg_tasks_cache[0] < _DEPENDENCY_CACHE_SECONDS:
+            return self._bg_tasks_cache[1]
+        count = len(self._task_registry.snapshot(limit=_BACKGROUND_TASK_WINDOW))
+        self._bg_tasks_cache = (now, count)
+        return count
 
 
 def build_status_source(

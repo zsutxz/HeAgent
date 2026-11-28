@@ -120,9 +120,16 @@ def _make_record(
     status: ExecutionStatus,
     finished_at: str | None = None,
     lease_expires_at: str | None = None,
+    updated_at: str | None = None,
 ) -> ExecutionRecord:
     """构造一条记录（绕过 acquire/complete 的 now 赋值，直接控制时间戳）。"""
-    return ExecutionRecord(key=key, status=status, finished_at=finished_at, lease_expires_at=lease_expires_at)
+    return ExecutionRecord(
+        key=key,
+        status=status,
+        finished_at=finished_at,
+        lease_expires_at=lease_expires_at,
+        **({"updated_at": updated_at} if updated_at is not None else {}),
+    )
 
 
 class TestPrune:
@@ -183,6 +190,19 @@ class TestPrune:
         assert await ledger.prune(retention_days=7) == 1
         assert await ledger.get("orphan") is None
         assert await ledger.get("inflight") is not None
+
+    @pytest.mark.asyncio
+    async def test_prune_ages_out_leaseless_running_by_updated_at(self, tmp_path) -> None:
+        """无租约 RUNNING 不再永久存活（G9·2）：updated_at 超保留期判孤儿，保留期内保留。"""
+        ledger = ExecutionLedger(base_dir=str(tmp_path / "ledger"))
+        stale = (datetime.now(tz=UTC) - timedelta(days=10)).isoformat()
+
+        await ledger._save(_make_record("stale:leaseless", status=ExecutionStatus.RUNNING, updated_at=stale))
+        await ledger._save(_make_record("fresh:leaseless", status=ExecutionStatus.RUNNING))
+
+        assert await ledger.prune(retention_days=7) == 1
+        assert await ledger.get("stale:leaseless") is None
+        assert await ledger.get("fresh:leaseless") is not None
 
     @pytest.mark.asyncio
     async def test_prune_zero_retention_noop(self, tmp_path) -> None:

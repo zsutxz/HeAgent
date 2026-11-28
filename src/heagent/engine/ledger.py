@@ -538,7 +538,16 @@ def _is_path_stale(path: Path, cutoff_naive: datetime, *, index: int = 0, total:
     if status == "running":
         lease_raw = data.get("lease_expires_at")
         if not lease_raw:
-            return False
+            # 无租约 RUNNING 不再永久存活（G9·2）：按 updated_at 过保留期即判孤儿。
+            # 「在途必有续租」前提下，无租约在途记录只可能是崩在 acquire 与首续租之间的残骸
+            # （或前租约机制时代的存量）；合法在途记录都有周期续租的活租约。
+            updated_raw = data.get("updated_at")
+            if not updated_raw:
+                return False
+            try:
+                return _parse_iso_to_naive(updated_raw) <= cutoff_naive
+            except (ValueError, TypeError):
+                return False
         try:
             now_naive = datetime.now(tz=UTC).replace(tzinfo=None)
             return _parse_iso_to_naive(lease_raw) <= now_naive
