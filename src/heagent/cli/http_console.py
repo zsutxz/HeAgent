@@ -489,6 +489,10 @@ class HttpProjectConsole:
     ) -> None:
         self.registry = default_project_registry(workspace, projects_file)
         self.workspace = workspace
+        # D8/D9 两道「操作中」标记闸：「移除中」项目集与「删除中」会话集——标记先于在途检查
+        # 同步落位，start_project_run 侧的同步守卫合围，检查与落盘跨 await 的 TOCTOU 即闭。
+        self._removing_projects: set[str] = set()
+        self._deleting_sessions: set[tuple[str, str]] = set()
         # 运行服务是**注入**的：在途判定与「会话最近一次运行状态」都取自它，
         # 控制台因此不持有第二份会过期的索引。
         self._runs = runs
@@ -555,6 +559,20 @@ class HttpProjectConsole:
         except ProjectRegistryError as exc:
             raise ConsoleOperationError(exc.code, str(exc)) from exc
         self._runtimes.pop(project_id, None)
+
+    async def remove_project_checked(self, project_id: str) -> None:
+        """在途检查与移除合并为单一 console 方法（D8：检查与移除跨 await 的 TOCTOU）。
+
+        「移除中」标记先于在途检查**同步**落位：``start_project_run`` 侧的同步守卫拦下标记后
+        新起的项目内 run，在途检查拦下标记前已在跑的——两端合围闭合 ``PROJECT_BUSY`` 闸门。
+        """
+        self._removing_projects.add(project_id)
+        try:
+            if project_id != "default" and await self.project_has_inflight_run(project_id):
+                raise ConsoleOperationError(HttpErrorCode.PROJECT_BUSY, "project has a run in progress")
+            await self.remove_project(project_id)
+        finally:
+            self._removing_projects.discard(project_id)
 
     # ── 会话与项目内运行 ──
 
@@ -635,16 +653,28 @@ class HttpProjectConsole:
         return _session_entry(meta)
 
     async def delete_session(self, project_id: str, session_id: str) -> None:
-        """删除会话文件。在途运行写入期间拒绝（``session_busy``），否则运行收尾会把它写回来。"""
+        """删除会话文件。在途运行写入期间拒绝（``session_busy``），否则运行收尾会把它写回来。
+
+        D9：「删除中」标记先于在途检查同步落位，``start_project_run`` 侧同步守卫合围——
+        检查与落盘跨 ``await`` 的 TOCTOU 即闭。
+        """
         runtime = await self._runtime_for(project_id)
         sid = _guarded_session_id(session_id)
-        if self._runs is not None and self._runs.has_inflight_run(project_id=project_id, session_id=sid):
-            raise ConsoleOperationError(HttpErrorCode.SESSION_BUSY, "session is in use by an in-flight run")
-        if not await asyncio.to_thread(runtime.sessions.delete, sid):
-            raise ConsoleOperationError(HttpErrorCode.UNKNOWN_SESSION, f"no session {sid!r}")
+        key = (project_id, sid)
+        self._deleting_sessions.add(key)
+        try:
+            if self._runs is not None and self._runs.has_inflight_run(project_id=project_id, session_id=sid):
+                raise ConsoleOperationError(HttpErrorCode.SESSION_BUSY, "session is in use by an in-flight run")
+            if not await asyncio.to_thread(runtime.sessions.delete, sid):
+                raise ConsoleOperationError(HttpErrorCode.UNKNOWN_SESSION, f"no session {sid!r}")
+        finally:
+            self._deleting_sessions.discard(key)
 
     async def start_project_run(self, project_id: str, request: ProjectRunRequest) -> ProjectRunResponse:
         """在项目内创建一次运行；``run_id`` 复用既有 SSE / 取消端点（``/api/runs/{run_id}/…``）。"""
+        # 移除标记在 await 前同步判（D8/D9：起跑与移除/删除并发）。
+        if project_id in self._removing_projects:
+            raise ConsoleOperationError(HttpErrorCode.PROJECT_BUSY, "project is being removed")
         runtime = await self._runtime_for(project_id)
         if self._runs is None or runtime.executor is None:
             raise ConsoleOperationError(
@@ -652,6 +682,9 @@ class HttpProjectConsole:
             )
         # `_resolve_session` 缺省分支会列全部会话（同步整份读）⇒ 同样卸载到线程池。
         session_id = await asyncio.to_thread(self._resolve_session, runtime, request.session_id)
+        # 目标会话正在被删除则拒绝起跑（D9）。
+        if (project_id, session_id) in self._deleting_sessions:
+            raise ConsoleOperationError(HttpErrorCode.SESSION_BUSY, "session is being deleted")
         executor = functools.partial(runtime.executor, session_id=session_id)
         try:
             record = await self._runs.start_run(

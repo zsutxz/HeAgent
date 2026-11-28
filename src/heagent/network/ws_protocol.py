@@ -387,10 +387,21 @@ class RunWebSocketService(Protocol):
     ``start_run`` 的 ``request_id`` 参数与 ``list_runs`` 是协议扩展（断线恢复轮）：仍按旧签名
     ``start_run(self, prompt)`` 实现或缺 ``list_runs`` 的实现方是**版本不匹配**——调用会当场
     ``TypeError``，经连接骨架收敛成泛化 ``server_error``，客户端看不出是契约违约；仓库外
-    实现者须同步跟上。
+    实现者须同步跟上。``try_acquire_ws_slot`` / ``release_ws_slot``（A6 全局订阅总额闸）同属
+    协议扩展，缺实现同样 ``TypeError`` 收敛。
     """
 
     _closing: bool
+
+    def try_acquire_ws_slot(self) -> bool:
+        """取一枚跨 run 全局 WS 订阅槽；满即 ``False``（传输层回 ``rate_limited``）。"""
+
+    ...
+
+    def release_ws_slot(self) -> None:
+        """归还一枚全局订阅槽（连接结束 / per-run 拒绝回程各还一枚）。"""
+
+    ...
 
     def run(self, run_id: str) -> Any | None:
         """按 run_id 取 run 记录；不存在返回 `None`（与「已结束但记录还在」区分开）。"""

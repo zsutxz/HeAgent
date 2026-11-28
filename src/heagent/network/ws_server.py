@@ -344,7 +344,18 @@ async def _prepare_subscription(
         )
         return None, None, None
     queue: asyncio.Queue[RunEventPayload | None] = asyncio.Queue(maxsize=record.subscriber_queue_size)
+    # 全局总额闸先于 per-run 限额（A6）：总额满 ⇒ rate_limited 拒订（不挤现有订阅者）；
+    # per-run 拒绝的回程必须归还已取的槽，两道闸各自语义独立。
+    if not service.try_acquire_ws_slot():
+        await _send_error(
+            websocket,
+            HttpErrorCode.RATE_LIMITED,
+            "too many WebSocket subscriptions",
+            close_code=WS_CLOSE_POLICY,
+        )
+        return None, None, None
     if not record.try_add_ws_subscriber(queue, max_connections):
+        service.release_ws_slot()
         await _send_error(
             websocket,
             HttpErrorCode.RATE_LIMITED,
@@ -396,6 +407,8 @@ def build_ws_endpoint(
             queue = state["queue"]
             if record is not None and queue is not None:
                 record.ws_subscribers.discard(queue)
+                # 全局槽与 per-run 登记生死同窗：连接收尾各还一枚（A6）。
+                service.release_ws_slot()
             if state["registered"]:
                 service.unregister_ws(connection_id)
 

@@ -278,6 +278,9 @@ class _TripwireConsole:
     async def remove_project(self, project_id: str) -> None:
         self._deny("remove_project")
 
+    async def remove_project_checked(self, project_id: str) -> None:
+        self._deny("remove_project_checked")
+
     async def project_has_inflight_run(self, project_id: str) -> bool:
         return False
 
@@ -542,6 +545,12 @@ class _FakeRunService:
         return None
 
     def unregister_ws(self, connection_id: str) -> None:
+        return None
+
+    def try_acquire_ws_slot(self) -> bool:
+        return True
+
+    def release_ws_slot(self) -> None:
         return None
 
     async def cancel_run(self, run_id: str) -> Any:

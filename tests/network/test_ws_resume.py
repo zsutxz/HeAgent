@@ -99,6 +99,12 @@ class _ResumeService:
     def unregister_ws(self, connection_id: str) -> None:
         return None
 
+    def try_acquire_ws_slot(self) -> bool:
+        return True
+
+    def release_ws_slot(self) -> None:
+        return None
+
 
 def _origin_ok(_scope: dict[str, Any]) -> None:
     """``OriginCheck`` 替身：本机同源口径，恒通过。"""

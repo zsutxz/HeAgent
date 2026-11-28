@@ -57,6 +57,12 @@ class FakeConsole:
             raise ConsoleOperationError(HttpErrorCode.UNKNOWN_PROJECT, "no such project")
         self.removed.append(project_id)
 
+    async def remove_project_checked(self, project_id: str) -> None:
+        # 对齐真实 console 的合窗语义：busy 闸（default 除外）→ 委托 remove_project。
+        if project_id != "default" and self.busy:
+            raise ConsoleOperationError(HttpErrorCode.PROJECT_BUSY, "project has a run in progress")
+        await self.remove_project(project_id)
+
 
 def _app(console=None, *, host="127.0.0.1"):
     return build_http_app(HttpServerConfig(port=0, host=host), version="test", console=console)

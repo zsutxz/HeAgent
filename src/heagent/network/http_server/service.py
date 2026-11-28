@@ -53,6 +53,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("heagent.network.http_server")
 
+# 跨 run 全局 WS 订阅总额（A6）：per-run 限额之外的第二道闸。取每 run 上限 16 × 保留窗深度的
+# 个位数量级，空闲订阅堆积不再能线性吃穿 fd；实现是同步计数器（单事件循环内无 await ⇒ 原子）。
+_MAX_TOTAL_WS_SUBSCRIPTIONS = 128
+
 __all__ = ["HttpRunService"]
 
 
@@ -107,6 +111,9 @@ class HttpRunService:
         # 启动工作区径的提交幂等窗口（断线恢复）：键域 ("", request_id)，与项目径
         # 适配器的窗口（(project_id, request_id)）互不重叠；语义单源 SubmissionCache。
         self._submissions = SubmissionCache()
+        # 跨 run 全局 WS 订阅槽（A6）：per-run 16 之外的第二道总额闸——保留窗 64 run 满员
+        # ×每 run 16 订阅 ≈ 千条空闲 WS 的 fd 耗尽面由这道总额闸封顶。
+        self._ws_slots = _MAX_TOTAL_WS_SUBSCRIPTIONS
 
     # ── 查询 ──
 
@@ -139,6 +146,17 @@ class HttpRunService:
             cancelled=tally[RunStatus.CANCELLED],
             timed_out=tally[RunStatus.TIMED_OUT],
         )
+
+    def try_acquire_ws_slot(self) -> bool:
+        """取一枚跨 run 全局 WS 订阅槽（A6）：同步临界段（单事件循环无 await ⇒ 原子），满即拒。"""
+        if self._ws_slots <= 0:
+            return False
+        self._ws_slots -= 1
+        return True
+
+    def release_ws_slot(self) -> None:
+        """归还全局订阅槽（连接结束/登记失败的回程各还一枚；上限钳位防重复归还溢出）。"""
+        self._ws_slots = min(_MAX_TOTAL_WS_SUBSCRIPTIONS, self._ws_slots + 1)
 
     def run(self, run_id: str) -> _RunRecord | None:
         """按 id 取运行记录；已被淘汰或从未存在时返回 ``None``（调用方回 ``unknown_run``）。"""

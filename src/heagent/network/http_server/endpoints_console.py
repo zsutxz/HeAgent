@@ -117,14 +117,9 @@ def _build_project_endpoints(  # noqa: C901 - 四个端点闭包共享同一套�
             if denied is not None:
                 return denied
         try:
-            if project_id != "default" and await console.project_has_inflight_run(project_id):
-                return _json_error(
-                    responses,
-                    HttpErrorCode.PROJECT_BUSY,
-                    "project has a run in progress",
-                    status_code=409,
-                )
-            await console.remove_project(project_id)
+            # 在途检查与移除合并为单一 console 方法（D8：检查与移除跨 await 的 TOCTOU）；
+            # PROJECT_BUSY 由 _console_error_response 按 _CONSOLE_ERROR_STATUS 映射为 409。
+            await console.remove_project_checked(project_id)
         except Exception as exc:
             return _console_error_response(responses, exc, event="project_remove_failed")
         return responses.Response(status_code=204)

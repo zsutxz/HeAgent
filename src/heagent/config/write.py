@@ -562,6 +562,93 @@ def _guard_destination(env_file: Path) -> Path:
 # ── 流水线 ──
 
 
+def _assert_write_enabled(write_enabled: bool) -> None:
+    """第 1 步：写开关闸（F7：从 apply_config_write 体里提为命名阶段）。"""
+    if not write_enabled:
+        raise ConfigWriteRejection(
+            ConfigWriteCode.WRITE_DISABLED,
+            "config writing is disabled; enable HTTP_CONSOLE_WRITE_ENABLED when starting the service",
+        )
+
+
+def _make_update_step(
+    *,
+    target: Path,
+    backups_dir: Path,
+    changes: Sequence[ConfigChange],
+    prepared: _Prepared,
+    state: _WriteState,
+    global_setting_file: Path | None,
+) -> Callable[[bytes | None], tuple[bytes, None]]:
+    """第 4–7 步工厂：指纹判定 + 过期快照锁内重备 + 备份 + 新指纹，构成 update 步（F7 命名阶段）。
+
+    只把这些名字绑进闭包，其余一律走参数；语义与拆分前逐行一致。
+    """
+    changes = tuple(changes)
+
+    def _update(current: bytes | None) -> tuple[bytes, None]:
+        state.fingerprint_before = envfile.fingerprint(current) if current is not None else None
+        if state.expected_fingerprint != state.fingerprint_before:
+            raise _conflict()
+        chosen = prepared
+        if chosen.fingerprint_before != state.fingerprint_before:
+            # 快照过期：锁外预备期间文件被改过，**又恰好变回**客户端看到的内容（否则上面那条冲突
+            # 检测已经拦下）。此时绝不能把基于旧内容的候选写下去——那会把第三方刚写入的改动回退掉。
+            # 在锁内重做一次（贵，但这条路径极罕见；正确性优先于锁占用时长）。
+            logger.info("Config write: snapshot went stale; rebuilding the candidate while holding the lock")
+            chosen = _prepare_candidate(current, changes=changes, global_setting_file=global_setting_file)
+        state.entries = list(chosen.entries)
+        if current is not None:
+            backup_path = envfile.backup(target, backups_dir, state.fingerprint_before or "")
+            state.backup_name = backup_path.name if backup_path is not None else None
+        state.fingerprint_after = envfile.fingerprint(chosen.replacement)
+        return chosen.replacement, None
+
+    return _update
+
+
+def _make_verify_step(target: Path, state: _WriteState) -> Callable[[bytes], None]:
+    """第 9 步工厂：回读比对（**锁内**，见 ``persist.atomic_update_bytes`` 的 ``verify`` 语义）。"""
+
+    def _verify(written: bytes) -> None:
+        actual = _read_back(target)
+        if envfile.fingerprint(actual) != envfile.fingerprint(written):
+            state.readback_failed = True
+            raise ConfigWriteRejection(
+                ConfigWriteCode.CONFIG_WRITE_FAILED,
+                "post-write verification failed; the project .env was rolled back to its previous content",
+            )
+
+    return _verify
+
+
+def _finalize(
+    *,
+    state: _WriteState,
+    changes: Sequence[ConfigChange],
+    audit_dir: Path,
+    max_backups: int,
+    backup_retention_days: int,
+    backups_dir: Path,
+) -> ConfigWriteResult:
+    """第 10 步：锁外备份回收 + 审计落盘 + 结果构造（F7 命名阶段）。
+
+    备份回收与审计裁剪同一立场：维护动作失败不把已生效的写改写成错误。
+    """
+    if state.fingerprint_before is not None:
+        _prune_backups_best_effort(backups_dir, retention_days=backup_retention_days, max_entries=max_backups)
+
+    recorded = _audit(state, console_dir=audit_dir, result="applied")
+    if not recorded:
+        logger.error("Config write applied but the audit record could not be written to %s", audit_dir)
+    return ConfigWriteResult(
+        fingerprint=state.fingerprint_after or "",
+        keys=tuple(change.key for change in changes),
+        backup=state.backup_name,
+        audit_recorded=recorded,
+    )
+
+
 def apply_config_write(
     changes: Sequence[ConfigChange],
     *,
@@ -581,11 +668,7 @@ def apply_config_write(
     ⇒ ``config_conflict``（fail-closed，绝不做「客户端没给指纹就随便覆盖」）。
     """
     target = _guard_destination(env_file)
-    if not write_enabled:
-        raise ConfigWriteRejection(
-            ConfigWriteCode.WRITE_DISABLED,
-            "config writing is disabled; enable HTTP_CONSOLE_WRITE_ENABLED when starting the service",
-        )
+    _assert_write_enabled(write_enabled)
     validated = validate_changes(changes)
     state = _WriteState(expected_fingerprint=expected_fingerprint, source=source)
     snapshot = _read_target_bytes(target)
@@ -595,36 +678,18 @@ def apply_config_write(
     # 拿到 ``config_write_failed`` 而不是 ``config_conflict``。现在锁内只剩「判定 + 备份 + 落盘」。
     prepared = _prepare_candidate(snapshot, changes=validated, global_setting_file=global_setting_file)
 
-    def _update(current: bytes | None) -> tuple[bytes, None]:
-        state.fingerprint_before = envfile.fingerprint(current) if current is not None else None
-        if state.expected_fingerprint != state.fingerprint_before:
-            raise _conflict()
-        chosen = prepared
-        if chosen.fingerprint_before != state.fingerprint_before:
-            # 快照过期：锁外预备期间文件被改过，**又恰好变回**客户端看到的内容（否则上面那条冲突
-            # 检测已经拦下）。此时绝不能把基于旧内容的候选写下去——那会把第三方刚写入的改动回退掉。
-            # 在锁内重做一次（贵，但这条路径极罕见；正确性优先于锁占用时长）。
-            logger.info("Config write: snapshot went stale; rebuilding the candidate while holding the lock")
-            chosen = _prepare_candidate(current, changes=validated, global_setting_file=global_setting_file)
-        state.entries = list(chosen.entries)
-        if current is not None:
-            backup_path = envfile.backup(target, backups_dir, state.fingerprint_before or "")
-            state.backup_name = backup_path.name if backup_path is not None else None
-        state.fingerprint_after = envfile.fingerprint(chosen.replacement)
-        return chosen.replacement, None
-
-    def _verify(written: bytes) -> None:
-        """第 9 步：回读比对（**锁内**，见 ``persist.atomic_update_bytes`` 的 ``verify`` 语义）。"""
-        actual = _read_back(target)
-        if envfile.fingerprint(actual) != envfile.fingerprint(written):
-            state.readback_failed = True
-            raise ConfigWriteRejection(
-                ConfigWriteCode.CONFIG_WRITE_FAILED,
-                "post-write verification failed; the project .env was rolled back to its previous content",
-            )
+    update_step = _make_update_step(
+        target=target,
+        backups_dir=backups_dir,
+        changes=validated,
+        prepared=prepared,
+        state=state,
+        global_setting_file=global_setting_file,
+    )
+    verify_step = _make_verify_step(target, state)
 
     try:
-        atomic_update_bytes(target, _update, verify=_verify, lock_timeout=WRITE_LOCK_TIMEOUT)
+        atomic_update_bytes(target, update_step, verify=verify_step, lock_timeout=WRITE_LOCK_TIMEOUT)
     except RollbackFailedError as exc:
         # **还原也失败**：盘上已不是写入前的内容 —— 文案与审计都不得再宣称「已回滚」
         # （对直接调 API 的客户端，「已回滚」的宣称是假话）。原因随文案一并给出，便于定位。
@@ -645,18 +710,14 @@ def apply_config_write(
     except OSError as exc:
         raise ConfigWriteRejection(ConfigWriteCode.CONFIG_WRITE_FAILED, f"config write failed: {_short(exc)}") from exc
 
-    # ── 备份回收移到锁外：单次目录扫描不再占用跨进程锁（锁内只剩判定 / 备份 / 落盘）。
-    if state.fingerprint_before is not None:
-        _prune_backups_best_effort(backups_dir, retention_days=backup_retention_days, max_entries=max_backups)
-
-    recorded = _audit(state, console_dir=audit_dir, result="applied")
-    if not recorded:
-        logger.error("Config write applied but the audit record could not be written to %s", audit_dir)
-    return ConfigWriteResult(
-        fingerprint=state.fingerprint_after or "",
-        keys=tuple(change.key for change in validated),
-        backup=state.backup_name,
-        audit_recorded=recorded,
+    # ── 备份回收 / 审计 / 结果构造已提为命名阶段 _finalize（锁外；回收是维护，不是写入前置）。
+    return _finalize(
+        state=state,
+        changes=validated,
+        audit_dir=audit_dir,
+        max_backups=max_backups,
+        backup_retention_days=backup_retention_days,
+        backups_dir=backups_dir,
     )
 
 

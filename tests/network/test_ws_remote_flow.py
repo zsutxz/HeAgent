@@ -170,6 +170,12 @@ class _RunServiceStub:
     def unregister_ws(self, connection_id: str) -> None:
         self.registrations.pop(connection_id, None)
 
+    def try_acquire_ws_slot(self) -> bool:
+        return True
+
+    def release_ws_slot(self) -> None:
+        return None
+
     async def start_run(self, prompt: str) -> Any:  # pragma: no cover - 本用例全走 project_id 分支
         raise AssertionError("every submission in this flow carries a project_id")
 

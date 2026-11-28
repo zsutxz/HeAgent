@@ -522,6 +522,15 @@ class ConsoleHandler(Protocol):
         """
         ...
 
+    async def remove_project_checked(self, project_id: str) -> None:
+        """移除前的在途检查与移除合并为单一方法（D8：检查与移除跨 ``await`` 的 TOCTOU）。
+
+        「移除中」标记先于在途检查同步落位，``start_project_run`` 侧同步守卫合围；
+        ``project_busy``（409）语义不变。缺省实现缺位 ⇒ 端点调用报 ``TypeError`` 落 500，
+        绝不静默跳过闸门。
+        """
+        ...
+
     # ── 会话与项目内运行 ──
 
     async def list_sessions(self, project_id: str) -> SessionListResponse:
