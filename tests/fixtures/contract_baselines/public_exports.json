@@ -292,6 +292,7 @@
         "_bounded",
         "_build_item",
         "_group_reports",
+        "_guard_source",
         "_item_notes",
         "_resolve_source",
         "_unknown_keys",

@@ -296,9 +296,11 @@ class TestFileReadCap:
 
     @pytest.mark.asyncio
     async def test_windowed_read_on_over_cap_file(self, tmp_path: Path) -> None:
-        """窗口读（offset/limit）作用于前 10MB，超限只进尾注，不炸。"""
+        """窗口读（offset/limit）放开 10MB 上限、按整文件分页（G12：截断先于行切分会让指引不可达）。"""
         data = b"line\n" * (_FILE_READ_MAX_BYTES // 5 + 100)
         _write_bytes(tmp_path / "big.log", data)
         result = await file_read("big.log", offset=2, limit=1)
         assert result.splitlines()[0] == "line"
-        assert "10 MB read cap" in result
+        # 上限已放开：尾注不再有 read cap 字样，「下方行数」按整文件计（含超 10MB 的行）。
+        assert "read cap" not in result
+        assert f"{_FILE_READ_MAX_BYTES // 5 + 98} lines below" in result

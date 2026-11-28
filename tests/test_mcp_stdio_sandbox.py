@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from heagent.cli.console import _stdio_sandbox_spec
 from heagent.config import Settings
 from heagent.tools.mcp import MCPClientManager, MCPConfig, StdioServerConfig, StdioSandboxSpec
+from heagent.tools.mcp.sdk import import_mcp
 from heagent.tools.mcp.stdio_sandbox import build_run_argv, container_name, stdio_params
 
 if TYPE_CHECKING:
@@ -107,15 +108,19 @@ class TestStdioParams:
         assert params.args[:2] == ["run", "-i"]
         image_at = params.args.index("heagent-sandbox:3.11")
         assert params.args[image_at + 1 :] == ["python", "-m", "demo_server"]
-        # env 原样保留 ⇒ `docker run -e TOKEN` 能从 CLI 进程 env 取到值
-        assert params.env == {"TOKEN": "t"}
+        # D3：cfg.env 并入 SDK 默认环境（直接传 dict 会被 SDK 当完整替换、丢 PATH/SystemRoot）
+        # ⇒ 声明的键在场，SDK 默认键不丢；`docker run -e TOKEN` 照旧能从 CLI 进程 env 取值。
+        assert params.env["TOKEN"] == "t"
+        assert set(import_mcp("mcp.client.stdio").get_default_environment()) <= set(params.env)
 
     def test_no_spec_keeps_host_params(self) -> None:
         cfg = _cfg(env={"A": "1"})
 
         params = stdio_params(cfg, None)
 
-        assert (params.command, params.args, params.env) == ("python", ["-m", "demo_server"], {"A": "1"})
+        assert (params.command, params.args) == ("python", ["-m", "demo_server"])
+        assert params.env["A"] == "1"
+        assert set(import_mcp("mcp.client.stdio").get_default_environment()) <= set(params.env)
 
     def test_degradation_runs_on_host_with_warning_every_time(self, caplog: pytest.LogCaptureFixture) -> None:
         spec = _spec()
