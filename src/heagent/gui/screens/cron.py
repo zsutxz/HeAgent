@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from rich.markup import escape
 from textual.containers import Container, Horizontal
 from textual.screen import Screen
 from textual.widgets import Button, DataTable, Footer, Header
@@ -70,7 +71,9 @@ class CronScreen(Screen[None]):
             status = "✅" if job.enabled else "⏸"
             last = job.last_run[:16] if job.last_run else "从未"
             prompt = job.prompt[:_PROMPT_PREVIEW_CHARS] + ("..." if len(job.prompt) > _PROMPT_PREVIEW_CHARS else "")
-            table.add_row(job.id[:8], prompt, job.cron, status, last)
+            # prompt / cron 是持久化在 jobs.json 的不可信串（手改文件可塞 `[...]`）：不 escape
+            # 会被表格按 markup 解析，含 `[/]` 的行让面板打不开（审计 B4）。id 是本仓生成的 hex。
+            table.add_row(job.id[:8], escape(prompt), escape(job.cron), status, last)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         btn_id = event.button.id

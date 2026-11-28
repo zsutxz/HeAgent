@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from rich.markup import escape
 from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Static, Switch
+
+from heagent.cron.jobs import JobStoreError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -46,6 +49,7 @@ class CronAddModal(ModalScreen[None]):
             yield Input(placeholder="如: 0 9 * * *", id="input-schedule")
             yield Label("启用")
             yield Switch(value=True, id="switch-enabled")
+            yield Label("", id="add-error")
             yield Button("创建", id="btn-create", variant="primary")
             yield Button("取消", id="btn-cancel")
 
@@ -64,6 +68,12 @@ class CronAddModal(ModalScreen[None]):
         if self._store:
             job = self._store.create_job(prompt, schedule)
             job.enabled = enabled
-            self._store.add(job)
+            try:
+                self._store.add(job)
+            except JobStoreError as exc:
+                # jobs.json 解析不了时写路径显性拒绝（fail-closed）：留在弹窗并给用户看原因，
+                # 不让异常炸穿 Textual 事件面。异常文本可能含文件内容 → 先 escape 再进 markup。
+                self.query_one("#add-error", Label).update(f"[red]{escape(str(exc))}[/]")
+                return
         self._refresh()
         self.dismiss()

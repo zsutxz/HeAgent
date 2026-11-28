@@ -486,8 +486,9 @@ WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、
 
 ## 六、目录与调用链
 
-**目录即代码**：`src/heagent/` 的分层与文件职责以代码为准，包边界与布局由
-`tests/test_architecture_contracts.py` 的白名单钉住（新增 / 搬移模块先改那张表）。带一行注释的目录树快照住
+**目录即代码**：`src/heagent/` 的分层与文件职责以代码为准；包**布局**白名单只钉 `cli` / `pub` /
+`config` 三包（`tests/test_architecture_contracts.py`「布局即契约」判据，新增 / 搬移模块先改那张表），
+其余包无布局白名单、以代码为准。带一行注释的目录树快照住
 [`frame/layout.md`](frame/layout.md)——它只是阅读辅助，与 `src/` 不一致时一律以代码为准；「哪层能依赖哪层」看 §三。
 
 **调用链**是代码的推导结果，架构级数据流见 §二；单次 / 交互 / HTTP+WS / 控制台四条完整链路见

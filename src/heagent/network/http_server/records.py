@@ -185,9 +185,20 @@ class _RunRecord:
         return True
 
     def close_subscribers(self) -> None:
-        """终态事件写完后通知 SSE 与 WS 订阅者「流到此结束」。"""
+        """终态事件写完后通知 SSE 与 WS 订阅者「流到此结束」。
+
+        有界队列恰满时 ``put_nowait`` 会 ``QueueFull``——旧实现把哨兵 suppress 掉，该订阅者
+        永久阻塞，违背 AD-4「终态先于流结束」（审计 D4）。满队说明该订阅者落后了一整个窗口
+        （队列与窗口同界）：丢其**最旧**一条腾位给哨兵——流缺一条最旧事件但终态标记必然
+        送达、流必然正常结束；被丢那条带 seq 在事件窗口里，客户端重连可补。哨兵排在队尾，
+        未消费的合法事件一律不丢。
+        """
         for queue in (*self.subscribers, *self.ws_subscribers):
-            with contextlib.suppress(asyncio.QueueFull):
+            try:
+                queue.put_nowait(None)
+            except asyncio.QueueFull:
+                with contextlib.suppress(asyncio.QueueEmpty):
+                    queue.get_nowait()  # 丢最旧一条腾位
                 queue.put_nowait(None)
 
 

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
 
-from heagent.pub.persist import atomic_write_text
+from heagent.pub.persist import atomic_update_text
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +54,14 @@ class CronJob(BaseModel):
     last_error: str | None = None  # 最近一次失败的「异常类型: 首行消息」（成功即清空）
 
 
+class JobStoreError(ValueError):
+    """JobStore 写路径的显性失败出口：jobs.json 解析不了时拒绝改写（fail-closed）。
+
+    读路径照旧 fail-soft（跳坏条目 + 损坏计数）；写路径绝不在自己解析不了的内容上改写
+    ——否则「损坏 ⇒ 空表」被整文件覆盖：一次语法错误 = add() 静默清空全部任务（审计 C1）。
+    """
+
+
 class JobStore:
     """JSON 文件持久化的定时任务存储。"""
 
@@ -67,20 +75,29 @@ class JobStore:
         return self._corruption_count
 
     def add(self, job: CronJob) -> None:
-        """添加一个定时任务。"""
-        jobs = self._load_all()
-        jobs.append(job)
-        self._save_all(jobs)
+        """添加一个定时任务（写路径 fail-closed：见 :meth:`_decode_or_raise`）。"""
+
+        def rewrite(raw: str) -> tuple[str, None]:
+            jobs = self._decode_or_raise(raw)
+            jobs.append(job)
+            return self._encode(jobs), None
+
+        atomic_update_text(self._path, rewrite)
 
     def remove(self, job_id: str) -> bool:
         """删除指定任务。返回是否成功删除。"""
-        jobs = self._load_all()
-        before = len(jobs)
-        jobs = [j for j in jobs if j.id != job_id]
-        if len(jobs) < before:
-            self._save_all(jobs)
-            return True
-        return False
+
+        found = False
+
+        def rewrite(raw: str) -> tuple[str, None]:
+            nonlocal found
+            jobs = self._decode_or_raise(raw)
+            kept = [j for j in jobs if j.id != job_id]
+            found = len(kept) < len(jobs)
+            return self._encode(kept), None
+
+        atomic_update_text(self._path, rewrite)
+        return found
 
     def list_jobs(self) -> list[CronJob]:
         """返回所有任务。"""
@@ -95,14 +112,21 @@ class JobStore:
 
     def update(self, job_id: str, **fields: object) -> bool:
         """更新指定任务的字段。返回是否找到并更新。"""
-        jobs = self._load_all()
-        for i, job in enumerate(jobs):
-            if job.id == job_id:
-                updated = job.model_copy(update=fields)
-                jobs[i] = updated
-                self._save_all(jobs)
-                return True
-        return False
+
+        found = False
+
+        def rewrite(raw: str) -> tuple[str, None]:
+            nonlocal found
+            jobs = self._decode_or_raise(raw)
+            for i, job in enumerate(jobs):
+                if job.id == job_id:
+                    jobs[i] = job.model_copy(update=fields)
+                    found = True
+                    break
+            return self._encode(jobs), None
+
+        atomic_update_text(self._path, rewrite)
+        return found
 
     def create_job(self, prompt: str, cron: str, *, recurring: bool = True) -> CronJob:
         """工厂方法：创建新 CronJob 实例。"""
@@ -157,10 +181,30 @@ class JobStore:
                 self._corruption_count += 1
         return jobs
 
-    def _save_all(self, jobs: list[CronJob]) -> None:
-        """将所有任务保存到 JSON 文件（原子写，防崩溃中途截断 JSON）。"""
-        data = [j.model_dump() for j in jobs]
-        atomic_write_text(self._path, json.dumps(data, ensure_ascii=False, indent=2))
+    def _decode_or_raise(self, raw: str) -> list[CronJob]:
+        """写路径口径：fail-closed——绝不在自己解析不了的内容上做「解码 → 改 → 编码」写回。
+
+        读路径（``list_jobs``/``get``）保持 fail-soft（跳坏条目 + 损坏计数）不变；写路径若
+        复用 fail-soft，「损坏 ⇒ 空表」会被整文件覆盖：语法错误 = add() 静默清空全部任务，
+        调度器写 last_status 与 add 并发时新任务被旧快照覆盖（审计 C1）。读到脏数据宁可让
+        这次写响亮失败（JobStoreError），也不清空用户的任务表。``pub/projects.py`` 同款先例
+        （``_decode_or_raise`` + ``atomic_update_text`` 跨进程锁）。
+        """
+        if not raw:
+            return []
+        try:
+            data = json.loads(raw)
+            if not isinstance(data, list):
+                raise ValueError("jobs.json root must be a list")
+            return [CronJob(**j) for j in data]
+        except (json.JSONDecodeError, TypeError, ValidationError, ValueError) as exc:
+            raise JobStoreError(
+                "cron jobs file is unreadable; refusing to overwrite it (fix or delete jobs.json first)"
+            ) from exc
+
+    @staticmethod
+    def _encode(jobs: list[CronJob]) -> str:
+        return json.dumps([j.model_dump() for j in jobs], ensure_ascii=False, indent=2)
 
 
 def _iso_now() -> str:

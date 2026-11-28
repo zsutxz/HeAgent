@@ -9,7 +9,10 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 class SoulStore:
@@ -24,13 +27,25 @@ class SoulStore:
         self._project = Path(project_path)
 
     def load(self) -> str | None:
-        """加载人格内容。项目级 SOUL.md 覆盖全局级。"""
-        # 项目级优先
-        if self._project.is_file():
-            content = self._project.read_text(encoding="utf-8").strip()
-            return content or None
-        # 回退到全局级
-        if self._global.is_file():
-            content = self._global.read_text(encoding="utf-8").strip()
+        """加载人格内容。项目级 SOUL.md 覆盖全局级。
+
+        非关键资产（run 初始化链上）读取失败按 fail-soft 降级：WARNING 后当作缺失
+        （项目级读失败回退全局级），不抛出——facts.py Z-D12 同款口径（审计 B1）。
+        """
+        for path in (self._project, self._global):
+            if not path.is_file():
+                continue
+            try:
+                content = path.read_text(encoding="utf-8").strip()
+            except UnicodeDecodeError as exc:
+                logger.warning(
+                    "%s is not valid UTF-8 (%s); skipping until it is re-saved as UTF-8",
+                    path,
+                    exc,
+                )
+                continue
+            except OSError as exc:
+                logger.warning("Cannot read %s (%s: %s); skipping for this run", path, type(exc).__name__, exc)
+                continue
             return content or None
         return None

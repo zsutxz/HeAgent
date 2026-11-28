@@ -144,7 +144,7 @@ class ChatScreen(Screen[None]):
         elif msg_type == MSG_AGENT_INTERRUPTED:
             log.write("[dim italic][已中断][/]")
         elif msg_type == MSG_AGENT_ERROR:
-            log.write(f"[red][错误] {payload.get('error', '')}[/]")
+            log.write(f"[red][错误] {escape(str(payload.get('error', '')))}[/]")
 
     def _finalize_state(self) -> None:
         from heagent.gui.app import HeAgentApp
@@ -181,7 +181,9 @@ class ChatScreen(Screen[None]):
                 return
 
         log = self.query_one("#chat-log", RichLog)
-        log.write(f"[bold cyan]>[/] {text}")
+        # 用户输入含 `[/]` 会被 RichLog 当 markup 解释 → MarkupError 整个 TUI 崩溃；
+        # 工具输出已有 escape 纪律，用户回显 / 错误文本同病同治（审计 B3）。
+        log.write(f"[bold cyan]>[/] {escape(text)}")
         log.write("[bold green]🤖[/] ")
         self._pending_submit = asyncio.create_task(self._bridge.submit(text))
 
@@ -286,9 +288,9 @@ class ChatScreen(Screen[None]):
                 )
                 self._state.max_context_tokens = s.max_context_tokens
                 self._state.compression_threshold = s.compression_threshold
-                log.write(f"[dim]已切换到 {target}[/]")
+                log.write(f"[dim]已切换到 {escape(target)}[/]")
             except ValueError as exc:
-                log.write(f"[red]切换失败: {exc}[/]")
+                log.write(f"[red]切换失败: {escape(str(exc))}[/]")
 
         asyncio.create_task(_switch())  # noqa: RUF006 —— fire-and-forget：Textual 事件循环持有任务至完成
 

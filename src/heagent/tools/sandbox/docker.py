@@ -278,6 +278,7 @@ def _docker_kill(docker_path: str, name: str) -> bool:
             capture_output=True,
             **_CLI_ISOLATION,
             text=True,
+            encoding="utf-8",
             timeout=_REAP_WAIT_TIMEOUT,
         )
     except subprocess.TimeoutExpired:
@@ -325,6 +326,7 @@ def _docker_inspect_digest(docker_path: str, image: str) -> str | None:
             capture_output=True,
             **_CLI_ISOLATION,
             text=True,
+            encoding="utf-8",
             timeout=_REAP_WAIT_TIMEOUT,
         )
     except (OSError, subprocess.TimeoutExpired):

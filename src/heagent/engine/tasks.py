@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -40,6 +41,11 @@ logger = logging.getLogger(__name__)
 MAX_TASK_ID_CHARS = 64
 MAX_TASK_KIND_CHARS = 32
 MAX_TASK_MESSAGE_CHARS = 200
+
+# task_id 的文件名安全口径（审计 A5）：task_id 来自 HTTP 入参（``/api/tasks/<id>``），
+# 直接拼进 ``<root>/<task_id>.json``——放行 ``/`` ``\\`` ``..`` 就能越出投影根读/删。
+# 生产者自建 id 是 uuid hex；上界 64 与 ``MAX_TASK_ID_CHARS`` 同源。
+_TASK_ID_SAFE = re.compile(r"^[0-9A-Za-z_-]{1,64}$")
 
 # 终态默认保留 5 分钟（够网页端在一次压缩结束后回看结果），且最多留最近 32 条终态。
 DEFAULT_RETENTION_SECONDS = 300.0
@@ -91,6 +97,15 @@ class TaskProgress(BaseModel):
     def _strip_text(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
 
+    @field_validator("task_id")
+    @classmethod
+    def _require_safe_id(cls, value: str) -> str:
+        # 模型层也钉同一 allowlist：start() 的显式 task_id 与投影 write 共用它，
+        # 不合法的 id 在构造期显性报错，而不是落盘成越界文件名（审计 A5）。
+        if not _TASK_ID_SAFE.fullmatch(value):
+            raise ValueError(f"task_id must match {_TASK_ID_SAFE.pattern!r} (filename-safe), got {value!r}")
+        return value
+
     @property
     def finished(self) -> bool:
         """是否已进入终态（终态条目只在保留期内可查）。"""
@@ -137,7 +152,10 @@ class TaskProjection:
             logger.warning("Task projection write failed for %s: %s", progress.task_id, exc)
 
     def discard(self, task_id: str) -> None:
-        """删除一条投影文件（不存在即 no-op）。"""
+        """删除一条投影文件（不存在 / 非法 id 即 no-op）。"""
+        if not _TASK_ID_SAFE.fullmatch(task_id):
+            logger.warning("Rejecting unsafe task_id in projection discard: %r", task_id)
+            return
         with contextlib.suppress(OSError):
             (self._root / f"{task_id}.json").unlink()
 
@@ -192,7 +210,10 @@ class TaskProjection:
         return removed
 
     def load_one(self, task_id: str, *, now: datetime) -> TaskProgress | None:
-        """读单条投影（过期终态 / 缺失 / 损坏都返回 ``None``）。"""
+        """读单条投影（过期终态 / 缺失 / 损坏 / 非法 id 都返回 ``None``）。"""
+        if not _TASK_ID_SAFE.fullmatch(task_id):
+            logger.warning("Rejecting unsafe task_id in projection lookup: %r", task_id)
+            return None
         progress = self._read(self._root / f"{task_id}.json")
         if progress is None:
             return None

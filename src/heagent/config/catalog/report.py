@@ -232,6 +232,20 @@ def _group_reports(
     return tuple(reports)
 
 
+def _guard_source(env_file: str | Path) -> Path:
+    """读侧入参闸（写侧 ``config.write._guard_destination`` 的同款思路，读侧口径更窄）。
+
+    ``build_config_report`` 的入参契约是「**该项目的** ``<工作区根>/.env`` **绝对路径**」：
+    不校验就按进程 cwd 解析相对路径，多项目下必然错位（脊柱 I2）——读侧显性拒绝相对路径
+    （审计 G15·14）。文件名不设限：init 向导合法地探测候选 env 文件名（如 ``absent.env``），
+    「只写 .env」的文件名断言只属于写侧。
+    """
+    path = Path(env_file).expanduser()
+    if not path.is_absolute():
+        raise ValueError(f"config report requires an absolute project env path, got {path!r}")
+    return path
+
+
 def build_config_report(
     project_env_file: str | Path, *, global_setting_file: str | Path | None = GLOBAL_SETTING_FILE
 ) -> ConfigReport:
@@ -243,7 +257,7 @@ def build_config_report(
     响应约 38 KB——面板请求量级下**不引入缓存**：以指纹为键的缓存本身也要读文件，而陈旧快照与
     「生效语义 = 下一次 run」（I10）冲突。
     """
-    project = Path(project_env_file).expanduser()
+    project = _guard_source(project_env_file)
     setting_file = Path(global_setting_file).expanduser() if global_setting_file is not None else None
     scans = {
         ConfigSource.PROJECT_ENV: scan_env_file(project),

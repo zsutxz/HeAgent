@@ -138,7 +138,6 @@ async def stream_run(  # noqa: C901
                         # 会注入 ratio=1.0 假样本，把 EMA 系数系统性拉平（坏样本比没有样本更糟）。
                         usage_is_estimated = True
 
-                    accumulated = loop._add_usage(accumulated, chunk_usage)
                     response = ProviderResponse(
                         content=full_content,
                         tool_calls=tool_calls,
@@ -180,9 +179,13 @@ async def stream_run(  # noqa: C901
                     # 并在覆盖后仍不一致——故先 pop 残缺消息、回退成功后再 append。
                     if not response.tool_calls and finish_reason == "tool_calls":
                         state.messages.pop()  # 移除残缺的流式 assistant 消息
+                        # 残缺流式调用的 usage 不入账：其输出已整个作废（残缺消息已 pop），
+                        # 只叠回退调用的真实 usage——两份都叠 = token/成本报表双计（审计 G5）。
                         response = await loop._call_provider(state, run_context=run_context)
                         loop._append_assistant_message(state, response)
                         accumulated = loop._add_usage(accumulated, response.usage)
+                    else:
+                        accumulated = loop._add_usage(accumulated, chunk_usage)
 
                     await checkpoint(loop, run_context, prompt=init.prompt, system=system_content, state=state)
 

@@ -46,6 +46,7 @@ def _run(cwd: Path, args: list[str]) -> tuple[int, str]:
             env=env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=BASELINE_TIMEOUT_SECONDS,
             check=False,
         )
@@ -85,6 +86,7 @@ def _add_worktree(target: Path) -> None:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
 
 
@@ -95,6 +97,7 @@ def _remove_worktree(target: Path) -> None:
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
 
 
@@ -105,6 +108,7 @@ def _head_sha() -> str:
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     return completed.stdout.strip() or "unknown"
 

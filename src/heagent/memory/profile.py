@@ -10,9 +10,12 @@ LLM 可经 ``profile_update`` 内置工具（``tools/builtins/memory.py``）写�
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from heagent.pub.persist import atomic_update_text, atomic_write_text
+
+logger = logging.getLogger(__name__)
 
 
 class ProfileStore:
@@ -22,10 +25,31 @@ class ProfileStore:
         self._path = Path(path)
 
     def load(self) -> str:
-        """加载完整的用户画像内容。"""
+        """加载完整的用户画像内容。
+
+        文件被非 UTF-8 编辑器（如 GBK）保存或读取失败（OSError）时跳过本次加载并打一条
+        WARNING，而不是抛出：本方法在 run 初始化链上，抛出会把整个 run 带崩，而画像是
+        非关键资产（facts.py Z-D12 同款 fail-soft 口径）。文件本体一字不动——以 UTF-8
+        重存后画像即恢复。
+        """
         if not self._path.exists():
             return ""
-        return self._path.read_text(encoding="utf-8").strip()
+        try:
+            return self._path.read_text(encoding="utf-8").strip()
+        except UnicodeDecodeError as exc:
+            logger.warning(
+                "USER.md is not valid UTF-8 (%s); skipping profile injection until it is re-saved as UTF-8",
+                exc,
+            )
+            return ""
+        except OSError as exc:
+            logger.warning(
+                "Cannot read %s (%s: %s); skipping profile injection for this run",
+                self._path,
+                type(exc).__name__,
+                exc,
+            )
+            return ""
 
     def save(self, content: str) -> None:
         """覆盖保存完整的用户画像（原子写）。"""
