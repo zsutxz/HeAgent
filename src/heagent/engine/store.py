@@ -257,7 +257,9 @@ class RunStore:
             raw_updated = ctx.updated_at
             try:
                 last = datetime.fromisoformat(raw_updated)
-            except ValueError:
+            except (TypeError, ValueError):
+                # TypeError = aware/naive 混基准（存储时间戳来源不一，对照 ledger._parse_iso_to_naive）；
+                # 单条异常快照只跳过不拖垮整轮收尾。
                 logger.warning(
                     "run %s has unparsable updated_at=%r; skipping stale-run sweep",
                     run_id,

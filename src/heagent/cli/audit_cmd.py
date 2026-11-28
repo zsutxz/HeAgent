@@ -63,6 +63,22 @@ def _load(path: Path, *, since: str | None, tool: str | None) -> list[dict[str, 
     return filter_entries(read_entries(path, include_segments=True), since=window, name=tool)
 
 
+def _ensure_readable(path: Path) -> None:
+    """存在但打不开时按模块契约以退出码 2 显性退出（对齐 cron_cmd 的前置检查）。
+
+    判据只覆盖「存在、``open`` 即失败」（权限不足 / 路径是目录 / IO 错误）；文件不存在属
+    合法状态（还没有审计记录）。只 ``open(..., "rb")`` 打开即关不读内容，避免大文件整个进内存。
+    """
+    if not path.exists():
+        return
+    try:
+        with open(path, "rb"):
+            return
+    except OSError as exc:
+        click.echo(f"[audit] audit file is unreadable ({type(exc).__name__}: {exc}): {path}", err=True)
+        raise SystemExit(EXIT_UNUSABLE) from exc
+
+
 def _clip(text: str, width: int = DETAIL_WIDTH) -> str:
     return text if len(text) <= width else f"{text[:width]}…"
 
@@ -115,6 +131,7 @@ def audit_cmd() -> None:
 def audit_list_cmd(path: Path | None, since: str | None, tool: str | None) -> None:
     """Print one line per audit record."""
     target = _audit_path(path)
+    _ensure_readable(target)
     entries = _load(target, since=since, tool=tool)
     if not entries:
         click.echo(f"[audit] no records in {target}")
@@ -130,6 +147,7 @@ def audit_list_cmd(path: Path | None, since: str | None, tool: str | None) -> No
 def audit_export_cmd(path: Path | None, since: str | None, tool: str | None) -> None:
     """Emit matching audit records as JSON lines (one object per line)."""
     target = _audit_path(path)
+    _ensure_readable(target)
     entries = _load(target, since=since, tool=tool)
     if not entries:
         click.echo(f"[audit] no records in {target}", err=True)
@@ -143,6 +161,7 @@ def audit_export_cmd(path: Path | None, since: str | None, tool: str | None) -> 
 def audit_verify_cmd(path: Path | None) -> None:
     """Verify the hash chain across archived segments; report the first broken line (exit 1 when broken)."""
     target = _audit_path(path)
+    _ensure_readable(target)
     verdict = verify_chain_segments(target)
     if verdict.ok:
         click.echo(f"[audit] chain intact: {verdict.lines} record(s) verified in {target}")

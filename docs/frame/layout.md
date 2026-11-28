@@ -27,6 +27,7 @@ src/heagent/
 │   ├── http_config.py       # HTTP/WS listener 配置装配（Settings + CLI 覆盖 → *Config；2026-11-17 Story 62.8 自 http.py 拆出）
 │   ├── http_console.py      # 网页控制台的项目/会话/配置面（Epic 50；2026-09-26 自 cli_http.py 拆出）
 │   ├── http_status.py       # GET /api/status 的来源适配（运行态 / WS 计数 / 后台任务 -> StatusResponse；Story 71.1）
+│   ├── http_project.py      # HTTP 入口的项目面装配：控制台与 WS 项目通道的唯一构造点（自 http.py 拆出）
 │   ├── dialogs.py           # 服务端原生「选择目录」对话框（Story 50-8）
 │   ├── port_finder.py       # 监听端口顺延查找（preferred…preferred+9 内取空口；2026-09-27）
 │   ├── display.py           # 终端渲染辅助（CLI 与 GUI 共用；原 cli_display.py）

@@ -323,7 +323,7 @@ async def _advance_checkpoint_decision(
         runner.resume(emit=emit)
     try:
         await runner.persist_state()
-    except (WorkflowCheckpointError, ValueError, TypeError) as exc:
+    except (WorkflowCheckpointError, ValueError, TypeError, OSError) as exc:
         messages.append(f"[goal] declarative checkpoint failed: {exc}")
         return GoalAdvanceStatus.FAILED
     return None

@@ -23,6 +23,8 @@
 | `http_config.py` | HTTP/WS listener 配置装配：`Settings` + CLI 覆盖 → `HttpServerConfig` / `WsServerConfig`（纯派生，Story 62.8 自 `http.py` 拆出） | `cli_http.py` 拆出 |
 | `http_console.py` | 网页控制台的**项目/会话/配置面**（Epic 50；`HttpProjectConsole` / `HttpAgentHandler`） | `cli_http.py` 拆出 |
 | `http_status.py` | `GET /api/status` 的来源适配：把运行服务 / 三条 WS 流 / 后台任务注册表聚合成 `StatusResponse`（WS 计数晚绑定，Story 71.1） | 新增 |
+| `http_project.py` | HTTP 入口的项目面装配：控制台实例与 WS 项目通道服务的**唯一构造点**（两个入口与 `_http_listener_for` 必须拿到同一个 `HttpProjectConsole`，避免写闸门 / 注册表 / 运行时缓存散成双份状态） | `cli_http.py` 拆出 |
+| `skill_merge.py` | `/skill-merge` 跨根同名技能交互收口（skills 双根） | 新增 |
 | `ws_project_adapter.py` | WS 项目通道适配器：`ProjectChannelService` 的入口层实现——项目列表 → `WsProjectsFrame`（每条恰三字段）、提交收窄成 `SubmittedRun`、控制台/注册表错误码逐字转成 `HttpRunConflictError`（Epic 75；不解析项目目录、不碰盘与注册表）。**唯一一处实现方判断**是提交上界：构造期 `submit_timeout`（默认 30s）包住控制台调用，超时为 `_bounded` 用 `asyncio.wait` 判出的 pending（映射既有 `timeout` 码、文案写 `outcome unknown`），内层自抛的 `TimeoutError` 原样透传不代译（2026-11-26 / 2026-11-27 A77） | 新增 |
 | `dialogs.py` | 服务端原生「选择目录」对话框（Story 50-8） | `cli_dialogs.py` |
 | `display.py` | 终端渲染辅助（CLI 与 GUI 共用） | `cli_display.py` |
@@ -39,7 +41,6 @@
 | `slash.py` | 交互模式斜杠命令注册表 + `.heagent/commands/*.md` 用户自定义命令加载 | 顶层 `slash.py` |
 | `terminal.py` | 终端键盘监听（Esc 暂停 / Enter 恢复 / 双击 Esc 打断） | 顶层 `terminal.py` |
 | `wiring.py` | provider 呈现薄壳（规则在 `providers/composition.py`，2026-11-07 迁出）+ `ensure_runtime_config` / `build_cron_job_runner`（CLI/GUI 共用） | 顶层 `wiring.py` |
-| `housekeeping.py` | 启动期运行时产物保留期回收（日志 / 会话 / 编辑快照 / 沙箱会话目录 / 已停止 `heagent-*` 容器） | 顶层 `housekeeping.py`（2026-11-06 迁回顶层） |
 
 **缝（monkeypatch 模块路径）按调用方分模块**：`_run_prompt` / `_run_single` 在 `interactive`（其调用方
 `_run_chat` 同模块）；console 的命令层用**函数内导入**读 `_run_single`；`_build_loop` 在 `cli/composition`

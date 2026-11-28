@@ -139,7 +139,7 @@ def main(argv: list[str]) -> int:
     print(f"[baseline] working tree: {_describe(work_code, work_counts)}", flush=True)
     print(f"[baseline] HEAD copy:    {_describe(base_code, base_counts)}", flush=True)
 
-    if (work_code == 124) or (base_code in {124, 127}):
+    if (work_code in {124, 127}) or (base_code in {124, 127}):
         print("[baseline] VERDICT: inconclusive（有一侧没跑起来，不能当成基线绿）", file=sys.stderr, flush=True)
         return 2
     if base_code != 0:

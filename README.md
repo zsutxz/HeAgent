@@ -126,7 +126,7 @@ heagent init --project
 | `--no-http` | 本次进程不启动内嵌 HTTP 网页入口（WS 监听不受影响） |
 | `--no-ws` | 本次进程不启动内嵌 WS 监听（HTTP 网页入口不受影响） |
 
-交互模式内置 `/provider`、`/model`、`/compact`、`/clear`、`/mcp-prompt`、`/deferred`、`/help`（`/help <命令>` 给语法、参数与示例）；自定义命令放在 `.heagent/commands/*.md`（`/loop` 即随仓库分发的一条自定义命令），自定义角色放在 `.heagent/agents/*.md`。
+交互模式内置 `/provider`、`/model`、`/compact`、`/clear`、`/mcp-prompt`、`/deferred`、`/skill-merge`、`/help`（`/help <命令>` 给语法、参数与示例）；自定义命令放在 `.heagent/commands/*.md`（`/loop` 即随仓库分发的一条自定义命令），自定义角色放在 `.heagent/agents/*.md`。
 
 ## HTTP 网页入口
 

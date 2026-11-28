@@ -854,6 +854,9 @@ def parse_story_list(text: str) -> list[StorySpec]:
         if field_match is not None:
             epic_fields.append((index, _normalize_epic_id(field_match.group("epic"))))
     specs: list[StorySpec] = []
+    # rank 晋升是原地替换（:851），插入序≠行序；下方块区间假设行序，先排回行序
+    # 再扫，否则区间错位会让依赖/并行元数据静默丢失。
+    stories.sort(key=lambda item: item[0])
     for position, (index, story_id, summary, epic_hint) in enumerate(stories):
         end = stories[position + 1][0] if position + 1 < len(stories) else len(lines)
         epic = epic_hint or next((value for field_index, value in epic_fields if index < field_index < end), "")

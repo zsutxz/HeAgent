@@ -636,7 +636,13 @@ class SessionStore:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
             return []
-        messages = [Message(**m) for m in data.get("messages", [])]
+        if not isinstance(data, dict):
+            return []
+        try:
+            messages = [Message(**m) for m in data.get("messages", [])]
+        except ValueError:
+            # pydantic ValidationError（条目形状畸形）按同一「损坏文件返回空列表」契约处理。
+            return []
         return _complete_tool_transactions(messages)
 
     def load_metadata(self, session_id: str) -> SessionMetadata | None:

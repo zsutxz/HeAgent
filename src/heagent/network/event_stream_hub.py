@@ -120,10 +120,22 @@ class WsRegistry:
                 connection_id,
             )
 
-        await asyncio.wait_for(
-            asyncio.gather(*(close_one(key, stream_id, websocket) for key, (stream_id, websocket) in connections)),
-            timeout=timeout,
-        )
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(*(close_one(key, stream_id, websocket) for key, (stream_id, websocket) in connections)),
+                timeout=timeout,
+            )
+        except TimeoutError:
+            # 单连接收尾卡死不让关停序列夭折（_closed 置位与 _stop_listener 必须续走）；
+            # 未完成连接已由超时放弃，登记面可能有残留，留给下一次事件循环或进程退出兜底。
+            safe_log(
+                logger,
+                logging.WARNING,
+                "%s event=ws_close_timeout leftover=%d timeout=%.1fs",
+                self._log_prefix,
+                len(self._ws_connections),
+                timeout,
+            )
 
 
 class EventStreamHub(Generic[PayloadT]):
