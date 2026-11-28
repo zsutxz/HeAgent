@@ -160,7 +160,12 @@ class RunStore:
             # 中断时事件循环可能已关闭，to_thread() 会抛 RuntimeError
             if "no running event loop" not in str(exc):
                 raise
-            # 静默返回路径 - 快照未保存，但不阻断清理流程
+            # 快照未落盘但不阻断清理流程；必须留 WARNING 痕迹——静默丢存档无法追查。
+            logger.warning(
+                "Run snapshot for %s not saved (event loop shutting down): %s",
+                snapshot.context.run_id,
+                exc,
+            )
         return str(path)
 
     async def load(self, run_id: str) -> RunSnapshot | None:

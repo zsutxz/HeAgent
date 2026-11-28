@@ -82,6 +82,18 @@ def _host_execution_note(config: WsServerConfig, sandbox_backend: str | None) ->
     return f"; sandbox={backend}: remote runs execute on the HOST"
 
 
+def _http_access_note(address: str) -> str:
+    """HTTP web UI 公告的访问口径：按**实际绑定地址**派生，不写死「local only」。
+
+    HTTP 监听器缺省绑回环，但 ``HTTP_HOST`` 可改成非回环——公告必须照实说（与 WS 的
+    ``_ws_access_note`` 同一纪律），否则非回环部署时「local only」误导运营者、漏掉暴露面。
+    """
+    host = address.rsplit(":", 1)[0].strip("[]")
+    if host in {"127.0.0.1", "::1", "localhost"}:
+        return "(local only; no authentication)"
+    return "(NOT loopback-bound; no authentication — firewall it or front a reverse proxy)"
+
+
 def _ws_access_note(config: WsServerConfig, sandbox_backend: str | None = None) -> str:
     """公告里的访问口径：本地免 token / 本地强制 token / 对外 token 三态；只读另标。
 
@@ -257,7 +269,7 @@ class EmbeddedHttpService:
             task.add_done_callback(self._on_serve_done)
         if self._http is not None:
             click.echo(
-                f"[http] web UI: http://{self.address}  (local only; no authentication)",
+                f"[http] web UI: http://{self.address}  {_http_access_note(self.address)}",
                 err=True,
             )
         for ws_server in self._ws_servers:

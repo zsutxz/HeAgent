@@ -349,10 +349,13 @@ async def persist_and_cache(
             await asyncio.to_thread(loop.session.save, session_id, state.messages, base=state.session_base)
             logger.debug("Saved %d messages to session '%s'", len(state.messages), session_id)
         except RuntimeError as exc:
-            # 中断时事件循环可能已关闭，to_thread() 会抛 RuntimeError
-            # 静默忽略 - 会话未保存，但不阻断清理流程
-            if "no running event loop" not in str(exc):
+            # 中断时事件循环可能已关闭：to_thread() 两种 RuntimeError 文案都会出现
+            # （"no running event loop" / "Event loop is closed"）。会话未保存但不阻断
+            # 清理流程——必须留 WARNING，静默丢会话无法追查。
+            msg = str(exc)
+            if "no running event loop" not in msg and "Event loop is closed" not in msg:
                 raise
+            logger.warning("Session '%s' not saved (event loop shutting down): %s", session_id, exc)
     loop.last_usage = accumulated
     loop.last_iteration = state.iteration
     loop.last_run_context = run_context

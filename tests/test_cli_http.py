@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import socket
 from pathlib import Path
 from typing import Any
@@ -626,7 +627,7 @@ def test_http_server_command_wires_the_console_for_project_runs(captured_server:
     server = captured_server["server"]
     console = server.console
     assert isinstance(console, HttpProjectConsole)
-    runtime = console._runtime_for("default")  # noqa: SLF001 - 接线点本身就是要断言的事实
+    runtime = asyncio.run(console._runtime_for("default"))  # noqa: SLF001 - 接线点本身就是要断言的事实
     assert runtime.executor is not None
     assert Path(str(runtime.sessions._base)) == Path.cwd() / ".heagent" / "sessions"  # noqa: SLF001
 
@@ -710,7 +711,7 @@ def test_write_channel_applies_on_the_next_run_only(tmp_path: Path) -> None:
     )
     console = HttpProjectConsole(root, handler_factory=base.for_workspace, write_enabled=True, global_setting_file=None)
 
-    before = console._runtime_for("default")  # noqa: SLF001 - 运行时切片本身就是要断言的事实
+    before = asyncio.run(console._runtime_for("default"))  # noqa: SLF001 - 运行时切片本身就是要断言的事实
     assert before.executor is not None
     running = before.executor.new_loop()  # 在途 run（构造期快照）
     fingerprint = envfile.fingerprint((root / ".env").read_bytes())
@@ -727,7 +728,7 @@ def test_write_channel_applies_on_the_next_run_only(tmp_path: Path) -> None:
 
     assert written.applied == "next_run"
     assert console.config_generation("default") == 1
-    after = console._runtime_for("default")  # noqa: SLF001
+    after = asyncio.run(console._runtime_for("default"))  # noqa: SLF001
     assert after is not before  # 缓存已失效 ⇒ 重新解析
     assert after.executor is not None and after.executor.settings.max_iterations == 42
     assert running._runtime.max_iterations == 5  # noqa: SLF001 - 在途 run 继续用旧快照

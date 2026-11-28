@@ -127,6 +127,15 @@ class WindowReset:
             lines.insert(0, line)
             total_chars += len(line)
 
+        if not lines and messages:
+            # 全部消息渲染为空或首条即超预算：对齐 compressor 的兜底——强制包含最近一条
+            # 可渲染消息（硬裁剪到预算内），占位符只留给真正空载，不送给模型无意义文案。
+            for m in reversed(messages):
+                parts = render_message_for_summary(m, tool_result_content=True)
+                if parts:
+                    lines.insert(0, "\n".join(parts)[:_MAX_SUMMARY_CHARS])
+                    break
+
         if not lines:
             return "(conversation content omitted - too large to summarize for window reset)"
 

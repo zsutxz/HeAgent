@@ -90,7 +90,11 @@ async def profile_update(section: str, value: str) -> str:
     store = runtime.profile if runtime is not None else None
     if store is None:
         return "Error: profile tools not configured."
-    await asyncio.to_thread(store.update_section, section, value)
+    try:
+        await asyncio.to_thread(store.update_section, section, value)
+    except ValueError as exc:
+        # 幽灵节边界防护（profile._replace_section）：把拒绝原因显性回给模型，不崩 run。
+        return f"Error: {exc}"
     return f"Profile section '{section}' updated."
 
 

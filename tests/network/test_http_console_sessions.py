@@ -683,7 +683,7 @@ async def test_session_reads_are_offloaded_off_the_event_loop(tmp_path: Path) ->
     循环里会卡住在途 SSE 流与其余请求。无修复时本用例的可观察差异：``read_threads`` 恒等于事件循环线程。
     """
     harness = _Harness(tmp_path)
-    runtime = harness.console._runtime_for("default")
+    runtime = await harness.console._runtime_for("default")
     recorder = _ThreadRecordingSessions(runtime.sessions)
     runtime.sessions = recorder
     session_id = recorder.create("abc123", title="t").session_id

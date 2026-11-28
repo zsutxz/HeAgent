@@ -47,6 +47,12 @@ class ProfileStore:
 
     @staticmethod
     def _replace_section(current: str, section: str, value: str) -> str:
+        # value 里若含 "## X" 行，会成为幽灵节边界：下次对 X 的更新会在错误位置整段替换，
+        # 静默破坏画像。显性拒绝（ValueError），不做静默清洗——多行内容应改为列表条目形式。
+        if any(line.strip().startswith("## ") for line in value.splitlines()):
+            raise ValueError(
+                f"section value must not contain '## ' lines (would create a ghost section boundary): {section}"
+            )
         header = f"## {section}"
         lines = current.splitlines() if current else []
         new_lines: list[str] = []

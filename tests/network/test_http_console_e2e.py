@@ -469,8 +469,8 @@ async def test_each_project_run_uses_its_own_state_root(tmp_path: Path) -> None:
     console = HttpProjectConsole(workspace, global_setting_file=None)
     entry = console.registry.register(str(root_a), "A")
 
-    runtime_a = console._runtime_for(entry.id)  # noqa: SLF001 - 运行时切片本身就是要断言的事实
-    runtime_default = console._runtime_for("default")  # noqa: SLF001
+    runtime_a = await console._runtime_for(entry.id)  # noqa: SLF001 - 运行时切片本身就是要断言的事实
+    runtime_default = await console._runtime_for("default")  # noqa: SLF001
 
     assert runtime_a.paths.root == root_a.resolve()
     assert runtime_default.paths.root == workspace.resolve()

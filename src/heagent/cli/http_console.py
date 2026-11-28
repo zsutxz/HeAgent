@@ -560,7 +560,7 @@ class HttpProjectConsole:
 
     async def list_sessions(self, project_id: str) -> SessionListResponse:
         """该项目的会话列表（时间降序）。损坏文件也列出（``unreadable=true``），不静默消失。"""
-        runtime = self._runtime_for(project_id)
+        runtime = await self._runtime_for(project_id)
         # 会话读是同步整份文件 I/O（随会话数线性增长）⇒ 经 to_thread 卸载，避免卡住同一循环里的
         # 在途 SSE 流与其余请求。
         items = await asyncio.to_thread(runtime.sessions.list_metadata)
@@ -573,7 +573,7 @@ class HttpProjectConsole:
 
     async def create_session(self, project_id: str, request: SessionCreateRequest) -> SessionEntryResponse:
         """新建空会话。断言「绝不复用已有 id」（uuid4），也就不会覆盖既有对话。"""
-        runtime = self._runtime_for(project_id)
+        runtime = await self._runtime_for(project_id)
         session_id = uuid.uuid4().hex
         try:
             meta = await asyncio.to_thread(runtime.sessions.create, session_id, title=request.title)
@@ -591,7 +591,7 @@ class HttpProjectConsole:
         与可见消息自洽：界面按「已完成 / 失败」标注，不会出现「历史里有、状态说没有」的矛盾
         （T9b / AC10）。
         """
-        runtime = self._runtime_for(project_id)
+        runtime = await self._runtime_for(project_id)
         sid = _guarded_session_id(session_id)
         store = runtime.sessions
         try:
@@ -616,7 +616,7 @@ class HttpProjectConsole:
         self, project_id: str, session_id: str, request: SessionRenameRequest
     ) -> SessionEntryResponse:
         """就地改标题（不动 ``messages``）；``fingerprint`` 不符即 ``session_conflict``（不写文件）。"""
-        runtime = self._runtime_for(project_id)
+        runtime = await self._runtime_for(project_id)
         sid = _guarded_session_id(session_id)
         try:
             meta = await asyncio.to_thread(
@@ -632,7 +632,7 @@ class HttpProjectConsole:
 
     async def delete_session(self, project_id: str, session_id: str) -> None:
         """删除会话文件。在途运行写入期间拒绝（``session_busy``），否则运行收尾会把它写回来。"""
-        runtime = self._runtime_for(project_id)
+        runtime = await self._runtime_for(project_id)
         sid = _guarded_session_id(session_id)
         if self._runs is not None and self._runs.has_inflight_run(project_id=project_id, session_id=sid):
             raise ConsoleOperationError(HttpErrorCode.SESSION_BUSY, "session is in use by an in-flight run")
@@ -641,7 +641,7 @@ class HttpProjectConsole:
 
     async def start_project_run(self, project_id: str, request: ProjectRunRequest) -> ProjectRunResponse:
         """在项目内创建一次运行；``run_id`` 复用既有 SSE / 取消端点（``/api/runs/{run_id}/…``）。"""
-        runtime = self._runtime_for(project_id)
+        runtime = await self._runtime_for(project_id)
         if self._runs is None or runtime.executor is None:
             raise ConsoleOperationError(
                 HttpErrorCode.PROJECT_UNAVAILABLE, "this server has no run entry for the project"
@@ -681,7 +681,7 @@ class HttpProjectConsole:
         这里只做两件事：解析项目运行时（拿 ``<项目根>/.env`` 的绝对路径，脊柱 I2）与把域模型
         映射成网络层协议模型。
         """
-        runtime = self._runtime_for(project_id)
+        runtime = await self._runtime_for(project_id)
         # 求解器要读四层来源（项目 / 全局 .env + 进程环境 + 字段默认值），实测中位 ~14ms：留在循环里
         # 会卡住在途 SSE 流 ⇒ 卸载到线程池（与写通道 §I10 同口径）。
         report = await asyncio.to_thread(
@@ -707,7 +707,7 @@ class HttpProjectConsole:
                 HttpErrorCode.WRITE_DISABLED,
                 "config writing is disabled; enable HTTP_CONSOLE_WRITE_ENABLED when starting the service",
             )
-        runtime = self._runtime_for(project_id)
+        runtime = await self._runtime_for(project_id)
         try:
             result = await asyncio.to_thread(
                 apply_config_write,
@@ -808,16 +808,24 @@ class HttpProjectConsole:
             raise ConsoleOperationError(HttpErrorCode.PROJECT_UNAVAILABLE, f"project {project_id!r} is unavailable")
         return entry
 
-    def _runtime_for(self, project_id: str) -> _ProjectRuntime:
-        """解析（并缓存）项目运行时；未登记 → ``unknown_project``，目录失效 → ``project_unavailable``。"""
+    async def _runtime_for(self, project_id: str) -> _ProjectRuntime:
+        """解析（并缓存）项目运行时；未登记 → ``unknown_project``，目录失效 → ``project_unavailable``。
+
+        首次构建含 SessionStore 初始化与 handler_factory（DockerRunner 探测可达秒级）——
+        全部经 ``asyncio.to_thread`` 卸载，不阻塞调用方事件循环（并发入口共享同一循环）。
+        """
         entry = self._require_available_entry(project_id)
         runtime = self._runtimes.get(project_id)
         if runtime is None:
-            root = Path(entry.path)
-            paths = WorkspacePaths.from_root(root)
-            sessions = SessionStore(str(paths.sessions))
-            executor = self._handler_factory(paths, sessions) if self._handler_factory is not None else None
-            runtime = _ProjectRuntime(root=root, paths=paths, sessions=sessions, executor=executor)
+            def _build() -> _ProjectRuntime:
+                root = Path(entry.path)
+                paths = WorkspacePaths.from_root(root)
+                sessions = SessionStore(str(paths.sessions))
+                executor = self._handler_factory(paths, sessions) if self._handler_factory is not None else None
+                return _ProjectRuntime(root=root, paths=paths, sessions=sessions, executor=executor)
+
+            # 并发首建可能重复构建（后者覆盖前者）：构建幂等，仅浪费一次，不加锁。
+            runtime = await asyncio.to_thread(_build)
             self._runtimes[project_id] = runtime
         return runtime
 

@@ -124,10 +124,10 @@ async def _wait_terminal(service: HttpRunService, run_id: str, *, budget: float 
     raise AssertionError(f"run {run_id} did not finish within {budget}s")
 
 
-def _assert_landing_points(harness: _Harness, project_id: str, session_id: str) -> None:
+async def _assert_landing_points(harness: _Harness, project_id: str, session_id: str) -> None:
     """六项落点逐项断言：取值来源都指向**该项目根**，不是控制台的启动工作区。"""
     root = harness.root_of(project_id).resolve()
-    runtime = harness.console._runtime_for(project_id)  # noqa: SLF001 - 判据要读 per-project 运行时实物
+    runtime = await harness.console._runtime_for(project_id)  # noqa: SLF001 - 判据要读 per-project 运行时实物
     executor = runtime.executor
     # ① 会话文件：SessionStore 的根与真实落盘位置
     assert runtime.paths.root == root
@@ -157,11 +157,11 @@ async def test_single_project_run_lands_entirely_inside_the_project_root(tmp_pat
     baseline = harness._baseline()  # noqa: SLF001 - 登记后的基线
     try:
         response = await harness.start(harness.a_id)
-        _assert_landing_points(harness, harness.a_id, response.session_id)
+        await _assert_landing_points(harness, harness.a_id, response.session_id)
         # 零新增：真跑过一次之后，启动工作区仍与基线逐项相等
         harness.assert_launch_root_untouched(baseline)
         # 账本真的可写且落在项目根（写入一次，不依赖工具调用的幂等键形状）
-        executor = harness.console._runtime_for(harness.a_id).executor  # noqa: SLF001
+        executor = (await harness.console._runtime_for(harness.a_id)).executor  # noqa: SLF001
         await executor.engine.ledger.acquire("probe-key", scope="test")
         ledger_files = list((harness.project_a / ".heagent" / "ledger").glob("*"))
         assert ledger_files, "ledger 行没有落到项目根账本目录"
@@ -178,8 +178,8 @@ async def test_two_projects_each_land_in_their_own_root(tmp_path: Path) -> None:
     try:
         first = await harness.start(harness.a_id)
         second = await harness.start(harness.b_id)
-        _assert_landing_points(harness, harness.a_id, first.session_id)
-        _assert_landing_points(harness, harness.b_id, second.session_id)
+        await _assert_landing_points(harness, harness.a_id, first.session_id)
+        await _assert_landing_points(harness, harness.b_id, second.session_id)
         harness.assert_launch_root_untouched(baseline)
         assert (harness.project_a / ".heagent" / "sessions" / f"{first.session_id}.json").is_file()
         assert (harness.project_b / ".heagent" / "sessions" / f"{second.session_id}.json").is_file()
@@ -193,7 +193,7 @@ async def test_existing_session_is_continued_instead_of_starting_a_new_one(tmp_p
     """有历史会话 ⇒ 续**最近一次**：返回的 ``session_id`` 就是既有那条，且不新建文件。"""
     harness = _Harness(tmp_path)
     try:
-        history_id = harness.console._runtime_for(harness.a_id).sessions.create(uuid.uuid4().hex).session_id  # noqa: SLF001
+        history_id = (await harness.console._runtime_for(harness.a_id)).sessions.create(uuid.uuid4().hex).session_id  # noqa: SLF001
         response = await harness.start(harness.a_id)
         sessions_dir = harness.project_a / ".heagent" / "sessions"
         assert response.session_id == history_id
@@ -206,7 +206,7 @@ async def test_project_without_history_creates_a_new_session(tmp_path: Path) -> 
     """从未有会话 ⇒ 新建：``session_id`` 新生成、与会话文件一一对应，且不等于别的项目的历史 id。"""
     harness = _Harness(tmp_path)
     try:
-        history_id = harness.console._runtime_for(harness.a_id).sessions.create(uuid.uuid4().hex).session_id  # noqa: SLF001
+        history_id = (await harness.console._runtime_for(harness.a_id)).sessions.create(uuid.uuid4().hex).session_id  # noqa: SLF001
         response = await harness.start(harness.b_id)
         sessions_dir = harness.project_b / ".heagent" / "sessions"
         assert response.session_id

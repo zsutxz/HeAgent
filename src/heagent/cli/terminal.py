@@ -216,6 +216,8 @@ class KeyInterruptMonitor:
                 continue
             data = sys.stdin.buffer.read(1)
             if not data:
+                # EOF：stdin 恒就绪但 read 恒空——不 sleep 就是紧循环烧 CPU。
+                time.sleep(0.05)
                 continue
             key = data[0]
             if key == ESC:

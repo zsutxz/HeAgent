@@ -131,8 +131,15 @@ def read_rollout(path: Path) -> list[RunEvent]:
     """
     events: list[RunEvent] = []
     skipped = 0
-    for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        line = raw.strip()
+    # 逐字节读 + 逐行解码：崩溃可能把一个多字节 UTF-8 字符拦腰截断——整文件 read_text
+    # 会在逐行容错之前抛 UnicodeDecodeError 毁掉整次回放，违背本函数「跳过坏行」的承诺。
+    for lineno, raw_bytes in enumerate(path.read_bytes().split(b"\n"), start=1):
+        try:
+            line = raw_bytes.decode("utf-8").strip()
+        except UnicodeDecodeError:
+            skipped += 1
+            logger.warning("Skipped undecodable rollout line %d in %s", lineno, path)
+            continue
         if not line:
             continue
         try:

@@ -68,7 +68,7 @@ def _build_run_endpoints(
         if record is None:
             # 进程内没有该 run（典型 = 重启后刷新页面）：有注入的历史来源就回放 rollout，
             # 否则维持 404。回放是**一次性**流（读侧只读，不重跑、不跟随），客户端拿到终态即关闭。
-            replayed = history(run_id) if history is not None else None
+            replayed = await asyncio.to_thread(history, run_id) if history is not None else None
             if replayed is None:
                 return _json_error(responses, HttpErrorCode.UNKNOWN_RUN, "no such run", status_code=404)
             cursor = _parse_last_event_id(request)

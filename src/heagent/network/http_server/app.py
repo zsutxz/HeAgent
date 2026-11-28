@@ -108,25 +108,36 @@ def _etag_matches(header: str | None, etag: str) -> bool:
     return False
 
 
-def _asset_response(responses: Any, name: str, request: Any) -> Any:
+def _asset_response(
+    responses: Any,
+    name: str,
+    request: Any,
+    cache: dict[str, tuple[bytes, str]],
+) -> Any:
     """读包内静态资源并回响应；资源缺失（如 wheel 漏打）时回稳定 500，不吐 traceback。
 
     ``ETag`` 取内容摘要，``If-None-Match`` 命中回 304：``cache-control: no-cache`` 的口径不变
     （每次都要回源校验），但校验通过时不再重传整份页面 / JS / CSS。命中判定见 :func:`_etag_matches`
-    （多值 / 弱校验符 / ``*`` 都认）；代价是资源每次都要读一次并算一次摘要——省的是带宽，不是
-    服务端 I/O。
+    （多值 / 弱校验符 / ``*`` 都认）；资源内容与 ETag 由 app 实例持有缓存（``cache`` 归
+    ``build_http_app`` 闭包所有），服务端 I/O 同样省下——资源随 wheel 打包不可变，每请求重读盘
+    + 重算 sha256 纯属浪费。读取失败**不**缓存：漏打包等瞬时问题排除后仍每请求重试，稳定 500
+    语义不变。
     """
-    try:
-        payload = read_web_asset(name)
-    except (KeyError, OSError, ModuleNotFoundError):
-        safe_log(logger, logging.ERROR, "http event=asset_unavailable asset=%s", name)
-        return _json_error(
-            responses,
-            HttpErrorCode.SERVER_ERROR,
-            "built-in page resource is unavailable",
-            status_code=500,
-        )
-    etag = f'"{hashlib.sha256(payload).hexdigest()[:16]}"'
+    cached = cache.get(name)
+    if cached is None:
+        try:
+            payload = read_web_asset(name)
+        except (KeyError, OSError, ModuleNotFoundError):
+            safe_log(logger, logging.ERROR, "http event=asset_unavailable asset=%s", name)
+            return _json_error(
+                responses,
+                HttpErrorCode.SERVER_ERROR,
+                "built-in page resource is unavailable",
+                status_code=500,
+            )
+        cached = (payload, f'"{hashlib.sha256(payload).hexdigest()[:16]}"')
+        cache[name] = cached
+    payload, etag = cached
     headers = {"cache-control": "no-cache", "etag": etag}
     if _etag_matches(request.headers.get("if-none-match"), etag):
         return responses.Response(status_code=304, headers=headers)
@@ -162,6 +173,10 @@ def build_http_app(
     routing = _require_module("starlette.routing")
     starlette_exceptions = _require_module("starlette.exceptions")
 
+    # 包内静态资源缓存 ``(payload, etag)``：per-app 实例而非模块级——测试各建各的 app 互不污染，
+    # 生产单实例语义不变。
+    asset_cache: dict[str, tuple[bytes, str]] = {}
+
     async def health(request: Any) -> Any:  # noqa: ARG001 - 端点的固定签名
         return responses.JSONResponse(
             HealthResponse(version=version).model_dump(mode="json"),
@@ -169,7 +184,7 @@ def build_http_app(
 
     def asset_response(name: str, request: Any) -> Any:
         """读包内资源并回响应（实现见模块级 :func:`_asset_response`）。"""
-        return _asset_response(responses, name, request)
+        return _asset_response(responses, name, request, asset_cache)
 
     async def index(request: Any) -> Any:  # noqa: ARG001 - 端点的固定签名
         return asset_response(_INDEX_ASSET, request)
