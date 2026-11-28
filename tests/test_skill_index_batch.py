@@ -19,6 +19,7 @@ from heagent.skills.skill_catalog import (
     build_skill_index,
     match_skill_details,
     skill_tokens,
+    stale_skills,
 )
 from heagent.skills.skill_meta import SkillMetaError
 from heagent.skills.skill_models import SkillContent, SkillMatch
@@ -252,3 +253,18 @@ class TestBatchPrecompute:
         assert isinstance(index, SkillMatchIndex)
         assert index.fingerprint
         assert index.fingerprint == build_skill_index(library).fingerprint, "同一文件状态 ⇒ 同一指纹"
+
+    def test_index_and_stale_skills_skip_non_utf8_skills(self, tmp_path: Path) -> None:
+        """SKILL.md 非 UTF-8 存盘（GBK 编辑器）只告警跳过，不炸索引构建与 stale 扫描。"""
+        root = tmp_path / "skills"
+        root.mkdir()
+        _write_skill(root, "good_flow", description="good", pattern="deploy good")
+        bad = root / "gbk_flow"
+        bad.mkdir()
+        (bad / "SKILL.md").write_bytes("description: 数据库迁移部署\n---\n## Pattern\n部署上线\n".encode("gbk"))
+
+        store = CountingStore(root)
+        names = {entry.name for entry in build_skill_index(store).entries}
+        assert "good_flow" in names
+        assert "gbk_flow" not in names, "非 UTF-8 技能告警后跳过，不炸检索链"
+        assert stale_skills(store) == ["good_flow"]

@@ -88,7 +88,7 @@ class SkillScreen(Screen[None]):
 
         table = self.query_one("#skill-table", DataTable)
         row = table.cursor_row
-        if row is None:
+        if row is None or not table.row_count:
             return
         name = str(table.get_row_at(row)[0])
         if btn_id == "btn-detail":

@@ -256,6 +256,17 @@ def _redact_args(args: dict[str, Any] | None) -> dict[str, Any]:
     return redacted
 
 
+def _cap_payload(payload: dict[str, Any] | None) -> dict[str, Any] | None:
+    """``before`` / ``after`` 与 ``args`` 同口径截断：单值 ``_clamp``，整份超 ``MAX_ARGS_CHARS`` 即降为指纹。"""
+    if not payload:
+        return payload
+    clamped = {str(key): _clamp(value) for key, value in payload.items()}
+    text = _canonical(clamped)
+    if len(text) > MAX_ARGS_CHARS:
+        return {"_truncated": True, "keys": sorted(clamped), "chars": len(text)}
+    return clamped
+
+
 def _read_tail_line(path: Path) -> str:
     """回看文件尾部若干字节，返回最后一条非空行（不存在 / 空文件返回空串）。"""
     try:
@@ -430,9 +441,9 @@ def record_operation(
         ts=_utc_now(),
         operator=operator or current_operator(),
         operation=operation,
-        target=target,
-        before=before,
-        after=after,
+        target=_clamp(target),
+        before=_cap_payload(before),
+        after=_cap_payload(after),
     )
     return _append(entry, resolve_audit_path(state_dir=state_dir, root=root))
 

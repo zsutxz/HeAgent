@@ -60,6 +60,7 @@ class HeAgentApp(App[None]):
         fact_store: FactStore | None = None,
         profile_store: ProfileStore | None = None,
         cron_scheduler: CronScheduler | None = None,
+        event_observer: GuiEventObserver | None = None,
     ) -> None:
         super().__init__()
         self._bridge = bridge
@@ -72,8 +73,8 @@ class HeAgentApp(App[None]):
         self.profile_store = profile_store
         # cron 调度器（`/goal auto` 已移除；遗留 goal-advance job 由 runner 收尸）由 GUI 会话驱动。
         self.cron_scheduler = cron_scheduler
-        # 事件观察者引用（供 EventLog widget 拉取）
-        self._event_observer: GuiEventObserver | None = None
+        # 事件观察者引用（供 EventLog widget 拉取），经构造参数注入。
+        self._event_observer = event_observer
         # 注册当前实例 + 回注给 bridge（Textual 1.0 无 get_current_app API）
         HeAgentApp._current_app = self
         bridge.set_app(self)
@@ -146,10 +147,11 @@ class HeAgentApp(App[None]):
         self._switch_or_push(EventLogScreen())
 
     def _switch_or_push(self, screen: Screen[Any]) -> None:
-        """若目标 Screen 已在栈中 → pop 到它；否则 push 新实例。"""
+        """若目标 Screen 已在栈中 → pop 回到它；否则 push 新实例。"""
         for s in self._screen_stack:
             if type(s) is type(screen):
-                self.pop_screen()
+                while self.screen is not s:
+                    self.pop_screen()
                 return
         self.push_screen(screen)
 

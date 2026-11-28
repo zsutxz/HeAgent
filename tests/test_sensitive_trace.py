@@ -179,3 +179,22 @@ def test_verify_of_missing_file_is_an_empty_chain(tmp_path: Path) -> None:
     verdict = verify_chain(tmp_path / "nope.jsonl")
     assert verdict.ok is True
     assert verdict.lines == 0
+
+
+def test_record_operation_truncates_giant_payloads(tmp_path: Path) -> None:
+    """before/after 无上限会把审计链顶停摆：单值 clamp + 整份降指纹，行有界、链完好、正常摘要不受影响。"""
+    state_dir = tmp_path / ".heagent"
+    giant = {"blob": "x" * (512 * 1024)}
+    small = {"sha256": "sha256:" + "a" * 64, "bytes": 7}
+    assert record_operation(operation="test.giant", target="t" * 4096, before=giant, after=small, state_dir=state_dir)
+    assert record_operation(operation="test.small", target="t", before=small, state_dir=state_dir)
+
+    entries = _ops(state_dir)
+    assert entries[0]["target"].endswith("…(truncated)")
+    assert entries[0]["before"]["blob"].endswith("…(truncated)"), "单值 clamp：超大 before 值被截断标记"
+    assert entries[0]["after"] == small, "正常摘要原样保留"
+    assert entries[1]["before"] == small
+
+    lines = resolve_audit_path(state_dir=state_dir).read_text(encoding="utf-8").splitlines()
+    assert max(len(line) for line in lines) < 8_000, "单行有界，不再顶穿 64KB 尾窗"
+    assert verify_chain(resolve_audit_path(state_dir=state_dir)).ok is True

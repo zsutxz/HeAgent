@@ -601,7 +601,7 @@ class HttpRunService:
         record: _RunRecord,
         last_event_id: int | None = None,
         *,
-        queue: asyncio.Queue[RunEventPayload | None] | None = None,
+        queue: asyncio.Queue[RunEventPayload | None],
         heartbeat_seconds: float = SSE_HEARTBEAT_SECONDS,
     ) -> AsyncIterator[RunEventPayload | None]:
         """SSE 的事件源：先重放缓冲，再跟随实时事件；终态事件之后流立即结束（AD-4）。
@@ -611,12 +611,10 @@ class HttpRunService:
           单源 ``http_protocol.replay_then_follow``，与 WS run 订阅共用）；
         - ``yield None`` 表示**心跳**（注释帧，不占事件 ID、不推进游标）；
         - 订阅者只读：断线只移除本队列，**绝不**取消运行——取消只能通过 ``DELETE``；
-        - ``queue`` 由调用方传入时表示**已经登记过**（限额检查与登记必须同一步完成，
-          见 :meth:`_RunRecord.try_add_subscriber`，活动台账 A9③）。
+        - ``queue`` 必传且必须**已经登记过**（限额检查与登记必须同一步完成，见
+          :meth:`_RunRecord.try_add_subscriber`，活动台账 A9③）——本方法绝不自行登记，
+          否则就是绕过订阅限额的旁路。
         """
-        if queue is None:
-            queue = asyncio.Queue(maxsize=record.subscriber_queue_size)
-            record.subscribers.add(queue)
         try:
             # 生产路径在端点里先 try_add_subscriber、生成器首迭代才取快照，两者之间存在真实
             # await 窗口；快照与终态必须在同一同步段内读出（无 await），终态事件先于流结束

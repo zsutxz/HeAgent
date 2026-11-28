@@ -134,6 +134,6 @@ def gui_main(
         fact_store=fact_store,
         profile_store=profile_store,
         cron_scheduler=cron_scheduler,
+        event_observer=observer,
     )
-    app._event_observer = observer
     app.run()

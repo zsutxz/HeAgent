@@ -350,9 +350,7 @@ class MCPClientManager:
                 async with asyncio.timeout(self._call_timeout):
                     resp = await session.list_resources()
             except TimeoutError:
-                logger.warning(
-                    "MCP server '%s' list_resources timed out after %ss; skipping", name, self._call_timeout
-                )
+                logger.warning("MCP server '%s' list_resources timed out after %ss; skipping", name, self._call_timeout)
                 continue
             except Exception as exc:  # noqa: BLE001 - 单 server 失败隔离，不崩溃整体
                 logger.warning("MCP server '%s' list_resources 失败，跳过：%s", name, exc)

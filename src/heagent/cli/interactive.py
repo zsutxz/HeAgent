@@ -503,6 +503,7 @@ async def _run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_
     interrupt_wait: asyncio.Task[bool] | None = None
     pause_wait: asyncio.Task[bool] | None = None
     resume_wait: asyncio.Task[bool] | None = None
+    interrupted_by_esc = False
     try:
         if monitor.active:
             interrupt_wait = asyncio.create_task(monitor.interrupted.wait())
@@ -516,6 +517,7 @@ async def _run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_
                 if run_task.done():
                     break
                 if interrupt_wait in done:
+                    interrupted_by_esc = True
                     run_task.cancel()
                     break
                 if pause_wait in done:
@@ -529,7 +531,11 @@ async def _run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_
         try:
             await run_task
         except asyncio.CancelledError:
-            _echo_status("[interrupted] Run interrupted by double Esc.", line_state)
+            # Ctrl+C 经 asyncio.Runner 的 SIGINT 处理器同样落在这里（主任务 cancel），与双 Esc 区分开。
+            if interrupted_by_esc:
+                _echo_status("[interrupted] Run interrupted by double Esc.", line_state)
+            else:
+                _echo_status("[interrupted] Run interrupted by Ctrl+C.", line_state)
     finally:
         monitor.stop()
 
@@ -632,7 +638,7 @@ async def _compact_session(
         ):
             seed = await loop.compressor.compress(convo, token_count=1, max_tokens=1)
     elif loop is not None and loop.window_reset is not None:
-        summary = await loop.window_reset._summarize(convo)
+        summary = await loop.window_reset.summarize(convo)
         # 摘要必须落非 SYSTEM 角色：init_new_run 载入会话时会剔除旧 SYSTEM。
         seed = [
             Message(role=Role.USER, content=f"[Conversation summary]\n{summary}"),

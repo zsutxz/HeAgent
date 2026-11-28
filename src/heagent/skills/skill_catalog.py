@@ -213,8 +213,9 @@ def build_skill_index(store: SkillStore, *, fingerprint: str | None = None) -> S
     for name in store.list_skills():
         try:
             parsed = store.parse(name)
-        except SkillMetaError as exc:
-            # 旧格式残留（meta 契约键还在 SKILL.md）：显性告警并跳过，不炸整条检索链。
+        except (SkillMetaError, OSError, UnicodeDecodeError) as exc:
+            # 旧格式残留（meta 契约键还在 SKILL.md）/ 文件不可读（非 UTF-8、权限）：
+            # 显性告警并跳过，不炸整条检索链。
             logger.warning("Skill %s skipped: %s", name, exc)
             continue
         if parsed is None:
@@ -304,8 +305,9 @@ def stale_skills(store: SkillStore, days: int = 30) -> list[str]:
     for name in store.list_skills():
         try:
             parsed = store.parse(name)
-        except SkillMetaError as exc:
-            # 旧格式残留（meta 契约键还在 SKILL.md）：显性告警并跳过，不炸整条检索链。
+        except (SkillMetaError, OSError, UnicodeDecodeError) as exc:
+            # 旧格式残留（meta 契约键还在 SKILL.md）/ 文件不可读（非 UTF-8、权限）：
+            # 显性告警并跳过，不炸整条检索链。
             logger.warning("Skill %s skipped: %s", name, exc)
             continue
         if parsed is None:

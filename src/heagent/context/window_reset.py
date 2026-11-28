@@ -84,7 +84,7 @@ class WindowReset:
         不参与摘要，由 ``AgentLoop`` 在下一轮重新注入。
         """
         conversation = [m for m in messages if m.role != Role.SYSTEM]
-        summary = await self._summarize(conversation)
+        summary = await self.summarize(conversation)
         run_context.metadata["progress_summary"] = summary
         run_context.metadata["segment"] = int(run_context.metadata.get("segment", 0)) + 1
         return self.build_resume_messages(original_prompt=original_prompt, summary=summary)
@@ -98,7 +98,7 @@ class WindowReset:
             Message(role=Role.USER, content=RESUME_HINT),
         ]
 
-    async def _summarize(self, messages: list[Message]) -> str:
+    async def summarize(self, messages: list[Message]) -> str:
         """调用 provider 生成摘要（复用 compressor 的提示词风格）。
 
         从末尾截断保护：当对话极长时，仅保留最近的 ~32k 字符送入摘要请求，

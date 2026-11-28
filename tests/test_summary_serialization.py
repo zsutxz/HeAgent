@@ -1,6 +1,6 @@
 """摘要输入序列化：唯一实现点（compressor 与 window reset 共用）。
 
-2026-09-15 之前 ``ContextCompressor._summarize`` 与 ``WindowReset._summarize`` 各持一份
+2026-09-15 之前 ``ContextCompressor._summarize`` 与 ``WindowReset.summarize`` 各持一份
 逐字相同的 parts 组装副本；两处对 ``tool_result`` 的表示也已分叉，且 window reset 侧把工具
 正文**同时**写进标识行与角色行（正文重复计入摘要输入）。现已合并为唯一实现
 ``render_message_for_summary``，并修掉了重复计入。
@@ -105,7 +105,7 @@ async def test_compressor_prompt_counts_tool_body_once() -> None:
 async def test_window_reset_prompt_counts_tool_body_once() -> None:
     """window reset 口径：正文并入标识行，同样只出现 1 次（修复前为 2 次）。"""
     provider = _RecordingProvider()
-    assert await WindowReset(provider)._summarize(_conversation("SECRET_BODY")) == "SUMMARY"
+    assert await WindowReset(provider).summarize(_conversation("SECRET_BODY")) == "SUMMARY"
     prompt = provider.prompts[0]
     assert "tool_result(call_1): SECRET_BODY" in prompt
     assert prompt.count("SECRET_BODY") == 1

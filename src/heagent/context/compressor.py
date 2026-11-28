@@ -97,7 +97,7 @@ def render_message_for_summary(message: Message, *, tool_result_content: bool) -
     """把单条消息渲染成摘要请求用的文本片段（角色前缀 + tool_call + tool_result）。
 
     **摘要输入的唯一序列化点**：``ContextCompressor._summarize`` 与
-    ``WindowReset._summarize`` 曾各持一份逐字副本（2026-09-15 合并，此前仅靠注释
+    ``WindowReset.summarize`` 曾各持一份逐字副本（2026-09-15 合并，此前仅靠注释
     「与 … 保持一致」手工同步）。两者压缩的是同一份对话的两条路径，模型看到的格式不该因
     走哪条路径而变。
 

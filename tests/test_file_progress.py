@@ -237,3 +237,16 @@ def test_progress_does_not_double_read_cost(tmp_path: Path) -> None:
     assert calls
     # 固定 +0.1s 吸收计时抖动（基线仅十余毫秒，纯比值在小基数上不稳），比值本身上界对齐票面
     assert with_progress <= baseline * 2 + 0.1, f"with_progress={with_progress:.3f}s baseline={baseline:.3f}s"
+
+
+async def test_file_read_offset_limit_pages_past_the_byte_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """分页径放开字节上限：cap 调小后 offset/limit 仍能读到上限之外的行；整读径照旧截断附尾注。"""
+    monkeypatch.setattr("heagent.tools.builtins.file._FILE_READ_MAX_BYTES", 64)
+    (tmp_path / "paged.txt").write_text("\n".join(f"line{i}" for i in range(100)), encoding="utf-8")
+
+    paged = await file_read("paged.txt", offset=90, limit=5)
+    assert paged.startswith("line89"), "offset/limit 能读到字节上限之外的行"
+    assert "line93" in paged
+
+    whole = await file_read("paged.txt")
+    assert "truncated" in whole, "无分页参数的整读仍按上限截断并附尾注"

@@ -255,7 +255,7 @@ class HttpAgentHandler:
 
         - **共享** ``provider`` / ``system``：它们是连接参数（provider 上的路由状态是「最近一次决策」，
           不写入项目）。
-        - **按项目解析** ``settings``（脊柱 §7）：显式 ``_env_file=[全局, <项目根>/.env]``——项目
+        - **按项目解析** ``settings``（脊柱 §7）：显式 ``_env_file=[<项目根>/.env]``——项目
           ``.env`` 才是「该项目的配置」，绝不能让运行端继续读**服务器 cwd** 的 ``.env``（那会让
           50-4 的配置面板报出与运行期不符的来源与取值）。解析失败时回退服务级 settings 并留
           WARNING（坏掉的 ``项目 .env`` 不该让控制台整个不可用，面板会独立标注 ``project_env_invalid``）。
@@ -817,6 +817,7 @@ class HttpProjectConsole:
         entry = self._require_available_entry(project_id)
         runtime = self._runtimes.get(project_id)
         if runtime is None:
+
             def _build() -> _ProjectRuntime:
                 root = Path(entry.path)
                 paths = WorkspacePaths.from_root(root)

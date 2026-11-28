@@ -84,7 +84,7 @@ class CronScreen(Screen[None]):
     def _delete_selected(self) -> None:
         table = self.query_one("#cron-table", DataTable)
         row = table.cursor_row
-        if row is None or self._store is None:
+        if row is None or self._store is None or not table.row_count:
             return
         row_data = table.get_row_at(row)
         if row_data[0] == "—":  # 损坏记录提示行

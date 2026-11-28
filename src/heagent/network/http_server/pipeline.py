@@ -173,7 +173,7 @@ async def _sse_stream(
     record: _RunRecord,
     last_event_id: int | None = None,
     *,
-    queue: asyncio.Queue[RunEventPayload | None] | None = None,
+    queue: asyncio.Queue[RunEventPayload | None],
     heartbeat_seconds: float = SSE_HEARTBEAT_SECONDS,
 ) -> AsyncIterator[bytes]:
     """SSE 响应体：只读订阅运行事件；``None`` 转成心跳注释帧；断线即回收订阅者（生成器 finally）。"""

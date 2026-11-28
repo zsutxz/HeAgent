@@ -122,15 +122,22 @@ def _read_bytes_bounded(path: Path, cap: int) -> tuple[bytes, bool]:
     return bytes(buf), len(buf) > cap
 
 
-def _read_text_bounded(path: Path) -> tuple[str, bool]:
+def _read_text_bounded(path: Path, cap: int | None = _FILE_READ_MAX_BYTES) -> tuple[str, bool]:
     """字节上限内的读取，与 ``read_text_file`` 同一文本形态（去 BOM、行尾归一 ``\n``）。
 
-    返回 ``(text, truncated)``。截断边界可能落在多字节 UTF-8 字符中间 ⇒ 仅截断读用
-    ``errors="replace"``；完整读保持严格解码（行为与改动前一致）。
+    返回 ``(text, truncated)``。``cap=None`` 放开字节上限（显式 offset/limit 分页径——
+    截断发生在行切分前会让「用 offset/limit 读后续行」的指引不可达）。截断边界可能落在
+    多字节 UTF-8 字符中间 ⇒ 仅截断读用 ``errors="replace"``；完整读保持严格解码。
     """
-    raw, truncated = _read_bytes_bounded(path, _FILE_READ_MAX_BYTES)
+    if cap is None:
+        raw = path.read_bytes()
+        has_bom = raw.startswith(_BOM)
+        if has_bom:
+            raw = raw[len(_BOM) :]
+        return raw.decode("utf-8").replace("\r\n", "\n"), False
+    raw, truncated = _read_bytes_bounded(path, cap)
     if truncated:
-        raw = raw[:_FILE_READ_MAX_BYTES]
+        raw = raw[:cap]
     has_bom = raw.startswith(_BOM)
     if has_bom:
         raw = raw[len(_BOM) :]
@@ -191,8 +198,9 @@ async def file_read(
         Maximum number of lines to return.  ``None`` (default) means all lines
         from ``offset`` to end of file.
 
-    读取上限 10 MB：超限文件只返回前 10 MB 并附尾注（与 ``content_search`` 同一
-    上限口径）；``file_edit`` 的匹配仍作用于完整文件，不受此上限影响。
+    读取上限 10 MB 只作用于无分页参数的整读：超限文件只返回前 10 MB 并附尾注
+    （与 ``content_search`` 同一上限口径）；带 ``offset`` / ``limit`` 时按整文件分页。
+    ``file_edit`` 的匹配仍作用于完整文件，不受此上限影响。
     """
     try:
         resolved = resolve_workspace_path(path)
@@ -206,8 +214,13 @@ async def file_read(
 
         # 阻塞读经线程卸载（项目全异步纪律，同 memory/skills 工具范式）；
         # exists()/is_dir() 等控制流用的廉价元数据调用有意不包。
-        # 10MB 字节上限：超限文件只读前 10MB，编辑仍走 file_edit 的全量路径。
-        text, file_truncated = await asyncio.to_thread(_read_text_bounded, resolved)
+        # 10MB 字节上限只作用于无分页参数的整读；带 offset/limit 时放开上限按整文件分页
+        # （截断发生在行切分前会让「用 offset/limit 读后续行」的指引不可达）。
+        text, file_truncated = await asyncio.to_thread(
+            _read_text_bounded,
+            resolved,
+            None if (offset is not None or limit is not None) else _FILE_READ_MAX_BYTES,
+        )
 
         if offset is None and limit is None:
             if file_truncated:

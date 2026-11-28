@@ -339,7 +339,7 @@ class TestCompactAndClearStateRefresh:
     @pytest.mark.asyncio
     async def test_compact_window_reset_path_builds_non_system_seed(self, tmp_path: Path) -> None:
         class FakeWindowReset:
-            async def _summarize(self, messages: list[Message]) -> str:
+            async def summarize(self, messages: list[Message]) -> str:
                 return "摘要内容"
 
         loop = SimpleNamespace(compressor=None, window_reset=FakeWindowReset(), last_context_tokens=999)

@@ -548,7 +548,9 @@ class TestReconnect:
         gate = asyncio.Event()
         service = HttpRunService(_config(), _blocking_executor(gate))
         record = await service.start_run("hi")
-        stream = service.stream_events(record, heartbeat_seconds=0.05)
+        queue = asyncio.Queue(maxsize=record.subscriber_queue_size)
+        assert record.try_add_subscriber(queue, 8)
+        stream = service.stream_events(record, queue=queue, heartbeat_seconds=0.05)
         try:
             assert await asyncio.wait_for(stream.__anext__(), timeout=2) is None
         finally:
@@ -591,9 +593,11 @@ class TestReconnect:
         gate = asyncio.Event()
         service = HttpRunService(_config(), _blocking_executor(gate))
         record = await service.start_run("hi")
-        stream = service.stream_events(record, heartbeat_seconds=0.05)
+        queue = asyncio.Queue(maxsize=record.subscriber_queue_size)
+        assert record.try_add_subscriber(queue, 8)
+        stream = service.stream_events(record, queue=queue, heartbeat_seconds=0.05)
         try:
-            await stream.__anext__()  # 启动生成器 ⇒ 订阅已登记
+            await stream.__anext__()  # 启动生成器（订阅已在登记步完成）⇒ 计数为 1
             assert service.subscriber_count(record) == 1
         finally:
             await stream.aclose()
@@ -824,10 +828,12 @@ class TestSubscriberBackpressure:
         """有界队列不得伤到跟得上的订阅者（真实路径里每帧之间都有 await）。"""
         service = HttpRunService(_config(event_buffer_size=4), _executor())
         record = _RunRecord("run-1", "prompt", buffer_size=4)
+        queue = asyncio.Queue(maxsize=record.subscriber_queue_size)
+        assert record.try_add_subscriber(queue, 8)
         received: list[Any] = []
 
         async def consume() -> None:
-            async for payload in service.stream_events(record, heartbeat_seconds=30):
+            async for payload in service.stream_events(record, queue=queue, heartbeat_seconds=30):
                 received.append(payload)
                 if len(received) >= 6:
                     return
