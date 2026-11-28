@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import Callable
 from datetime import datetime
@@ -145,10 +146,11 @@ class CronScheduler:
             return
 
         key = f"cron:{job.id}:{now.strftime('%Y-%m-%dT%H:%M')}"
+        lease_seconds = max(self._tick_seconds * 2, 120)
         claim = await self._engine.ledger.acquire(
             key,
             scope="cron",
-            lease_seconds=max(self._tick_seconds * 2, 120),
+            lease_seconds=lease_seconds,
             metadata={"job_id": job.id, "cron": job.cron},
         )
         if not claim.acquired:
@@ -173,8 +175,16 @@ class CronScheduler:
             metadata={"kind": "cron", "job_id": job.id},
             workspace_root=str(getattr(self._engine, "workspace_root", "") or ""),
         )
+        # 执行期周期续租（D6）：固定 120s 租约对长 job 会中途过期，第二实例 acquire 同 key
+        # 成功即重复执行。heartbeat 对已终态记录返回 None，complete/fail 后迟到续租无副作用。
+        renewal = asyncio.create_task(self._renew_lease_while_active(key, lease_seconds))
         try:
-            await self._job_runner(job.prompt, run_context)
+            try:
+                await self._job_runner(job.prompt, run_context)
+            finally:
+                renewal.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await renewal
         except Exception as exc:
             await self._engine.ledger.fail(key, str(exc), metadata={"job_id": job.id, "cron": job.cron})
             self._engine.events.publish(
@@ -217,6 +227,18 @@ class CronScheduler:
         if not job.recurring:
             await asyncio.to_thread(self._store.remove, job.id)
             logger.info("One-shot cron job '%s' removed after execution", job.id)
+
+    async def _renew_lease_while_active(self, key: str, lease_seconds: int) -> None:
+        """执行期周期续租：终态/被清即停（返回 None 视为无需再续，不判定执行失败）。
+
+        续租间隔取 ``lease_seconds // 3``（120s 租约 → 40s 一续）；续租只是幂等台账的
+        心跳，不是执行失败信号——与 ``agent/tool_execution._renew_ledger_lease`` 同口径。
+        """
+        interval = max(1, lease_seconds // 3)
+        while True:
+            await asyncio.sleep(interval)
+            if await self._engine.ledger.heartbeat(key, lease_seconds=lease_seconds) is None:
+                return
 
     @staticmethod
     def _matches(cron_expr: str, dt: datetime) -> bool:

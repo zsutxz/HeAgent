@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 import sys
 from pathlib import Path
@@ -53,7 +54,9 @@ async def run_skill_merge(skills: SkillStore) -> None:
         return
     for conflict in conflicts:
         _echo_conflict(conflict)
-        choice = click.prompt(
+        # click.prompt/confirm 是同步阻塞读：经 to_thread 卸载，交互期间内嵌 web 入口不冻结。
+        choice = await asyncio.to_thread(
+            click.prompt,
             "收口：1=全局覆盖本地  2=本地覆盖全局  3=跳过",
             type=click.IntRange(1, len(_CHOICES)),
             default=3,
@@ -63,7 +66,8 @@ async def run_skill_merge(skills: SkillStore) -> None:
             continue
         winner = Path(conflict.effective_root if choice == 1 else conflict.shadowed_root)
         loser = Path(conflict.shadowed_root if choice == 1 else conflict.effective_root)
-        if not click.confirm(
+        if not await asyncio.to_thread(
+            click.confirm,
             f"将用 {winner} 下的 '{conflict.name}' 整目录覆盖 {loser} 下的同名技能，继续?",
             default=False,
         ):

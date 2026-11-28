@@ -601,6 +601,10 @@ class HttpProjectConsole:
         if meta is None:
             raise ConsoleOperationError(HttpErrorCode.UNKNOWN_SESSION, f"no session {sid!r}")
         messages, truncated = _project_messages(await asyncio.to_thread(store.load, sid))
+        if meta.message_count is not None and not messages and meta.message_count > 0:
+            # 元数据在场（标题可解析）但消息条目畸形：load 按 fail-soft 契约返回空列表，
+            # 静默回空历史 = 让用户以为记录被清了——按协议契约回 session_unreadable。
+            raise ConsoleOperationError(HttpErrorCode.SESSION_UNREADABLE, "session file cannot be parsed")
         run_id, status = self._run_state(project_id, sid)
         return SessionDetailResponse(
             session_id=sid,

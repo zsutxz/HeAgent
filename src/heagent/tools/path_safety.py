@@ -312,9 +312,18 @@ def bind_workspace_root(path: Path | None) -> Iterator[None]:
 def build_write_denied_paths() -> set[str]:
     """返回绝不允许写入的确切敏感路径（realpath、绝对路径）。"""
     home = Path.home()
+    # 治理自身的规则文件（path_deny.json / injection_signatures.json）必须在内置写 deny：
+    # 它们可写 = 模型可自我豁免（用户 allow 表先于内置 deny 裁决）；用户手工编辑不受影响。
+    governance_roots = {workspace_root().resolve(), Path.cwd().resolve(), home.resolve()}
+    governance_files = [
+        root / ".heagent" / name
+        for root in governance_roots
+        for name in ("path_deny.json", "injection_signatures.json")
+    ]
     return {
         str(p.resolve())
         for p in [
+            *governance_files,
             home / ".ssh" / "authorized_keys",
             home / ".ssh" / "id_rsa",
             home / ".ssh" / "id_ed25519",

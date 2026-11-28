@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from pydantic import ValidationError
 
 from heagent.network.http_protocol import HttpErrorCode, HttpRunConflictError, RunRequest, error_envelope
@@ -27,6 +29,8 @@ from heagent.network.ws_protocol import (
     WsFrameErrorKind,
     parse_command_frame,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 
 async def _send_error_frame(websocket: WebSocketLike, code: HttpErrorCode, message: str) -> None:
@@ -249,7 +253,14 @@ async def _submit_run(
         await _send_error_frame(websocket, exc.code, str(exc))
         return
     if record is None:
-        return
+        if project_id is None:
+            # 契约外：启动工作区径 ``start_run`` 不返回 None——静默 return 会让客户端在
+            # 「无 ack 亦无错误帧」下挂死；防御性硬化 = 大声记录（不断连，客户端可重试）。
+            _LOGGER.warning(
+                "start_run returned None without an error frame on the default-workspace path; "
+                "client gets no ack (contract violation)"
+            )
+        return  # 项目径 None 是已发错误帧后的合法返回（_start_project_run 契约）
     await websocket.send_text(
         WsAckFrame(command=WsCommand.RUN, run_id=record.run_id, status=record.status).model_dump_json()
     )

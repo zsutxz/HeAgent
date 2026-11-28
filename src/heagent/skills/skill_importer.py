@@ -144,6 +144,10 @@ class SkillImporter:
                 # 已物化且内容未变（老 lock 只差 resources ⇒ 视为同一包）⇒ 跳过，只把钉补进 lock。
                 if prior is not None and prior.model_copy(update={"resources": record.resources}) == record:
                     continue
+                if prior is None and self._tree_hashes(destination) == record.resources:
+                    # 半途失败自愈（G8）：上次导入在 lock 写入前中断——落地物与清单逐文件摘要
+                    # 一致 ⇒ 视为已落地（本 record 留在 planned，lock 随本次补齐）；不一致仍显性失败。
+                    continue
                 raise SkillImportError(record.canonical_id, f"destination already exists: {destination}")
             self._materialize(self._source_file(manifest_entry).parent, destination, expected=record.resources)
 

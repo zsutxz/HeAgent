@@ -444,15 +444,8 @@ def test_loop_strategy_modules_do_not_runtime_import_loop_facade() -> None:
     ``loop.py``（façade）运行期导入五个策略模块；策略模块对 ``AgentLoop`` 的引用只允许
     出现在 ``TYPE_CHECKING`` 下（首参类型注解需要）。包级 ``FORBIDDEN_RUNTIME_IMPORTS``
     的粒度是包根（``heagent.agent``），会把策略模块间合法的兄弟导入一并误伤，故此处按
-    **完整模块路径**单独扫描。新增 loop 策略模块时必须同步 ``_LOOP_STRATEGY_MODULES``。
+    **完整模块路径**单独扫描。
     """
-    strategy_modules = (
-        "run_lifecycle.py",
-        "stream_runtime.py",
-        "resume_runtime.py",
-        "context_runtime.py",
-        "message_ports.py",
-    )
 
     def runtime_imports(path: Path) -> set[str]:
         """完整模块路径粒度的运行期导入集（TYPE_CHECKING 块不算）。"""
@@ -482,11 +475,20 @@ def test_loop_strategy_modules_do_not_runtime_import_loop_facade() -> None:
         walk(ast.parse(path.read_text(encoding="utf-8")).body)
         return found
 
-    offenders: list[str] = []
-    for name in strategy_modules:
-        path = SRC / "agent" / name
-        if "heagent.agent.loop" in runtime_imports(path):
-            offenders.append(f"agent/{name}")
+    # 被扫描集**从 loop.py（façade）的运行期导入派生**：façade 运行期导入的每个
+    # ``heagent.agent.*`` 子模块自动进扫描面——新增策略模块只要被 façade 导入即受检，
+    # 手工清单（漏登记即双绿）退役。``sub.py`` 等 façade 不导入的模块单向依赖 loop、
+    # 不成环，天然不在面内。
+    facade_imports = runtime_imports(SRC / "agent" / "loop.py")
+    scanned = sorted(
+        name.rpartition(".")[2] + ".py"
+        for name in facade_imports
+        if name.startswith("heagent.agent.") and name != "heagent.agent.loop"
+    )
+    assert scanned, "loop façade 运行期导入不含任何 agent 子模块——派生失效（导入形态变了？）"
+    offenders = [
+        f"agent/{name}" for name in scanned if "heagent.agent.loop" in runtime_imports(SRC / "agent" / name)
+    ]
     assert offenders == [], "策略模块运行期导入 loop façade（成环）：" + ", ".join(offenders)
 
 
@@ -806,6 +808,53 @@ def test_cli_package_layout_is_pinned() -> None:
         "wizard",
         "ws_project_adapter",
     ]
+    # cli/goal/ 子包也钉清单（audit H6·2）：入口层唯一的包中包，新增文件必须同步本表与 layout.md。
+    goal_modules = sorted(path.stem for path in (SRC / "cli" / "goal").glob("*.py") if path.stem != "__init__")
+    assert goal_modules == ["commands", "execution", "messages", "verify"]
+
+
+def test_documented_slash_commands_exist_in_registry() -> None:
+    """文档承诺的斜杠命令必须真实注册（audit H6·1：文档清单 ⊆ SlashRegistry）。
+
+    ``/skill-merge`` 曾漏登记 README 与 faq 两份文档（H7·2 同根因）。注册表由
+    ``interactive._build_slash_registry`` 运行期装配、依赖 provider/session 等运行时对象，
+    契约测试无法实例化 ⇒ 用 **AST 扫描** cli 包里 ``register`` / ``register_command`` 的
+    首参字符串字面量提取内置名；``.heagent/commands/*.md``（随仓库分发的自定义命令，
+    运行期经 ``load_custom_commands`` 同目录加载）按 frontmatter ``name:`` 并入注册面。
+    文档侧只取两处权威清单：README「交互模式内置」句与 faq 斜杠问答的 fenced 块——
+    prose 里的零散 ``/xxx``（如「旧名 /route 已不注册」）不进校验面。
+    """
+    registered: set[str] = set()
+    for path in (SRC / "cli").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+                continue
+            if node.func.attr not in {"register", "register_command"} or not node.args:
+                continue
+            if isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                registered.add(node.args[0].value)
+
+    for md in sorted((SRC.parents[1] / ".heagent" / "commands").glob("*.md")):
+        match = re.match(r"^---\s*\n(.*?)\n---", md.read_text(encoding="utf-8"), re.DOTALL)
+        name_match = match and re.search(r"^name:\s*(\S+)\s*$", match.group(1), re.MULTILINE)
+        assert name_match, f"自定义命令 {md.name} 缺 frontmatter name——文档契约无法核对"
+        registered.add(name_match.group(1))
+
+    documented: set[str] = set()
+    readme = (SRC.parents[1] / "README.md").read_text(encoding="utf-8")
+    for line in readme.splitlines():
+        if line.startswith("交互模式内置"):
+            # 只认反引号包裹的 `/name`——路径（.heagent/commands）不是斜杠命令。
+            documented.update(re.findall(r"`/([a-z][a-z0-9-]*)`", line))
+    faq_section = (SRC.parents[1] / "docs" / "faq.md").read_text(encoding="utf-8").split(
+        "### 交互模式有哪些斜杠命令？", 1
+    )[1].split("\n### ", 1)[0]
+    for fenced in re.findall(r"```text\n(.*?)```", faq_section, re.DOTALL):
+        # 只认行首命令（/goal 行内枚举的子命令与文件路径不进校验面）。
+        documented.update(re.findall(r"^/([a-z][a-z0-9-]*)", fenced, re.MULTILINE))
+
+    unknown = sorted(documented - registered)
+    assert unknown == [], "文档承诺了未注册的斜杠命令：" + ", ".join(f"/{name}" for name in unknown)
 
 
 def test_entrypoint_script_points_at_an_importable_module() -> None:
@@ -862,6 +911,34 @@ def test_shared_layer_layout_is_pinned() -> None:
     ]
     assert config_modules == ["envfile", "keyring_store", "rotation", "user_settings", "validation", "write"]
     assert config_packages == ["catalog"]
+
+
+def test_engine_layout_is_pinned() -> None:
+    """布局即契约：``engine/`` 的平铺模块清单钉死（audit H5 补缺口）。
+
+    ``cli`` / ``pub`` / ``config`` 之外，engine 是运行栈里唯一无清单判据的包：搬移/新增
+    不触发契约同步。清单钉住后，新增/搬移必须同步本表与 ``docs/frame/layout.md`` 目录树。
+    """
+    engine_modules = sorted(path.stem for path in (SRC / "engine").glob("*.py") if path.stem != "__init__")
+    assert engine_modules == [
+        "approval",
+        "checkpoint",
+        "container",
+        "context",
+        "executor",
+        "hooks",
+        "ledger",
+        "observability",
+        "policy",
+        "state_machine",
+        "store",
+        "story_batch",
+        "tasks",
+        "workflow_events",
+        "workflow_resource",
+        "workflow_runner",
+        "workflow_transition",
+    ]
 
 
 def test_pub_package_shell_stays_thin() -> None:
