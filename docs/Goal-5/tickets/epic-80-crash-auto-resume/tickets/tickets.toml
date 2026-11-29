@@ -158,3 +158,20 @@ write_set = [
   "docs/decisions/adr-0002-test-data-single-home.md",
   "docs/decisions/README.md",
 ]
+
+[[entry]]
+id = 10
+type = "story"
+title = "E80-S10 · report 档可见性出口（可续清单落日志）"
+description = "`AutoResumeScanner.scan_once()` 产出报告后打**一条** WARNING：`run_auto_resume mode=report candidates=<n> resumable=[<run_id>@<resumed_from_iteration>] skipped=[<run_id>:<reason>]`，使「可续清单 + 重放起点 + 在途证据」在真机 `logs/` 里可取证（现状：`scan_once` 零日志、零落盘、零事件 ⇒ epic `Done when` 的「`report` 档在真机留下一行 `run_auto_resume` WARNING 与可续清单」恒不可达，E80-S07 的真机承兑因此无法执行）；`off` 档不构造扫描器、空清单不产日志，`resume` 档既有三处可见性逐字不变；`docs/frame/agent.md` 的可见性小节同步为「`resume` 档三处 + `report` 档一条清单日志」。"
+verify = "`pytest tests/test_auto_resume_scan.py tests/test_auto_resume_visibility.py tests/test_auto_resume_contract.py tests/test_docs_links.py -q` 全绿 + `mkdocs build --strict` 0 warning + 新增例：`mode=report` 一个可续候选 + 一个缺快照候选 ⇒ caplog 恰 **1** 条 WARNING 且字段齐（`mode=report` / 可续 `run_id` / `resumed_from_iteration` / `skipped=` 的 reason）；`mode=off` 与空清单仍 0 条（注入反证：删该日志调用 ⇒ 新例红）"
+covers = ["R8"]
+after = [9]
+risk = "low"
+hitl = false
+parallel_group = "pr-8"
+write_set = [
+  "src/heagent/agent/auto_resume.py",
+  "tests/test_auto_resume_visibility.py",
+  "docs/frame/agent.md",
+]

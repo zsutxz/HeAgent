@@ -81,7 +81,7 @@
 |------|------|
 | `effective_mode(config)` | 派生**生效档位**：`run_auto_resume_enabled=False` 时恒 `off`（配置里的 `mode` 被忽略），否则取 `run_auto_resume_mode`（`off`/`report`/`resume`）。`off` 档**不构造扫描器、不新增日志行** |
 | `judge_auto_resume(snapshot, messages, *, superseded_by)` | 纯函数（无 I/O、不读时钟）：三信号（`status==RUNNING` / `updated_at` 闲置超 `run_stale_idle_hours` / 心跳不新鲜）由 sweep 判定、**本函数刻意不重判**（拿到快照时它已被改写成 FAILED），只补 `COMPLETED` 幂等半边与「已发 `tool_calls` 但缺对应结果」的在途证据，输出 `AutoResumeVerdict`（`resumable` / `reason` / `resumed_from_iteration` / `in_flight_tool`） |
-| `AutoResumeScanner` | 两入口：`scan_once`（`report` 档唯一入口，只产 `AutoResumeReport`、零执行）与 `submit`（`resume` 档唯一入口，单 task 内串行 判定 → 占位 → `AgentLoop.resume(run_id)`） |
+| `AutoResumeScanner` | 两入口：`scan_once`（`report` 档唯一入口，只产 `AutoResumeReport`、零执行，末尾一条 `mode=report` 清单 WARNING）与 `submit`（`resume` 档唯一入口，单 task 内串行 判定 → 占位 → `AgentLoop.resume(run_id)`） |
 | `clone_loop_for_resume(loop)` | 续跑用 loop 克隆（`delegation_depth` / `subagent_announcer` 一并带过），不污染当前新 run 的 loop |
 | 常数 | `AUTO_RESUME_MAX_PER_PROCESS = 1`（每进程启动上限，**写死、不设配置键**：安全护栏而非运维旋钮）、`AUTO_RESUME_METADATA_KEY = "auto_resume"`、`RESUMED_FROM_ITERATION_KEY = "resumed_from_iteration"`、`AUTO_RESUME_ERROR_PREFIX = "auto-resume attempted:"` |
 
@@ -89,12 +89,27 @@
 非空才 `_schedule_auto_resume(...)` **后台投递**（不 await、恒不抛，异常只记一条 warning，不影响本 run 的 `run_started`）。
 候选集**恒等于** sweep 返回值，不二次扫盘——收尾当场已写 FAILED 并删心跳，事后重判必假（AD-80-1）。
 
-**三处可见性**（R4；任一自动续跑都可事后从盘上/日志对账）：
+**`resume` 档三处可见性**（R4；任一自动续跑都可事后从盘上/日志对账）：
 
 1. `run_started.details.trigger="auto"`（与既有 `resume: true` **并存**，`run_resumed` 未挪用）；
 2. `RunContext.metadata["resumed_from_iteration"]`（最近轮边界）；
 3. 一条 `WARNING [heagent.agent.auto_resume] run_auto_resume …`，三条落点：判定器降级（`reason=judge_error`）、
    续跑公告（带 `resumed_from_iteration` 与生效 `mode`）、续跑失败（`reason=resume_failed`）。
+
+**`report` 档一条清单日志**（R8）：该档只列不跑，上面三处一处也走不到（不写事件、不 `resume`），
+故唯一取证出口是 `scan_once` 末尾一条清单 WARNING ——
+
+```
+run_auto_resume mode=report candidates=<n> resumable=[<run_id>@<resumed_from_iteration>] skipped=[<run_id>:<reason>]
+```
+
+两条边界刻意如此：**空清单不产日志**（sweep 无收尾是稳态，记了只会淹掉真信号）；**本行恒 `mode=report`**
+因为只有 `report` 档会调 `scan_once`（调用点在 `run_lifecycle._schedule_auto_resume`，该方法本身不校验 `self.mode`）；**在途证据不进 `resumable` 栏**（带在途工具证据的候选按 AD-80-4
+fail-closed 判定即拒），其工具 id 随 `skipped` 栏的 `reason`（`in_flight_tool:<call_id>`）一起出现，一处落点即可反查（上面枚举里的
+`<tool>` 指的就是这个 `call.id`）。
+`reason` 取值复用下面的拒绝面枚举，不新造词。判定器降级（`reason=judge_error`）是**逐 run** 的行，与这条汇总行并存
+——「恰一条」只约束汇总行本身（`report` 档不跑 `resume`，故不会有公告/失败行）。真机承兑口径：
+`grep -ahE ' WARNING \[heagent\.agent\.auto_resume\] run_auto_resume ' logs/*.log`。
 
 `metadata["auto_resume"]` 是**在途信标**，终态 checkpoint 前由 `run_lifecycle._clear_auto_resume_mark()` 摘除
 （只摘信标、**保留** `resumed_from_iteration`）：不摘的话，自动续跑失败后人工再 `resume()` 同一 run 会被误标成

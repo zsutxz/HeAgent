@@ -227,11 +227,28 @@ class AutoResumeScanner:
         """只产出可续清单，**零执行**（不调 ``loop_factory``、不调 ``resume``）。
 
         可重复调用且同一输入结果幂等：判定是纯函数的，读的又是同一份已收尾快照。
+
+        产出后打**一条** WARNING —— 这是 ``report`` 档的**唯一可见性出口**（该档不写事件、
+        不跑 ``resume``，故 AD-80-7 的三处通道一处也走不到），也是 E80-S07 真机承兑的判据来源：
+        真机 ``logs/`` 里一条行就能读出「可续清单 + 重放起点 + 拒绝原因」，不必翻快照。
+
+        两个刻意留白：**空清单不产日志**（sweep 没东西可续是稳态，打日志只会淹掉真信号；
+        ``off`` 档根本不构造扫描器，故本行恒 ``mode=report``）；**在途证据不进 ``resumable`` 栏**
+        —— 带在途工具证据的候选按 AD-80-4 fail-closed 判定即拒，其工具 id 随 ``skipped`` 栏的
+        ``in_flight_tool:<call_id>`` 一起落盘，一处落点即可反查。
         """
         report = AutoResumeReport(candidate_ids=list(candidate_ids))
         for run_id in candidate_ids:
             await self._judge_into(report, run_id)
         self.last_report = report
+        if report.candidate_ids:
+            logger.warning(
+                "run_auto_resume mode=%s candidates=%d resumable=[%s] skipped=[%s]",
+                self.mode,
+                len(report.candidate_ids),
+                " ".join(f"{c.run_id}@{c.resumed_from_iteration}" for c in report.resumable),
+                " ".join(f"{c.run_id}:{c.reason}" for c in report.skipped),
+            )
         return report
 
     # ── resume 档唯一入口 ──

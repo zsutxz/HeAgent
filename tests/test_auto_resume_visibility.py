@@ -15,6 +15,10 @@
   ``already_attempted``，不重试。
 - **判定器异常不外抛**：单 run 级降级成 ``judge_error``，当前新 run 的 ``run_started`` 照发
   （架构「不打断全新 run」）。
+
+``report`` 档走不到上面任何一处（它不跑 ``resume``），故 S10 给它补**一条** ``mode=report``
+清单 WARNING 作唯一可见性出口（R8）：空清单不产日志、在途证据随 ``skipped`` 的
+``in_flight_tool:<call_id>`` 落盘。判据在文件末尾的 R8 段。
 """
 
 from __future__ import annotations
@@ -393,6 +397,87 @@ async def test_off_mode_leaves_no_visibility_marks(
     assert failed and str(failed[-1].details["error"]).startswith("provider exploded")  # 无前缀
     assert _auto_resume_warnings(caplog) == []
     assert ar.attempted_run_ids() == frozenset()
+
+
+# ── R8：``report`` 档的清单日志（该档唯一可见性出口） ──
+
+
+def _exploding_factory() -> Any:
+    """``report`` 档的 ``loop_factory`` 替身：被调用即判据失败（该档恒定零构造）。"""
+    raise AssertionError("report 档不得构造 AgentLoop")
+
+
+@pytest.mark.asyncio
+async def test_report_mode_logs_one_candidate_list_line(tmp_path: Path, caplog: Any) -> None:
+    """``report`` 档产出清单后打**恰一条** WARNING，字段齐到可替代快照取证。
+
+    这条行是 E80-S07 真机承兑的判据来源（``grep run_auto_resume`` 命中即可读出可续清单 + 重放
+    起点 + 拒绝原因），所以字段逐项钉住：``mode`` / ``candidates=<n>`` / ``<run_id>@<iteration>``
+    / ``skipped=[<run_id>:<reason>]``。删掉该 ``logger.warning`` 调用即本用例变红。
+    """
+    engine, closed = await _swept_engine(tmp_path, iteration=4)
+    resumable_id = closed[0]
+    scanner = ar.AutoResumeScanner(_config(mode="report"), engine, _exploding_factory)
+
+    with caplog.at_level(logging.WARNING):
+        report = await scanner.scan_once([resumable_id, "r-missing"])
+
+    # 前提：一条可续（真 sweep 收尾的快照）、一条缺快照 ⇒ 两栏各一条
+    assert report.executed == []  # report 档零执行
+    assert [c.run_id for c in report.resumable] == [resumable_id]
+    assert [c.reason for c in report.skipped] == [ar.REASON_SNAPSHOT_MISSING]
+
+    warnings = _auto_resume_warnings(caplog)
+    assert len(warnings) == 1, [r.getMessage() for r in warnings]
+    assert warnings[0].levelno == logging.WARNING
+    line = warnings[0].getMessage()
+    assert line.startswith("run_auto_resume "), line
+    assert "mode=report" in line
+    assert "candidates=2" in line
+    entry = report.resumable[0]
+    assert f"resumable=[{resumable_id}@4]" in line, line  # 钉字面值，不是拿 report 自己的渲染值自证
+    assert entry.resumed_from_iteration == 4
+    assert "skipped=[r-missing:snapshot_missing]" in line
+    assert ar.REASON_SNAPSHOT_MISSING in line  # 用既有 reason 常量，不新造词
+
+
+@pytest.mark.asyncio
+async def test_report_mode_logs_even_when_every_candidate_is_skipped(tmp_path: Path, caplog: Any) -> None:
+    """非空清单**全被拒**时照样记一条:被拒本身就是 ``report`` 档要报的结论。
+
+    「有可续才记」会让「扫了 3 条、0 条可续」这个最需要看到的结论静默消失。
+    """
+    engine, _closed = await _swept_engine(tmp_path)
+    scanner = ar.AutoResumeScanner(_config(mode="report"), engine, _exploding_factory)
+
+    with caplog.at_level(logging.WARNING):
+        report = await scanner.scan_once(["r-missing-1", "r-missing-2"])
+
+    assert report.resumable == []
+    warnings = _auto_resume_warnings(caplog)
+    assert len(warnings) == 1, [r.getMessage() for r in warnings]
+    line = warnings[0].getMessage()
+    assert "candidates=2" in line
+    assert "resumable=[]" in line
+    assert "skipped=[r-missing-1:snapshot_missing r-missing-2:snapshot_missing]" in line
+
+
+@pytest.mark.asyncio
+async def test_report_mode_empty_candidate_list_logs_nothing(tmp_path: Path, caplog: Any) -> None:
+    """空清单（sweep 什么也没收尾）⇒ 零日志：稳态不该在 ``logs/`` 里刷行。
+
+    与上两条合起来才钉住边界「``candidates`` 非空才记」—— 只看非空侧会把「无条件记」当成
+    正确实现，之后真机日志被稳态空清单淹掉也没人察觉。
+    """
+    engine, _closed = await _swept_engine(tmp_path)
+    scanner = ar.AutoResumeScanner(_config(mode="report"), engine, _exploding_factory)
+
+    with caplog.at_level(logging.DEBUG):  # 放宽到 DEBUG：任何级别都不该有本模块的行
+        report = await scanner.scan_once([])
+
+    assert report.candidate_ids == []
+    assert report.resumable == report.skipped == report.executed == []
+    assert [r.getMessage() for r in caplog.records if r.getMessage().startswith("run_auto_resume")] == []
 
 
 # ── 标记的生命周期与「不改坏 sweep 快照」判据 ──
