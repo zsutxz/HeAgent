@@ -1,0 +1,80 @@
+---
+type: epic
+code: E81
+parent: open-items
+slug: epic-81-auto-resume-hardening
+covers: ["R1", "R2", "R3", "R4", "R5", "R6"]
+sources: ["_bmad-output/open-items.md", "docs/Goal-5/tickets/epic-80-crash-auto-resume/epic-80-crash-auto-resume-review.md", "docs/Goal-5/tickets/epic-80-crash-auto-resume/epic-80-crash-auto-resume.md", "docs/frame/agent.md", "docs/frame/engine.md"]
+after: []
+risk: high
+refined: true
+status: in-progress
+---
+
+# E81 · 自动续跑残余风险闭合（跨进程 claim / 取消与退出 / 可重算清单）
+
+## Description
+
+E80 交付了「默认关、首期 `report`」的崩溃后自动续跑，并在收口三审里把**不修**的两条风险与
+三审新发现的三条缺口登记进 `_bmad-output/open-items.md`（A79 / A80 / A82 / A83 / A84；A81 已裁定
+`frozen`，不属本 epic 范围）。本 epic 把这些条目从「登记」推到「闭合」：
+
+- **A79 跨进程面**：`AUTO_RESUME_MAX_PER_PROCESS` 与 `_ATTEMPTED_RUN_IDS` 只在进程内生效，
+  陈旧收尾 sweep 的 `_runs_stale_closed` 单闸同样只是进程内标志 ⇒ CLI + GUI/daemon 同时启动时
+  各自扫到同一个可续 run、续跑被执行两次。同一进程内还有第二面：后台续跑 run 与前台 run
+  共用同一 workspace / `registry` / `guard` / `executor`，二者可同时改同一批文件或执行 shell，
+  仓内无 workspace 级互斥。
+- **A80 会话面**：`resume()` 沿用既有路径，**当前实测**不写会话文件（`resume()` 不传
+  `session_id`，`persist_and_cache` 的 `if loop.session and session_id` 为假）；台账原描述的
+  「`session.save(base=None)` 整份覆盖」在现行代码上已不可复现 —— 但一旦有调用方给它传
+  `session_id`，落盘就是 `base=None` 的整份覆盖（`AgentState.session_base` 默认 `None`）。
+  故本条先复核再定形态：要么「续跑写会话且按 run 段追加、既有轮次逐条不丢」，要么裁定
+  「续跑不拥有会话文件」并改写台账口径。
+- **A82 取消与退出面**：`AUTO_RESUME_METADATA_KEY` 在续跑**之前**落盘，清理只有 `finish_run` /
+  `on_run_failed` 两处 ⇒ `CancelledError`（用户取消、容器关闭、进程退出）直穿，盘上留着
+  `auto_resume=True`；后台任务无 shutdown 钩子、无 `wait_for` 超时，进程正常退出时被硬杀，
+  下一次 sweep 会把它再收尾再续跑（额度按进程重置）。
+- **A83 可见性面**：`resume` 档只对「真续跑 / `judge_error` / `resume_failed`」出声，被
+  `in_flight_tool` / `cancelled` / `superseded_by` / `already_completed` / `max_per_process` /
+  `already_attempted` 挡下的候选一行日志都没有；`report` 档清单只能从「本进程首个新 run 启动」
+  那一刻取一次，快照此后恒 FAILED、不再满足 sweep 判据 ⇒ 日志轮转或人没盯到就永久拿不回。
+- **A84 顺序面**：`init_new_run` 的顺序是 `prune_ledger_once` → `prune_runs_once` →
+  `close_stale_runs_once`（`src/heagent/agent/run_lifecycle.py:246-251`）⇒ 一条既陈旧又超过
+  `run_retention_days`（默认 7 天）的 running 快照会被**先删掉**，既拿不到 FAILED 也进不了清单。
+
+闭合形态以「锁与租约」为主线：跨进程互斥复用 `heagent.pub.persist.file_lock`（`goal/mutex.py`
+是现成范式：进程内 `asyncio.Lock` 快速路径 + 跨进程文件锁 + advisory 锁随进程退出自动释放，
+crash 不留死锁），运行级唯一执行者复用 `ExecutionLedger` 既有租约面；取消/退出面的清理必须
+`asyncio.shield`（取消中的任务再被 await 会二次取消，不能照抄两处清理点）。
+
+## Outcome
+
+两个进程同时启动只产生一次续跑，且续跑与前台 run 不在同一 workspace 上并发执行；取消后快照
+里没有残留的 `auto_resume` 标记、退出中途不留 RUNNING；`resume` 档被拒候选在 `logs/` 可读，
+已 FAILED 的快照可随时只读重算出可续清单；既陈旧又超保留期的 running 快照仍进清单并在收尾后
+由下次 prune 回收；`open-items.md` 中 A79 / A80 / A82 / A83 / A84 五条按闭合或退役口径迁出活动节。
+
+## Requirements
+
+- **R1**（← A79 上半）同一 run 在**任意进程**下最多一个执行者：CLI 与 GUI/daemon 同时启动时，同一可续 run 只被续跑一次；被挡下的一方留下可检索的 `reason`（不是静默跳过）。
+- **R2**（← A79 下半）`mode=resume` 时后台续跑与前台 run 不并发改同一 workspace：以 workspace 粒度（或 run 串行）互斥，前台 run 不被长时间阻塞；`mode=report` 与 `off` 档零行为变化（零执行）。
+- **R3**（← A80）续跑不以整份覆盖方式写会话：若续跑写会话，须按 run 段追加且该 session 既有轮次逐条保留；若不写，须在文档写明并给出「续跑内容去哪看」的落点。先复核现状再定形态，复核结论进 epic Notes。
+- **R4**（← A82）取消与退出面闭合：`CancelledError` 分支尽力摘掉 `auto_resume` 标记（`asyncio.shield`，不二次取消）；进程退出前对后台续跑任务显式 cancel + 有界 await，退出中途不留 RUNNING、下一进程不重复续跑同一 run。
+- **R5**（← A83）可见性补齐：`resume` 档收尾补一条与 `report` 档同格式的汇总 WARNING（被拒候选含 `reason`）；`report` 档清单可随时只读重算（不依赖「本进程首个新 run 启动」这一窗口），入口不改写任何快照。
+- **R6**（← A84）顺序依赖消除：`close_stale_runs_once()` 先于 `prune_runs_once()` 求值（或 prune 跳过 RUNNING 快照）⇒ 同时满足「陈旧」与「超保留期」的 running 快照仍进清单并在收尾后按下次 prune 回收。
+
+## Boundaries
+
+- 不新增 `RunEventKind` / `RunStatus` 值、不改 `SCHEMA_VERSION`、不改快照文件格式与既有事件黄金样本。
+- 不改 E80 已定稿的判定口径（三信号 + 在途工具证据 + 6 条 `judge_*` 拒绝理由）与默认关等价性（`off` 档零构造、零日志）。
+- 不引入新依赖（跨进程锁只用 `heagent.pub.persist.file_lock`）。
+- A81（`superseded_by` / `cancelled` 写入侧）保持 `frozen`，本 epic 不碰；恢复条件见 `open-items.md` 该条裁定指针。
+- 新增 `cli/*.py` 子模块时必须同步 `tests/test_architecture_contracts.py::test_cli_package_layout_is_pinned` 的白名单（**只许改这一处**，其余架构契约不动）；`docs/framework.md` 只改 frame 索引摘要行，不碰 §4.18 / §8.x / S-3 矩阵块（守卫钉死面）。
+
+## 已知的 Done when
+
+- 两进程并发集成测试：同一可续 run 只被续跑一次，另一方留 `reason`；`off` 档下两进程行为与今天逐字一致。
+- 取消用例：`_resume_all` 被 cancel 后快照 `metadata` 无 `auto_resume` 键、`error` 不带自动前缀；退出 drain 用例：任务被 cancel 并 await，无 pending task 告警。
+- `resume` 档一次判定含「可续 + 3 类被拒」时恰一条汇总 WARNING；已 FAILED 快照上跑只读重算入口能重出同一份清单。
+- 陈旧且超保留期的 running 快照进清单、被收尾为 FAILED，下一次 prune 才回收（`tests/test_run_store_stale_running.py` 扩例）。
+- `pytest tests/test_auto_resume_*.py tests/test_run_store_stale_running.py tests/test_config_catalog.py -q` 全绿；`mkdocs build --strict` 0 warning。

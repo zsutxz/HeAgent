@@ -2,8 +2,8 @@
 
 - 目标：崩溃后续跑：run 自动恢复（引擎评估自研补齐项）
 - Initiative：Goal-5（goal 目录本身即 initiative 根，Step 04 写定）
-- 状态：done（2026-11-29 Step 08 放行；10 条 entry 全 `done`）
-- 当前步骤：**完成**（Step 08 已放行；goal 状态 `done`）
+- 状态：in-progress（2026-11-29 E80 已 Step 08 放行并 10 条 entry 全 `done`；同日新开 E81 承接 `open-items` 的 A79 / A80 / A82 / A83 / A84）
+- 当前步骤：**E81 立项完成、待开工**（E81 10 条 entry 全 `planned`；`ready_to_start` = 81.1 / 81.2）
 
 ## 步骤状态
 
@@ -21,6 +21,7 @@
 ## Epic 与 entry（Step 06 后维护，状态抄自 `tickets.py status`）
 
 - E80 `epic-80-crash-auto-resume`：`counts {total: 10, done: 10}`；epic 容器 `done`、`refined: true`、`next_id: 11`
+- E81 `epic-81-auto-resume-hardening`：`counts {total: 10, planned: 10}`；epic 容器 `in-progress`、`refined: true`、`next_id: 11`；批次 `pr-1` 81.1、`pr-2` 81.2、`pr-3` 81.3、`pr-4` 81.4、`pr-5` 81.5、`pr-6` 81.6、`pr-7` 81.7、`pr-8` 81.8、`pr-9` 81.9、`pr-10` 81.10（`hitl: true`，不进 `auto` 自动放行）
 - `unpinned_after` / `undeclared_after` / `order_conflict` 全空，`problems` 无
 - 批次：`pr-1` 80.1+80.2、`pr-2` 80.3、`pr-3` 80.4、`pr-4` 80.5、`pr-5` 80.6、`pr-6` 80.8、`pr-7` 80.9（**均已完成**）→ 剩 **80.7**（`hitl: true`，**需人操作**，不进批、不在 `auto` 自动放行之列）
 
@@ -103,18 +104,17 @@ AST 导入守卫展开 `from heagent import agent`、`AUTO_RESUME_MODES` ↔ `Se
   epic 容器置 `done`、goal 状态置 `done`。放行前复核三项：① 各 epic `-review.md` 每条发现带层内去向且**未闭合 0**；
   ② `brief.md` **无「延期项」段** ⇒ 出 goal 三类 0 条；③ `tickets.py status` 无 `blocked` / `unknown` / `problems`。
 
+- 2026-11-29 **新开 E81（用户指令「在 goal5 中新开一个 epic，解决 A79 后的 open items」）**：范围 = `_bmad-output/open-items.md` 活动中 A79 / A80 / A82 / A83 / A84 五条（A81 `frozen` + 裁定指针明确「写入侧不做」，不纳入；A55 / A65 / A67 在 A79 之前，不纳入）。落 `tickets/epic-81-auto-resume-hardening/`：epic 主文件（Requirements R1–R6，一 A 项对一条、A79 拆上下两半）+ `tickets/tickets.toml` 10 条 entry（9 代码/文档票 + 1 条 `hitl` 真机双进程承兑），`tickets.toml` 顶层增 `[[epic]] id=81`。**未新写 PRD / architecture**：本 epic 的需求源是台账活动项本身（`sources:` 指 open-items + E80 三审报告 + frame 页），Requirements 直接由 A 项的「闭合动作 + 判据」转写。
+- 2026-11-29 **E81 立项时的 A80 现状复核实测**（`.heagent/tmp` 一次性探针，已删；真实 runs 目录写入的那条 `hello` FAILED 快照与配套 `.lock` 已按 run_id 定向删除）：`resume()` → `self.run(prompt, system=..., _resume=...)` **不传 `session_id`** ⇒ `persist_and_cache` 的 `if loop.session and session_id` 为假 ⇒ 续跑**不写**会话文件（实测：会话内容 `['older-turn','old-ans','hello']` 在 `resume()` 前后逐条不变；快照 `status=failed` 正常被续跑成功）。⇒ 台账 A80 原描述的「`session.save(base=None)` 整份覆盖」在默认路径**已不可复现**，但「有调用方给 `resume` 传 `session_id`」时仍是 `base=None` 整份覆盖（`AgentState.session_base` 默认 `None`）。该结论已写进 E81 的 R3 与 81.8（先复核再择形态），A80 台账口径的改写归 81.9。
+- 2026-11-29 **E81 票树实测**（`tickets.py status|next docs/Goal-5` + `…/epic-81-auto-resume-hardening`）：E81 `counts {total: 10, planned: 10}`、epic 容器 `in-progress` / `refined: true`；`ready_to_start = ['81.1', '81.2']`、`blocked` 其余 8 条（表序依赖）；`problems` 无、`unpinned_after` / `undeclared_after` / `order_conflict` 全空。`pytest tests/test_docs_links.py tests/test_frame_index_contract.py -q` = **8 passed**。
+
 ## 交接块（下一轮入口）
 
-- 下一条：`none（goal 已完成）` —— E80 10 条 entry 全 `done`，epic 容器 `done`，Step 08 已放行
-- 票树实测（2026-11-29 第八轮，`tickets.py status|next docs/Goal-5`）：E80 `counts {"total": 10, "done": 10}`；
-  `ready_to_start` 空；`blocked` 空；`problems` 无；`unpinned_after` / `undeclared_after` / `order_conflict` 全空；
-  epic 容器 `done` / `refined: true` / `next_id: 11`
-- 必读（若要接下一次工作）：`_bmad-output/open-items.md` 的活动项（9 条：A55 / A67 / A79 / A80 / A81 / A82 / A83 / A84 + A65
-  `frozen`）· 本文件决策日志末四条（三审 / 落改 / Step 08 / 放行）· `epic-80-crash-auto-resume-review.md`（并发面结论与四条承接）
-- 未关闭的门：**无**。`resume` 档的上线前置（A79 / A82 / A83 / A84）是**下一个 goal** 的输入，不是本 goal 的未闭合项
-- 本轮结论：① 首期形态（默认关 + `report` 档）真机实证可用；`resume` 档只有单测证据、并发面四件套未收敛前不要开；
-  ② 台账从 6 条涨到 9 条，都是 E80 收口如实登记的、带闭合判据的可动手项；③ `docs/frame/agent.md` 的自动续跑小节是这套机制的
-  唯一文档落点（含三处可见性、拒绝面枚举与四条已知缺口指针）
-- 宿主上下文水位：**高**（① 本会话收口 6 条 entry + 1 个 epic 三审 + Step 08；② 未发生上下文压缩；③ 全量门禁 1 轮 +
-  定点门禁 ≥8 轮 ⇒ 取高。下一轮开工先重读本交接块；`/clear` 后发 `/loop next` 会因当前 goal 已完成而无处推进 ⇒ 建议先
-  `reset` 或直接以新目标立项）
+- 下一条：`81.1`（陈旧收尾提前到 run prune 之前，A84）与 `81.2`（`resume` 档汇总 WARNING，A83①）——两条 `after` 为空、互不同文件，可并行起跑
+- 票树实测（2026-11-29 第九轮，`tickets.py status|next docs/Goal-5`）：E80 `counts {"total": 10, "done": 10}`、容器 `done`；E81 `counts {"total": 10, "planned": 10}`、容器 `in-progress`；`ready_to_start = ['81.1','81.2']`；`blocked` = 81.3–81.10；`problems` 无；`unpinned_after` / `undeclared_after` / `order_conflict` 全空
+- 必读（若要接下一次工作）：`docs/Goal-5/tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening.md`（Requirements R1–R6 / Boundaries / Done when）· 其 `tickets/tickets.toml`（10 条 entry 的 write_set 与 verify）· `_bmad-output/open-items.md` 的 A79 / A80 / A82 / A83 / A84 五条 · 本文件决策日志末三条（E81 立项 / A80 复核实测 / 票树实测）
+- 未关闭的门：**81.10**（`hitl: true`，真机双进程承兑）——需人重启 daemon 并制造陈旧 run；不在 `auto` 自动放行之列，只在 81.1–81.9 全部 built 后执行。另一条**设计门**：81.8（A80）要求先复核再择形态（续跑写会话 / 不拥有会话），择一结论须进 epic Notes 与本文件决策日志
+- 本轮结论：① E81 覆盖 A79 / A80 / A82 / A83 / A84 五条，A81 按既定裁定 `frozen` 不碰；② A80 的台账描述与现行代码不符（默认路径不写会话），该条的实际风险收窄为「调用方传 `session_id` 时的 `base=None` 覆盖」；③ E81 的 `resume` 档上线前置正是这五条，全部闭合前不要在生产打开 `RUN_AUTO_RESUME_MODE=resume`
+
+- 宿主上下文水位：**高**（① 本会话收口 6 条 entry + 1 个 epic 三审 + Step 08 + E81 立项；② 未发生上下文压缩；③ 全量门禁 1 轮 +
+  定点门禁 ≥8 轮 ⇒ 取高。下一轮开工先重读本交接块；`/clear` 后发 `/loop next` 会直接落在 `81.1` / `81.2`）

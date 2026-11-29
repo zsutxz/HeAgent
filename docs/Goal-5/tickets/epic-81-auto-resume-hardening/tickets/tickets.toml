@@ -1,0 +1,177 @@
+# E81 entry 表 —— 表序即构建序
+# covers 引用「本 epic Requirements 的 R1–R6」
+# after 取值：本 epic 兄弟 entry 的整数 id
+# 来源：_bmad-output/open-items.md 的活动项 A79 / A80 / A82 / A83 / A84（A81 frozen，不在本 epic）
+
+[[entry]]
+id = 1
+type = "story"
+title = "E81-S01 · 陈旧收尾提前到 run prune 之前（A84）"
+description = "`init_new_run` 的三段维护顺序由 `prune_ledger_once` → `prune_runs_once` → `close_stale_runs_once` 改为 `prune_ledger_once` → `close_stale_runs_once` → `prune_runs_once`，使「既陈旧（idle > `run_stale_idle_hours`）又超保留期（mtime 早于 `run_retention_days`）」的 running 快照先被收尾为 FAILED 并进清单、再由下一次 prune 按新 mtime 回收；收尾与 prune 各自的门、日志文案、故障立场逐字不变。新增一例覆盖「陈旧 + 超保留期」双满足的种子快照（mtime 回拨到保留期外、`updated_at` 回拨到阈值外），断言它出现在 `closed` 清单且首次 `prune_runs_once` 不删它、第二次才删。"
+verify = "`pytest tests/test_run_store_stale_running.py tests/test_auto_resume_scan.py -q` 全绿且新增例覆盖「双满足仍进清单」+「首次 prune 不删、下次回收」；注入反证：把两行顺序换回旧序 ⇒ 新例红"
+covers = ["R6"]
+after = []
+risk = "medium"
+hitl = false
+parallel_group = "pr-1"
+write_set = [
+  "src/heagent/agent/run_lifecycle.py",
+  "tests/test_run_store_stale_running.py",
+]
+
+[[entry]]
+id = 2
+type = "story"
+title = "E81-S02 · resume 档被拒候选补一条汇总 WARNING（A83①）"
+description = "`AutoResumeScanner._resume_all` 收尾打**一条**与 `report` 档同格式的汇总行：`run_auto_resume mode=resume candidates=<n> executed=[<run_id>@<iter>] skipped=[<run_id>:<reason>]`，让被 `in_flight_tool` / `cancelled` / `superseded_by` / `already_completed` / `max_per_process` / `already_attempted` 挡下的候选在 `logs/` 可读（现状这些候选一行日志都没有，`report.skipped` 只活在内存 `last_report`）。空候选不产日志；`off` 档不构造扫描器、逐 run 三处可见性日志（`resume` 公告 / `judge_error` / `resume_failed`）逐字不变；`report` 档那条清单行不动。"
+verify = "`pytest tests/test_auto_resume_visibility.py tests/test_auto_resume_scan.py -q` 全绿 + 新增例：一次投递含 1 个可续 + 3 类被拒 ⇒ caplog 恰 **1** 条汇总 WARNING 且 `skipped=` 三 reason 齐、`executed=` 含真续跑 run_id；注入反证：删该日志调用 ⇒ 新例红"
+covers = ["R5"]
+after = []
+risk = "low"
+hitl = false
+parallel_group = "pr-2"
+write_set = [
+  "src/heagent/agent/auto_resume.py",
+  "tests/test_auto_resume_visibility.py",
+]
+
+[[entry]]
+id = 3
+type = "story"
+title = "E81-S03 · 取消路径 shield 摘标记（A82①）"
+description = "`_resume_all` 的 `except asyncio.CancelledError` 分支在 `raise` 之前**尽力**清理：用 `asyncio.shield` 包住「load 快照 → pop `AUTO_RESUME_METADATA_KEY` → save」（取消中的任务直接 await 会二次取消），清理失败只记一条 `reason=cleanup_cancelled` 并以原始 `CancelledError` 为主；终态保持 sweep 写的 FAILED，不新写终态、不加 `auto-resume attempted:` 前缀。不允许把清理写成不 shield 的裸 await，也不允许在取消失败时吞掉取消信号。"
+verify = "`pytest tests/test_auto_resume_cancel.py -q` 全绿（新文件）：① 投递后立即 cancel ⇒ 快照 `metadata` 无 `auto_resume` 键、`status` 仍 `failed`、`error` 不以 `auto-resume attempted:` 开头；② 清理期再注入一次取消 ⇒ 原始 `CancelledError` 仍抛出且不产生 `cleanup_failed` 之外的二次异常；③ 未标记的 run 被取消 ⇒ 零清理写盘（不无谓 save）"
+covers = ["R4"]
+after = [2]
+risk = "high"
+hitl = false
+parallel_group = "pr-3"
+write_set = [
+  "src/heagent/agent/auto_resume.py",
+  "tests/test_auto_resume_cancel.py",
+]
+
+[[entry]]
+id = 4
+type = "story"
+title = "E81-S04 · 可续清单只读重算入口（A83②）"
+description = "新增只读重算入口 `heagent runs auto-resume`（新子模块 `src/heagent/cli/runs_cmd.py`，`cli/console.py` 尾部注册，同步 `tests/test_architecture_contracts.py::test_cli_package_layout_is_pinned` 白名单与 `docs/frame/cli.md` / `docs/frame/layout.md` 子模块表）：对盘上已 FAILED 的快照重出与 `report` 档同形的清单（`run_id` + 重放起点 + `reason`），**零写盘、零执行、零事件**；判据口径补齐「已收尾快照」形态（`status=FAILED` 且非 `auto_resume` 标记残留），不改判定器纯函数、不依赖 `AutoResumeScanner.last_report` 的生命周期。输出人读表格 + `--json`。"
+verify = "`pytest tests/cli/test_runs_cmd.py tests/test_architecture_contracts.py tests/test_docs_links.py -q` 全绿 + 手工判据：在固化夹具 runs 目录上跑 `heagent runs auto-resume --json` 两次输出逐字相同、快照 mtime 与内容 sha256 前后一致；注入反证：把入口改成调用 `resume()` ⇒ 该测试转红"
+covers = ["R5"]
+after = [2]
+risk = "medium"
+hitl = false
+parallel_group = "pr-4"
+write_set = [
+  "src/heagent/cli/runs_cmd.py",
+  "src/heagent/cli/console.py",
+  "src/heagent/agent/auto_resume.py",
+  "tests/cli/test_runs_cmd.py",
+  "tests/test_architecture_contracts.py",
+  "docs/frame/cli.md",
+  "docs/frame/layout.md",
+]
+
+[[entry]]
+id = 5
+type = "story"
+title = "E81-S05 · 退出前有界 drain 后台续跑任务（A82②）"
+description = "`run_lifecycle` 暴露 `async def drain_auto_resume_tasks(timeout: float = 5.0) -> int`：对 `_AUTO_RESUME_TASKS` 逐个 `cancel()` 后 `asyncio.wait(..., timeout=timeout)` 收尾，返回未完成数（>0 记一条 WARNING，不静默）；调用点覆盖嵌入式 HTTP/WS 收尾（`cli/http.py::EmbeddedHttpService.close()` 与 `_serve_web` 的 finally）与 CLI 单次/交互结束路径，保证进程正常退出时不被硬杀、下一次 sweep 不重复续跑同一 run。幂等：集合已空时立即返回 0；`off` 档（从未构造任务）零行为变化。"
+verify = "`pytest tests/test_auto_resume_drain.py tests/cli/test_http_embed.py -q` 全绿（新文件）：① 三个永不结束的假续跑任务 ⇒ `drain` 返回前全部 cancelled 且集合为空，无 `Task was destroyed but it is pending` / `coroutine was never awaited` 告警（`caplog` + `warnings` 双断言）；② 有界：假任务忽略取消时 `drain(timeout=0.05)` 返回未完成数 1 并留 WARNING；③ 无任务 ⇒ 返回 0 且不创建任何 task"
+covers = ["R4"]
+after = [3]
+risk = "high"
+hitl = false
+parallel_group = "pr-5"
+write_set = [
+  "src/heagent/agent/run_lifecycle.py",
+  "src/heagent/cli/http.py",
+  "tests/test_auto_resume_drain.py",
+]
+
+[[entry]]
+id = 6
+type = "story"
+title = "E81-S06 · 跨进程续跑唯一执行者（A79 上半）"
+description = "给「判定 → 占位 → 标记 → resume」整段加**跨进程**互斥：复用 `heagent.pub.persist.file_lock` 与 `goal/mutex.py` 同构形态（进程内 `asyncio.Lock` 快速路径 + `.heagent/auto_resume.lock` 文件锁，超时有界、advisory 锁随进程退出自动释放），被挡下的一方记 `reason=cross_process_claimed` 并进 S02 的汇总行；`AUTO_RESUME_MAX_PER_PROCESS` 与 `_ATTEMPTED_RUN_IDS` 的进程内语义保留（文件锁不是它的替代品）；锁粒度按 run（或整批串行，二者择一并在 docstring 写明理由）。新增两进程并发集成测试（`subprocess` + 两个临时 runs 目录共享同一锁根）。"
+verify = "`pytest tests/test_auto_resume_claim.py tests/test_auto_resume_scan.py tests/test_auto_resume_visibility.py -q` 全绿（新文件含两进程用例）：同一可续 run 由两进程并发启动 ⇒ 恰好一次 `resume()` 被执行、另一侧落 `cross_process_claimed`；注入反证：去掉文件锁 ⇒ 两进程用例红（双执行）"
+covers = ["R1"]
+after = [3]
+risk = "high"
+hitl = false
+parallel_group = "pr-6"
+write_set = [
+  "src/heagent/agent/auto_resume.py",
+  "tests/test_auto_resume_claim.py",
+]
+
+[[entry]]
+id = 7
+type = "story"
+title = "E81-S07 · 续跑与前台 run 的 workspace 互斥（A79 下半）"
+description = "`mode=resume` 下后台续跑进入执行面前取 **workspace 粒度**互斥（进程内 `asyncio.Lock` 以 `workspace_root` 为键 + 跨进程文件锁 `.heagent/workspace-<hash>.lock`），前台 run 若已在同一 workspace 执行则不并发进入、记 `reason=workspace_busy` 进汇总行；前台 run 侧不阻塞等待（不排队拖慢交互），只在续跑侧「拿不到就跳过本批」。`mode=report` / `off` 零行为变化（`report` 零执行、`off` 不构造扫描器）；锁键推导单点成文（同一 workspace 的不同入口必须算出同一键）。"
+verify = "`pytest tests/test_auto_resume_workspace.py tests/test_auto_resume_scan.py -q` 全绿（新文件）：① 前台 run 持锁时续跑跳过并留 `workspace_busy`；② 续跑持锁时第二个续跑跳过；③ 不同 `workspace_root` 互不阻塞；④ `report`/`off` 档不取锁；注入反证：锁键去掉 workspace 分量 ⇒ 用例③红"
+covers = ["R2"]
+after = [6]
+risk = "high"
+hitl = false
+parallel_group = "pr-7"
+write_set = [
+  "src/heagent/agent/auto_resume.py",
+  "src/heagent/agent/run_lifecycle.py",
+  "tests/test_auto_resume_workspace.py",
+]
+
+[[entry]]
+id = 8
+type = "story"
+title = "E81-S08 · 续跑会话落盘语义复核与实施（A80）"
+description = "先复核再实施：实测确认 `resume()` 不传 `session_id` ⇒ 现行代码**不写**会话文件（既不覆盖也不追加），台账原描述的「`session.save(base=None)` 整份覆盖」在默认路径不可复现；据此在两种形态里择一并落判据 —— ①续跑写会话：按 run 段追加（`base` 用落盘前的磁盘内容、只追加本段新增轮次），既有轮次逐条不丢；②续跑不拥有会话文件：在 `docs/frame/agent.md` 写明「续跑内容去哪看」（快照 + 事件流），并把 `open-items.md` A80 改写为「传 `session_id` 时的覆盖风险 + 已由 fail-closed 约束」。复核结论与择一理由记进 epic Notes。"
+verify = "`pytest tests/test_agent_loop.py tests/test_auto_resume_visibility.py -q` 全绿 + 新增例：同一 session 先跑一轮（写入既有轮次）→ 制造可续快照 → 续跑 → 断言既有轮次逐条仍在、新增轮次按选形态可见（形态①）；或断言续跑不写会话且快照/事件里能定位续跑内容（形态②）；注入反证：把 `base` 置 `None` 且传 `session_id` ⇒ 形态①用例红"
+covers = ["R3"]
+after = [5]
+risk = "high"
+hitl = false
+parallel_group = "pr-8"
+write_set = [
+  "src/heagent/agent/run_lifecycle.py",
+  "src/heagent/agent/loop.py",
+  "src/heagent/agent/resume_runtime.py",
+  "tests/test_agent_loop.py",
+  "tests/test_auto_resume_visibility.py",
+]
+
+[[entry]]
+id = 9
+type = "story"
+title = "E81-S09 · 文档同步与五条台账闭合"
+description = "`docs/frame/agent.md`：auto_resume 小节补「跨进程 claim / workspace 互斥 / 取消摘标记 / 退出 drain / resume 档汇总行」与锁文件位置；`docs/frame/engine.md`：陈旧收尾与 run prune 的先后关系成文；`_bmad-output/open-items.md`：A79 / A80 / A82 / A83 / A84 按实情迁「闭合历史」（`retrospective-all-cycles.md` §三）或改写口径，活动表与速读节双向同步、四处计数同批改（`open-items.md` 头部与速读节 / `epic-overview.md` 两处 / `_bmad-output/README.md` 导航行）；`epic-overview.md` 顺手登记 E80 / E81 两行（现无 E80 行）。"
+verify = "`pytest tests/test_deferred_id_registry.py tests/test_deferred_ledger.py tests/test_docs_links.py tests/test_frame_index_contract.py -q` 全绿 + `mkdocs build --strict` 0 warning + 注入反证：速读节删一条仍活动的 ID ⇒ 台账守卫红"
+covers = ["R1", "R2", "R3", "R4", "R5", "R6"]
+after = [4, 6, 7, 8]
+risk = "low"
+hitl = false
+parallel_group = "pr-9"
+write_set = [
+  "docs/frame/agent.md",
+  "docs/frame/engine.md",
+  "_bmad-output/open-items.md",
+  "_bmad-output/retrospective-all-cycles.md",
+  "_bmad-output/epic-overview.md",
+  "_bmad-output/README.md",
+]
+
+[[entry]]
+id = 10
+type = "story"
+title = "E81-S10 · 真机双进程承兑（hitl）"
+description = "在真机（非容器、有 daemon 的宿主）把 `.env` 置 `RUN_AUTO_RESUME_ENABLED=true` + `RUN_AUTO_RESUME_MODE=resume` 并重启 daemon，制造一个陈旧 `running` run，随后在同一 workspace 同时启动一个 CLI（`heagent run \"ping\"`）触发第二条 sweep：确认恰好一次续跑（一条 `run_id=... resumed_from_iteration=... mode=resume` 公告）、另一方留 `cross_process_claimed` 或 `workspace_busy`、无第二次续跑；随后把 `.env` 复原为默认关。"
+verify = "可观察：`grep -ahE ' WARNING \\[heagent\\.agent\\.auto_resume\\] run_auto_resume ' logs/*.log` 中同一 `run_id` 只出现**一次**续跑公告，且另有且仅有 `cross_process_claimed` / `workspace_busy` 一条；**不得**改用字面判据 `grep -h run_auto_resume logs/*.log`（工具调用回显会让命中数随每次 grep 自增）"
+covers = ["R1", "R2"]
+after = [9]
+risk = "low"
+hitl = true
+parallel_group = "pr-10"
+write_set = [
+  ".env",
+]

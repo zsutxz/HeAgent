@@ -10,3 +10,12 @@ title = "E80 · 主循环崩溃后自动续跑（默认关 / 首期 report）"
 description = "主循环在「首个新 run 启动」这一既有收尾点上，对三信号全真且无在途工具证据的陈旧 run 给出一条可见的续跑策略——默认关时收尾集合、日志、终态与 error 文案逐字零变化；开启后 report 档只产出可续清单与重放起点且零执行，resume 档复用既有 resume() 投递后台续跑；每次自动续跑都能从事件 details.trigger=auto、快照 metadata.resumed_from_iteration 与一条 run_auto_resume WARNING 三处读到重放起点；事件/状态契约五不动保持不变，续跑自身失败写 FAILED 并前置 auto-resume attempted:、上限 1 次/进程启动；两条残余风险（多进程双跑、resume 覆盖 session）入台账不修"
 covers = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"]
 after = []
+
+[[epic]]
+id = 81
+slug = "epic-81-auto-resume-hardening"
+code = "E81"
+title = "E81 · 自动续跑残余风险闭合（跨进程 claim / 取消与退出 / 可重算清单）"
+description = "把 E80 收口时登记的三条 gap（A79 跨进程双跑与 workspace 无互斥 / A80 续跑会话落盘 / A82 取消与退出面）与三审追加的两条（A83 续跑档可见性与 report 清单不可重算 / A84 sweep 与 prune 顺序依赖）从登记推到闭合：两进程并发启动只产生一次续跑、续跑不与前台 run 并发改同一 workspace；取消后快照无残留 auto_resume 标记、退出前后台任务被 cancel 并有界 await；resume 档被拒候选在 logs 可读、已 FAILED 快照可随时只读重出清单；既陈旧又超保留期的 running 快照仍进清单并在收尾后由下次 prune 回收；A81（superseded_by / cancelled 写入侧）保持 frozen 不碰；事件/状态契约与默认关等价性保持不变"
+covers = ["R1", "R2", "R3", "R4", "R5", "R6"]
+after = []
