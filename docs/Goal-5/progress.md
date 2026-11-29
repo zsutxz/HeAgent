@@ -108,13 +108,15 @@ AST 导入守卫展开 `from heagent import agent`、`AUTO_RESUME_MODES` ↔ `Se
 - 2026-11-29 **E81 立项时的 A80 现状复核实测**（`.heagent/tmp` 一次性探针，已删；真实 runs 目录写入的那条 `hello` FAILED 快照与配套 `.lock` 已按 run_id 定向删除）：`resume()` → `self.run(prompt, system=..., _resume=...)` **不传 `session_id`** ⇒ `persist_and_cache` 的 `if loop.session and session_id` 为假 ⇒ 续跑**不写**会话文件（实测：会话内容 `['older-turn','old-ans','hello']` 在 `resume()` 前后逐条不变；快照 `status=failed` 正常被续跑成功）。⇒ 台账 A80 原描述的「`session.save(base=None)` 整份覆盖」在默认路径**已不可复现**，但「有调用方给 `resume` 传 `session_id`」时仍是 `base=None` 整份覆盖（`AgentState.session_base` 默认 `None`）。该结论已写进 E81 的 R3 与 81.8（先复核再择形态），A80 台账口径的改写归 81.9。
 - 2026-11-29 **E81 票树实测**（`tickets.py status|next docs/Goal-5` + `…/epic-81-auto-resume-hardening`）：E81 `counts {total: 10, planned: 10}`、epic 容器 `in-progress` / `refined: true`；`ready_to_start = ['81.1', '81.2']`、`blocked` 其余 8 条（表序依赖）；`problems` 无、`unpinned_after` / `undeclared_after` / `order_conflict` 全空。`pytest tests/test_docs_links.py tests/test_frame_index_contract.py -q` = **8 passed**。
 
+- 2026-11-29 **Step 07 `pr-1` 收口（81.1 · A84）**：`init_new_run` 顺序改为 `prune_ledger_once` → `close_stale_runs_once`（拿到清单即投递）→ `prune_runs_once`，并加 A84 理由注释。新用例 `TestCloseStaleRunsOnce::test_sweep_before_prune_keeps_the_snapshot_alive` 走 `AgentLoop.run()` 真实启动路径（手调 `*_once` 对顺序不敏感，首版因此反证不红）。判据 `pytest tests/test_run_store_stale_running.py tests/test_auto_resume_scan.py -q` = **39 passed**。entry 级收口审查 = 有条件通过，当轮落改 4 条（补 `store.prune` spy + 调用序断言、补两条前提自检、plan 行数订正、注释指代），复验注入「删 prune 调用」⇒ **1 failed**（初版此注入仍绿）。提交 `3b07f89d`。
+- 2026-11-29 **Step 07 `pr-2` 收口（81.2 · A83①）**：`_resume_all` 收尾补一条与 `report` 档同形汇总 WARNING（`mode/candidates/executed=[id@iter]/skipped=[id:reason]`）+ `_executed_entries` 渲染重放起点；收尾顺序与 `scan_once` 对齐。判据 4 文件 = **71 passed**（新增 2 例、改 1 例）。entry 级收口审查 = 有条件通过，落改 4 条（补「整批全被拒仍产汇总」一例、helper docstring 订正、收尾顺序对称化、skipped 保持逐项断言并记明理由）。注入反证：`if report.executed` ⇒ **1 failed**、删汇总块 ⇒ **3 failed**、复原 `sha256` 一致。epic Notes 记 2 条 Decision（取消批次汇总去向归 81.3 裁定；81.10 真机判据按 `candidates=` 分流）。提交 `6f74f938`。
+- 2026-11-29 Step 07 前的规划补章：`step-06-refine-stories/report.md` 追加「E81 追加细化」两章（Epic 细化 / Story 拆分）+ 3 条 Decision，提交 `d701cc95`。
+
 ## 交接块（下一轮入口）
 
-- 下一条：`81.1`（陈旧收尾提前到 run prune 之前，A84）与 `81.2`（`resume` 档汇总 WARNING，A83①）——两条 `after` 为空、互不同文件，可并行起跑
-- 票树实测（2026-11-29 第九轮，`tickets.py status|next docs/Goal-5`）：E80 `counts {"total": 10, "done": 10}`、容器 `done`；E81 `counts {"total": 10, "planned": 10}`、容器 `in-progress`；`ready_to_start = ['81.1','81.2']`；`blocked` = 81.3–81.10；`problems` 无；`unpinned_after` / `undeclared_after` / `order_conflict` 全空
-- 必读（若要接下一次工作）：`docs/Goal-5/tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening.md`（Requirements R1–R6 / Boundaries / Done when）· 其 `tickets/tickets.toml`（10 条 entry 的 write_set 与 verify）· `_bmad-output/open-items.md` 的 A79 / A80 / A82 / A83 / A84 五条 · 本文件决策日志末三条（E81 立项 / A80 复核实测 / 票树实测）
-- 未关闭的门：**81.10**（`hitl: true`，真机双进程承兑）——需人重启 daemon 并制造陈旧 run；不在 `auto` 自动放行之列，只在 81.1–81.9 全部 built 后执行。另一条**设计门**：81.8（A80）要求先复核再择形态（续跑写会话 / 不拥有会话），择一结论须进 epic Notes 与本文件决策日志
-- 本轮结论：① E81 覆盖 A79 / A80 / A82 / A83 / A84 五条，A81 按既定裁定 `frozen` 不碰；② A80 的台账描述与现行代码不符（默认路径不写会话），该条的实际风险收窄为「调用方传 `session_id` 时的 `base=None` 覆盖」；③ E81 的 `resume` 档上线前置正是这五条，全部闭合前不要在生产打开 `RUN_AUTO_RESUME_MODE=resume`
-
-- 宿主上下文水位：**高**（① 本会话收口 6 条 entry + 1 个 epic 三审 + Step 08 + E81 立项；② 未发生上下文压缩；③ 全量门禁 1 轮 +
-  定点门禁 ≥8 轮 ⇒ 取高。下一轮开工先重读本交接块；`/clear` 后发 `/loop next` 会直接落在 `81.1` / `81.2`）
+- 下一条：`81.3`（E81-S03 · 取消路径 shield 摘标记，`epic-81-auto-resume-hardening`）——81.4 与它同改 `auto_resume.py` ⇒ 按写集相交串行，81.3 先跑
+- 票树实测（2026-11-29 第十轮，`tickets.py status|next docs/Goal-5`）：E80 `{total: 10, done: 10}` 容器 `done`；E81 `{total: 10, review: 2, planned: 8}`、容器 `in-progress`；`ready_to_start = ['81.3']`；`problems` 无；`unpinned_after` / `undeclared_after` / `order_conflict` 全空
+- 必读：`tickets/E81-S03-shield-cleanup-on-cancel-*`（尚未写）· `src/heagent/agent/auto_resume.py::_resume_all` 的 `except asyncio.CancelledError` 分支 · epic 文件 `## Notes` 的两条 Decision（取消批次汇总去向、S10 判据分流）· `docs/Goal-5/progress.md` 决策日志末三条
+- 未关闭的门：**81.10**（`hitl`，真机双进程承兑）· **81.8 的设计门**（A80 先复核再择形态，结论须进 epic Notes）· **81.3 的裁定门**：取消批次是否 `finally` 补发汇总行（epic Notes 已写两去向，S03 必须择一）
+- 本轮结论：① `init_new_run` 的维护序变为 ledger → sweep → prune，A84 已闭（文档同步待 81.9）；② `run_auto_resume` 现在有两类行，**汇总行判别特征 = `candidates=`**（后续 grep 判据与 S10 承兑都按此分流）；③ `_resume_all` 收尾顺序已与 `scan_once` 对齐
+- 宿主上下文水位：**高**（① 本会话已收口 2 条 entry + 1 次立项 + 1 次规划补章；② 未发生压缩；③ 全量门禁 0 轮、定点门禁多轮）⇒ 建议 `/clear` 或另开会话后发 `/loop next`；不换会话也可继续，agent 不停
