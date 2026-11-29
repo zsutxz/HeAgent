@@ -114,3 +114,12 @@ crash 不留死锁），运行级唯一执行者复用 `ExecutionLedger` 既有�
 - `Decision: 2026-11-29`（E81-S06 越界）**拒绝面枚举同批落地**：新常量 `REASON_CROSS_PROCESS_CLAIMED`
   必须与 `docs/frame/agent.md` 的枚举同批（`test_documented_reject_reasons_match_the_code` 要求逐项相等），
   故 `docs/frame/agent.md` 进入 81.6 的 `write_set`（81.3 / 81.4 同先例），81.9 不再动枚举。
+- `Decision: 2026-11-29`（E81-S07 开工即裁定）**暂不实现，置 `blocked` 等形态裁决**：票面的 workspace 闸门与
+  触发点自相矛盾 —— 续跑的唯一触发点是前台 run 的 `init_new_run`，此时该前台 run 必然在执行中 ⇒ 严格实现
+  「前台 run 已在同一 workspace 执行则不并发进入」会让 `resume` 档**永远** `workspace_busy`（实测
+  `test_auto_resume_failure_does_not_disturb_the_new_run` 转红 = 自动续跑整体失效）。两选项已写进
+  `story-e81-s07-run-workspace-a79-plan.md`：**A** 豁免触发本次 sweep 的那个 run（改动小、但 R2 字面仍被
+  违背）；**B** 把续跑排到触发 run 结束之后（真正串行，需把 `write_set` 扩到 `run_lifecycle.py` 的终结三处
+  与可能的 `loop.py`，属重切）。源码改动已全部回退（工作树 = `42e41128` 干净态）。
+- `Decision: 2026-11-29`（连带影响）81.9 的 `after=[4,6,7,8]` 含 81.7 ⇒ 81.7 未解除前 81.9 / 81.10 不可达；
+  81.8（A80 会话语义）与 81.11（GUI 退出 drain）不依赖 81.7，**可以先做**。
