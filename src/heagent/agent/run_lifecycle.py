@@ -86,24 +86,12 @@ def _schedule_auto_resume(candidates: Sequence[str], *, mode: str, loop: AgentLo
 
 
 async def drain_auto_resume_tasks(timeout: float = 5.0) -> int:
-    """取消并等待全部在途后台续跑任务收尾；返回**未完成数**（A82② / R4 的退出面）。
+    """取消并等待全部在途后台续跑任务收尾，返回未完成数（退出路径专用）。
 
-    为什么需要：``_schedule_auto_resume`` 投递的任务是「容器级持有、随进程退出」的后台 task，此前
-    没有任何 shutdown 钩子 —— 进程正常退出时它被硬杀在 ``resume()`` 中途，而下一个进程的 sweep
-    看到快照仍是 FAILED 会**再续一遍**同一 run。退出前显式 cancel + 有界 await 把「退出中途」收成
-    一个确定点：盘上要么是 S03 清理后的「没续过」，要么是 ``resume()`` 自己写下的终态。
-
-    幂等：集合为空（含 ``off`` 档，从未构造过任务）时**立即返回 0**，不建协程、不 await、不打日志
-    —— ``off`` 档因此零行为变化，重复调用也恒返 0。
-
-    有界：``asyncio.wait(..., timeout=timeout)`` 只保证「至多等 ``timeout`` 秒」。忽略取消的任务
-    留在集合里，由它自己的 done callback（``_on_auto_resume_done``）在真的结束时摘引用；未完成数
-    > 0 时记一条 WARNING（含未完成数与 timeout）—— 关停路径上静默丢任务正是 A82② 要消除的形状。
-
-    为什么要先物化清单：``_on_auto_resume_done`` 会在任务结束的瞬间改写集合，边遍历边 cancel 会
-    ``RuntimeError: Set changed size during iteration``。跳过的两类：已 ``done()`` 的（无需取消）与
-    ``asyncio.current_task()``（取消自己只会让调用方立刻吃 ``CancelledError``，而调用方正是负责
-    收尾的那个人）。
+    这批任务由容器级集合持有、随进程存活：没有这一步，进程正常退出会把任务硬杀在 ``resume()``
+    中途，下个进程的 sweep 看到快照仍是 FAILED 就会再续一遍同一 run。集合为空时立即返回 0
+    （幂等；``off`` 档从不构造任务，零行为变化）。忽略取消的任务至多等 ``timeout`` 秒：超时记
+    一条 WARNING，引用留给它自己的 done callback 在真正结束时摘。
     """
     tasks = [task for task in _AUTO_RESUME_TASKS if not task.done() and task is not asyncio.current_task()]
     if not tasks:
@@ -111,9 +99,7 @@ async def drain_auto_resume_tasks(timeout: float = 5.0) -> int:
     for task in tasks:
         task.cancel()
     done, pending = await asyncio.wait(tasks, timeout=timeout)
-    # 已收尾的那批在此显式摘引用，不依赖 callback 的调度时机：``asyncio.wait`` 返回时 done callback
-    # 可能还排在事件循环队列里，而调用方紧接着就要断言「集合已空」（退出路径没有第二次机会）。
-    # 这是 ``_on_auto_resume_done`` 的幂等补位（同为 ``discard`` 语义），不是第二条所有权路径。
+    # wait 返回时 done callback 可能还排在事件循环队列里，这里显式摘引用，「集合已空」不依赖调度时机。
     _AUTO_RESUME_TASKS.difference_update(done)
     unfinished = len(pending)
     if unfinished:
@@ -220,7 +206,7 @@ def _clear_auto_resume_mark(run_context: RunContext) -> None:
     都原样把快照 ``context`` 交给续跑 —— 不摘的话，自动续跑失败之后**人工**再 ``resume()``
     同一个 run 会被误标成 ``trigger="auto"`` 并吃到 ``auto-resume attempted:`` 前缀（最可能的
     运维动作正好落在窗口里）。``resumed_from_iteration`` 相反：它是「曾经从第 N 轮自动重放过」
-    的历史事实，R4 的证据，留着。
+    的历史事实，保留。
     """
     metadata = run_context.metadata
     if metadata is not None:

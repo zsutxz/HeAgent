@@ -380,12 +380,7 @@ def _register_background_resume() -> asyncio.Task[Any]:
 
 
 async def test_embedded_service_close_drains_background_resume_tasks() -> None:
-    """A82②：`EmbeddedHttpService.close()` 收尾时取消并 await 后台续跑任务。
-
-    没有这两步，CLI 正常退出时那个后台 task 会在 `resume()` 中途被事件循环硬杀，下一个进程的
-    sweep 看到快照仍 FAILED 就**再续一遍**同一 run。双关（无 listener）的服务同样要 drain：
-    休眠服务也是 CLI 的退出路径。
-    """
+    """close() 收尾时取消并 await 后台续跑任务；双关（无 listener）服务同样 drain —— 休眠服务也是退出路径。"""
     from heagent.agent import run_lifecycle
     from heagent.cli.http import EmbeddedHttpService
 
@@ -399,7 +394,7 @@ async def test_embedded_service_close_drains_background_resume_tasks() -> None:
 
 
 async def test_serve_web_finally_drains_background_resume_tasks() -> None:
-    """A82②：`http-server` 命令的收尾 finally 同样 drain（Ctrl+C 走的就是这条路径）。"""
+    """`http-server` 命令的收尾 finally 同样 drain（Ctrl+C 走的就是这条路径）。"""
     from heagent.agent import run_lifecycle
     from heagent.cli.http import _serve_web
 
