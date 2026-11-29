@@ -7,7 +7,7 @@ risk: high
 hitl: false
 covers: ["R1"]
 baseline_revision: 351f4983d11ca97739cb1a689422f872a7d54e0e
-status: built
+status: done
 ---
 
 # E81-S06 · 跨进程续跑唯一执行者（A79 上半）

@@ -8,7 +8,7 @@ risk: low
 hitl: false
 covers: ["R1", "R2"]
 baseline_revision: 6fec4352
-status: built
+status: done
 ---
 
 # E81-S10 · 端到端承兑（单进程真链路 + 双真进程唯一性）

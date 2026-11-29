@@ -7,7 +7,7 @@ risk: low
 hitl: false
 covers: ["R5"]
 baseline_revision: eaade6be8442703bf5414a7241cd7dcf7a96efce
-status: built
+status: done
 ---
 
 # E81-S02 · resume 档被拒候选补一条汇总 WARNING（A83①）

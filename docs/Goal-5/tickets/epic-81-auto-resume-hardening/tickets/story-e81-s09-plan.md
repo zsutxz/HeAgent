@@ -8,7 +8,7 @@ risk: low
 hitl: false
 covers: ["R1", "R2", "R3", "R4", "R5", "R6"]
 baseline_revision: eee71922
-status: built
+status: done
 ---
 
 # E81-S09 · 文档同步与五条台账闭合

@@ -7,7 +7,7 @@ risk: medium
 hitl: false
 covers: ["R5"]
 baseline_revision: f9e1c2a08df013a032d96995369a356dfbc1c422
-status: built
+status: done
 ---
 
 # E81-S04 · 可续清单只读重算入口 `heagent runs auto-resume`（A83②）

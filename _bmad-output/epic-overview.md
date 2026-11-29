@@ -107,7 +107,7 @@
 | Epic | slug | 条目数 | 状态 | goal 树 |
 | --- | --- | --- | --- | --- |
 | E80 | `epic-80-crash-auto-resume` | 10 | `done`（10/10） | `docs/Goal-5/tickets/epic-80-crash-auto-resume/` |
-| E81 | `epic-81-auto-resume-hardening` | 11 | `in-progress`（**11/11 `built`**：81.1–81.11；收口三审已跑，等 Step 08 放行） | `docs/Goal-5/tickets/epic-81-auto-resume-hardening/` |
+| E81 | `epic-81-auto-resume-hardening` | 11 | `done`（11/11；收口三审未闭合 0，Step 08 已放行） | `docs/Goal-5/tickets/epic-81-auto-resume-hardening/` |
 
 E80 交付「默认关、首期 `report`」的崩溃后自动续跑，并把**不修**的两条风险与三审新发现的三条缺口登记为活动台账
 A79 / A80 / A82 / A83 / A84；E81 把这五条推到闭合（A81 裁定 `frozen`，不属其范围），收口形态与判据见

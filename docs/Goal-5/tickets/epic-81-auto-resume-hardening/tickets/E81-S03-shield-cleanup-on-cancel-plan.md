@@ -7,7 +7,7 @@ risk: medium
 hitl: false
 covers: ["R4"]
 baseline_revision: 58c94c37932a057eed02f98fab22eaee1e067b6f
-status: built
+status: done
 ---
 
 # E81-S03 · 取消路径用 `asyncio.shield` 摘标记 + 取消批次补发汇总（A82①）

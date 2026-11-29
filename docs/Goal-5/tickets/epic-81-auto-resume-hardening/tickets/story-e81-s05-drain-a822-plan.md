@@ -7,7 +7,7 @@ risk: high
 hitl: false
 covers: ["R4"]
 baseline_revision: ae2751adbd5e50452e1a289793d96c2f2504fa34
-status: built
+status: done
 ---
 
 # E81-S05 · 退出前有界 drain 后台续跑任务（A82②）

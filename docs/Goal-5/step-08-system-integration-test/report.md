@@ -68,3 +68,40 @@ verdict: 通过（放行）
   （A79 / A82 / A83 / A84），不建议在任何部署配置里开 `RUN_AUTO_RESUME_MODE=resume` 直到四项收敛。
 - **收口动作**：按 Step 08「放行顺序固定」逐条 `mark done`（10 条）+ goal 状态置 `done` + 决策日志记一行；本步不新增
   entry、不改 `tickets.toml` 与已冻结的 epic Requirements。
+
+---
+
+## 第二轮 · E81（2026-11-29，自动续跑残余风险闭合）
+
+### 评审发现
+
+- E81 的六条 Requirement 全部真交付（R1 跨进程唯一执行者 / R2 workspace 串行 / R3 续跑不拥有会话文件 /
+  R4 取消与退出 drain / R5 可见性 + 只读重算 / R6 sweep 先于 prune），`off` / `report` 两档零行为变化未破。
+- E81 收口三审（`tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening-review.md`）合并计数
+  Critical **0** / High **2** / Medium **7** / Low **15**，**全部带层内去向、未闭合 0**；两条 High 已当轮落改：
+  ① 额度按占位计数导致候选永久丢失（改 `_RESUMED_RUN_IDS`）；② 只读自证指纹恒真（`glob` → `rglob`）。
+- 未决 Critical：**0**；`tickets.py status` 无 `blocked` / `unknown` / `problems`。
+- 延期项复核：`docs/Goal-5/brief.md`「延期项」仅 1 条，类别 = **外部前置**（真机双入口承兑需宿主写 `.env` + 重启
+  daemon + 两入口人工时序）⇒ 属出 goal 三类之一，不阻塞放行。
+
+### 质量门禁
+
+| 门 | 命令 | 结果 |
+|----|------|------|
+| 全量回归（node 在 PATH） | `pytest -m "not integration and not benchmark" -q` | **6146 passed / 2 failed / 18 skipped / 30 deselected / 1 xfailed**（502s） |
+| 两条红的分类 | `scripts/verify_baseline.py "tests/test_epic35.py::TestWebFetchGuardContent" -q` | `VERDICT: environmental`（工作树与 HEAD 副本同谱 2 failed，根因 = 容器无 DNS） |
+| 静态检查 | `ruff check src tests scripts` / `ruff format --check src tests scripts` | `All checks passed!` / `559 files already formatted` |
+| 类型检查 | `mypy src` | 仅既有 `tools/sandbox/winjob.py:91 WinDLL` 平台噪声（244 文件） |
+| 安全扫描 | `bandit -r src/ -ll` | 0 High / 0 Medium（仅 4 处已知 `nosec` 提示） |
+| 契约基线 | `scripts/contract_snapshot.py --check` | 五份 `[OK]` |
+| 文档站 | `mkdocs build --strict` | exit 0 / 0 WARNING |
+
+### 系统集成结论
+
+逐 epic 集成场景（E81 内部跨 story）与跨 epic 端到端（E80 × E81）全部通过，确切命令与结果见
+`tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening-integration-report.md` 的 I1–I7。
+真机侧补一条只读证据：`heagent runs auto-resume --runs-dir .heagent/runs --limit 3` 在 **7030** 份真实快照上
+正常产出（`resumable=0 skipped=3 scanned=3/7030`，含本会话自己那条 `running` + `in_flight_tool:` 拒绝面），
+退出码 0、零写盘。
+
+**结论：E81 可放行**（逐条 `mark done` + epic 容器置 `done` + goal 保持 `done`）。

@@ -8,7 +8,7 @@ risk: medium
 hitl: false
 covers: ["R4"]
 baseline_revision: 443ee351b4a29e9bab9274763cca846ef6bfc8e2
-status: built
+status: done
 ---
 
 # E81-S11 · GUI 退出路径同样 drain 后台续跑任务（A82② 补漏）

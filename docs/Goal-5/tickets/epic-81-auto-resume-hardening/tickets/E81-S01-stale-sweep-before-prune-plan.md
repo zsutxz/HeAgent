@@ -7,7 +7,7 @@ risk: medium
 hitl: false
 covers: ["R6"]
 baseline_revision: eaade6be8442703bf5414a7241cd7dcf7a96efce
-status: built
+status: done
 ---
 
 # E81-S01 · 陈旧 running 收尾提前到 run 快照 prune 之前（A84）

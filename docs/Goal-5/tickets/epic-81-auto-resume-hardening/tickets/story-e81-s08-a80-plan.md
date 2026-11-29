@@ -8,7 +8,7 @@ risk: high
 hitl: false
 covers: ["R3"]
 baseline_revision: cff97a4497baca8f243b54e725ff382877f1b52d
-status: built
+status: done
 ---
 
 # E81-S08 · 续跑会话落盘语义复核与实施（A80）

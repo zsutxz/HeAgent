@@ -8,7 +8,7 @@ sources: ["_bmad-output/open-items.md", "docs/Goal-5/tickets/epic-80-crash-auto-
 after: []
 risk: high
 refined: true
-status: in-progress
+status: done
 ---
 
 # E81 · 自动续跑残余风险闭合（跨进程 claim / 取消与退出 / 可重算清单）

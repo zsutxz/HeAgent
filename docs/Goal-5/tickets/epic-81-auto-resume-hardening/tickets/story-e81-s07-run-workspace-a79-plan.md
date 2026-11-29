@@ -8,7 +8,7 @@ risk: high
 hitl: false
 covers: ["R2"]
 baseline_revision: d4b5d0256784bc70129f113b4fbb98052e63dba7
-status: built
+status: done
 ---
 
 # E81-S07 · 续跑与前台 run 的 workspace 互斥（A79 下半）
