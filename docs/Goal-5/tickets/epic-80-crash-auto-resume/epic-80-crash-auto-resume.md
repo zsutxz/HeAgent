@@ -68,3 +68,4 @@ status: in-progress
 - `Decision: 2026-11-29` 契约守卫落**新文件** `tests/test_auto_resume_contract.py`，不改 `tests/test_architecture_contracts.py`（既有 `FORBIDDEN_RUNTIME_IMPORTS` 已覆盖 `engine → agent`；该文件是并行 lane 的固定互撞点）。
 - `Decision: 2026-11-29` 拆 **6** 条 entry：骨架第 5 条再劈成「契约判据 + 旧快照夹具」与「文档 + 缺口 + 真机承兑」，两者 `write_set` 不重叠故同批 `pr-4`；唯一 `hitl=true` 挂在后者。
 - `Decision: 2026-11-29` 编号口径：epic `covers` 与 `brief.md` 信封都是 `R1–R8`（`brief.md` 前段那份 R1–R9 是 Step 01 的分析编号，已被信封取代，entry 只引用信封编号）。
+- `Decision: 2026-11-29（80.3 收口订正上一条）` 取消态旁路标记**只读不写**：判定只认 `RunContext.metadata["cancelled"]` 的**真值**即跳过（含 `"false"` / `"no"` / `1` / `["x"]` 等解释不了的真值，一律落「判到取消」侧，fail-closed）；**键缺失或假值（`False` / `0` / `None`）= 没有取消标记 ⇒ 放行**——写入侧本 goal 不实现、标记天然常缺，若缺失也判「不可续」则本功能恒不触发、R2 直接失效（与 R6「**为真**的 run 不被续跑」及 80.4 规格一致）。取代标记 `superseded_by` 反之：只认非空字符串，其余形态当「无标记」（判不出取代就不判，续跑资格仍由 sweep 清单本身承载）。落盘形态进 `open-items.md`。

@@ -665,8 +665,11 @@
     "heagent.pub.types": {
       "all": null,
       "defined": [
+        "AutoResumeReport",
+        "AutoResumeVerdict",
         "Message",
         "ProviderResponse",
+        "ResumeCandidate",
         "Role",
         "RoutingPoolSpec",
         "RuntimeConfigSource",

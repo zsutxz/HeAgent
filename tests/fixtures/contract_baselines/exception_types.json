@@ -2,6 +2,11 @@
   "classes": [
     {
       "bases": [],
+      "module": "heagent.agent.auto_resume",
+      "name": "AutoResumeScanner"
+    },
+    {
+      "bases": [],
       "module": "heagent.agent.loop",
       "name": "AgentLoop"
     },

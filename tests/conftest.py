@@ -244,6 +244,20 @@ def successful_step(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return calls
 
 
+@pytest.fixture(autouse=True)
+def _reset_auto_resume_attempts() -> Iterator[None]:
+    """自动续跑的「本进程已续集合」是模块级状态（E80）：逐例前后清空，避免跨用例串味。
+
+    生产里它天然随进程启动为空（``AUTO_RESUME_MAX_PER_PROCESS`` 也只按进程计数），但测试
+    进程会跑上千条用例，不清会让「另一个用例续跑过 r1」变成假失败。
+    """
+    from heagent.agent.auto_resume import reset_auto_resume_state
+
+    reset_auto_resume_state()
+    yield
+    reset_auto_resume_state()
+
+
 @pytest.fixture(scope="session")
 def fixtures_dir() -> Path:
     """``tests/fixtures/`` 解析根（测试数据集中宿；契约见 ``tests/test_fixtures_contract.py``）。

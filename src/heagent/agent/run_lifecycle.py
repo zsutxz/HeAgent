@@ -17,6 +17,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from heagent.agent.auto_resume import AutoResumeScanner, clone_loop_for_resume, effective_mode
 from heagent.engine import RunContext, RunStatus
 from heagent.engine.hooks import SESSION_END, SESSION_START
 from heagent.events.protocol import error_kind_for
@@ -24,9 +25,48 @@ from heagent.pub.safe_logging import safe_log
 from heagent.pub.types import Message, ProviderResponse, Role, TokenUsage, ToolResult
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from heagent.agent.loop import AgentLoop
 
 logger = logging.getLogger(__name__)
+
+#: 后台投递的自动续跑任务引用（容器级持有防 GC；任务结束后自摘）。
+_AUTO_RESUME_TASKS: set[asyncio.Task[Any]] = set()
+
+
+def _on_auto_resume_done(task: asyncio.Task[Any]) -> None:
+    """后台任务收尾：摘掉引用；未取回的异常只记一条（后台任务不得静默炸在无人处）。"""
+    _AUTO_RESUME_TASKS.discard(task)
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        logger.warning("auto-resume task failed (%s: %s)", type(exc).__name__, exc)
+
+
+def _schedule_auto_resume(candidates: Sequence[str], *, mode: str, loop: AgentLoop) -> asyncio.Task[Any] | None:
+    """把 sweep 清单后台投递出去（AD-80-3）；**本函数恒不 await、恒不抛**。
+
+    ``mode == "off"`` 时直接返 ``None``：不构造扫描器、不打日志（INV-1 关档逐字等价），
+    也不碰 ``loop`` 的任何属性。``report`` 档跑 ``scan_once``（只列不跑），``resume`` 档跑
+    ``submit``（单个后台 task 内串行 判定 → 占位 → 续跑）。
+
+    装配或投递失败一律降级为「本批不续跑」：当前这个新 run 的初始化绝不能被上一轮崩溃的
+    善后动作拖住或打断（架构「不打断全新 run」）。
+    """
+    if mode == "off" or not candidates:
+        return None
+    try:
+        scanner = AutoResumeScanner(loop._runtime, loop.engine, lambda: clone_loop_for_resume(loop))
+        task = asyncio.create_task(scanner.scan_once(candidates)) if mode == "report" else scanner.submit(candidates)
+    except Exception as exc:
+        logger.warning("auto-resume scheduling failed (%s: %s); skipping", type(exc).__name__, exc)
+        return None
+    if task is not None:
+        _AUTO_RESUME_TASKS.add(task)
+        task.add_done_callback(_on_auto_resume_done)
+    return task
 
 
 @dataclass
@@ -168,7 +208,12 @@ async def init_new_run(
     """
     await loop.engine.prune_ledger_once()  # 全新 run 启动清理一次；resume 不触发（那次 run 启动已清过）
     await loop.engine.prune_runs_once()  # 同上去重：run 快照/锁/产物目录按 run_retention_days 回收
-    await loop.engine.close_stale_runs_once()  # 同上去重：崩溃进程遗留的陈旧 running 快照收尾为 FAILED
+    # 同上去重：崩溃进程遗留的陈旧 running 快照收尾为 FAILED。清单是自动续跑的**唯一**来源
+    # （AD-80-1：收尾当场已写 FAILED 并删心跳，事后重判必假）⇒ 交给后台投递、绝不 await，
+    # 也不得阻塞或吞掉下面的 run_started。
+    closed = await loop.engine.close_stale_runs_once()
+    if closed:
+        _schedule_auto_resume(closed, mode=effective_mode(loop._runtime), loop=loop)
     state = AgentState(max_iterations=loop.max_iterations)
     accumulated = TokenUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
     run_context = loop._ensure_run_context(session_id=session_id)

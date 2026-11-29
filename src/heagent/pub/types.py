@@ -297,3 +297,51 @@ class StoryExecutionContext(BaseModel):
     write_allowlist: list[str] = Field(default_factory=list)
     batch_members: list[str] = Field(default_factory=list)
     sibling_write_sets: dict[str, list[str]] = Field(default_factory=dict)
+
+
+# ── 主循环崩溃后的自动续跑（E80）：判定器 / 扫描器的跨模块模型 ──
+#
+# 三个模型住 pub 是 AGENTS.md 硬规则（跨模块数据不用原始 dict）：判定器与扫描器在
+# ``heagent.agent.auto_resume``，消费方（可见性日志、入口层、测试）只经这些模型读结果。
+
+
+class AutoResumeVerdict(BaseModel):
+    """单个**已收尾**快照的可续判定结果（``judge_auto_resume`` 的唯一输出）。
+
+    纯函数产物：无 I/O、不读时钟，同一输入恒得同一结果。**不承载**「是否 RUNNING /
+    闲置多久 / 心跳是否新鲜」——那三个信号由 engine 的 sweep 在收尾当场一次求值
+    （AD-80-1），事后重判必假。
+    """
+
+    resumable: bool  # 是否进入续跑路径
+    reason: str  # 判定理由（可续为 ``ok``；否决时点名信号，在途工具带 call_id）
+    resumed_from_iteration: int  # 重放起点：快照的 iteration（续跑从最近轮边界接着跑）
+    in_flight_tool: bool = False  # 在途工具证据：assistant 带 tool_calls 且其后缺 role=tool 结果
+
+
+class ResumeCandidate(BaseModel):
+    """一条可续清单条目：``run_id`` + 重放起点 + 在途证据标注（``report`` 档的可见面）。"""
+
+    run_id: str
+    resumed_from_iteration: int = 0
+    in_flight_tool: bool = False
+    reason: str = ""
+
+
+class AutoResumeReport(BaseModel):
+    """``AutoResumeScanner`` 一次扫描的产出（``report`` 档唯一产物、``resume`` 档的台账）。
+
+    三栏语义不同，不要互相当作彼此的子集：
+
+    * ``candidate_ids``：本次**入参**原样回显——恒等于 engine sweep 的返回清单（INV-3：
+      续跑对象只来自 sweep 产出，不二次扫盘、不重新发现 RUNNING）。
+    * ``resumable``：判定为可续的条目（``report`` 档的全部产出）。
+    * ``skipped``：**未进入续跑**的条目，含判定否决与投递被挡（``already_attempted`` /
+      ``max_per_process``）。判定可续但被占位挡下的 run 会同时出现在两栏里。
+    * ``executed``：真正投递过 ``resume()`` 的 run_id（``report`` / ``off`` 档恒空）。
+    """
+
+    candidate_ids: list[str] = Field(default_factory=list)
+    resumable: list[ResumeCandidate] = Field(default_factory=list)
+    skipped: list[ResumeCandidate] = Field(default_factory=list)
+    executed: list[str] = Field(default_factory=list)

@@ -1,0 +1,334 @@
+"""主循环崩溃后的自动续跑：判定器 + 扫描器（E80；判定/扫描刻意住 agent 层）。
+
+分层口径（来源：``docs/Goal-5/architecture-crash-auto-resume/``）：
+
+- **续跑资格只认 engine 的 sweep 产出**（AD-80-1）：``EngineContainer.close_stale_runs_once()``
+  返回的 ``run_id`` 清单是唯一来源。收尾当场已写 FAILED 并删心跳，事后重判「status==RUNNING /
+  闲置超阈 / 心跳不新鲜」必假 —— 故本模块**不**二次扫盘、**不**重新发现 RUNNING。
+- 本模块只补 sweep 拿不到的三类否决：``metadata["cancelled"]`` 旁路标记、被新 run 取代、
+  **在途工具证据**（AD-80-4 fail-closed：宁可漏报，也不静默重放不可逆副作用）。
+- 单一执行者只用进程内状态（AD-80-6）：模块级「本进程已续集合」+ 投递前二次 ``load`` 复核；
+  不做跨进程 claim、不新增文件类型、不碰 ``prune``。
+- 可见性只走既有通道（AD-80-7）：本模块不新增 ``RunEventKind``、不改 ``RunStatus``、
+  不复用 ``run_resumed``；``trigger="auto"`` / ``resumed_from_iteration`` / WARNING 属 80.4。
+
+依赖方向：``agent → engine.store``（快照与心跳）/ ``agent → pub.types``（跨模块模型）；
+``engine/`` 侧不认识 resume。``AgentLoop`` 只在函数内延迟导入 —— ``loop.py`` 运行期导入
+``run_lifecycle``，后者运行期导入本模块，模块级反向导入即成环。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import TYPE_CHECKING
+
+from heagent.engine import RunStatus
+from heagent.pub.types import AutoResumeReport, AutoResumeVerdict, Message, ResumeCandidate, Role
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+    from heagent.agent.loop import AgentLoop
+    from heagent.config import Settings
+    from heagent.engine.container import EngineContainer
+    from heagent.engine.store import RunSnapshot
+
+logger = logging.getLogger(__name__)
+
+# ── 常数与档位 ──
+
+#: 本进程启动最多续跑几次。**安全护栏，刻意不设配置键**（``docs/frame/config.md`` 与
+#: ``config/__init__.py`` 均前向引用本名）：崩溃 run 的手工重放不该被无意放大成循环。
+AUTO_RESUME_MAX_PER_PROCESS = 1
+
+#: 三档的合法取值，与 ``Settings.run_auto_resume_mode`` 的 ``Literal`` 同域。
+AUTO_RESUME_MODES: tuple[str, ...] = ("off", "report", "resume")
+
+# ── 判定理由（``reason`` 的取值；带冒号的是「原因:主体」，主体供人工定位） ──
+
+REASON_OK = "ok"  # 三信号干净且无在途证据 ⇒ 进入续跑路径
+REASON_IN_FLIGHT_TOOL = "in_flight_tool"  # 在途工具证据（AD-80-4，默认拒）
+REASON_CANCELLED = "cancelled"  # metadata["cancelled"] 为真（用户已取消）
+REASON_SUPERSEDED = "superseded_by"  # 已被更新的 run 取代（带取代者 run_id）
+REASON_COMPLETED = "already_completed"  # 快照已 COMPLETED，续跑只会拿到缓存答案
+# 以下只在扫描/投递层出现（判定器不产出）：
+REASON_ALREADY_ATTEMPTED = "already_attempted"  # 本进程已占位（R7 单一执行者）
+REASON_MAX_PER_PROCESS = "max_per_process"  # 触到 AUTO_RESUME_MAX_PER_PROCESS
+REASON_SNAPSHOT_MISSING = "snapshot_missing"  # 二次 load 找不到快照
+REASON_JUDGE_ERROR = "judge_error"  # 判定器抛错（单 run 级降级，不外抛）
+REASON_RESUME_FAILED = "resume_failed"  # resume() 自身抛错（占位保留、不重试）
+
+# ── 进程内「本进程已续集合」（AD-80-6：唯一执行者只用内存状态） ──
+#
+# 模块级而非容器级：两个扫描器实例可能由不同容器/不同入口装配（CLI 主引擎与内嵌网页
+# handler 就是刻意隔离的两套），而「同一 run 在本进程最多一个执行者」是**进程**级承诺。
+_ATTEMPTED_RUN_IDS: set[str] = set()
+
+
+def reset_auto_resume_state() -> None:
+    """清空「本进程已续集合」（进程启动时天然为空；测试逐例隔离用）。"""
+    _ATTEMPTED_RUN_IDS.clear()
+
+
+def attempted_run_ids() -> frozenset[str]:
+    """本进程已占位的 ``run_id`` 快照（只读；判据与排障用）。"""
+    return frozenset(_ATTEMPTED_RUN_IDS)
+
+
+def effective_mode(config: object) -> str:
+    """把「总开关 + 档位」归一化为**生效**档位：``enabled`` 为假 ⇒ 一律 ``off``。
+
+    ``run_auto_resume_enabled`` 管「有没有」，``run_auto_resume_mode`` 管「做到哪」；关掉总开关
+    时档位键可能残留上一次的 ``resume``。归一化只在**这一处**求值（配置层刻意不实现，避免
+    两处判定漂移）。
+
+    认不出的输入（缺键 / 怪值 / 非 Settings）一律按 ``off`` 处理 —— fail-closed，不猜。
+    """
+    if not getattr(config, "run_auto_resume_enabled", False):
+        return "off"
+    mode = getattr(config, "run_auto_resume_mode", "off")
+    return mode if mode in AUTO_RESUME_MODES else "off"
+
+
+# ── 判定器（纯函数） ──
+
+
+def _in_flight_tool_id(messages: Sequence[Message]) -> str | None:
+    """返回一条「已发出但无对应结果」的工具调用 id；全部配对则 ``None``。
+
+    口径（AD-80-4）：assistant 消息 ``tool_calls`` 里的每个 ``call.id`` 都要求**其后**存在
+    ``role=tool`` 且 ``tool_call_id == call.id`` 的消息；先到结果、后发调用不算配对。
+    快照只在轮边界 checkpoint，故「带 tool_calls 却缺结果」正是「崩溃停在工具执行中」的形状
+    —— 此时续跑会重放那个 call（ledger 只对记账过的调用幂等），默认必须拒。
+    """
+    pending: dict[str, None] = {}  # 保序集合：按出现顺序记未配对 id
+    for message in messages:
+        if message.role is Role.ASSISTANT:
+            for call in message.tool_calls or ():
+                pending[call.id] = None
+        elif message.role is Role.TOOL and message.tool_call_id:
+            pending.pop(message.tool_call_id, None)
+    return next(iter(pending), None)
+
+
+def judge_auto_resume(
+    snapshot: RunSnapshot,
+    messages: Sequence[Message],
+    *,
+    superseded_by: str | None,
+) -> AutoResumeVerdict:
+    """判定一个**已收尾**快照能否自动续跑；纯函数，无 I/O、不读时钟。
+
+    刻意**不**检查 ``status == RUNNING`` / 闲置时长 / 心跳（AD-80-1）：sweep 收尾当场已写
+    FAILED 并删心跳，这些信号事后必假。唯一读取的状态是 ``COMPLETED`` —— 它表达「这 run 已经
+    跑完了」，续跑只会拿到缓存答案，重判必须仍然拒（``scan_once`` 幂等的另一半）。
+
+    否决顺序（多信号同时命中时 ``reason`` 取第一个，**风险最高的排最前**）：
+    ``in_flight_tool`` → ``cancelled`` → ``superseded_by`` → ``already_completed``。
+
+    ``cancelled`` 走**真值口径**而非 ``is True``：``metadata["cancelled"]`` 的写入侧本 goal 不
+    实现（Decision 2026-11-29「只读不写」），故键缺失或为假值 = 无取消标记 ⇒ 放行；一旦有真值
+    （含无法解释的怪值）就按「判到取消」拒续 —— fail-closed 侧永不误放。
+
+    ``messages`` 由调用方给（扫描器传 ``snapshot.messages``）：判定器的可测性不依赖 store。
+    """
+    iteration = snapshot.context.iteration
+    in_flight = _in_flight_tool_id(messages)
+    if in_flight is not None:
+        return AutoResumeVerdict(
+            resumable=False,
+            reason=f"{REASON_IN_FLIGHT_TOOL}:{in_flight}",
+            resumed_from_iteration=iteration,
+            in_flight_tool=True,
+        )
+    if bool(snapshot.context.metadata.get("cancelled")):
+        return AutoResumeVerdict(resumable=False, reason=REASON_CANCELLED, resumed_from_iteration=iteration)
+    if superseded_by:
+        return AutoResumeVerdict(
+            resumable=False,
+            reason=f"{REASON_SUPERSEDED}:{superseded_by}",
+            resumed_from_iteration=iteration,
+        )
+    if snapshot.context.status is RunStatus.COMPLETED:
+        return AutoResumeVerdict(resumable=False, reason=REASON_COMPLETED, resumed_from_iteration=iteration)
+    return AutoResumeVerdict(resumable=True, reason=REASON_OK, resumed_from_iteration=iteration)
+
+
+def _superseded_by(snapshot: RunSnapshot) -> str | None:
+    """读取代标记（「同工作区已有更新 run」的 run_id）；写入侧不在本 goal（80.4 接线）。
+
+    ``metadata`` 是旁路标记的唯一落点（Decision 2026-11-29）：只认非空字符串，其余形态一律
+    当「无标记」—— 判不出取代就不判，续跑资格仍由 sweep 清单本身承载（AD-80-1）。
+    """
+    raw = snapshot.context.metadata.get("superseded_by")
+    return raw if isinstance(raw, str) and raw else None
+
+
+# ── 扫描器 ──
+
+
+class AutoResumeScanner:
+    """可续扫描器：``report`` 档只列不跑（``scan_once``）、``resume`` 档投递续跑（``submit``）。
+
+    两个入口都只吃 **sweep 返回的 run_id 清单**（INV-3）；候选集不来自二次扫盘。
+    实例状态只有 ``last_report``（给可见性日志与判据读，不重算第二遍），执行者状态住
+    模块级 ``_ATTEMPTED_RUN_IDS``（进程级，跨实例共享）。
+    """
+
+    def __init__(
+        self,
+        config: Settings,
+        container: EngineContainer,
+        loop_factory: Callable[[], AgentLoop],
+    ) -> None:
+        """``config`` 只用来求生效档位；``container`` 提供 run_store；``loop_factory`` 延迟到
+        真要续跑时才被调用（``report`` 档恒定零构造）。"""
+        self._config = config
+        self._container = container
+        self._loop_factory = loop_factory
+        self.mode = effective_mode(config)
+        #: 最近一次扫描/投递的产出；未跑过为 ``None``。
+        self.last_report: AutoResumeReport | None = None
+
+    # ── report 档唯一入口 ──
+
+    async def scan_once(self, candidate_ids: Sequence[str]) -> AutoResumeReport:
+        """只产出可续清单，**零执行**（不调 ``loop_factory``、不调 ``resume``）。
+
+        可重复调用且同一输入结果幂等：判定是纯函数的，读的又是同一份已收尾快照。
+        """
+        report = AutoResumeReport(candidate_ids=list(candidate_ids))
+        for run_id in candidate_ids:
+            await self._judge_into(report, run_id)
+        self.last_report = report
+        return report
+
+    # ── resume 档唯一入口 ──
+
+    def submit(self, candidate_ids: Sequence[str]) -> asyncio.Task[AutoResumeReport] | None:
+        """把候选交给**单个**后台 task（扫描与投递在 task 内串行，逐条判定→占位→续跑）。
+
+        同步方法：占位与投递之间没有 await，故「两扫描器并发只有一个进入续跑」不靠锁
+        —— 单线程事件循环里这一段天然原子。``mode != "resume"`` 或无候选 ⇒ 返 ``None``，
+        一个 ``AgentLoop`` 都不构造。
+        """
+        if self.mode != "resume" or not candidate_ids:
+            return None
+        return asyncio.create_task(self._resume_all(list(candidate_ids)))
+
+    # ── 内部：判定 / 占位 / 续跑 ──
+
+    async def _judge_into(self, report: AutoResumeReport, run_id: str) -> AutoResumeVerdict | None:
+        """load + judge 一条候选并把结果落进 ``report``；拿不到快照或判定器抛错返 ``None``。"""
+        snapshot = await self._container.run_store.load(run_id)
+        if snapshot is None:
+            report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_SNAPSHOT_MISSING))
+            return None
+        try:
+            verdict = judge_auto_resume(snapshot, snapshot.messages, superseded_by=_superseded_by(snapshot))
+        except Exception as exc:  # 判定器异常：单 run 级降级，绝不外抛（架构「失败处理」）
+            logger.warning(
+                "run_auto_resume reason=%s run_id=%s error=%s: %s",
+                REASON_JUDGE_ERROR,
+                run_id,
+                type(exc).__name__,
+                exc,
+            )
+            report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_JUDGE_ERROR))
+            return None
+        entry = ResumeCandidate(
+            run_id=run_id,
+            resumed_from_iteration=verdict.resumed_from_iteration,
+            in_flight_tool=verdict.in_flight_tool,
+            reason=verdict.reason,
+        )
+        (report.resumable if verdict.resumable else report.skipped).append(entry)
+        return verdict
+
+    def _claim(self, run_id: str) -> str | None:
+        """进程内占位：**先 add 再投递**（投递失败也保留）；返回挡下它的原因，``None`` = 抢到。"""
+        if run_id in _ATTEMPTED_RUN_IDS:
+            return REASON_ALREADY_ATTEMPTED
+        if len(_ATTEMPTED_RUN_IDS) >= AUTO_RESUME_MAX_PER_PROCESS:
+            return REASON_MAX_PER_PROCESS
+        _ATTEMPTED_RUN_IDS.add(run_id)
+        return None
+
+    async def _resume_all(self, candidate_ids: list[str]) -> AutoResumeReport:
+        """后台 task 体：逐条 判定 → 占位 → ``resume()``；单条失败只记条，不掉整批。"""
+        report = AutoResumeReport(candidate_ids=list(candidate_ids))
+        for run_id in candidate_ids:
+            verdict = await self._judge_into(report, run_id)
+            if verdict is None or not verdict.resumable:
+                continue
+            blocked = self._claim(run_id)
+            if blocked is not None:
+                report.skipped.append(ResumeCandidate(run_id=run_id, reason=blocked))
+                continue
+            try:
+                await self._loop_factory().resume(run_id)
+            except asyncio.CancelledError:
+                # 进程退出 / 容器关闭：占位保留、不写额外终态，在途 run 保持 sweep 写的 FAILED。
+                raise
+            except Exception as exc:
+                logger.warning(
+                    "run_auto_resume reason=%s run_id=%s error=%s: %s",
+                    REASON_RESUME_FAILED,
+                    run_id,
+                    type(exc).__name__,
+                    exc,
+                )
+                report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_RESUME_FAILED))
+                continue
+            report.executed.append(run_id)
+        self.last_report = report
+        return report
+
+
+def clone_loop_for_resume(loop: AgentLoop) -> AgentLoop:
+    """为一次续跑装配一个**独立**的 ``AgentLoop``（复用 provider / engine / 记忆与会话）。
+
+    为什么必须新建：投递点落在 ``init_new_run``（当前新 run 正在同一个 loop 上跑），在同一个
+    loop 上再 ``resume()`` 会让 messages / active_tool / 暂停态互相踩。为什么延迟导入：
+    ``loop.py`` 运行期导入 ``run_lifecycle``、后者运行期导入本模块，模块级反向导入即成环。
+
+    上下文管理策略（``compressor`` / ``window_reset`` 二选一）随迁：续跑跑得比主 run 更久时
+    同样需要压缩/清窗，丢了两者会让长 run 在续跑段爆上下文。
+    """
+    from heagent.agent.loop import AgentLoop as _AgentLoop  # 见 docstring：避免运行期成环
+
+    return _AgentLoop(
+        loop.provider,
+        registry=loop.registry,
+        guard=loop.guard,
+        middlewares=list(loop.middlewares),
+        max_iterations=loop.max_iterations,
+        skills=loop.skills,
+        facts=loop.facts,
+        profile=loop.profile,
+        soul=loop.soul,
+        session=loop.session,
+        compressor=loop.compressor,
+        window_reset=loop.window_reset.config if loop.window_reset is not None else None,
+        cron_store=loop.cron_store,
+        engine=loop.engine,
+        context_dir=loop.context_dir,
+        runtime_config=loop._runtime,
+        # 委派面随迁：续跑段若再委派子 Agent，深度闸门与进度横幅应与模板 loop 同口径，
+        # 否则「续跑里的委派」会以 depth=0 绕过递归上限、且横幅不出现在任何父级。
+        delegation_depth=loop.delegation_depth,
+        subagent_announcer=loop.subagent_announcer,
+    )
+
+
+__all__ = [
+    "AUTO_RESUME_MAX_PER_PROCESS",
+    "AUTO_RESUME_MODES",
+    "AutoResumeScanner",
+    "attempted_run_ids",
+    "clone_loop_for_resume",
+    "effective_mode",
+    "judge_auto_resume",
+    "reset_auto_resume_state",
+]
