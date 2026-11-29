@@ -5,7 +5,7 @@
 | ADR | 决策 | 来源 commit | 状态 |
 |-----|------|-------------|------|
 | [ADR-001](adr-0001-benchmark-regression-gate.md) | CI 基准回归强制门禁（`--benchmark-compare-fail=mean:10%`） | `cab4552` | accepted |
-| [ADR-002](adr-0002-test-data-single-home.md) | 测试数据唯一宿 `tests/fixtures/` + 三条可执行判据 | `b75075a` | accepted |
+| [ADR-002](adr-0002-test-data-single-home.md) | 测试数据唯一宿 `tests/fixtures/` + 四条可执行判据 | `b75075a` | accepted |
 | [ADR-003](adr-0003-parametrize-coverage-scope.md) | 参数化覆盖率口径 = touched-scope | `abf96d9` | accepted |
 | [ADR-004](adr-0004-ws-tls-install-time-trust.md) | WS TLS 信任锚 = 服务端身份公钥（安装期 SPKI pin，证书可轮换而 pin 不变） | Epic 73 立项批 | accepted |
 | [ADR-005](adr-0005-ws-remote-project-channel.md) | 远程多项目控制 = WS 单通道 + 项目编址（提交帧可选 project_id，HTTP 面不动） | 设计访谈批（2026-11-23）；Goal-4 票树 2026-11-24 交付 | accepted |

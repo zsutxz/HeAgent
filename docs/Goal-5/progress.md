@@ -3,7 +3,7 @@
 - 目标：崩溃后续跑：run 自动恢复（引擎评估自研补齐项）
 - Initiative：Goal-5（goal 目录本身即 initiative 根，Step 04 写定）
 - 状态：in-progress
-- 当前步骤：step-07-implement-story（80.1–80.6 已 `built`；**80.7 带 `hitl`，需人操作真机承兑** ⇒ 停在门前；80.8 待开工）
+- 当前步骤：step-07-implement-story（80.1–80.6、80.8、80.9 已 `built` 并收口；**只剩 80.7 带 `hitl`，需人操作真机承兑** ⇒ `auto` 停在真门前）
 
 ## 步骤状态
 
@@ -15,13 +15,13 @@
 | 04 | define-product-scope | completed（approved 2026-11-29） | `prd-crash-auto-resume/prd-crash-auto-resume.md` + `brief.md`「目标与产出」+ `tickets/`（1 个 epic：E80） |
 | 05 | design-architecture | completed（2026-11-29） | `architecture-crash-auto-resume/architecture-crash-auto-resume.md`（7 AD / 7 INV / 接口形状 / 5 条刻意留开）；E80 `sources:` 已采纳 |
 | 06 | refine-stories | completed（approved 2026-11-29） | `step-06-refine-stories/report.md` + E80 Requirements R1–R8 + `tickets/epic-80-crash-auto-resume/tickets/tickets.toml`（6 entry） |
-| 07 | implement-story | in-progress（80.1–80.6 已 `built` 并收口；**80.7 `hitl` 待人工真机承兑**；80.8 已追加待开工） | 六份 plan：`story-e80-s01-…` … `-s06-doc-sync-gap-registry-plan.md` |
+| 07 | implement-story | in-progress（80.1–80.6 + 80.8 + 80.9 已 `built` 并收口；**80.7 `hitl` 待人工真机承兑** ⇒ 唯一剩余） | 八份 plan：`story-e80-s01-…` … `story-e80-s09-adr-002-plan.md` |
 
 ## Epic 与 entry（Step 06 后维护，状态抄自 `tickets.py status`）
 
-- E80 `epic-80-crash-auto-resume`：`counts {total: 8, review: 6, planned: 2}`（80.1–80.6 已 `built`；剩 80.7 `hitl` 与 80.8）；epic 容器 `in-progress`、`refined: true`、`next_id: 9`
+- E80 `epic-80-crash-auto-resume`：`counts {total: 9, review: 8, planned: 1}`（80.1–80.6 + 80.8 + 80.9 已 `built`；剩 80.7 `hitl`）；epic 容器 `in-progress`、`refined: true`、`next_id: 10`
 - `unpinned_after` / `undeclared_after` / `order_conflict` 全空，`problems` 无
-- 批次：`pr-1` 80.1+80.2、`pr-2` 80.3、`pr-3` 80.4、`pr-4` 80.5、`pr-5` 80.6（**均已完成**）→ 剩 **80.7**（`hitl: true`，**需人操作**，不进批）与 **80.8**（`pr-6`，可 `auto` 跑）
+- 批次：`pr-1` 80.1+80.2、`pr-2` 80.3、`pr-3` 80.4、`pr-4` 80.5、`pr-5` 80.6、`pr-6` 80.8、`pr-7` 80.9（**均已完成**）→ 剩 **80.7**（`hitl: true`，**需人操作**，不进批、不在 `auto` 自动放行之列）
 
 ## 决策日志（追加式，只增不改）
 
@@ -52,11 +52,16 @@
 - 2026-11-29 **Step 07 收口（80.6 · 文档同步与三条 gap 登记）**：`docs/frame/agent.md` 新增 `### auto_resume.py — 崩溃后自动续跑（E80，默认关）`（+37 行：组件表 / 触发链 `run_lifecycle.py:240-242` / 三处可见性 / 在途信标与取消路径残留 / 9 个拒绝 reason）；`docs/frame/engine.md` +10（两种崩溃语义并存 + `close_stale_runs_once()` 清单口径）；`docs/frame/config.md` +1（`run_stale_idle_hours` 默认 6.0、0=禁用）；`tests/fixtures/README.md` +2（`run_snapshots/` 与补登的 `tls/`）；`_bmad-output/open-items.md` 新增三条 gap 并同步四处计数（3 条 → 6 条）。**A 号撞号事故**：首轮取 A68–A70 被 `test_real_ledgers_are_conserved` 当场判红（A68 已退役、A69/A70 已闭合）⇒ 按历史最大号 A78 + 1 改取 **A79/A80/A81**。判据：台账四件套 **24 passed**、加 `test_frame_index_contract.py` 后 **27 passed**、`mkdocs build --strict` exit 0 且 0 WARNING；注入反证三条（A79→A68 撞号 / 速读删 A80 / 计数 6→5）全红，复原后 `open-items.md` sha256 逐字节一致。entry 级只读审查（R1+R2）= 有条件通过，Critical 0 / High 0 / Medium 2 / Low 7，**全部当轮落改或升层**（见 plan 的「收口审查」表）。
 - 2026-11-29 **80.6 重切（用户裁决 ③）**：拆成 **80.6 文档同步与三条 gap 登记（`hitl=false`，判据 = 台账/文档守卫 + `mkdocs build --strict`）** 与 **80.7 真机 `report` 档承兑（`hitl=true`，判据改为带转义的精确 grep）**，同批 `pr-5`、`80.7.after=[6]` 只表达表序；另按闭环标准追加 **80.8 跨文档枚举与夹具域契约补齐**（framework frame 索引摘要 + `test_fixtures_contract.py` 数据域白名单三域 → 五域，`pr-6`）。三条 Decision 已写进 epic Notes（现 10 条）。
 
+- 2026-11-29 **`auto` 续跑第三轮（起手先补两条欠账）**：① 80.6 已 `built` 且过 entry 级收口审查但**从未提交** ⇒ 按「完成即自动提交」补两次提交：`f6c41110` 票树重切（80.6 拆 80.7 / 追加 80.8 + 三条 Decision）、`e54b35b3 docs(e80-s06)`（`docs/frame/{agent,engine,config}.md` + `tests/fixtures/README.md` + `_bmad-output` 三件 + plan）。② 票树实测 `counts {total: 8, review: 6, planned: 2}`、`ready_to_start = 80.7(hitl) + 80.8`、`problems` 空 ⇒ `auto` 跳过带门的 80.7、先跑 80.8。
+- 2026-11-29 **Step 07 收口（80.8 · 跨文档枚举与夹具域契约补齐）**：`docs/framework.md:506` 的 frame 索引摘要补「自动续跑」（`--unified=0` 实测只有该 1 个 hunk，§4.18 / §八 / S-3 块零改动）；`tests/test_fixtures_contract.py` 白名单三域 → 五域（+ `tls` / `run_snapshots`）并新增**双向**判据 `test_disk_data_domains_match_whitelist`（磁盘域集合 ⇄ `_DATA_DOMAINS`），README 判据收紧到**表格行**。判据：5 文件 verify **86 passed**、`mkdocs build --strict` exit 0 / 0 WARNING、`ruff`/`format`/`mypy` 全绿。entry 级收口审查**通过**（C0/H0/M0/L5）：4 条 Low 当轮落改（① 删 `_disk_data_domains()` 的 `startswith(".")` 排除——注入 `tests/fixtures/.legacy_domain/` 原本静默通过 ② README 判据原为全文子串、散文提一句即假通过（审读沙箱实测）⇒ 只认表格行 ③ plan 行数笔误 60 → 55），第 5 条（`docs/decisions/adr-0002-…` 与 `docs/decisions/README.md` 仍写「三条可执行判据」+ 三域）越出冻结写集 ⇒ 按闭环标准**追加 80.9**。注入反证三条（删白名单域 / 建点前缀域目录 / 删 README 表格行改散文）全部转红且逐字节复原（README sha256 `15b89a89…494e6f` 不变）。提交 `14a6e3b6 docs(e80-s08)`、重切提交 `6dd0eae2`。
+- 2026-11-29 **Step 07 收口（80.9 · ADR-002 判据口径补齐）**：ADR-002 的 Decision 段改为不写死条数的口径（「Epic 63 立项时三条，E80-S08 起四条，见文末 Amendment」），文末追加 `**Amendment（E80-S08，2026-11-29）**`（判据增至四条 + 点名双向判据与「README 只认表格行」/ 数据域三域 → 五域 + 理由「`tls/` 长期在 README 之外而旧判据仍全绿 ⇒ 单向子串判据对该域不设防」）；`docs/decisions/README.md` 的 ADR-002 行摘要改「四条可执行判据」。Context / Why / 状态行 / 来源 commit `b75075a` 逐字未动。判据：`grep -c '三条可执行判据'` 两文件 **0/0**、`grep -c 'Amendment（E80-S08'` **1**、`pytest tests/test_docs_links.py tests/test_frame_index_contract.py tests/test_fixtures_contract.py -q` **12 passed**、`mkdocs build --strict` exit 0 / 0 WARNING。entry 级收口审查**通过**（C0/H0/M0/L1/Info2，三条全部「无需处置」，reviewer 另做了「旧句 + 删 Amendment」的注入反证：两条 grep 判据都判红）。
+- 2026-11-29 **`auto` 命中唯一剩余真门**：`tickets.py next` 现测 `ready_to_start = [80.7 (hitl=true)]`、`blocked` 空 ⇒ 按「`hitl` 不在自动放行之列」停在此门，未做任何自动推进；epic 收口三审的前置（该 epic 全部 entry 达 built/in-review/done）**未满足**（80.7 仍 planned）⇒ 三审不触发。
+
 ## 交接块（下一轮入口）
 
-- 下一条：**80.8 E80-S08（`hitl=false`，`pr-6`）** —— `docs/framework.md` 的 frame 索引摘要补「自动续跑」+ `tests/test_fixtures_contract.py` 数据域白名单三域 → 五域；`auto` 可直接跑。真机票 **80.7（`hitl: true`）** 仍卡在人上。
-- 票树实测（2026-11-29 第三轮，`tickets.py status|next docs/Goal-5`）：E80 `counts {"total": 8, "review": 6, "planned": 2}`（`review` 6 = 80.1–80.6 全 `built`）；`ready_to_start` = **80.7（`hitl`）+ 80.8**；`unpinned_after` / `undeclared_after` / `order_conflict` 全空；epic 容器 `in-progress` / `refined: true` / `next_id: 9`；`blocked` 空
-- 必读：`story-e80-s06-doc-sync-gap-registry-plan.md`（「收口审查」十行落改表 + 注入反证三条）· epic 文件（10 条 `Decision:`）· `docs/frame/agent.md` 的 `auto_resume.py` 小节 · `tests/test_fixtures_contract.py`（数据域白名单硬编码三域 = 80.8 的落改点）· `src/heagent/agent/auto_resume.py:262/322/333`（三条 `run_auto_resume` WARNING 落点，真机承兑要认这三处）
-- 未关闭的门：**80.7 的 `hitl`**。人工四步（真机、非容器）：① `.env` 置 `RUN_AUTO_RESUME_ENABLED=true` + `RUN_AUTO_RESUME_MODE=report` → ② 重启 daemon → ③ 造一个陈旧 running run（`RUN_STALE_IDLE_HOURS` 默认 6h 到期）→ ④ **精确判据** `grep -ahE ' WARNING \[heagent\.agent\.auto_resume\] run_auto_resume ' logs/*.log` ≥1 行且该 run 快照 `status=failed`，随后把 `.env` 复原为默认关。字面判据 `grep -h run_auto_resume` 已从票面移除（会被 `tool_call_started|completed` 的 `target=` 回显污染且自增，实测 55 → 59），**不要写回**
-- 本轮结论：① 80.6 交付的是**文档面**（`docs/frame/{agent,engine,config}.md` + `tests/fixtures/README.md`）与**台账三条 gap**（A79 跨进程 claim / A80 `resume` 会话整份覆盖 / A81 `superseded_by` 写入侧缺失，仅 A81 `frozen`）；② **A 号取值规则 = 全部台账（活动 + §三 闭合/退役 + `epics/*/deferred-work.md`）最大号 + 1**（现为 A81，下一次 A82）——只看活动表会撞号；③ `test_fixtures_contract.py` 的数据域白名单未含 `run_snapshots` / `tls` ⇒ 该守卫对这两个域**不设防**（80.8 修）；④ 本轮全部改动**仍未提交**（待用户裁决）
-- 宿主上下文水位：**中**（判据：本会话已收口 1 条 entry / 未发生上下文压缩 / 已跑 3 轮文档-台账守卫 + 2 次 `mkdocs --strict` ⇒ 取最高 = 中。实际对话已较长，若要继续跑 80.8 建议先 `/clear` 再 `/loop next`，交接块已自足）
+- 下一条：**none（真门）** —— 80.1–80.6、80.8、80.9 全部 `built` 并收口；`tickets.py next` 只剩 **80.7（`hitl: true`）**，人工放行后才能置 `done`；epic 收口三审要等 80.7 达标才触发
+- 票树实测（2026-11-29 第四轮，`tickets.py status|next docs/Goal-5`）：E80 `counts {"total": 9, "review": 8, "planned": 1}`（`review` 8 = 80.1–80.6 + 80.8 + 80.9 全 `built`）；`ready_to_start` = **80.7（`hitl`）**；`blocked` 空；`unpinned_after` / `undeclared_after` / `order_conflict` 全空；`problems` 无；epic 容器 `in-progress` / `refined: true` / `next_id: 10`
+- 必读：`story-e80-s08-plan.md`（双向判据设计 + 收口审查 5 条落改表）· `story-e80-s09-adr-002-plan.md`（Amendment 体例）· `epic-80-crash-auto-resume.md`（12 条 `Decision:`）· `tests/test_fixtures_contract.py`（四条判据与五域白名单，`_DATA_DOMAINS` 是唯一声明点）· `docs/decisions/adr-0002-test-data-single-home.md`（文末 Amendment）
+- 未关闭的门：**80.7 的 `hitl`**（人工四步，真机 / 非容器）：① `.env` 置 `RUN_AUTO_RESUME_ENABLED=true` + `RUN_AUTO_RESUME_MODE=report` → ② 重启 daemon → ③ 造一个陈旧 running run（`RUN_STALE_IDLE_HOURS` 默认 6h 到期、无心跳）→ ④ **精确判据** `grep -ahE ' WARNING \[heagent\.agent\.auto_resume\] run_auto_resume ' logs/*.log` ≥1 行且该 run 快照 `status=failed`，随后把 `.env` 复原为默认关。字面判据 `grep -h run_auto_resume` 已从票面移除（会被 `tool_call_started|completed` 的 `target=` 回显污染且自增），**不要写回**
+- 本轮结论：① 夹具数据域守卫从「三域 + 全文子串 + 单向」升级为「五域 + 表格行 + 双向」并有三向注入反证，`tests/fixtures/` 新增域未登记会立刻转红；② ADR-002 以 **Amendment** 承接增量（原决策叙述与来源 commit 不动）——后续同类文档漂移一律按此体例收，不改写历史段；③ 80.8 的收口审查发现「越出冻结写集」时走的是 **追加 entry（80.9）** 而不是顺手改文件，闭环判据 = 每条发现都有层内去向；④ 工作树 clean，HEAD = `80.9` 收口提交
+- 宿主上下文水位：**中**（三项判据取最高值：① 本会话已收口 3 条 entry（80.6 补交 / 80.8 / 80.9）< 4 ⇒ 低；② 未发生上下文压缩 ⇒ 低；③ 已跑 2 轮以上全量门禁（pytest + `mkdocs --strict` 各≥2 次）⇒ **中**。实际对话已较长，下一轮建议 `/clear` 后发 `/loop next`，交接块自足）
