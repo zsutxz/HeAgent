@@ -112,11 +112,13 @@ AST 导入守卫展开 `from heagent import agent`、`AUTO_RESUME_MODES` ↔ `Se
 - 2026-11-29 **Step 07 `pr-2` 收口（81.2 · A83①）**：`_resume_all` 收尾补一条与 `report` 档同形汇总 WARNING（`mode/candidates/executed=[id@iter]/skipped=[id:reason]`）+ `_executed_entries` 渲染重放起点；收尾顺序与 `scan_once` 对齐。判据 4 文件 = **71 passed**（新增 2 例、改 1 例）。entry 级收口审查 = 有条件通过，落改 4 条（补「整批全被拒仍产汇总」一例、helper docstring 订正、收尾顺序对称化、skipped 保持逐项断言并记明理由）。注入反证：`if report.executed` ⇒ **1 failed**、删汇总块 ⇒ **3 failed**、复原 `sha256` 一致。epic Notes 记 2 条 Decision（取消批次汇总去向归 81.3 裁定；81.10 真机判据按 `candidates=` 分流）。提交 `6f74f938`。
 - 2026-11-29 Step 07 前的规划补章：`step-06-refine-stories/report.md` 追加「E81 追加细化」两章（Epic 细化 / Story 拆分）+ 3 条 Decision，提交 `d701cc95`。
 
+- 2026-11-29 **Step 07 `pr-3` 收口（81.3 · A82①）**：`_resume_all` 取消分支三步走 —— 当前候选记 `cancelled_by_shutdown`、同步打一条 `cancelled=true` 汇总、`await asyncio.shield(self._clear_auto_resume_mark(run_id))` 后 `raise`；新增 `_clear_auto_resume_mark`（只 pop 标记再 save，`Exception` 只记 `cleanup_cancelled`、`CancelledError` 仍传播）；不写终态、不加 `auto-resume attempted:` 前缀。**宿主裁定（覆盖子会话初版）**：常量改名 `REASON_CANCELLED_BY_SHUTDOWN` 并同批在 `docs/frame/agent.md:131` 补枚举一项 —— 初版为躲跨产物守卫用了非 `REASON_*` 前缀，那等于给「所有 reason 必须进文档」开口子；该一行文档越界由宿主裁定，权限归 81.3（81.9 不再重复补）。判据 `pytest` 5 文件 = **75 passed**。entry 级收口审查 = 有条件通过，落改 5 条（补「取消汇总恰一条」断言、新增判据 4「清理写盘失败保持取消语义」、plan 三处同步、`tickets.toml` write_set 补文档越界、清残留备份）；注入反证：去 shield ⇒ 1 failed、删汇总 ⇒ 2 failed、`except → raise` ⇒ 1 failed，复原 sha256 一致。提交 `2e3c5a81`。
+
 ## 交接块（下一轮入口）
 
-- 下一条：`81.3`（E81-S03 · 取消路径 shield 摘标记，`epic-81-auto-resume-hardening`）——81.4 与它同改 `auto_resume.py` ⇒ 按写集相交串行，81.3 先跑
-- 票树实测（2026-11-29 第十轮，`tickets.py status|next docs/Goal-5`）：E80 `{total: 10, done: 10}` 容器 `done`；E81 `{total: 10, review: 2, planned: 8}`、容器 `in-progress`；`ready_to_start = ['81.3']`；`problems` 无；`unpinned_after` / `undeclared_after` / `order_conflict` 全空
-- 必读：`tickets/E81-S03-shield-cleanup-on-cancel-*`（尚未写）· `src/heagent/agent/auto_resume.py::_resume_all` 的 `except asyncio.CancelledError` 分支 · epic 文件 `## Notes` 的两条 Decision（取消批次汇总去向、S10 判据分流）· `docs/Goal-5/progress.md` 决策日志末三条
-- 未关闭的门：**81.10**（`hitl`，真机双进程承兑）· **81.8 的设计门**（A80 先复核再择形态，结论须进 epic Notes）· **81.3 的裁定门**：取消批次是否 `finally` 补发汇总行（epic Notes 已写两去向，S03 必须择一）
-- 本轮结论：① `init_new_run` 的维护序变为 ledger → sweep → prune，A84 已闭（文档同步待 81.9）；② `run_auto_resume` 现在有两类行，**汇总行判别特征 = `candidates=`**（后续 grep 判据与 S10 承兑都按此分流）；③ `_resume_all` 收尾顺序已与 `scan_once` 对齐
-- 宿主上下文水位：**高**（① 本会话已收口 2 条 entry + 1 次立项 + 1 次规划补章；② 未发生压缩；③ 全量门禁 0 轮、定点门禁多轮）⇒ 建议 `/clear` 或另开会话后发 `/loop next`；不换会话也可继续，agent 不停
+- 下一条：`81.4`（E81-S04 · 可续清单只读重算入口，`epic-81-auto-resume-hardening`）——`ready_to_start = ['81.4', '81.6']`，但 81.6 与 81.7 都改 `auto_resume.py` ⇒ 按写集相交串行，先跑 81.4
+- 票树实测（2026-11-29 第十一轮，`tickets.py status|next docs/Goal-5`）：E80 `{total: 10, done: 10}` 容器 `done`；E81 `{total: 10, review: 3, planned: 7}`、容器 `in-progress`；`problems` 无；`unpinned_after` / `undeclared_after` / `order_conflict` 全空
+- 必读：`docs/Goal-5/tickets/epic-81-auto-resume-hardening/tickets/tickets.toml` 的 id=4（write_set 含新 `cli/runs_cmd.py` + `console.py` + `test_architecture_contracts.py` 白名单 + `docs/frame/{cli,layout}.md`）· `src/heagent/agent/auto_resume.py::AutoResumeScanner.scan_once`（report 档清单形的参照）· `src/heagent/cli/audit_cmd.py`（只读命令范本：退出码 0/1/2 约定）· epic `## Notes` 两条 Decision
+- 未关闭的门：**81.10**（`hitl`）· **81.8 的设计门**（A80 先复核再择形态）· **81.6/81.7 的锁形态**（跨进程文件锁粒度按 run 还是整批，需在 81.6 的 plan 里择一并写理由）
+- 本轮结论：① 三条 entry（81.1 A84 顺序 / 81.2 A83① 汇总行 / 81.3 A82① 取消摘标记）已 `built` 且各一次提交；② `run_auto_resume` 现有四类行：逐 run 公告（`run_id=`）、正常收尾汇总与取消汇总（`candidates=`，取消版带 `cancelled=true`）、`judge_error` / `resume_failed` / `cleanup_cancelled`（`reason=`）、`report` 档清单行；③ `REASON_*` 常量族新增 `cancelled_by_shutdown`，文档枚举已同步（守卫逐项相等）
+- 宿主上下文水位：**高**（① 本会话已收口 3 条 entry + 立项 + 规划补章；② 未发生压缩；③ 定点门禁多轮）⇒ 建议 `/clear` 或另开会话后发 `/loop next`；不换会话也可继续，agent 不停
