@@ -12,6 +12,7 @@
 | --- | --- | --- |
 | 架构 | [framework.md](framework.md)：定位 / 数据流 / 模块 DAG / 各模块职责与边界 / 安全口径 / 技术规范 | 模块变更提交者同步依赖、边界与运行行为 |
 | 机制细节分册 | [frame/](frame/README.md)：按 `4.x` 编号迁出的实现事实（子模块表、参数与默认值、逐 kind 发射点、判据） | 改对应机制时同步该页；架构与安全立场仍回 framework.md |
+| 术语表 | [GLOSSARY.md](GLOSSARY.md)：项目术语的概念定义与「避免使用」的同义词，不含实现细节 | 新术语敲定时补定义；实现事实仍归 framework.md 与 frame/ |
 | 开发 | [项目协作规则](../AGENTS.md)、[上手说明](../README.md) | 工程维护者随命令、依赖和规范变更更新 |
 | 测试 | [testing.md](testing.md)（门禁红了的怎么分诊）、[质量门禁脚本](../scripts/quality_gate.py) | 各阶段实施者验证命令、结果、限制和待办 |
 | 部署 | [部署说明](../deploy/README.md) | 部署变更提交者同步环境前提并在 4 种部署姿态里核对监听身份 |
