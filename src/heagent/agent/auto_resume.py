@@ -60,6 +60,15 @@ REASON_MAX_PER_PROCESS = "max_per_process"  # 触到 AUTO_RESUME_MAX_PER_PROCESS
 REASON_SNAPSHOT_MISSING = "snapshot_missing"  # 二次 load 找不到快照
 REASON_JUDGE_ERROR = "judge_error"  # 判定器抛错（单 run 级降级，不外抛）
 REASON_RESUME_FAILED = "resume_failed"  # resume() 自身抛错（占位保留、不重试）
+#: 批次被取消 / 关停打断时，**当前那一条**的 skip 原因（E81-S03）。它只出现在 ``_resume_all``
+#: 的取消汇总行与 ``report.skipped`` 里（判定器不产出），用来回答「这批扫到 N 条、为什么最后
+#: 一条既不在 ``executed`` 也不在既有 skip 原因里」。
+#:
+#: 为什么也叫 ``REASON_*``：拒绝面枚举有跨产物判据（``test_documented_reject_reasons_match_the_code``
+#: 要求 ``REASON_*`` 常量与 ``docs/frame/agent.md`` 的枚举**逐项相等**）——用别的前缀躲开守卫，
+#: 等于给「所有 reason 取值都必须进文档」这条判据开一个口子。故本常量与 ``docs/frame/agent.md``
+#: 的枚举**同批**落地（宿主裁定 2026-11-29：S03 越写该文件的一行枚举，S09 再做完整文档同步）。
+REASON_CANCELLED_BY_SHUTDOWN = "cancelled_by_shutdown"
 
 # ── 可见性标记（AD-80-7：只走 details / metadata / 日志三条**既有**通道） ──
 #
@@ -374,6 +383,33 @@ class AutoResumeScanner:
         except Exception as exc:
             logger.warning("run_auto_resume reason=cleanup_failed run_id=%s error=%s", run_id, _exc_brief(exc))
 
+    async def _clear_auto_resume_mark(self, run_id: str) -> bool:
+        """摘掉 ``metadata["auto_resume"]``（取消路径专用：**不加** error 前缀、**不**改状态）。
+
+        与 :meth:`_record_failed_before_start` 的差异只有两处，且两处都是刻意的：**取消不是失败**
+        （快照终态仍是 sweep 写下的 FAILED，故不加 ``auto-resume attempted:`` 前缀），**不碰**
+        ``resumed_from_iteration``（重放起点对事后人工 ``resume()`` 仍是有效线索）。
+
+        调用方**必须**用 ``asyncio.shield`` 包住本协程：取消中的任务直接 ``await`` 会被立刻二次
+        取消，清理跑不完 ⇒ 盘上留 ``auto_resume=True``，事后人工 ``resume()`` 同一 run 会被误标
+        ``trigger="auto"`` 并吃 error 前缀（台账 A82①）。
+
+        返回 ``True`` = 真摘了标记（恰好写盘一次）；``False`` = 快照已消失 / 本就没有标记 /
+        摘标记失败。**``Exception`` 不外抛**：取消路径上的善后失败不该用第二类异常盖住原始
+        ``CancelledError``（E81-S03 判据 4）——但 ``CancelledError`` 本身是 ``BaseException``，
+        不在此列，仍按取消语义向上传播。
+        """
+        try:
+            snapshot = await self._container.run_store.load(run_id)
+            if snapshot is None or not is_auto_resume(snapshot.context):
+                return False
+            snapshot.context.metadata.pop(AUTO_RESUME_METADATA_KEY, None)
+            await self._container.run_store.save(snapshot)
+        except Exception as exc:  # 善后写盘失败只记一条，不掩盖原始取消
+            logger.warning("run_auto_resume reason=cleanup_cancelled run_id=%s error=%s", run_id, _exc_brief(exc))
+            return False
+        return True
+
     async def _resume_all(self, candidate_ids: list[str]) -> AutoResumeReport:
         """后台 task 体：逐条 判定 → 占位 → 标记 → ``resume()``；单条失败只记条，不掉整批。
 
@@ -384,6 +420,12 @@ class AutoResumeScanner:
         ``superseded_by`` / ``already_completed`` / ``already_attempted`` / ``max_per_process`` 挡下的
         候选此前一行都不留 ⇒ 事后无法回答「这次扫到 4 条、为什么只续了 1 条」（台账 A83①）。
         空候选不产日志（``submit`` 已在空清单返 ``None``，此处只作保底）。
+
+        **取消分支**（E81-S03）另有一条同形汇总行带 ``cancelled=true``：``CancelledError`` 直穿
+        会让收尾那条永不执行 ⇒ 取消时补发，并把当前那条以 ``cancelled_by_shutdown`` 记进
+        ``skipped``（它既不在 ``executed``、也没有既有 skip 原因）。同时用 ``asyncio.shield``
+        摘掉已落盘的 ``auto_resume`` 标记 —— 取消不是失败，故**不**走
+        ``_record_failed_before_start``（不加 error 前缀、不改状态）。
         """
         report = AutoResumeReport(candidate_ids=list(candidate_ids))
         for run_id in candidate_ids:
@@ -406,7 +448,29 @@ class AutoResumeScanner:
                 )
                 await self._loop_factory().resume(run_id)
             except asyncio.CancelledError:
-                # 进程退出 / 容器关闭：占位保留、不写额外终态，在途 run 保持 sweep 写的 FAILED。
+                # 进程退出 / 容器关闭：占位保留（INV-7 不重试）、**不写额外终态**（在途 run 保持
+                # sweep 写的 FAILED；``mark_terminal`` 不允许二次写）。
+                #
+                # 但**标记必须摘**：``_mark_auto_resume`` 在取消点之前已落盘，不摘就会让事后人工
+                # ``resume()`` 同一 run 被误标 ``trigger="auto"`` 并吃 error 前缀（台账 A82①）。
+                # 摘标记必须走 ``asyncio.shield`` —— 取消中的任务直接 await 会立刻被二次取消，
+                # 清理跑不完；shield 只包 await 那一层，协程本体仍是本模块的唯一实现。
+                report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_CANCELLED_BY_SHUTDOWN))
+                # 取消批次补发汇总（epic Notes 的 Decision）：``CancelledError`` 直穿会让收尾那条
+                # 汇总行永不执行 ⇒ 事后无法回答「这批扫到几条、取消时停在哪一条」。同步 logger
+                # 不需要 shield（日志不 await），故放在 shield 之前，二次取消也至少留一行。
+                # **覆盖面限定在「标记已落盘 → ``resume()`` 未返回」这一窗口**：取消落在更早的
+                # ``_judge_into`` / ``_claim`` 上时本块根本进不来（那类候选尚未落标记，事后按
+                # 「没续过」处理即可）；要连那段也留痕得把汇总提到循环外层（形态变更，未做）。
+                self.last_report = report
+                logger.warning(
+                    "run_auto_resume mode=%s candidates=%d executed=[%s] skipped=[%s] cancelled=true",
+                    self.mode,
+                    len(report.candidate_ids),
+                    " ".join(_executed_entries(report)),
+                    " ".join(f"{c.run_id}:{c.reason}" for c in report.skipped),
+                )
+                await asyncio.shield(self._clear_auto_resume_mark(run_id))
                 raise
             except Exception as exc:
                 logger.warning(
@@ -496,6 +560,7 @@ __all__ = [
     "AUTO_RESUME_MAX_PER_PROCESS",
     "AUTO_RESUME_MODES",
     "AutoResumeScanner",
+    "REASON_CANCELLED_BY_SHUTDOWN",
     "attempted_run_ids",
     "clone_loop_for_resume",
     "effective_mode",

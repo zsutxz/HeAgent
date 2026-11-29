@@ -128,7 +128,7 @@ fail-closed 判定即拒），其工具 id 随 `skipped` 栏的 `reason`（`in_f
 
 **拒绝面（`reason` 枚举）**：`in_flight_tool:<tool>` / `cancelled` / `superseded_by:<run_id>` / `already_completed` /
 `already_attempted`（本进程已占位，R7 单一执行者）/ `max_per_process` / `snapshot_missing` / `judge_error` /
-`resume_failed`。**本枚举有跨产物判据**（`tests/test_auto_resume_contract.py` 的
+`resume_failed` / `cancelled_by_shutdown`（批次被取消或关停打断时「当前那一条」的 skip 原因，E81-S03）。**本枚举有跨产物判据**（`tests/test_auto_resume_contract.py` 的
 `test_documented_reject_reasons_match_the_code`：本清单与 `REASON_*` 常量逐项相等）——改代码常量或改这张清单
 必须同批改另一处，否则守卫转红。取消态口径是**真值即拒、缺失/假值即放行**（`metadata["cancelled"]` 只读不写；反着读会让「有在途证据」
 与「用户已取消」两类判据恒不触发）。续跑自身失败写 FAILED 且 `error` 前缀 `auto-resume attempted:`

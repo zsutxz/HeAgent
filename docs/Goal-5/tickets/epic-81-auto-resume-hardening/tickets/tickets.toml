@@ -49,6 +49,7 @@ parallel_group = "pr-3"
 write_set = [
   "src/heagent/agent/auto_resume.py",
   "tests/test_auto_resume_cancel.py",
+  "docs/frame/agent.md",  # 仅拒绝面枚举补一项 cancelled_by_shutdown（宿主裁定 2026-11-29）；完整文档同步归 81.9
 ]
 
 [[entry]]
