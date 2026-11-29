@@ -3,7 +3,7 @@
 - 目标：崩溃后续跑：run 自动恢复（引擎评估自研补齐项）
 - Initiative：Goal-5（goal 目录本身即 initiative 根，Step 04 写定）
 - 状态：in-progress
-- 当前步骤：step-07-implement-story（80.1–80.6、80.8、80.9 已 `built` 并收口；**只剩 80.7 带 `hitl`，需人操作真机承兑** ⇒ `auto` 停在真门前）
+- 当前步骤：step-07-implement-story → **epic 收口三审 / Step 08**（10 条 entry 全 `built` 并收口；80.7 的真机承兑已由真机证据达成）
 
 ## 步骤状态
 
@@ -15,11 +15,11 @@
 | 04 | define-product-scope | completed（approved 2026-11-29） | `prd-crash-auto-resume/prd-crash-auto-resume.md` + `brief.md`「目标与产出」+ `tickets/`（1 个 epic：E80） |
 | 05 | design-architecture | completed（2026-11-29） | `architecture-crash-auto-resume/architecture-crash-auto-resume.md`（7 AD / 7 INV / 接口形状 / 5 条刻意留开）；E80 `sources:` 已采纳 |
 | 06 | refine-stories | completed（approved 2026-11-29） | `step-06-refine-stories/report.md` + E80 Requirements R1–R8 + `tickets/epic-80-crash-auto-resume/tickets/tickets.toml`（6 entry） |
-| 07 | implement-story | in-progress（80.1–80.6 + 80.8 + 80.9 已 `built` 并收口；**80.7 `hitl` 待人工真机承兑** ⇒ 唯一剩余） | 八份 plan：`story-e80-s01-…` … `story-e80-s09-adr-002-plan.md` |
+| 07 | implement-story | in-progress（10 条 entry 全 `built` 并过 entry 级收口审查） | 十份 plan：`story-e80-s01-…` … `story-e80-s10-report-plan.md` |
 
 ## Epic 与 entry（Step 06 后维护，状态抄自 `tickets.py status`）
 
-- E80 `epic-80-crash-auto-resume`：`counts {total: 9, review: 8, planned: 1}`（80.1–80.6 + 80.8 + 80.9 已 `built`；剩 80.7 `hitl`）；epic 容器 `in-progress`、`refined: true`、`next_id: 10`
+- E80 `epic-80-crash-auto-resume`：`counts {total: 10, review: 10}`（80.1–80.10 全 `built`）；epic 容器 `in-progress`、`refined: true`、`next_id: 11`
 - `unpinned_after` / `undeclared_after` / `order_conflict` 全空，`problems` 无
 - 批次：`pr-1` 80.1+80.2、`pr-2` 80.3、`pr-3` 80.4、`pr-4` 80.5、`pr-5` 80.6、`pr-6` 80.8、`pr-7` 80.9（**均已完成**）→ 剩 **80.7**（`hitl: true`，**需人操作**，不进批、不在 `auto` 自动放行之列）
 
@@ -62,11 +62,15 @@
 - 2026-11-29 **80.10 entry 级收口审查 = 有条件通过**（C0/H0/M1/L4+1 观察）：M1 = 票面 description 与 plan Intent 仍写 `in_flight=<tool>` 栏（`ResumeCandidate.in_flight_tool` 是 bool、在途候选必落 `skipped`、工具 id 已由 `reason=in_flight_tool:<call_id>` 携带）⇒ **已落改**：epic Notes 记规格修订 Decision + 票面与 plan Intent 同步；L1–L4 四条（调用点归属说明 / `judge_error` 与汇总行并存 / `<call_id>` 命名统一 / 断言钉字面 `@4`）当轮落改；L5（两栏无长度上限）按「每进程至多一行」判无需处置。
 - 2026-11-29 **运行配置已按 80.7 要求置位并实测解析**：项目级环境文件末尾新增一节 `RUN_AUTO_RESUME_ENABLED=true` + `RUN_AUTO_RESUME_MODE=report`（该文件原有 `^RUN_` 键计数 = 0）；`PYTHONPATH=src python -c "…effective_mode…"` 实测 `enabled=True | mode=report | effective=report`、`run_stale_idle_hours=6.0`（行号 84/85）。**待用户重启 daemon 后**才能承兑 80.7。
 
+- 2026-11-29 **Step 07 收口（80.7 · 真机 `report` 档承兑，`hitl`）**：真机 daemon 14:52:20 重启（report 姿态），14:52:33 一条新 run 触发 `close_stale_runs_once()` 收尾种子快照 `92217cefa3484b66adc2cb3ee0f83d90`（idle 44.1h、无心跳），14:52:34 产出 `WARNING [heagent.agent.auto_resume] run_auto_resume mode=report candidates=1 resumable=[92217cefa3484b66adc2cb3ee0f83d90@2] skipped=[]`；该快照 `status=failed`、`updated_at` 保持 2026-11-27T18:48:08、`.alive` 已删。精确判据实测 **1 行**、两次 grep 不自增；`.env` 两行已注释回默认关（`enabled=False | mode=off | effective=off`）。回归面 `tests/test_auto_resume_{scan,visibility,contract}.py` + `test_config_catalog.py` = **104 passed**。entry 级收口审查（无代码改动，宿主直审三镜头 R1/R2/R3）**通过**：C0/H0/M0/L1（种子快照留在真实运行目录、被 `runtime_stats` 计一次失败 run ⇒ 覆盖在 80.6 登记的同族 gap，不另立 entry）。
+
+- 2026-11-29 **票树全绿**：`counts {total: 10, review: 10}`，`ready_to_start` 空、`blocked` 空、`problems` 无、三项依赖检查全空 ⇒ 触发 **epic 收口三审**（总则 13）。
+
 ## 交接块（下一轮入口）
 
-- 下一条：**80.7 E80-S07（`hitl: true`，真机承兑）** —— 前置已全部就位（80.10 补出 `report` 档清单日志、环境文件已置 `report` 档），需人工重启 daemon 并造一个陈旧 running run；其余 9 条 entry 全 `built` 并收口
-- 票树实测（2026-11-29 第五轮，`tickets.py status|next docs/Goal-5`）：E80 `counts {"total": 10, "review": 9, "planned": 1}`（`review` 9 = 80.1–80.6 + 80.8 + 80.9 + 80.10）；`ready_to_start` = **80.7（`hitl`）**；`blocked` 空；`problems` 无；`unpinned_after` / `undeclared_after` / `order_conflict` 全空；epic 容器 `in-progress` / `refined: true` / `next_id: 11`
-- 必读：`story-e80-s10-report-plan.md`（report 档日志格式 + 规格修订 Decision）· `src/heagent/agent/auto_resume.py:244-252`（汇总行唯一落点）· `docs/frame/agent.md` 的「`report` 档一条清单日志」小节 · 本文件决策日志末四条（80.7 阻断与其修补）
-- 未关闭的门：**80.7 的 `hitl`**。人工三步：① 重启 daemon（环境文件已是 `RUN_AUTO_RESUME_ENABLED=true` + `MODE=report`）→ ② 造一个陈旧 running run（`RUN_STALE_IDLE_HOURS` 默认 6h、无心跳）→ ③ **精确判据** `grep -ahE ' WARNING \[heagent\.agent\.auto_resume\] run_auto_resume ' logs/*.log` ≥1 行，该行应形如 `run_auto_resume mode=report candidates=<n> resumable=[…] skipped=[…]`，且该 run 快照 `status=failed`；随后把环境文件两行注释回默认关。字面判据 `grep -h run_auto_resume` **不要写回**（会被 `tool_call_started|completed` 的 `target=` 回显污染且自增）
-- 本轮结论：① `report` 档此前**完全没有可见性出口**（只写内存 `last_report`）⇒ 任何「report 档能取证」的判据在旧实现下恒假绿，这条已由 80.10 闭合；② 新汇总行格式钉死不变量：`run_auto_resume mode=report candidates=<n> resumable=[<run_id>@<iter>] skipped=[<run_id>:<reason>]`，空清单零日志、每进程至多一行；③ 环境文件里的两行是承兑期临时姿态，**承兑完必须注释回默认关**（否则每次启动都多一条 WARNING）；④ 本批 6 个文件随 80.10 一次提交（`src` / `tests` / `docs/frame` / 票树两件 / plan）
-- 宿主上下文水位：**高**（三项判据取最高值：① 本会话已收口 4 条 entry（80.6 补交 / 80.8 / 80.9 / 80.10）⇒ 中；② 未发生上下文压缩 ⇒ 低；③ 全量门禁轮数 ≥4（pytest + mkdocs 各 ≥4 轮）⇒ 中；另加「本会话已连开 3 个实现子会话 + 3 个审查子会话」的实况 ⇒ 取高。下一轮开工先重读本交接块；建议 `/clear` 后发 `/loop next`，`/loop auto` 在 80.7 仍会停在 `hitl` 门前）
+- 下一条：**E80 epic 收口三审** → **Step 08 系统集成测试**（10 条 entry 全 `built` 并过 entry 级收口审查；`ready_to_start` 空）
+- 票树实测（2026-11-29 第六轮，`tickets.py status|next docs/Goal-5`）：E80 `counts {"total": 10, "review": 10}`；`ready_to_start` 空；`blocked` 空；`problems` 无；`unpinned_after` / `undeclared_after` / `order_conflict` 全空；epic 容器 `in-progress` / `refined: true` / `next_id: 11`
+- 必读：本文件决策日志末两条（80.7 承兑证据链 + 票树全绿）· `story-e80-s07-report-attest-plan.md`（承兑证据四段与还原动作）· `docs/Goal-5/architecture-crash-auto-resume/architecture-crash-auto-resume.md`（AD-80-1…7 / INV-1…7，三审镜头二要用）
+- 未关闭的门：**无**（80.7 的 `hitl` 已由真机证据达成；`.env` 已复原默认关，不留承兑期姿态）
+- 本轮结论：① 80.7 的 `hitl` 不是「agent 代做」而是宿主实际重启 daemon 后留下的真机证据，agent 只做取证/计划/还原；② 精确 grep 判据（带反斜杠转义）两次实测均 1 行、不自增，字面 grep 判据永久禁用；③ 种子快照留在 `.heagent/runs/` 由保留期回收，属已登记的同族 gap；④ 下一步是 epic 收口三审（三镜头并行 → 合并一份 `-review.md`）与 Step 08
+- 宿主上下文水位：**高**（本会话已收口 4 条 entry 收尾 + 1 条承兑 + 4 轮全量门禁；未压缩；下一轮开工先重读本交接块，建议 `/clear` 后发 `/loop next`）
