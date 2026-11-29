@@ -292,16 +292,29 @@ class EngineContainer:
             ),
         )
 
-    async def close_stale_runs_once(self) -> int:
-        """首次调用时把陈旧 running 快照收尾为 FAILED，之后短路返回 0（去重）。
+    async def close_stale_runs_once(self) -> list[str]:
+        """首次调用时把陈旧 running 快照收尾为 FAILED，返回**本次**收尾的 ``run_id`` 清单。
 
         与 ``prune_runs_once`` 同构的维护动作：故障不中断 run（``CancelledError`` 不吞，
-        其余异常打 error 日志后返回 0）；去重标志与 ledger / run prune 两侧相互独立。
-        判据与阈值（``run_stale_idle_hours``，默认 6h、0=禁用）见
-        :meth:`RunStore.close_stale_running` 的 docstring。
+        其余异常打 error 日志后返回空清单）；去重标志与 ledger / run prune 两侧相互独立。
+
+        为什么返回清单而不是计数：收尾当场就把快照改写成 FAILED 并删掉心跳，事后无法再从
+        盘上重判「本次到底扫到了谁」——需要按 id 决定后续处置的调用方只能在此拿。
+
+        清单口径三条：
+
+        * **只含本次收尾的**：先前已是 FAILED 的快照不满足判据，不会出现在清单里；
+          也不会因为「另一个进程收尾过」而重复出现。
+        * **发现序**：逐条按 :meth:`RunStore.list_runs` 的遍历序追加，收尾顺序与清单顺序一致。
+        * **去重**：单次遍历里同一个 ``run_id`` 只可能被追加一次。
+
+        短路（本进程已收尾过 / ``run_stale_idle_hours <= 0``）与故障分支一律返回 ``[]``；
+        ``_runs_stale_closed`` 单闸仍住在本容器内 ⇒ 同进程二次调用拿不到别人收过的 id。
+        单条快照的写 FAILED / 回填时钟 / 删心跳 / 逐条 WARNING 与汇总 INFO 文案均未变，见
+        :meth:`RunStore.close_stale_running` 的 docstring（含阈值 ``run_stale_idle_hours``，默认 6h、0=禁用）。
         """
         if self._runs_stale_closed or self.run_stale_idle_hours <= 0:
-            return 0
+            return []
         self._runs_stale_closed = True
         try:
             closed = await self.run_store.close_stale_running(max_idle_hours=self.run_stale_idle_hours)
@@ -309,12 +322,12 @@ class EngineContainer:
             raise
         except Exception as exc:
             logger.error("Stale running sweep failed (%s: %s); skipping", type(exc).__name__, exc)
-            return 0
+            return []
         if closed:
             logger.info(
                 "Closed %d stale running snapshots as FAILED (idle > %sh)", len(closed), self.run_stale_idle_hours
             )
-        return len(closed)
+        return closed
 
     @classmethod
     def default(

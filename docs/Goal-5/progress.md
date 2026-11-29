@@ -2,8 +2,8 @@
 
 - 目标：崩溃后续跑：run 自动恢复（引擎评估自研补齐项）
 - Initiative：Goal-5（goal 目录本身即 initiative 根，Step 04 写定）
-- 状态：pending
-- 当前步骤：step-01-market-research
+- 状态：in-progress
+- 当前步骤：step-07-implement-story（`pr-1` 已收口：80.1 / 80.2 `built`；下一批 `pr-2` = 80.3）
 
 ## 步骤状态
 
@@ -15,12 +15,13 @@
 | 04 | define-product-scope | completed（approved 2026-11-29） | `prd-crash-auto-resume/prd-crash-auto-resume.md` + `brief.md`「目标与产出」+ `tickets/`（1 个 epic：E80） |
 | 05 | design-architecture | completed（2026-11-29） | `architecture-crash-auto-resume/architecture-crash-auto-resume.md`（7 AD / 7 INV / 接口形状 / 5 条刻意留开）；E80 `sources:` 已采纳 |
 | 06 | refine-stories | completed（approved 2026-11-29） | `step-06-refine-stories/report.md` + E80 Requirements R1–R8 + `tickets/epic-80-crash-auto-resume/tickets/tickets.toml`（6 entry） |
+| 07 | implement-story | in-progress（`pr-1` = 80.1 + 80.2 已 `built` 并收口；待 `pr-2` 80.3） | 两份 plan：`story-e80-s01-sweep-list-str-plan.md`、`story-e80-s02-enabled-mode-plan.md` |
 
 ## Epic 与 entry（Step 06 后维护，状态抄自 `tickets.py status`）
 
-- E80 `epic-80-crash-auto-resume`：6 entry 全部 `planned`（`counts {total: 6, planned: 6}`）；epic 容器 `in-progress`、`refined: true`、`next_id: 1`
+- E80 `epic-80-crash-auto-resume`：`counts {total: 6, built: 2, planned: 4}`（80.1 / 80.2 已 `built`）；epic 容器 `in-progress`、`refined: true`、`next_id: 7`
 - `unpinned_after` / `undeclared_after` / `order_conflict` 全空，`problems` 无
-- 批次：`pr-1` = 80.1 + 80.2 → `pr-2` = 80.3 → `pr-3` = 80.4 → `pr-4` = 80.5 + 80.6（后者 `hitl: true`）
+- 批次：`pr-1` = 80.1 + 80.2（**已完成**）→ `pr-2` = 80.3 → `pr-3` = 80.4 → `pr-4` = 80.5 + 80.6（后者 `hitl: true`）
 
 ## 决策日志（追加式，只增不改）
 
@@ -39,16 +40,13 @@
 - 2026-11-29 Step 06 的五条本步裁决已写进 epic Notes：取消态旁路标记只读不写（`metadata["cancelled"]`）、不拆观测票、两配置键进白名单（`whitelist()` 56 → 58，`tests/test_config_catalog.py:384` 实测为 56）、契约守卫落新文件 `tests/test_auto_resume_contract.py`、拆 6 条。
 - 2026-11-29 **用户裁决（原话）**「同意」⇒ **Step 06 规划审批门放行**（E80 Requirements R1–R8 + 6 条 entry 确认），按「先呈报提交信息与文件清单、再提交」的流程入库；下一步 Step 07 批次 `pr-1` 起跑。
 - 2026-11-29 **用户裁决（原话）**「同意」（第二次）⇒ 已提交 `a2ff97e2 docs(goal-5): 落 E80 架构 spine 与 6 条 entry 细化`（6 文件 / +331 −13）。Step 01–06 全部落盘并入库，下一动作 = Step 07 `pr-1`。
+- 2026-11-29 **Step 07 `pr-1` 收口（80.1）**：`close_stale_runs_once()` 返回 `list[str]`（短路/异常 `[]`、成功 `closed`，日志与 store 侧零改动）；判据 `tests/test_run_store_stale_running.py` 19 passed（用例数不变）。entry 级收口审查 R1 通过 + R2 四条注入反证全红（`return []` / 顺序反转 / 重复两次 / INFO 文案改写）；当轮落改 L1–L3：种子改「2 条陈旧 running + 1 条已 FAILED」+ `caplog` 钉汇总 INFO 文案 ⇒ 发现序/去重/不含历史 FAILED/文案逐字四条都有牙。M1（「另一进程仍得 `[]`」并发窗口 overclaim）不改冻结 Intent，去向 = 80.6 的两条 gap。
 
 ## 交接块（下一轮入口）
 
-- 下一条：**Step 07 实现**，批次 `pr-1`(80.1+80.2) → `pr-2`(80.3) → `pr-3`(80.4) → `pr-4`(80.5+80.6，后者 `hitl` 需人操作)
-- 票树实测（2026-11-29）：E80 `refined: true`；`counts {total: 6, planned: 6}`；`unpinned_after` / `undeclared_after` / `order_conflict` 全空；`problems` 无
-- 必读：`docs/Goal-5/tickets/epic-80-crash-auto-resume/epic-80-crash-auto-resume.md`、`docs/Goal-5/architecture-crash-auto-resume/architecture-crash-auto-resume.md`、`step-06-refine-stories/report.md`
-- 未关闭的门：无（Step 06 已于 2026-11-29 用户「同意」放行）；Step 08 放行门在全部 entry `built` 之后
-- 本轮结论：Step 05–06 落盘并通过审批；spine 7 AD / 7 INV；6 entry 分 4 批
-- 宿主上下文水位：**很高**（6 个子会话 + 7 份长报告；Step 07 务必新会话 `/loop next` 起跑）
-
-## 开放问题
-
-- 复合问题 A/B 待用户裁决：A = 主循环新增「默认关、可开、重放可见」的可选策略；B = 把编排层 `from_checkpoint` 的自动续跑口径下移成引擎统一默认。
+- 下一条：**80.2 E80-S02（`pr-1` 批内剩余一条，本轮已实现待提交）** ⇒ 提交后转 `pr-2` = **80.3 E80-S03**（可续判定器 + 扫描器 + 后台投递接线）
+- 票树实测（2026-11-29）：E80 `counts {total: 6, built: 2, planned: 4}`；`unpinned_after` / `undeclared_after` / `order_conflict` 全空；`problems` 无；`longest_remaining_chain` = `80.3 → 80.4 → 80.5`
+- 必读：`tickets/epic-80-crash-auto-resume/tickets/story-e80-s01-sweep-list-str-plan.md`（含收口审查 + 注入反证表）· epic 文件 · `architecture-crash-auto-resume/architecture-crash-auto-resume.md`（AD-80-2 / AD-80-3 / 接口形状）
+- 未关闭的门：无（`pr-1` 两条无 `plan_checkpoint` / `done_checkpoint` / `hitl`）；Step 08 放行门在全部 entry `built` 之后
+- 本轮结论：`close_stale_runs_once() -> list[str]`（80.3 直接消费清单，无需再扫盘）；`engine/` 未引入 resume 语义；判据文件基线 19 passed（断言已升级为清单 + 三点口径，用例数不变）
+- 宿主上下文水位：**高**（判据：本会话已收口 entry 1 条 + 已跑多轮门禁 + 两份长审查回复；建议动作 = 本轮批末提交后 `/clear` 再 `/loop next` 起 80.3，但不停不等）

@@ -283,15 +283,31 @@ class TestCloseStaleRunsOnce:
     """``EngineContainer.close_stale_runs_once``：与 prune_runs_once 同构的去重/故障立场 + 接线。"""
 
     @pytest.mark.asyncio
-    async def test_sweeps_then_dedupes(self, tmp_path) -> None:
+    async def test_sweeps_then_dedupes(self, tmp_path, caplog) -> None:
+        """清单三条口径一次钉住：发现序 / 去重 / 不含历史已 FAILED（外加汇总 INFO 文案）。"""
         store = RunStore(base_dir=str(tmp_path / "runs"))
-        ctx = _stale_ctx()
-        await _seed(store, ctx)
+        first, second = _stale_ctx(), _stale_ctx()
+        await _seed(store, first)
+        await _seed(store, second)
+        # 已终态的陈旧 run 不进清单：收尾闸只看 RUNNING
+        done = _stale_ctx()
+        stale_at = done.updated_at
+        done.mark_terminal(RunStatus.FAILED)
+        done.updated_at = stale_at  # mark_terminal 会推进时钟，这里还原成陈旧时刻
+        await _seed(store, done)
         engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
 
-        assert await engine.close_stale_runs_once() == 1
+        with caplog.at_level(logging.INFO, logger="heagent.engine.container"):
+            closed = await engine.close_stale_runs_once()
+
+        # 发现序 = list_runs 的遍历序（升序）⇒ 清单按 run_id 升序，每条恰一次
+        assert closed == sorted([first.run_id, second.run_id])
+        assert len(set(closed)) == 2
+        assert done.run_id not in closed
+        # 汇总 INFO 文案逐字未变（关档逐字等价基线的一环）
+        assert any("Closed 2 stale running snapshots as FAILED" in record.message for record in caplog.records)
         # 进程内只扫一次（_runs_stale_closed 去重）
-        assert await engine.close_stale_runs_once() == 0
+        assert await engine.close_stale_runs_once() == []
 
     @pytest.mark.asyncio
     async def test_zero_threshold_disables_sweep(self, tmp_path) -> None:
@@ -301,7 +317,7 @@ class TestCloseStaleRunsOnce:
         await _seed(store, ctx)
         engine = EngineContainer(run_store=store, run_stale_idle_hours=0)
 
-        assert await engine.close_stale_runs_once() == 0
+        assert await engine.close_stale_runs_once() == []
         snapshot = await store.load(ctx.run_id)
         assert snapshot is not None
         assert snapshot.context.status is RunStatus.RUNNING  # 未被动过
@@ -330,7 +346,7 @@ class TestCloseStaleRunsOnce:
         monkeypatch.setattr(store, "close_stale_running", _boom)
 
         with caplog.at_level(logging.ERROR, logger="heagent.engine.container"):
-            assert await engine.close_stale_runs_once() == 0
+            assert await engine.close_stale_runs_once() == []
 
         assert any("Stale running sweep failed" in record.message for record in caplog.records)
 
@@ -341,9 +357,9 @@ class TestCloseStaleRunsOnce:
         loop = AgentLoop(_StubProvider(), max_iterations=3)
         calls: list[int] = []
 
-        async def _spy() -> int:
+        async def _spy() -> list[str]:
             calls.append(1)
-            return 0
+            return []
 
         monkeypatch.setattr(loop.engine, "close_stale_runs_once", _spy)
 
