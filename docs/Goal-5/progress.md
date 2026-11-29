@@ -152,16 +152,20 @@ AST 导入守卫展开 `from heagent import agent`、`AUTO_RESUME_MODES` ↔ `Se
   - 附带修：`--check-stale` 起初算出 `idle=-8.00h` —— 快照 `updated_at` 是**本地时间**而容器 `datetime.now()` 是 UTC ⇒ 新增 `_effective_now()`（最新快照时刻为参考，宿主机上行为不变）；判陈阈值与造种余量拆开（`--threshold` 默认 6.0 = 真实配置，造种 `--idle-hours` 默认 7.0 留余量）。
   - **实测竞争事实**：现存的 `33c361dd4ed641b6ac965d8294483831` 已 5.96h，约 2 分钟后越 6.0h ⇒ 人工半场触发时它会与种子竞争，靠低序 id 压过（`000000…` < `33c3…`），`--check-stale --seed-id` 显示「✓ 种子的 run_id 排在所有陈旧候选之前」。
 
+- 2026-11-29 **`/loop next` 第七轮起手取证（命中同一 `hitl` 真门，未做任何自动推进）**：`next docs/Goal-5` 实测 `ready_to_start = [{ref: 81.10, hitl: true}]`、`in_progress` 10 条、`blocked` 空、三项依赖检查全空；全树 `counts {total: 21, done: 10, review: 10, planned: 1}`；工作树 clean、HEAD `f3f2ee4a`。三项判据复核：① 精确判据 `grep -ahE ' WARNING \[heagent\.agent\.auto_resume\] run_auto_resume '` 命中仍 **4 行、全 `mode=report`**（14:52 / 17:23 / 18:05 / 18:11），`mode=resume` 全局 **0 行** ⇒ 人工半场仍未执行；② `.env:85-86` 两行仍注释、`^RUN_AUTO_RESUME` 有效键 **0** 条 ⇒ 仍是默认关姿态；③ `.heagent/runs/` 现 **6750** 份快照（completed 5697 / failed 1051 / running 2、`.alive` 0 个），`--check-stale` 判陈 **1** 条 = `33c361dd…`（`idle=6.02h`，已越 6.0h），另一条 `d0e04998…` 是本轮会话自己的 run（`updated_at` 20:09、随轮刷新）⇒ 「现成种子」彻底失效。造种脚本两次 dry-run 复跑正常、真实 runs 零写入：`--from-resumable` 选模板 `e8bb3952…`（prompt 1 字符）、拟写低序 id `000000af738345cb9503e85366f64b9b`、`updated_at = now-7.0h`（974 条干净 failed / 77 条在途被排除）；`--check-stale` 输出与阈值口径一致。epic 收口三审前置（全部 entry 达 built/in-review/done）未满足 ⇒ 不触发。
+
+- 2026-11-29 **`/loop auto` 第八轮起手取证（命中同一 `hitl` 真门，未做任何自动推进）**：三项判据与第七轮逐项同值 —— 精确 grep 仍 **4 行、全 `mode=report`**、`mode=resume` **0 行**；`.env:85-86` 两行注释（有效键 **0**）；`next` 仍 `ready_to_start = [81.10 (hitl=True)]`、全树 `counts {total: 21, done: 10, review: 10, planned: 1}`、`blocked` 空；HEAD `f3f2ee4a`。**本轮补充取证**：81.10 的 plan **尚不存在**（`find docs/Goal-5 81.10` 返回 `file: null` / `status: ""`，预期路径 `…/tickets/story-e81-s10-hitl-plan.md`）⇒ 人工半场的 runbook 只能由交接块承载；且承兑判据「另有且仅有 `cross_process_claimed` / `workspace_busy` 一条」**要求第二条 sweep 来自第二个长生命周期入口**（daemon + `heagent gui`，或两个 daemon），单进程只跑一次 sweep 只能拿到续跑公告、拿不到争用行。
+
 ## 交接块（下一轮入口）
 
-- 下一条：**81.10**（`hitl: true` · 真机双进程承兑）—— **须人操作**，`auto` 不代做；完成后 epic 收口三审 → Step 08
-- 票树实测（2026-11-29，`tickets.py status|next docs/Goal-5`）：E81 `{total: 11, review: 10, planned: 1}`；`ready_to_start = [81.10]`；`blocked` 空；`problems` 无、三项依赖检查全空
+- 下一条：**81.10**（`hitl: true` · 真机双进程承兑）—— **须人操作**，`next` / `auto` 都不代做；完成后 epic 收口三审 → Step 08
+- 票树实测（2026-11-29 第七/八轮，`tickets.py status|next docs/Goal-5`）：E81 `{total: 11, review: 10, planned: 1}`（全树 `{total: 21, done: 10, review: 10, planned: 1}`）；`ready_to_start = [81.10 (hitl=True)]`；`blocked` 空；`problems` 无、`unpinned_after` / `undeclared_after` / `order_conflict` 全空；HEAD `f3f2ee4a`、工作树 clean
 - 必读：`docs/Goal-5/tickets/epic-81-auto-resume-hardening/tickets/story-e81-s09-plan.md`（台账口径与闭合清单）· `story-e81-s07-run-workspace-a79-plan.md`（形态 B + 未覆盖面：单次 CLI 不生效）· `_bmad-output/open-items.md`（现 5 条活动项）
-- 未关闭的门：**81.10 `hitl`**（人工步骤 = 真机 `.env` 置 `RUN_AUTO_RESUME_ENABLED=true` + `RUN_AUTO_RESUME_MODE=resume` → 重启 daemon → 让 **daemon/gui 侧**（**不要**用单次 `heagent run`）触发第二条 sweep → 断言同一 `run_id` 只出现一次 `resumed_from_iteration=` 公告 + 一条 `cross_process_claimed` / `workspace_busy` → `.env` 复原）
-- 现成种子：**已失效，勿再引用**。`running` 快照只剩 2 条（6747 份 = completed 5694 / failed 1051 / running 2，`.alive` 0 个）—— `close_stale_runs_once()` 每个新 run 启动都在扫，陈旧 running 会被陆续收尾。⇒ 人工半场**自己造种**（脚本已升级为「确定可续」，三处隐患已修，见决策日志第六轮）：
-  1. `python .heagent/tmp/seed-stale-run.py --from-resumable`（dry-run 看会挑哪条模板；`--apply` 真写；`--cleanup <run_id> --apply` 事后清）
-  2. `python .heagent/tmp/seed-stale-run.py --check-stale --seed-id <种子id>` 复核「✓ 种子排在所有陈旧候选之前」（`AUTO_RESUME_MAX_PER_PROCESS=1` 每进程只续**第一条**、清单按 run_id 升序；现存 `33c361dd…` 已越 6h 会与之竞争，低序 id 保证种子赢）
-  3. 写盘后必须加 `PYTHONPATH=src` 才有 `[verify]` 两道闸门输出并确认 `reason=ok`
-  4. `.env` 现为默认关（`RUN_AUTO_RESUME_*` 两行注释，见 `.env:85-86`）
-- 本轮结论：① 81.9 完成台账五条闭合 + A85 新号 + 三处文档；② 81.7 形态 B 已提交（`eee71922`）；③ 第五/六轮复核均确认 `mode=resume` 公告 0 行、人工半场未做；④ 「37 条现成种子」被证伪并已改写；⑤ **造种脚本修掉三处「会让人工半场白跑一次」的隐患**（在途工具模板 / 用错判据致 `not_closed` / `max_per_process` 竞争面），并修了容器 UTC 与本地时间戳混算的 `idle=-8h`；⑥ 81.10 之后按契约开跑 epic 三审（新会话）→ Step 08
-- 宿主上下文水位：**中**（本会话：已收口 entry 0 条、未跑全量门禁，但已完成一轮工具实现与多轮注入/负向反证）⇒ 可继续；人工完成 81.10 后发 `/loop next` 即可续跑三审
+- 未关闭的门：**81.10 `hitl`**（无 plan，runbook 只在本块）。六步：① `python .heagent/tmp/seed-stale-run.py --from-resumable --apply` 造低序陈旧种子；② `--check-stale --seed-id <id>` 复核「✓ 种子排在最前」；③ `.env` 置 `RUN_AUTO_RESUME_ENABLED=true` + `RUN_AUTO_RESUME_MODE=resume` 并重启 daemon；④ 由**两个长生命周期入口**各起一次前台 run 制造并发 sweep（如 daemon 的 HTTP/WS 提交 + `heagent gui`；**不要**用单次 `heagent run`，S07 形态 B 下它不生效）——**只有一个进程扫一次就拿不到争用行**；⑤ 断言同一 `run_id` 只有一次 `resumed_from_iteration=` 公告，且另有且仅有一条 `cross_process_claimed` / `workspace_busy`；⑥ `.env` 复原为注释态、`--cleanup <id> --apply` 清种子）
+- 现成种子：**已失效，勿再引用**（第七轮实测 runs 6750 份 = completed 5697 / failed 1051 / running 2；`33c361dd…` 已 `idle=6.02h` 越阈、将被下一次 sweep 收尾；另一条 `d0e04998…` 是本轮会话自己的 run）⇒ 人工半场照旧自己造种：
+  1. `python .heagent/tmp/seed-stale-run.py --from-resumable`（dry-run：第七轮实测挑模板 `e8bb3952…`、拟写 `000000af738345cb9503e85366f64b9b`、`updated_at = now-7.0h`，未写盘；`--apply` 才写）
+  2. `--apply` 真写后 `--check-stale --seed-id <种子id>` 复核「✓ 种子排在所有陈旧候选之前」（`AUTO_RESUME_MAX_PER_PROCESS=1` 每进程只续**第一条**、清单按 run_id 升序）
+  3. 写盘后必须带 `PYTHONPATH=src` 才有 `[verify]` 两道闸门输出并确认 `reason=ok`；事后 `--cleanup <run_id> --apply`
+  4. `.env` 现为默认关（`RUN_AUTO_RESUME_ENABLED` / `RUN_AUTO_RESUME_MODE` 两行注释，`.env:85-86`，有效键 **0** 条）
+- 本轮结论：① 第七/八轮（`next` → `auto`）复核均确认人工半场未做（精确 grep **4 行全 `mode=report`**、`mode=resume` **0 行**；`.env` 有效键 **0**）；② 造种脚本 dry-run 正常、真实 runs 零写入；③ 81.10 **无 plan**，承兑判据要求**第二个长生命周期入口**参与争用（单进程扫一次必拿不到 `cross_process_claimed`）；④ epic 收口三审前置（全部 entry 达 built/in-review/done）未满足 ⇒ 三审不触发；⑤ 人工完成 81.10 后发 `/loop next` 即续跑 epic 三审（新会话）→ Step 08
+- 宿主上下文水位：**中**（本会话：已收口 entry 0 条、未跑全量门禁；只跑了票树 query 与两次 dry-run 取证）⇒ 可继续；人工完成 81.10 后发 `/loop next` 即可续跑三审
