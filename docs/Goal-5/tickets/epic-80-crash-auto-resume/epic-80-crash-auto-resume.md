@@ -4,10 +4,10 @@ code: E80
 parent: brief
 slug: epic-80-crash-auto-resume
 covers: ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"]
-sources: ["docs/Goal-5/prd-crash-auto-resume/prd-crash-auto-resume.md", "docs/Goal-5/step-03-analyze-requirements/report.md", "todo/solutions/引擎切换评估.md"]
+sources: ["docs/Goal-5/prd-crash-auto-resume/prd-crash-auto-resume.md", "docs/Goal-5/architecture-crash-auto-resume/architecture-crash-auto-resume.md", "docs/Goal-5/step-03-analyze-requirements/report.md", "todo/solutions/引擎切换评估.md"]
 after: []
 risk: medium
-refined: false
+refined: true
 status: in-progress
 ---
 
@@ -27,14 +27,23 @@ status: in-progress
   **且**快照无「已发 `tool_calls` 但缺对应结果」的在途证据；续跑对象只吃本次 sweep 产出，不二次扫盘。
 - 重放起点三处可见：`run_started.details.trigger="auto"`、`RunContext.metadata["resumed_from_iteration"]`、
   一条 `run_auto_resume` WARNING。
-- 事件 / 状态契约五不动：不新增 `RunEventKind`、不改 `SCHEMA_VERSION="2"`、不复用 `run_resumed`、
-  不给 `RunStatus` 加值、不给快照加必填字段。
-- 续跑自身失败写 FAILED 且 `error` 前缀 `auto-resume attempted:`，上限 1 次/进程启动。
+- 事件 / 状态契约五不动；续跑自身失败写 FAILED 且 `error` 前缀 `auto-resume attempted:`，上限 1 次/进程启动。
 
 ## Outcome
 
 默认配置下行为与今天逐字一致；开启 `report` 后在日志里能看到「哪些 run 可续、从哪个轮边界重放、为什么被拒」；
 切到 `resume` 后崩溃的 run 会被自动续跑到最近轮边界，且三处证据可对账。
+
+## Requirements
+
+- **R1**（← 父 R1）默认配置下无任何 run 被自动续跑；陈旧收尾的收尾集合、日志行、终态与 `error` 文案与今天逐字一致。
+- **R2**（← 父 R2）只有三信号全真且快照无在途工具证据时才进入续跑路径；其余按现状写 FAILED，判定在收尾点一次求值。
+- **R3**（← 父 R3）续跑对象只来自本次 sweep 产出（`close_stale_runs_once` 的返回清单），不二次扫盘、不重发现 RUNNING。
+- **R4**（← 父 R4）任一自动续跑都能从三处读到重放起点：`run_started.details.trigger="auto"`、`RunContext.metadata["resumed_from_iteration"]`、一条 `run_auto_resume` WARNING。
+- **R5**（← 父 R5）事件与状态契约零破坏：无新 `RunEventKind`、`SCHEMA_VERSION="2"` 不变、`run_resumed` 未挪用、`RunStatus` 仍三档、旧快照夹具可加载并走通续跑。
+- **R6**（← 父 R6）被新 run 取代或 `metadata["cancelled"]` 为真的 run 不被续跑；续跑自身失败写 FAILED 且 `error` 以 `auto-resume attempted:` 开头，同一 run 同进程上限 1 次、不重试。
+- **R7**（← 父 R7）同一 run 在同一进程内最多一个执行者：投递前二次 `load` 确认 + 进程内「本进程已续集合」；两扫描器并发只有一个进入续跑。
+- **R8**（← 父 R8）`report` 档只产出可续清单（`run_id` + 重放起点 + 在途证据标注）且零执行；`off` 档不构造扫描器、不新增日志行。
 
 ## Boundaries
 
@@ -43,10 +52,19 @@ status: in-progress
 - 不做工具级幂等白名单、不新增 `RunStatus.CANCELLED`、不改快照文件格式与 `SCHEMA_VERSION`。
 - 不修 resume 的会话整份覆盖缺陷（`session.save(base=None)`），只登记 `_bmad-output/open-items.md`。
 
-## 已知的 Done when（Step 06 细化前）
+## 已知的 Done when
 
 - 默认配置下 `tests/test_run_store_stale_running.py` 全绿，且无任何 run 被续跑。
 - 三信号组合表 + 在途证据两例由单测覆盖，只有全真且无在途证据的分支进入续跑路径。
 - 事件黄金测试 + `tests/network/test_ws_event_contract.py` 全绿，旧快照夹具加载续跑通过。
 - `report` 档在真机留下一行 `run_auto_resume` WARNING 与可续清单，run 终态仍 FAILED。
 - `resume` 档续跑事件可见 `trigger="auto"` 与 `resumed_from_iteration`；失败例 `error` 前缀正确；两条 gap 已进台账。
+
+## Notes（Decision 日志，追加式）
+
+- `Decision: 2026-11-29` 取消态旁路标记**只读不写**：判定只认 `RunContext.metadata["cancelled"]` 为真即跳过，缺失/假值视为「判不到、按不可续处理」；本 goal 不实现写入侧，落盘形态进 `open-items.md`。
+- `Decision: 2026-11-29` **不拆观测票**：在途证据门命中率实测不立项，只进 `open-items.md`。
+- `Decision: 2026-11-29` 两个新配置键**进 config 白名单**（`whitelist()` 计数 `56 → 58`，判据 `tests/test_config_catalog.py:384`）；不加「二次确认」键，档位切换凭证就是 `mode` 本身。
+- `Decision: 2026-11-29` 契约守卫落**新文件** `tests/test_auto_resume_contract.py`，不改 `tests/test_architecture_contracts.py`（既有 `FORBIDDEN_RUNTIME_IMPORTS` 已覆盖 `engine → agent`；该文件是并行 lane 的固定互撞点）。
+- `Decision: 2026-11-29` 拆 **6** 条 entry：骨架第 5 条再劈成「契约判据 + 旧快照夹具」与「文档 + 缺口 + 真机承兑」，两者 `write_set` 不重叠故同批 `pr-4`；唯一 `hitl=true` 挂在后者。
+- `Decision: 2026-11-29` 编号口径：epic `covers` 与 `brief.md` 信封都是 `R1–R8`（`brief.md` 前段那份 R1–R9 是 Step 01 的分析编号，已被信封取代，entry 只引用信封编号）。

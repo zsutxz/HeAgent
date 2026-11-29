@@ -1,0 +1,109 @@
+# E80 entry 表 —— 表序即构建序
+# covers 引用「本 epic Requirements 的 R1–R8」
+# after 取值：本 epic 兄弟 entry 的整数 id
+
+[[entry]]
+id = 1
+type = "story"
+title = "E80-S01 · sweep 返回形态改为收尾清单（list[str]）"
+description = "`EngineContainer.close_stale_runs_once()` 返回本次收尾的 `run_id` 清单（发现序、去重、不含历史已 FAILED）；写 FAILED / 删心跳 / 日志文案逐字零变化；`_runs_stale_closed` 单闸仍在容器内 ⇒ 二次调用或另一进程仍得 `[]`。同批把 `tests/test_run_store_stale_running.py` 的 4 处计数断言改成清单断言。"
+verify = "`pytest tests/test_run_store_stale_running.py -q` 全绿（4 处断言改为 `== [\"<run_id>\"]` / `== []`，用例数不变）"
+covers = ["R1", "R3"]
+after = []
+risk = "medium"
+hitl = false
+parallel_group = "pr-1"
+write_set = [
+  "src/heagent/engine/container.py",
+  "tests/test_run_store_stale_running.py",
+]
+
+[[entry]]
+id = 2
+type = "story"
+title = "E80-S02 · 自动续跑配置面（enabled + mode，默认关）"
+description = "`Settings` 新增 `run_auto_resume_enabled: bool = False` 与 `run_auto_resume_mode: Literal[\"off\",\"report\",\"resume\"] = \"off\"`；`enabled=False` 时 `mode` 一律按 `off` 处理；两键进配置白名单并同步计数/分类判据；`.env.example` 与 `docs/frame/config.md` 各补一行并注明「1 次上限写常数、不设键」。"
+verify = "`pytest tests/test_config_catalog.py -q` 全绿（`whitelist()` 计数 56 → 58、`classify` residue 为空、两键默认值分别为 `False` 与 `\"off\"`）"
+covers = ["R1", "R8"]
+after = []
+risk = "low"
+hitl = false
+parallel_group = "pr-1"
+write_set = [
+  "src/heagent/config/__init__.py",
+  "src/heagent/config/catalog/groups.py",
+  "tests/test_config_catalog.py",
+  ".env.example",
+  "docs/frame/config.md",
+]
+
+[[entry]]
+id = 3
+type = "story"
+title = "E80-S03 · 可续判定器 + 扫描器 + 后台投递接线"
+description = "新增 `src/heagent/agent/auto_resume.py`：纯函数 `judge_auto_resume(snapshot, messages, *, superseded_by)`（无 I/O、不读时钟，输出 `resumable` / `reason` / `resumed_from_iteration` / `in_flight_tool`）与 `AutoResumeScanner(config, container, loop_factory)`（`scan_once` = report 档唯一入口、`submit` = resume 档唯一入口）；跨模块模型 `ResumeCandidate` / `AutoResumeVerdict` / `AutoResumeReport` 住 `pub/types.py`。`run_lifecycle.py:171` 一带改为拿到 sweep 清单后经 `_schedule_auto_resume(...)` 后台投递、不 await；`effective_mode == \"off\"` 时直接返 `None` 且不构造 scanner；候选集恒等于 sweep 返回值，不二次扫盘。"
+verify = "`pytest tests/test_auto_resume_judge.py tests/test_auto_resume_scan.py -q` 全绿（三信号组合表 + 在途证据两例 + 「收尾后盘面无 RUNNING 仍取到候选」+ 两扫描器一侧 `skipped reason=already_attempted`）"
+covers = ["R2", "R3", "R7", "R8"]
+after = [1, 2]
+risk = "high"
+hitl = false
+parallel_group = "pr-2"
+write_set = [
+  "src/heagent/pub/types.py",
+  "src/heagent/agent/auto_resume.py",
+  "src/heagent/agent/run_lifecycle.py",
+  "tests/conftest.py",
+  "tests/test_auto_resume_judge.py",
+  "tests/test_auto_resume_scan.py",
+  "tests/fixtures/contract_baselines/public_exports.json",
+]
+
+[[entry]]
+id = 4
+type = "story"
+title = "E80-S04 · 重放起点可见性与失败回落"
+description = "`resume` 档续跑在 `run_started.details` 带 `trigger=\"auto\"`（既有 `resume: true` 并存）、`RunContext.metadata[\"resumed_from_iteration\"]` 落最近轮边界、并有一条 `run_auto_resume` WARNING；续跑自身失败写 FAILED 且 `error` 前缀 `auto-resume attempted:`，同进程投递次数 ≤ 1 且不重试；被新 run 取代或 `metadata[\"cancelled\"]` 为真的 run 不续跑并留 `reason`；判定器异常按 run 级降级、记 `reason=judge_error`、不外抛、不影响当前新 run 的 `run_started`。"
+verify = "`pytest tests/test_auto_resume_visibility.py -q` 全绿（三处可见性各一例 + 失败前缀与投递次数 1 + 取代/取消旁路各一例 + 判定器抛错时新 run 仍正常 started）"
+covers = ["R4", "R6"]
+after = [3]
+risk = "medium"
+hitl = false
+parallel_group = "pr-3"
+write_set = [
+  "src/heagent/agent/auto_resume.py",
+  "src/heagent/agent/run_lifecycle.py",
+  "tests/test_auto_resume_visibility.py",
+]
+
+[[entry]]
+id = 5
+type = "story"
+title = "E80-S05 · 契约零破坏判据 + 旧快照夹具"
+description = "新增 `tests/test_auto_resume_contract.py` 钉住契约：`RunEventKind` 成员集与 `RunStatus` 三档不变、`SCHEMA_VERSION == \"2\"`、`RunSnapshot` 无新必填字段、`engine/` 无 resume / auto-resume 语义字样；新增旧快照夹具 `tests/fixtures/run_snapshots/snapshot-v2-legacy.json`（字段集为现行 v2、不含新元数据）并被加载走通续跑；既有事件黄金样本零改动。不改 `tests/test_architecture_contracts.py`（并行 lane 互撞点）。"
+verify = "`pytest tests/test_auto_resume_contract.py tests/test_events_jsonl.py tests/network/test_ws_event_contract.py -q` 全绿"
+covers = ["R5"]
+after = [4]
+risk = "low"
+hitl = false
+parallel_group = "pr-4"
+write_set = [
+  "tests/test_auto_resume_contract.py",
+  "tests/fixtures/run_snapshots/snapshot-v2-legacy.json",
+]
+
+[[entry]]
+id = 6
+type = "story"
+title = "E80-S06 · 文档同步、两条 gap 登记与真机 report 承兑"
+description = "`docs/frame/agent.md` 与 `docs/frame/engine.md` 写明「同仓两种崩溃语义并存」+ 开关/档位/三处可见性/1 次上限；`_bmad-output/open-items.md` 新增两条 gap（跨进程双跑、resume 的 `session.save(base=None)` 整份覆盖）并保留取消态落盘形态的 deferred 指针；真机 `report` 档留下一行 `run_auto_resume` WARNING 与可续清单、该 run 终态仍 FAILED。"
+verify = "可观察：`.env` 置 `RUN_AUTO_RESUME_ENABLED=true` / `RUN_AUTO_RESUME_MODE=report` 重启并制造一个陈旧 run 后，`grep -h run_auto_resume logs/*.log` 得 ≥1 行且该 run 快照 `status=failed`；同批 `mkdocs build --strict` 0 warning"
+covers = ["R1", "R8"]
+after = [4]
+risk = "low"
+hitl = true
+parallel_group = "pr-4"
+write_set = [
+  "docs/frame/agent.md",
+  "docs/frame/engine.md",
+  "_bmad-output/open-items.md",
+]

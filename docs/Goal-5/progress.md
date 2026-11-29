@@ -13,10 +13,14 @@
 | 02 | brainstorm-options | completed（2026-11-29，轮 0 → 轮 1 → 收敛轮均落盘；待答问题清零） | `step-02-brainstorm-options/report.md`（D1–D6 + 短名单 S1/S2 + 契约 M1–M6 + 默认口径表 + 交叉裁决点） |
 | 03 | analyze-requirements | completed（2026-11-29） | `step-03-analyze-requirements/report.md`（6 条取证结论 + AC1–AC12 + 工作拆分 S1–S6 + 开放问题 O1–O5） |
 | 04 | define-product-scope | completed（approved 2026-11-29） | `prd-crash-auto-resume/prd-crash-auto-resume.md` + `brief.md`「目标与产出」+ `tickets/`（1 个 epic：E80） |
+| 05 | design-architecture | completed（2026-11-29） | `architecture-crash-auto-resume/architecture-crash-auto-resume.md`（7 AD / 7 INV / 接口形状 / 5 条刻意留开）；E80 `sources:` 已采纳 |
+| 06 | refine-stories | completed（approved 2026-11-29） | `step-06-refine-stories/report.md` + E80 Requirements R1–R8 + `tickets/epic-80-crash-auto-resume/tickets/tickets.toml`（6 entry） |
 
 ## Epic 与 entry（Step 06 后维护，状态抄自 `tickets.py status`）
 
-（空，Step 06 后填写）
+- E80 `epic-80-crash-auto-resume`：6 entry 全部 `planned`（`counts {total: 6, planned: 6}`）；epic 容器 `in-progress`、`refined: true`、`next_id: 1`
+- `unpinned_after` / `undeclared_after` / `order_conflict` 全空，`problems` 无
+- 批次：`pr-1` = 80.1 + 80.2 → `pr-2` = 80.3 → `pr-3` = 80.4 → `pr-4` = 80.5 + 80.6（后者 `hitl: true`）
 
 ## 决策日志（追加式，只增不改）
 
@@ -29,15 +33,20 @@
 - 2026-11-29 Step 03 完成：首个 Step 03 子会话在取证阶段超迭代上限（`Exceeded 15 iterations`）未回报 ⇒ 宿主亲自核完 6 条代码事实（`close_stale_runs_once -> int`、收尾即清场、`session.save(base=None)` 覆盖、`run_id:call.id` 工具幂等缓存、唯一调用点、取消态不可判），再以「事实给定」的收窄任务重跑通过。产出 AC1–AC12 / S1–S6 / O1–O5。
 - 2026-11-29 Step 04 完成：PRD 7 节 + 信封 `R1–R8` / Constraints 5 / Done when 5 / Boundaries 4 / Notes 6 条 `Decision:` + 单 epic `E80 epic-80-crash-auto-resume`（`refined: false`）。票树实测：`epics` 1 条、`counts.total=0`、`unpinned_after`/`undeclared_after`/`order_conflict` 全空、无 `problems`。
 - 2026-11-29 **用户裁决（原话）**「同意」⇒ **Step 04 审批门放行**（PRD + 信封 R1–R8 + 单 epic E80 确认），并授权按「先呈报提交信息与文件清单、再提交票树」的流程入库。
+- 2026-11-29 **用户裁决（原话）**「确认」⇒ 已提交 `06eb8c06 docs(goal-5): 立项主循环崩溃后续跑并落 PRD 与 E80 单 epic`（10 文件 / +679）。
+- 2026-11-29 Step 05 完成：spine 落 `architecture-crash-auto-resume/`（AD-80-1…7 / INV-1…7 / 接口形状 / 5 条刻意留开），E80 `sources:` 已采纳。核心裁决 = 判定器与扫描器住 agent 层、engine 只改返回形态（守 `engine ↛ agent` 红线）。
+- 2026-11-29 Step 06 完成（待审批）：E80 写定 Requirements `R1–R8`（与信封 1:1）+ `refined: true`；拆 6 条 entry（80.1–80.6），`counts {total: 6, planned: 6}`、`problems` 无、三项依赖检查全空。**踩坑**：entry 表名是 `[[entry]]`（不是 `[[ticket]]`）、`after` 取兄弟整数 id（不是 `80.1`），写错时 `status` 静默读回 0 条。
+- 2026-11-29 Step 06 的五条本步裁决已写进 epic Notes：取消态旁路标记只读不写（`metadata["cancelled"]`）、不拆观测票、两配置键进白名单（`whitelist()` 56 → 58，`tests/test_config_catalog.py:384` 实测为 56）、契约守卫落新文件 `tests/test_auto_resume_contract.py`、拆 6 条。
+- 2026-11-29 **用户裁决（原话）**「同意」⇒ **Step 06 规划审批门放行**（E80 Requirements R1–R8 + 6 条 entry 确认），按「先呈报提交信息与文件清单、再提交」的流程入库；下一步 Step 07 批次 `pr-1` 起跑。
 
 ## 交接块（下一轮入口）
 
-- 下一条：Step 05 design-architecture（spine 采纳进 E80 的 sources/companions）→ Step 06 细化 E80 拆 entry → Step 07 逐 entry 实现
-- 票树实测（2026-11-29）：`epics` 1 条 `epic-80-crash-auto-resume`（id 80 / `in-progress` / `refined: false` / `next_id: 1`）；`counts.total = 0`；`unpinned_after` / `undeclared_after` / `order_conflict` 全空
-- 必读：`docs/Goal-5/brief.md`（含「## 目标与产出」）、`prd-crash-auto-resume/prd-crash-auto-resume.md`、`step-04-define-product-scope/report.md`
-- 未关闭的门：无（Step 04 已于 2026-11-29 用户「同意」放行）；下一步是 Step 06 的规划审批门
-- 本轮结论：Step 01–04 全落盘并通过审批；PRD 7 节、信封 8 条 R、1 个 epic；票树脚本实测无 problems
-- 宿主上下文水位：高（4 个子会话 + 5 份长报告；下一轮建议新会话 `/loop next`）
+- 下一条：**Step 07 实现**，批次 `pr-1`(80.1+80.2) → `pr-2`(80.3) → `pr-3`(80.4) → `pr-4`(80.5+80.6，后者 `hitl` 需人操作)
+- 票树实测（2026-11-29）：E80 `refined: true`；`counts {total: 6, planned: 6}`；`unpinned_after` / `undeclared_after` / `order_conflict` 全空；`problems` 无
+- 必读：`docs/Goal-5/tickets/epic-80-crash-auto-resume/epic-80-crash-auto-resume.md`、`docs/Goal-5/architecture-crash-auto-resume/architecture-crash-auto-resume.md`、`step-06-refine-stories/report.md`
+- 未关闭的门：无（Step 06 已于 2026-11-29 用户「同意」放行）；Step 08 放行门在全部 entry `built` 之后
+- 本轮结论：Step 05–06 落盘并通过审批；spine 7 AD / 7 INV；6 entry 分 4 批
+- 宿主上下文水位：**很高**（6 个子会话 + 7 份长报告；Step 07 务必新会话 `/loop next` 起跑）
 
 ## 开放问题
 
