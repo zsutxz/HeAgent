@@ -3,7 +3,7 @@
 - 目标：崩溃后续跑：run 自动恢复（引擎评估自研补齐项）
 - Initiative：Goal-5（goal 目录本身即 initiative 根，Step 04 写定）
 - 状态：in-progress（2026-11-29 E80 已 Step 08 放行并 10 条 entry 全 `done`；同日新开 E81 承接 `open-items` 的 A79 / A80 / A82 / A83 / A84）
-- 当前步骤：**Step 07 续跑（形态 B 已落，81.7 built）**（E81 `counts {total: 11, review: 9, planned: 2}`；已 `built` = 81.1–81.8 + 81.11；`ready_to_start = [81.9]`、`blocked = [81.10(waiting_on 9)]`）
+- 当前步骤：**Step 07 停在唯一剩余真门（81.10 `hitl` 真机承兑）**（E81 `counts {total: 11, review: 10, planned: 1}`；已 `built` = 81.1–81.9 + 81.11；`ready_to_start = [81.10]`（hitl，须人操作））
 
 ## 步骤状态
 
@@ -21,7 +21,7 @@
 ## Epic 与 entry（Step 06 后维护，状态抄自 `tickets.py status`）
 
 - E80 `epic-80-crash-auto-resume`：`counts {total: 10, done: 10}`；epic 容器 `done`、`refined: true`、`next_id: 11`
-- E81 `epic-81-auto-resume-hardening`：`counts {total: 11, built: 9, planned: 2}`（`status` 口径 `review: 9`）；epic 容器 `in-progress`、`refined: true`、`next_id: 12`；批次 `pr-1` 81.1 … `pr-11` 81.11（逐条 `built`，仅 81.9 文档·台账闭合与 81.10 `hitl` 真机承兑未做）
+- E81 `epic-81-auto-resume-hardening`：`counts {total: 11, built: 10, planned: 1}`（`status` 口径 `review: 10`）；epic 容器 `in-progress`、`refined: true`、`next_id: 12`；仅剩 **81.10 `hitl`**（真机双进程承兑，须人操作）
 - `unpinned_after` / `undeclared_after` / `order_conflict` 全空，`problems` 无
 - 批次：`pr-1` 80.1+80.2、`pr-2` 80.3、`pr-3` 80.4、`pr-4` 80.5、`pr-5` 80.6、`pr-6` 80.8、`pr-7` 80.9（**均已完成**）→ 剩 **80.7**（`hitl: true`，**需人操作**，不进批、不在 `auto` 自动放行之列）
 
@@ -135,12 +135,15 @@ AST 导入守卫展开 `from heagent import agent`、`AUTO_RESUME_MODES` ↔ `Se
 - 2026-11-29 **81.7 entry 级收口审查** C0/H2/M4/L2/Info1（H2 均当轮落改）：H1 闸门忙候选永久丢失 ⇒ 增 `requeue` 回灌；H2 取锁在 `try` 之外（取消落在抢锁 await 上会跳过 finally 三步）⇒ 取锁移进 `try`；M1 流式入口零判据 ⇒ 补 `test_stream_run_delivers_after_release_too`；M2 锁根 cwd 锚定边界与 M4 互斥**单向**已写成文；M3 测试 settings 单例 ⇒ 加 `clean_settings`；L1/L2 措辞与空操作注释订正；Info-2 已闭合项（不自投递 / 不重复投递 / flock 同进程互斥 / clone 不共享挂起清单）。**残余缺口（升层 81.9）**：单次 `heagent run` 进程收尾会取消刚投递的批次 ⇒ 自动续跑在单次入口不生效（长生命周期进程不受影响），登记为已知缺口，且 **81.10 的真机承兑不得用单次 `heagent run` 触发**（票面已改）。
 - 2026-11-29 **实现子会话超限**：81.7 的实现子会话在写出源码后超 60 次迭代无最终回报 ⇒ 宿主接手补齐测试（6 例）、文档、plan 与全部门禁；这也是「调序注入首轮假绿」被发现的原因（子会话未跑到判据校对）。
 
+- 2026-11-29 **Step 07 收口（81.9 · 文档同步与五条台账闭合）**：`docs/frame/agent.md` 补 `resume` 档收尾汇总行（含「按 `candidates=` 分流两类日志行」的承兑口径）+ 取消路径摘标记（三件事 / `shield` 理由 / 覆盖面窗口 / 三例判据）+ 已知缺口段按五条闭合重述 + 常数表补锁根与超时；`docs/frame/engine.md` 新增「全新 run 启动时的三段维护顺序」段（A84）；台账 A79/A80/A82/A83/A84 从活动表与速读节移入 `retrospective-all-cycles.md` §三「本轮闭合」（每条带 origin + entry ref + 判据指针，并写死三条防误读口径：A80 原描述已被证伪 / A82 的 drain 不保证「不留 RUNNING」/ A79 两条残余边界仍写明接受）；**新开 A85**（`frozen`，类别 = 已知缺口）承接 S11 的 GUI 前台/手动续跑不进 drain；`epic-overview.md` 新增「1.5 Goal-5 epic 登记（E80 / E81）」并改两处计数；`_bmad-output/README.md` 导航行同步。四处计数 **9 条 → 5 条**（frozen 3：A65/A81/A85；active 2：A55/A67），A 号按「全台账最大号 A84 + 1」取证。判据 `pytest` 六守卫 + `security_posture` = **107 passed**、`mkdocs build --strict` exit 0 / 0 WARNING；两条注入反证（速读节删 A67 / 活动表删 A55）全红后 `sha256` 逐字节复原。
+- 2026-11-29 **81.9 的实现子会话同样超限**（60 次迭代无最终回报）⇒ 宿主接手补 plan、注入反证与门禁复跑；台账与文档改动由子会话落盘、宿主逐处复核。
+- 2026-11-29 **`auto` 停在唯一剩余真门**：81.10 是 `hitl`（真机双进程承兑，须人操作），不在自动放行之列；epic 收口三审的前置「全部 entry 达 built/in-review/done」未满足（81.10 仍 `planned`）⇒ 三审不触发、Step 08 未开跑。
+
 ## 交接块（下一轮入口）
 
-- 下一条：**81.9**（文档同步与五条台账闭合，`pr-9`，`ready_to_start` 现只剩它）；它完成后剩 **81.10**（`hitl` 真机承兑，须人操作）
-- 票树实测（2026-11-29，`tickets.py status|next docs/Goal-5`）：E81 `{total: 11, review: 9, planned: 2}`；`ready_to_start = [81.9]`；`blocked = [81.10(waiting_on 9)]`；`problems` 无、三项依赖检查全空
-- 必读：`docs/Goal-5/tickets/epic-81-auto-resume-hardening/tickets/story-e81-s07-run-workspace-a79-plan.md`（形态 B 设计 + 收口审查表 + 未覆盖面）· epic 文件 `## Notes` 末尾 4 条 Decision（S07 两条 / S11 两条）· `_bmad-output/open-items.md` 活动表（81.9 要闭合 A79/A80/A82/A83/A84 + 新开 GUI 前台缺口 A 号）
-- 未关闭的门：**81.10**（`hitl`，真机双进程承兑；**不得用单次 `heagent run` 触发**，要用 daemon/gui 侧 sweep）· 无其它
-- 本轮结论：① 81.7 形态 B 落地（延后投递 + workspace 闸门 + `workspace_busy` 回灌），判据 6 例、注入 4 条；② 81.8 / 81.11 上一轮已提交（`443ee351` / `d4b5d025`），另一车道另有 `bd4b8e69`（drain 注释精简，非本会话）；③ 81.9 需要同步的口径已写进它的 description（A80 形态②、A82 只能写「不留 pending + 不二次执行」、三个 drain 入口、A79 已闭合、单次 CLI 缺口）
-- 宿主上下文水位：**高**（① 本会话已收口 3 条 entry；② 已跑 10+ 轮门禁与 6 次注入反证；③ 实现子会话 60 次超限后由宿主接手）
-  建议 `/clear` 或另开会话后发 `/loop next`（下一轮直接进 81.9）
+- 下一条：**81.10**（`hitl: true` · 真机双进程承兑）—— **须人操作**，`auto` 不代做；完成后 epic 收口三审 → Step 08
+- 票树实测（2026-11-29，`tickets.py status|next docs/Goal-5`）：E81 `{total: 11, review: 10, planned: 1}`；`ready_to_start = [81.10]`；`blocked` 空；`problems` 无、三项依赖检查全空
+- 必读：`docs/Goal-5/tickets/epic-81-auto-resume-hardening/tickets/story-e81-s09-plan.md`（台账口径与闭合清单）· `story-e81-s07-run-workspace-a79-plan.md`（形态 B + 未覆盖面：单次 CLI 不生效）· `_bmad-output/open-items.md`（现 5 条活动项）
+- 未关闭的门：**81.10 `hitl`**（人工步骤 = 真机 `.env` 置 `RUN_AUTO_RESUME_ENABLED=true` + `RUN_AUTO_RESUME_MODE=resume` → 重启 daemon → 让 **daemon/gui 侧**（**不要**用单次 `heagent run`）触发第二条 sweep → 断言同一 `run_id` 只出现一次 `resumed_from_iteration=` 公告 + 一条 `cross_process_claimed` / `workspace_busy` → `.env` 复原）
+- 本轮结论：① 81.9 完成台账五条闭合 + A85 新号 + 三处文档；② 81.7 形态 B 已提交（`eee71922`）；③ 81.10 之后按契约开跑 epic 三审（新会话）→ Step 08
+- 宿主上下文水位：**高**（① 本会话已收口 4 条 entry；② 已跑 12+ 轮门禁、8 次注入反证；③ 两个实现子会话 60 次超限）⇒ **建议 `/clear` 或另开会话**；人工完成 81.10 后发 `/loop next` 由新会话跑三审

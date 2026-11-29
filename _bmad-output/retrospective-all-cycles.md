@@ -940,7 +940,7 @@ AD-1 benchmark 退化阈值 20%（共享 CI runner 波动大）；AD-2 compare �
 | Z-D24 / A2 | Epic S1-S4 沙箱裁定 | 已闭合（裁定不实施） | [`epic-S1-S4.../deferred-work.md`](epics/epic-S1-S4-沙箱硬化周期/deferred-work.md) |
 | A25 / A26 / A27 / A28 / A33 / A37 / A38 / A39 | Epic 51 Goal/workflow 收口优化 | 已闭合 | [`epic-51.../deferred-work.md`](epics/epic-51-goal-workflow优化周期/deferred-work.md) |
 
-### 本轮闭合（2026-10-26 S-6 归一 + 2026-11-02 小步清债 + 2026-11-05 审计语义收窄 + 2026-11-27 代码审查自审两项；证据齐备，**不是**退役）
+### 本轮闭合（2026-10-26 S-6 归一 + 2026-11-02 小步清债 + 2026-11-05 审计语义收窄 + 2026-11-27 代码审查自审两项 + 2026-11-29 E81 自动续跑残余五条；证据齐备，**不是**退役）
 
 > 这些条目原先散在 `deferred-work.md` 的「仍需维护的观察」与 Epic 52 review 段里。S-6 归一时逐条核对代码，
 > 确认已被既有实现或本轮 E1 闭合。与「退役」的区别：这里有可复跑的判据，不是「不做」。
@@ -992,6 +992,19 @@ AD-1 benchmark 退化阈值 20%（共享 CI runner 波动大）；AD-2 compare �
 | A78 | cpolar 公网地址的回退分支无活性校验（origin=新增，2026-11-27 代码审查） | `scripts/cpolar_publish.py` 新增 `probe_reachable`（TCP 探测）与 `verified_address` 闸门：管理面 `/api/tunnels` 来源免探（隧道活着才列 `public_url`）、`--address` 显式给免探，其余三个回退来源回填前探一次 TCP，连不上即拒绝写入并回 `1`；`watch` 同样过闸门且不前进游标（下一轮重试）；只打印（不带 `--apply`）时死地址仅 WARNING、仍回 0。判据 `tests/test_cpolar_publish.py`（12 例：探测成功 / 失败 / 畸形地址、闸门四分支、`--apply` 拒写死地址、显式地址免探、只打印仍回 0、回填失败仍回 1）；变异自证：摘掉闸门后「拒写死地址」转红、复原转绿 |
 
 **2026-11-27 追加 2 条（A77 / A78）**：两条都出自当日代码审查（落改提交 `73f9518d` 当轮修掉 7 项，剩这两条升台账），当日修完并各自补了可复跑的判据与变异自证 ⇒ 记**闭合**而不是退役（证据在测试里，不是「不做」）。A77 的判据要点是「两个 `TimeoutError` 是同一个内置类，只能靠谁发的区分」，A78 的判据要点是「死地址一次都不许进 App 的 `websocket_endpoint`」。
+
+| A79 | 自动续跑无跨进程 claim，且同进程与前台 run 共用 workspace 无互斥（**origin=新增（2026-11-29 E80 收口）**） | **闭合于 E81**（81.6 / 81.7，2026-11-29）。① 跨进程唯一执行者 = 按 run 一把 `pub.persist.file_lock`（`.heagent/auto_resume-<run_id>.lock`，超时 `AUTO_RESUME_LOCK_TIMEOUT=5.0` 秒，抢不到落 `cross_process_claimed` 且不排队），锁内用 `judge_closed_auto_resume` 二次确认 —— 判据 `tests/test_auto_resume_claim.py`（两进程并发只续一次；注入反证：去掉文件锁即双执行）。② workspace 互斥 = 形态 B「延后投递 + workspace 闸门」（`.heagent/workspace-<sha256(root)[:16]>.lock`；前台 run 非阻塞持有、批次非阻塞尝试，抢不到整批 `workspace_busy` 并把候选回灌挂起清单）—— 判据 `tests/test_auto_resume_workspace.py`（时序断言：续跑公告在触发 run 结束之后才出现；注入反证：投递点挪回 `init_new_run` 即红）。残余两条边界**写明不消除**（互斥单向 / 锁根 cwd 锚定），见 `docs/frame/agent.md` 4.2 的「投递点与 workspace 闸门」「跨进程唯一执行者」两段 |
+| A80 | `resume` 的 `session.save(base=None)` 整份覆盖会话（**origin=新增（2026-11-29 E80 收口）**） | **复核后按形态②闭合于 E81-S08**（2026-11-29）。复核实测：`AgentLoop.resume()` / `resume_stream()` 调 `run(...)` 时**不传** `session_id` ⇒ `persist_and_cache` 的 `if loop.session and session_id` 恒假 ⇒ 默认路径**不写**会话（`SessionStore.save` 零调用、会话文件逐字节不变），原描述的「整份覆盖」在默认路径**不可复现**。残存方向只剩「调用方同时给 `session_id` 与 `_resume`」（实测该组合确会整份覆写），已由入口 `run_lifecycle.mask_session_id_on_resume()` 唯一 fail-closed 屏蔽（`run()` / `run_stream()` 对称接线 + 一条 WARNING）⇒ 整份覆写在续跑路径**结构上不可达**；克隆 `session=None` 是第二道（挡住后台写掉前台正在进行的会话）。判据 `tests/test_agent_loop.py::TestResumeOwnsNoSessionFile`（三例）+ `tests/test_auto_resume_visibility.py::test_auto_resume_owns_no_session_file`；「续跑内容去哪看」见 `docs/frame/agent.md` 4.2 的「续跑内容的落点」段 |
+| A82 | 自动续跑后台任务的取消/退出面（标记残留 + 无 shutdown 取消与超时）（**origin=新增（2026-11-29 E80 三审）**） | **闭合于 E81**（81.3 / 81.5 / 81.11，2026-11-29）。① 取消面：`_resume_all` 的 `except asyncio.CancelledError` 先补发同形汇总行（`cancelled=true`，当前那条记 `cancelled_by_shutdown`）、再 `asyncio.shield(_clear_auto_resume_mark)` 摘标记、最后原样上抛（不写终态、不加 error 前缀）—— 判据 `tests/test_auto_resume_cancel.py`（三例）。② 退出面：`run_lifecycle.drain_auto_resume_tasks(timeout=5.0)` 逐个 cancel + 有界 `asyncio.wait` + 未完成数 WARNING，**三个入口**（`cli/http.py::_serve_web` 的 finally / `EmbeddedHttpService.close()` / `gui/app.py::action_quit` + `on_unmount`）各自 await —— 判据 `tests/test_auto_resume_drain.py`、`tests/test_gui_auto_resume_drain.py`、`tests/test_cli_http_lifecycle.py`。**口径（E81-S11 收口审查 M2 订正）**：drain 只保证「退出时不留 pending 任务 + 不产生第二次执行」，被中断的续跑快照**仍是 `RUNNING`**（取消分支只 `raise`，写终态在 sweep 侧），由下一进程 sweep 收尾 —— **不得**读成「退出中途不留 RUNNING」 |
+| A83 | `resume` 档跳过原因零日志 + `report` 档清单不可重算（**origin=新增（2026-11-29 E80 三审）**） | **闭合于 E81**（81.2 / 81.4，2026-11-29）。① `_resume_all` 收尾补一条与 `report` 档**同形**的汇总 WARNING（`mode=resume candidates=N executed=[id@iter] skipped=[id:reason]`，空候选不产），被 `in_flight_tool` / `cancelled` / `superseded_by` / `already_completed` / `already_attempted` / `max_per_process` 挡下的候选因此可在 `logs/` 读到 —— 判据 `tests/test_auto_resume_visibility.py`（一次投递含 1 可续 + 3 类被拒 ⇒ 恰一条汇总行，`skipped=` 三 reason 齐）。② 只读重算入口 `heagent runs auto-resume --runs-dir/--limit/--json`（`cli/runs_cmd.py`，调 `judge_closed_auto_resume`，零写盘 / 零执行 / 零事件 / 不走日志系统，退出码 0 或 2）—— 判据 `tests/cli/test_runs_cmd.py`（同一目录连跑两次输出逐字相同、快照 `sha256` 与 `mtime` 前后不变）。两档日志按 `candidates=` 分流的承兑口径见 `docs/frame/agent.md` 4.2 |
+| A84 | `sweep` 与 `prune_runs` 的顺序依赖（陈旧 running 可能先被保留期删掉）（**origin=新增（2026-11-29 E80 三审）**） | **闭合于 E81-S01**（2026-11-29）：`init_new_run`（`agent/run_lifecycle.py`）的顺序改为 `prune_ledger_once` → `close_stale_runs_once` → `prune_runs_once` ⇒ 既陈旧又超 `run_retention_days` 的 `running` 快照先被收尾为 `FAILED`（顺带刷新 mtime，本次 prune 自然跳过），下一次 prune 才回收。判据 `tests/test_run_store_stale_running.py::TestCloseStaleRunsOnce::test_sweep_before_prune_keeps_the_snapshot_alive`（注入反证：换回旧序即红）；机制成文见 `docs/frame/engine.md` 4.12 的「全新 run 启动时的三段维护顺序」段 |
+
+**2026-11-29 追加 5 条（A79 / A80 / A82 / A83 / A84 —— E81 批）**：五条全部出自 Epic 80（崩溃后自动续跑）收口与三审，
+由 Epic 81 逐条推到「有可复跑判据」才迁来本节（判据路径见各行末），**不是**「不做」——故记**闭合**，不记退役。三处口径
+刻意写死在这里，防止后人回读旧文误判：① A80 的「整份覆盖」在默认路径**不可复现**（复核证伪原描述），闭合形态是「续跑
+不拥有会话文件 + 入口屏蔽并存组合」而非「改写成按 run 段追加」；② A82 的 drain 只保证「不留 pending 任务、不产生第二次
+执行」，磁盘上被中断的续跑快照**仍是 `RUNNING`**，由下一进程 sweep 收尾；③ A79 的两条边界（互斥单向、锁根 cwd 锚定）
+是**写明接受**的残余，不随闭合消失。
 
 ### 本轮非目标（heagent-improvement-plan，2026-11-11）
 

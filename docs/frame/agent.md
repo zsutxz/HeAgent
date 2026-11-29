@@ -83,7 +83,7 @@
 | `judge_auto_resume(snapshot, messages, *, superseded_by)` | 纯函数（无 I/O、不读时钟）：三信号（`status==RUNNING` / `updated_at` 闲置超 `run_stale_idle_hours` / 心跳不新鲜）由 sweep 判定、**本函数刻意不重判**（拿到快照时它已被改写成 FAILED），只补 `COMPLETED` 幂等半边与「已发 `tool_calls` 但缺对应结果」的在途证据，输出 `AutoResumeVerdict`（`resumable` / `reason` / `resumed_from_iteration` / `in_flight_tool`） |
 | `AutoResumeScanner` | 两入口：`scan_once`（`report` 档唯一入口，只产 `AutoResumeReport`、零执行，末尾一条 `mode=report` 清单 WARNING）与 `submit`（`resume` 档唯一入口，单 task 内串行 判定 → 占位 → `AgentLoop.resume(run_id)`） |
 | `clone_loop_for_resume(loop)` | 续跑用 loop 克隆（`delegation_depth` / `subagent_announcer` 一并带过），不污染当前新 run 的 loop。**两处刻意不随迁**：`engine` 走**浅投影**（`approval_handler=None` ⇒ `APPROVAL_REQUIRED` 落既有阻断路径，后台续跑不抢终端 stdin，也不会替已崩溃的 run 拿到前台用户的 `y`）、`session=None`（续跑**不拥有**会话文件：入口 `mask_session_id_on_resume` 已屏蔽续跑时的 `session_id`，本克隆不共享 `session` 是第二道；续跑内容见 run 快照与事件流）。`steering_callback` / `follow_up_callback` 同样不搬（后台拿不到用户输入） |
-| 常数 | `AUTO_RESUME_MAX_PER_PROCESS = 1`（每进程启动上限，**写死、不设配置键**：安全护栏而非运维旋钮）、`AUTO_RESUME_METADATA_KEY = "auto_resume"`、`RESUMED_FROM_ITERATION_KEY = "resumed_from_iteration"`、`AUTO_RESUME_ERROR_PREFIX = "auto-resume attempted:"` |
+| 常数 | `AUTO_RESUME_MAX_PER_PROCESS = 1`（每进程启动上限，**写死、不设配置键**：安全护栏而非运维旋钮）、`AUTO_RESUME_METADATA_KEY = "auto_resume"`、`RESUMED_FROM_ITERATION_KEY = "resumed_from_iteration"`、`AUTO_RESUME_ERROR_PREFIX = "auto-resume attempted:"`、`AUTO_RESUME_LOCK_DIR = Path(".heagent")`（跨进程锁根，**cwd 锚定**）、`AUTO_RESUME_LOCK_TIMEOUT = 5.0`（抢锁超时，秒） |
 
 **触发链（唯一入口）**：本进程首个新 run 启动时 `run_lifecycle.py:240-242` 先 `await close_stale_runs_once()` 拿收尾清单，
 非空才 `_schedule_auto_resume(...)` **后台投递**（不 await、恒不抛，异常只记一条 warning，不影响本 run 的 `run_started`）。
@@ -120,17 +120,38 @@ fail-closed 判定即拒），其工具 id 随 `skipped` 栏的 `reason`（`in_f
 其值是 `_exc_brief()` 压过的「类型 + 截断到 200 字符的消息」（异常原文可能夹快照字段或模型输出片段，不整段落盘）。真机承兑口径：
 `grep -ahE ' WARNING \[heagent\.agent\.auto_resume\] run_auto_resume ' logs/*.log`。
 
+**`resume` 档收尾汇总行**（E81-S02，A83①）：与 `report` 档那条清单行**同形同字段**，只把 `resumable=[…]`
+换成 `executed=[<run_id>@<resumed_from_iteration>]`（该档的可续条目早已被逐 run 公告过，这里要报的是「最终
+到底续了哪几条」）：
+
+```
+run_auto_resume mode=resume candidates=<n> executed=[<run_id>@<iter> …] skipped=[<run_id>:<reason> …]
+```
+
+被 `in_flight_tool` / `cancelled` / `superseded_by` / `already_completed` / `already_attempted` / `max_per_process`
+挡下的候选此前一行都不留（`report.skipped` 只活在内存 `last_report` 里）⇒ 事后无法回答「这次扫到 4 条、为什么
+只续了 1 条」，本行是它们唯一的日志落点。空候选不产日志（`submit` 在空清单已返 `None`）；取消批次另有一条同形行
+带 `cancelled=true`（见下面「取消路径摘标记」）。**判别两类 `run_auto_resume` 行只看 `candidates=`**：逐 run 公告行
+（`run_id=… resumed_from_iteration=… mode=…`）与逐 run 失败行从不带它 ⇒ 真机承兑按行内是否含 `candidates=` 分流，
+别把汇总行读成第二次续跑。
+
 `metadata["auto_resume"]` 是**在途信标**，终态 checkpoint 前由 `run_lifecycle._clear_auto_resume_mark()` 摘除
 （只摘信标、**保留** `resumed_from_iteration`）：不摘的话，自动续跑失败后人工再 `resume()` 同一 run 会被误标成
 `trigger="auto"` 并吃到 `auto-resume attempted:` 前缀，而那正是最可能的运维动作。
 
-**取消路径不摘（已知残留）**：`CancelledError` / `GeneratorExit` 从 `run()` / `run_stream()` 直接传出，
-不经 `finish_run`（正常完成）也不经 `on_run_failed`（失败）⇒ 两处摘除都不执行，而 `_mark_auto_resume`
-在续跑之前就把 `metadata["auto_resume"]=True` 随快照落盘 ⇒ 被取消的自动续跑 run 盘上**留着**该标记，
-事后人工 `resume()` 它仍会被标成 `trigger="auto"` 并吃 `auto-resume attempted:` 前缀。同进程由
-`AUTO_RESUME_MAX_PER_PROCESS` / 已续集合挡住重复，跨进程重新标记属既有边界。裁定见 E80-S04 收口
-（`story-e80-s04-visibility-fallback-plan.md` 的 Implementation Notes）。**同族面**（进程退出 / 容器关闭时
-后台任务被回收、无 shutdown 钩子也无超时）与修法约束（取消中再 `await` 会二次取消，需 `shield`）登记为 A82。
+**取消路径摘标记**（E81-S03，A82①）：`CancelledError` 不经 `finish_run`（正常完成）也不经 `on_run_failed`
+（失败）⇒ 那两处的 `_clear_auto_resume_mark()` 都不执行，而 `_mark_auto_resume` 在续跑**之前**就把
+`metadata["auto_resume"]=True` 随快照落盘 ⇒ 不补清理的话，事后人工 `resume()` 同一 run 会被误标成
+`trigger="auto"` 并吃 `auto-resume attempted:` 前缀（而那正是最可能的运维动作）。故 `_resume_all` 的
+`except asyncio.CancelledError` 分支在 `raise` 之前做三件事：① 发一条同形汇总行（`cancelled=true`，当前那条记
+`skipped=[<run_id>:cancelled_by_shutdown]`）；② `await asyncio.shield(self._clear_auto_resume_mark(run_id))` 摘标记；
+③ 原样上抛取消信号。**必须 shield** —— 取消中的任务直接 `await` 会立刻被二次取消、清理跑不完；日志不 `await`，
+故汇总行放在 shield **之前**，二次取消也至少留一行。取消**不写终态、不加** `auto-resume attempted:` 前缀（取消
+不是失败，终态保持 sweep 写的 `FAILED`）。覆盖面限定在「标记已落盘 → `resume()` 未返回」这一窗口：取消落在更早的
+`_judge_into` / `_claim` / 抢锁 上时盘上没有本进程写的标记，无善后可做，也**不**记 `cancelled_by_shutdown`
+（该 reason 的语义是「标记已落盘、续跑被打断」，套在未落标记的候选上只会误导事后 triage）。判据
+`tests/test_auto_resume_cancel.py`（三例：取消后快照无该键且 `status` 仍 `failed` / 清理期二次取消仍抛原始
+`CancelledError` / 未标记的 run 被取消零写盘）。
 
 **拒绝面（`reason` 枚举）**：`in_flight_tool:<tool>` / `cancelled` / `superseded_by:<run_id>` / `already_completed` /
 `already_attempted`（本进程已占位，R7 单一执行者）/ `max_per_process` / `snapshot_missing` / `judge_error` /
@@ -156,13 +177,68 @@ workspace 闸门 = 一把按 workspace 推导的锁 `auto_resume.workspace_lock_
 不消除。`report` 档仍在 sweep 当场扫（只列不跑、不取锁），`off` 档不挂起不取锁 ⇒ 两档零行为变化。
 锁根按 cwd 锚定 ⇒ **同机不同 cwd** 的两个入口算出两把文件（闸门对它们不生效），该边界见 `workspace_lock_path` 的 docstring。
 
-**已知缺口**（不在本模块修，登记在 `_bmad-output/open-items.md`）：跨进程双跑无 claim、同进程与前台 run 共用
-workspace 无互斥（A79 —— E81-S06 的按 run 跨进程 claim + E81-S07 形态 B 的延后投递与 workspace 闸门已闭合，
-台账改写归 E81-S09）；`resume` 与 `session_id` 并存时会整份覆盖会话（A80 —— E81-S08 已在入口屏蔽该组合，
-覆盖在续跑路径结构上不可达，续跑不写会话、内容见快照 + 事件流；台账改写归 E81-S09）；两个旁路标记
-`superseded_by` 与 `cancelled` 都只有读侧没有写侧
-（A81）；取消/退出路径的标记残留与无 shutdown 取消（A82）；`resume` 档跳过原因零日志、`report` 档清单不可
-重算（A83）；`sweep` 与 `prune_runs` 的顺序依赖，陈旧 running 可能先被保留期删掉（A84）。
+**跨进程唯一执行者**（E81-S06，A79 上半）：`_ATTEMPTED_RUN_IDS` 与 `AUTO_RESUME_MAX_PER_PROCESS` 只在**本进程**内
+生效（CLI + GUI/daemon 同时启动会各自扫到同一个可续 run、各续一次），故「二次判定 → 写标记 → `resume()`」整段再套
+一把跨进程锁：`auto_resume._claim_lock_path(run_id)` = **按 run 一文件** `.heagent/auto_resume-<run_id>.lock`
+（锁根 `AUTO_RESUME_LOCK_DIR` cwd 锚定，与 `goal/mutex.py` 的 `.heagent/goal.lock` 同口径）。粒度按 run 而非整批：
+临界区含分钟级的 `resume()`，整批一把锁会让一条慢续跑把别的 run 一起挡在门外（每次白等一个超时），而它们本不相干。
+锁是 `pub.persist.file_lock` 的 advisory 锁 ⇒ 随进程退出自动释放、crash 不留死锁；锁文件**刻意不删**（与
+`file_lock` / `goal_mutex` 同款 unlink 竞态论证）。抢不到（`AUTO_RESUME_LOCK_TIMEOUT = 5.0` 秒）即落
+`cross_process_claimed`（一条 WARNING + 该 run 进 `skipped`），**不排队** —— 被挡方是后台任务，下一批 sweep 自然
+再扫到同一条。**锁内必须用 `judge_closed_auto_resume` 二次确认，不能用 `judge_auto_resume`**：后者靠「不在 sweep
+清单里」承载三信号、不读盘上痕迹，拿它做二次确认会漏判「另一进程刚写完标记」（实测把同一 run 续了两遍）；锁内只有
+盘面可依，正好是前者的口径（`already_resumed` / `not_closed` / `in_flight_tool` 都由快照自己证明）。进程内那两件
+（占位集合 + 每进程上限）**保留**，文件锁不是它们的替代品。锁根 cwd 锚定的边界同 workspace 闸门：同机不同 cwd 的
+两个入口算到两把文件。
+
+**只读重算入口**（E81-S04，A83②）：`heagent runs auto-resume [--runs-dir <dir>] [--limit N] [--json]` 直接读
+`<runs-dir>/<run_id>.json`、用 `judge_closed_auto_resume` 对**已收尾**快照重跑判据，产出与 `report` 档同形的清单
+（`run_id` + 重放起点 + `reason`）。`report` 档那条清单只在本进程「首个新 run 启动」的一刻求值一次，日志轮转或
+当时没人盯屏就永久拿不回 —— 本命令就是它的可重复出口：**零写盘 / 零执行 / 零事件、不构造 `AgentLoop` /
+`EngineContainer` / `AutoResumeScanner`、不走日志系统**（诊断一律 stderr）。同一目录连跑两次输出逐字相同、快照的
+`sha256` 与 `mtime` 前后不变。退出码 `0` = 正常产出（含 0 候选）、`2` = 参数或 runs 目录不可用。`not_closed` 与
+`already_resumed` 两个 `reason` 只由这条路径（与上面的锁内二次确认）产出。实现 `cli/runs_cmd.py`，子模块表见
+`docs/frame/cli.md`。
+
+**退出 drain**（E81-S05 / E81-S11，A82②）：后台续跑任务由容器级集合 `run_lifecycle._AUTO_RESUME_TASKS` 持有、随进程
+存活；没有这一步，进程正常退出会把任务硬杀在 `resume()` 中途，下一进程的 sweep 看到快照仍 `FAILED` 就**再续一遍**
+同一 run（额度按进程重置）。唯一真源 = `run_lifecycle.drain_auto_resume_tasks(timeout=5.0)`：逐个 `cancel()` →
+`asyncio.wait(…, timeout)` → 返回未完成数（>0 记一条 WARNING，不静默），集合为空立即返回 0（幂等）。**三个入口**
+各自 await 它：
+
+| 入口 | 位置 | 覆盖的退出方式 |
+|------|------|----------------|
+| `_serve_web` 的 `finally` | `cli/http.py` | `http-server` 前台服务的 Ctrl+C 关停 |
+| `EmbeddedHttpService.close()` | `cli/http.py` | CLI 内嵌网页入口的生命周期收尾（幂等、全程有界） |
+| `action_quit` + `on_unmount` | `gui/app.py` | `ctrl+q` 主路径 + 不走 `action_quit` 的退出（`app.exit()`、`run_test()` 收尾） |
+
+前两个入口共用 `cli/http.py::_drain_auto_resume_tasks`；GUI 那份同形包装是**刻意重复**（抽公共要么让 `gui` 与
+`cli` 两个入口层横向依赖、要么把关停语义下沉进 `agent` 层）；有界预算不另设，两处都读同一个默认值。fail-safe 口径
+一致：取消原样传播、其余异常只记 WARNING 不外抛（关停期把异常抛给调用方等于把「正常退出」变成「退出报错」）。两份
+包装的**日志文案刻意分叉**（`auto-resume drain at shutdown failed` / `auto-resume drain at GUI exit failed`）⇒ grep
+判据写 `auto-resume drain .* failed`。幂等：`action_quit` 已 drain 过时集合为空，`on_unmount` 那次立即返回 0（不建
+协程、不 await、不打日志）。**口径订正**（E81-S11 收口审查 M2）：drain 只保证「退出时不留 pending 任务 + 不产生第二次
+执行」，被中断的续跑快照**仍是 `RUNNING`**（取消分支只 `raise`，写终态在 sweep 侧）—— 磁盘事实如此，别把本条读成
+「退出中途不留 RUNNING」。**覆盖不到的退出方式**：`SIGKILL` / 外部硬杀 / driver 崩溃 / 事件循环本身被 `loop.close()`
+—— 这些路径上 Python 拿不到任何回调，快照只能留给下一进程的 sweep，这正是「退出 drain」与「跨进程 claim」互补、
+而非互相替代的原因。GUI 的前台 run（`gui/screens/chat.py:188` / `:244` 的 `_pending_submit`）与手动续跑
+（`gui/screens/runs.py:140` 的 `_pending_resume`）**不进** `_AUTO_RESUME_TASKS` ⇒ 退出时不被 drain，见下面的 A85。
+
+**已知缺口**（登记在 `_bmad-output/open-items.md`；E81 把其中四条推到闭合，口径以此处为准）：
+
+- **A79 已闭合**（跨进程双跑 + workspace 无互斥）：按 run 的跨进程 claim（E81-S06，抢不到落 `cross_process_claimed`）
+  + 形态 B 的延后投递与 workspace 闸门（E81-S07，闸门忙落 `workspace_busy` 并回灌）。两条边界写明**不消除**：
+  互斥单向（前台 run 可闯批次）、锁根 cwd 锚定（同机不同 cwd 不共享锁）。
+- **A80 已按形态②闭合**（续跑与会话文件）：入口 `mask_session_id_on_resume()` 让「续跑 + `session_id`」并存
+  **结构上不可达**，克隆 `session=None` 是第二道 ⇒ 续跑不写会话；要回看续跑内容只看 run 快照与事件流。
+- **A82 已闭合**（取消 / 退出面）：取消分支 shield 摘标记（E81-S03）+ 三个入口的有界 drain（E81-S05 / E81-S11）。
+- **A83 已闭合**（可见性）：`resume` 档收尾汇总行（E81-S02）+ 只读重算入口 `heagent runs auto-resume`（E81-S04）。
+- **A84 已闭合**（sweep 与 prune 的顺序依赖）：`close_stale_runs_once()` 先于 `prune_runs_once()`（E81-S01，机制见
+  `docs/frame/engine.md` 的「全新 run 启动时的三段维护顺序」）。
+- **A85 ＝ 设计如此、不扩 drain**（用户 2026-11-29 裁定「其他按你」）：GUI 的前台 run 与手动续跑不进
+  `_AUTO_RESUME_TASKS`，`bridge.cancel()` 只取消不 `await` ⇒ 其后果与崩溃同形，由下一进程 sweep + 跨进程 claim
+  兜底。把前台 run 纳入退出等待会让 `ctrl+q` 最长等一个 run 的时长，属产品取舍而非缺陷。
+- **A81 仍 `frozen`**：两个旁路标记 `superseded_by` / `cancelled` 只有读侧没有写侧（裁定「写入侧不做」，本 epic 不碰）。
 
 ### middleware.py — 中间件管道
 
