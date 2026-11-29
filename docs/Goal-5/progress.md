@@ -41,12 +41,13 @@
 - 2026-11-29 **用户裁决（原话）**「同意」⇒ **Step 06 规划审批门放行**（E80 Requirements R1–R8 + 6 条 entry 确认），按「先呈报提交信息与文件清单、再提交」的流程入库；下一步 Step 07 批次 `pr-1` 起跑。
 - 2026-11-29 **用户裁决（原话）**「同意」（第二次）⇒ 已提交 `a2ff97e2 docs(goal-5): 落 E80 架构 spine 与 6 条 entry 细化`（6 文件 / +331 −13）。Step 01–06 全部落盘并入库，下一动作 = Step 07 `pr-1`。
 - 2026-11-29 **Step 07 `pr-1` 收口（80.1）**：`close_stale_runs_once()` 返回 `list[str]`（短路/异常 `[]`、成功 `closed`，日志与 store 侧零改动）；判据 `tests/test_run_store_stale_running.py` 19 passed（用例数不变）。entry 级收口审查 R1 通过 + R2 四条注入反证全红（`return []` / 顺序反转 / 重复两次 / INFO 文案改写）；当轮落改 L1–L3：种子改「2 条陈旧 running + 1 条已 FAILED」+ `caplog` 钉汇总 INFO 文案 ⇒ 发现序/去重/不含历史 FAILED/文案逐字四条都有牙。M1（「另一进程仍得 `[]`」并发窗口 overclaim）不改冻结 Intent，去向 = 80.6 的两条 gap。
+- 2026-11-29 **Step 07 `pr-1` 收口（80.2）**：`Settings` 增 `run_auto_resume_enabled=False` / `run_auto_resume_mode=Literal[off,report,resume]=off`；白名单加独立组 `auto_resume`（`whitelist()` 56 → 58）、`.env.example` 与 `docs/frame/config.md` 各补两行。判据 `tests/test_config_catalog.py` 61 passed（新增 1 例：两键可写 + 默认关 + `Literal` 派生 enum 写入口守卫）；R2 两条注入反证全红（计数 58 → 56、mode 默认改 `report`）。归一化（`enabled=False ⇒ off`）按 Step 06 派活留在 80.3，plan 已记三条下游约束（80.3 补 `effective_mode` 判据、锁定常数名 `AUTO_RESUME_MAX_PER_PROCESS`、80.6 顺手补 `run_stale_idle_hours` 进配置表）。
 
 ## 交接块（下一轮入口）
 
-- 下一条：**80.2 E80-S02（`pr-1` 批内剩余一条，本轮已实现待提交）** ⇒ 提交后转 `pr-2` = **80.3 E80-S03**（可续判定器 + 扫描器 + 后台投递接线）
+- 下一条：**80.3 E80-S03**（epic `epic-80-crash-auto-resume`，批次 `pr-2`）——可续判定器 + 扫描器 + 后台投递接线；`pr-1` 两条已 `built` 并提交
 - 票树实测（2026-11-29）：E80 `counts {total: 6, built: 2, planned: 4}`；`unpinned_after` / `undeclared_after` / `order_conflict` 全空；`problems` 无；`longest_remaining_chain` = `80.3 → 80.4 → 80.5`
-- 必读：`tickets/epic-80-crash-auto-resume/tickets/story-e80-s01-sweep-list-str-plan.md`（含收口审查 + 注入反证表）· epic 文件 · `architecture-crash-auto-resume/architecture-crash-auto-resume.md`（AD-80-2 / AD-80-3 / 接口形状）
-- 未关闭的门：无（`pr-1` 两条无 `plan_checkpoint` / `done_checkpoint` / `hitl`）；Step 08 放行门在全部 entry `built` 之后
-- 本轮结论：`close_stale_runs_once() -> list[str]`（80.3 直接消费清单，无需再扫盘）；`engine/` 未引入 resume 语义；判据文件基线 19 passed（断言已升级为清单 + 三点口径，用例数不变）
-- 宿主上下文水位：**高**（判据：本会话已收口 entry 1 条 + 已跑多轮门禁 + 两份长审查回复；建议动作 = 本轮批末提交后 `/clear` 再 `/loop next` 起 80.3，但不停不等）
+- 必读：`story-e80-s01-…-plan.md` 与 `story-e80-s02-…-plan.md`（两份都含「收口审查」段的注入反证表与下游约束）· epic 文件 · `architecture-crash-auto-resume/architecture-crash-auto-resume.md`（AD-80-1…7 / INV-1…7 / 接口形状）· `step-06-refine-stories/report.md`
+- 未关闭的门：无（`pr-1` 无 checkpoint / hitl）；Step 08 放行门在全部 entry `built` 之后
+- 本轮结论：① `close_stale_runs_once() -> list[str]`（80.3 直接消费清单）；② 配置面两键已落、默认关，归一化留 80.3 且必须补 `effective_mode(enabled=False, mode="resume") == "off"` 判据；③ 常数名锁定 `AUTO_RESUME_MAX_PER_PROCESS`；④ 判据基线：`test_run_store_stale_running.py` 19 passed、`test_config_catalog.py` 61 passed、`whitelist()` = 58
+- 宿主上下文水位：**高**（判据：本会话已收口 2 条 entry + 已跑 ≥3 轮门禁 + 收到 2 份长审查回复 + 1 份并行实现回报；建议动作 = `/clear` 或另开会话后 `/loop next` 起 80.3，交接块已自足；但不停、不等）

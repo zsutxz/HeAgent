@@ -381,7 +381,8 @@ class TestClassification:
         # + 陈旧 running 收尾阈值 RUN_STALE_IDLE_HOURS（close_stale_running 接线）
         # + 日志行格式 LOG_FORMAT / 调试模式 DEBUG_MODE（Epic 65 / R13）
         # + 缓存槽位 3 键：PROVIDER_METADATA_CACHE_SIZE / SKILL_MATCH_CACHE_ENTRIES / SKILL_INDEX_CACHE_ENTRIES
-        assert len(whitelist()) == 56
+        # + 崩溃后自动续跑 2 键：RUN_AUTO_RESUME_ENABLED / RUN_AUTO_RESUME_MODE（E80，默认关）
+        assert len(whitelist()) == 58
 
     def test_partition_is_complete(self) -> None:
         """AC9：每个字段都落在白名单或某条排除规则里 —— 残留 0（没有「只读但无原因」）。"""
@@ -436,6 +437,19 @@ class TestClassification:
         assert classify("ACTIVE_PROVIDER").reason == "outbound_redirect"
         assert classify("KIMI_BASE_URL").reason == "outbound_redirect"
         assert classify("GOAL_CHECKPOINT_MODE").reason == "run_semantics"
+
+    def test_auto_resume_keys_are_writable_and_default_off(self) -> None:
+        """E80：自动续跑两键在白名单内（可写），且默认关上 —— R1「默认配置下无 run 被自动续跑」的配置面判据。"""
+        for key in ("RUN_AUTO_RESUME_ENABLED", "RUN_AUTO_RESUME_MODE"):
+            classification = classify(key)
+            assert classification.writable is True, key
+            assert classification.group == "auto_resume", key
+        assert Settings.model_fields["run_auto_resume_enabled"].default is False
+        assert Settings.model_fields["run_auto_resume_mode"].default == "off"
+        # 三档是 Literal ⇒ 写入通道按 enum 把关，坏值在写入口就拒，别等启动时 ValidationError。
+        mode_guard = guards_for("RUN_AUTO_RESUME_MODE")
+        assert mode_guard is not None and mode_guard.kind == "enum"
+        assert mode_guard.values == ("off", "report", "resume")
 
     def test_groups_are_emitted_once_and_cover_every_item(self, tmp_path: Path) -> None:
         report = _report(_write(tmp_path / ".env", []))

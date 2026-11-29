@@ -115,6 +115,13 @@ WHITELIST_GROUPS: tuple[ConfigGroupSpec, ...] = (
         label="重试与退避",
         keys=("RETRY_MAX_ATTEMPTS", "RETRY_BASE_DELAY", "RETRY_MAX_DELAY"),
     ),
+    ConfigGroupSpec(
+        id="auto_resume",
+        label="运行自动续跑",
+        # E80：主循环崩溃后的续跑旋钮，单独成组而不是并进 retention —— 保留期管的是「删数据」，
+        # 这两键管的是「崩溃后要不要把 run 接着跑」，语义与风险面都不同（默认关 = 零行为变更）。
+        keys=("RUN_AUTO_RESUME_ENABLED", "RUN_AUTO_RESUME_MODE"),
+    ),
 )
 
 #: 只读排除组（**显式行 > 模式行**，同型按表内顺序取首条）。

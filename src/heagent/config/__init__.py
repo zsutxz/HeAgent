@@ -271,6 +271,16 @@ class Settings(BaseSettings):
     # 过期清理的跨进程节流（秒）：短命 CLI 进程靠这层省掉重复扫描（0=每次都扫）。
     prune_min_interval_seconds: int = Field(default=900, ge=0)
 
+    # ── Run 崩溃后自动续跑（E80，默认关）──
+    # 主循环崩溃后，下次进程启动时要不要自动续跑陈旧 running 快照。**默认关**（R1：默认配置下
+    # 无任何 run 被自动续跑，陈旧收尾的收尾集合 / 日志行 / 终态 / error 文案与开启前逐字一致）。
+    run_auto_resume_enabled: bool = Field(default=False)
+    # 三档：off（不构造扫描器、不新增日志行）/ report（只产出可续清单：run_id + 重放起点 +
+    # 在途证据标注，零执行）/ resume（真续跑）。enabled=False 时本键一律按 off 处理。
+    # 每进程启动最多续跑 1 次是**常数**（AUTO_RESUME_MAX_PER_PROCESS），刻意不设配置键：
+    # 上限是安全护栏，不是运维旋钮。
+    run_auto_resume_mode: Literal["off", "report", "resume"] = Field(default="off")
+
     # 三类此前无回收方、随使用单调增长，由 CLI 启动时 housekeeping 回收；0=禁用该类清理。
     log_retention_days: int = Field(default=14, ge=0)
     # 会话文件（`.heagent/sessions/`）：老会话基本不会被 --continue 再用，保留 30 天。
