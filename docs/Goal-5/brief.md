@@ -66,6 +66,18 @@
 - `R7` 同一 run 在同一进程内最多一个执行者：投递前二次 `load` 确认 + 进程内已续集合（来源：PRD §5 P-R7）
 - `R8` `report` 档只产出可续清单且零执行；`off` 档不构造扫描器、不新增日志行（来源：PRD §5 P-R8）
 
+### Requirements · E81 增量（R9–R14，2026-11-29 重切）
+
+> 来源 = E81 epic 文件（`tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening.md`）的 Requirements；
+> 编号映射 **信封 `R9–R14` ≡ E81 文件内 `R1–R6`**（epic 内编号是本地别名，入口只认本段编号）。
+
+- `R9 ≡ E81-R1` 同一 run 在**任意进程**下最多一个执行者：CLI 与 GUI/daemon 同时启动时只被续跑一次，被挡下的一方留可检索 `reason`（来源：台账 A79 上半）
+- `R10 ≡ E81-R2` 续跑与前台 run 真正串行：前台 run 执行期间不并发进入续跑，被挡候选回灌待下次投递（来源：台账 A79 下半，用户裁决「形态 B」）
+- `R11 ≡ E81-R3` 续跑**不拥有会话文件**：入口屏蔽 `session_id` 并存，快照续跑不得整份覆写既有会话（来源：台账 A80）
+- `R12 ≡ E81-R4` 取消与退出不留悬空任务：`_resume_all` 被取消时 `shield` 摘标记并留汇总行；CLI/HTTP/GUI 退出均有界 drain 后台续跑任务（来源：台账 A82）
+- `R13 ≡ E81-R5` 可见性与可重算：`resume` 档收尾一条汇总 WARNING；`report` 档清单可由只读入口 `heagent runs auto-resume` 重出同一份（来源：台账 A83）
+- `R14 ≡ E81-R6` 顺序依赖消除：`close_stale_runs_once()` 先于 `prune_runs_once()` 求值，陈旧且超保留期的 running 快照仍进清单（来源：台账 A84）
+
 ### Constraints
 
 - 架构红线：`engine` 不得反向依赖 `agent`，跨模块数据走 `pub/types.py` 模型；判据 `tests/test_architecture_contracts.py`。
@@ -82,12 +94,22 @@
 - `report` 档在真机留下一行 `run_auto_resume` WARNING 与可续清单，run 终态仍 FAILED。
 - `resume` 档续跑 run 的事件可见 `trigger="auto"` 与 `resumed_from_iteration`；失败例 `error` 前缀正确；两条 gap 已进 `open-items.md`。
 
+### Done when · E81 增量（2026-11-29 重切）
+
+- 两真进程并发：同一可续 run 只被续跑一次，另一方留 `reason`；`off` 档两进程行为与今天逐字一致（判据 `tests/test_auto_resume_claim.py`）。
+- 前台 run 与续跑真正串行：闸门忙落 `workspace_busy` 且候选回灌、下一次投递真续（判据 `tests/test_auto_resume_workspace.py` + `tests/test_auto_resume_end_to_end.py` 的 E 例）。
+- 取消与退出：`_resume_all` 被取消后快照无 `auto_resume` 键、`error` 不带自动前缀；CLI/HTTP/GUI 三个退出入口均有界 drain（判据 `tests/test_auto_resume_{cancel,drain,single_entry}.py` + `tests/test_gui_auto_resume_drain.py`）。
+- 只读重算与可见性：`heagent runs auto-resume` 在真实快照上零写盘重出清单；`resume` 档一次判定恰一条汇总 WARNING（判据 `tests/cli/test_runs_cmd.py` + `tests/test_auto_resume_scan.py`）。
+- 台账 A79/A80/A82/A83/A84 从活动表迁入 §三闭合历史、活动项四处计数同步（判据 `tests/test_deferred_{id_registry,ledger}.py`）。
+
 ### Boundaries
 
-- 不做无人介入的全自动恢复，不做跨进程 claim/租约或 run 级租约。
+- 不做无人介入的全自动恢复；不做 run 级**租约**（租约 / 续租 / 过期回收都不做），跨进程互斥只做按 run 的 flock
+  文件（`R9`），续跑与前台 run 的串行按 `R10`。
 - 不改编排层崩溃语义，不统一两条崩溃路径。
 - 不做工具级幂等白名单，不新增 `RunStatus.CANCELLED`，不改快照文件格式与 `SCHEMA_VERSION`。
-- 不修 resume 的会话整份覆盖缺陷（只登记），不给 `/api/runs` 增可续字段。
+- 不给 `/api/runs` 增可续字段（只读重算走 CLI `heagent runs auto-resume`，`R13`）；续跑的会话语义已由 `R11`
+  定稿（续跑不拥有会话文件 + 入口 fail-closed 屏蔽），不再列为待修缺陷。
 
 ### Notes
 
@@ -97,6 +119,18 @@
 - `Decision: 2026-11-29` 两条 gap（多进程双跑 / resume 覆盖 session）不立项，只进 `open-items.md`。
 - `Decision: 2026-11-29` 否掉 `/api/runs` 增字段（O2-B）：动 HTTP/WS 契约快照，超「三处改动」预算，记后续增强。
 - `Decision: 2026-11-29` epic 内 story 顺序：S2（返回形态，判据面最硬）与 S1（配置面）并行首批，S3→S4→S5 后置，S6 串行收口。
+- `Decision: 2026-11-29`（**只读 `/loop review` 发现 M1 的处置 = 信封重切**）E81 追加后本信封未重切，导致 Requirements 只有
+  E80 的 `R1–R8`、Boundaries 仍写「不做跨进程 claim / 不修 resume 会话覆盖」，与已交付的 E81-S06 / S08 相反 ⇒ 本轮按 Step 04
+  重切：新增 `Requirements · E81 增量（R9–R14）` 与 `Done when · E81 增量`，两条冲突 Boundary **按新事实重写**
+  （跨进程互斥改为「只做按 run 的 flock、不做租约」；会话覆盖改为「`R11` 定稿、不再列为待修缺陷」）。
+  **E81 epic 文件内的 `R1–R6` 与 entry `covers` 逐字未动**（换编号会牵动整张票面且无收益），编号映射只写在信封本段；
+  `tickets.toml` 的唯一改动是 81.5 的 `verify` 路径回写（见下方 L1 处置，属 Step 06 重切）。
+- `Decision: 2026-11-29`（**review 其余发现的处置**）L2 两份 plan 的 `baseline_revision` 补全为 40 位；L3 Step 08 报告的
+  E81 轮三节由 `###` 提为 `##` 并加轮次后缀；L4 `story-e81-s09-plan.md` 补「由 epic 三审统一覆盖」的审查口径（不补造计数）；
+  L5 `epic-overview.md` 的 `docs/frame.md` 订正为 `docs/framework.md` §五。**L1 走 Step 06 重切回写票面**（用户裁决
+  「3 4」第二轮）：81.5 的 `verify` 路径 `tests/cli/test_http_embed.py` → `tests/test_cli_http_lifecycle.py`（该文件即
+  真实覆盖 `EmbeddedHttpService` 生命周期的那份，已在 `write_set` 里），语义与三条编号判据逐字不变，属**路径笔误订正**
+  而非放宽判据；`Decision` 同步记进 E81 epic 的 Notes。
 
 ## 延期项（只收出 goal 三类：外部前置 / 待用户裁决 / 真实联调与证据缺口）
 

@@ -7,7 +7,7 @@ epic: epic-81-auto-resume-hardening
 risk: low
 hitl: false
 covers: ["R1", "R2"]
-baseline_revision: 6fec4352
+baseline_revision: 6fec4352e8a84b0fb36ddde0b5a3f742f5e8e327
 status: done
 ---
 

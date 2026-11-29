@@ -12,9 +12,9 @@
 | 01 | market-research | completed（2026-11-29） | `step-01-market-research/report.md`；`brief.md` 的「总结的需求」已写入 |
 | 02 | brainstorm-options | completed（2026-11-29，轮 0 → 轮 1 → 收敛轮均落盘；待答问题清零） | `step-02-brainstorm-options/report.md`（D1–D6 + 短名单 S1/S2 + 契约 M1–M6 + 默认口径表 + 交叉裁决点） |
 | 03 | analyze-requirements | completed（2026-11-29） | `step-03-analyze-requirements/report.md`（6 条取证结论 + AC1–AC12 + 工作拆分 S1–S6 + 开放问题 O1–O5） |
-| 04 | define-product-scope | completed（approved 2026-11-29） | `prd-crash-auto-resume/prd-crash-auto-resume.md` + `brief.md`「目标与产出」+ `tickets/`（1 个 epic：E80） |
+| 04 | define-product-scope | completed（approved 2026-11-29；**2026-11-29 二次重切 = E81 增量 R9–R14 + Done when 增量 + 两条 Boundary 按新事实重写，approved（用户回「1」放行）**） | `prd-crash-auto-resume/prd-crash-auto-resume.md` + `brief.md`「目标与产出」+ `tickets/`（2 个 epic：E80 / E81） |
 | 05 | design-architecture | completed（2026-11-29） | `architecture-crash-auto-resume/architecture-crash-auto-resume.md`（7 AD / 7 INV / 接口形状 / 5 条刻意留开）；E80 `sources:` 已采纳 |
-| 06 | refine-stories | completed（approved 2026-11-29） | `step-06-refine-stories/report.md` + E80 Requirements R1–R8 + `tickets/epic-80-crash-auto-resume/tickets/tickets.toml`（6 entry） |
+| 06 | refine-stories | completed（approved 2026-11-29；**2026-11-29 二次重切 = E81-S05 的 `verify` 路径回写为 `tests/test_cli_http_lifecycle.py`，approved（用户回「1」放行）**） | `step-06-refine-stories/report.md` + E80 Requirements R1–R8 + `tickets/epic-80-crash-auto-resume/tickets/tickets.toml`（6 entry）+ `tickets/epic-81-auto-resume-hardening/tickets/tickets.toml`（11 entry） |
 | 07 | implement-story | completed（E80 10 条 + E81 11 条全部 `built` → 收口审查 → 收口三审） | E80 十份 plan + E81 十一份 plan；E81 三审报告 `tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening-review.md` + 回顾 |
 | 08 | system-integration-test | completed（E80 轮 2026-11-29 放行；E81 轮同日放行） | `step-08-system-integration-test/report.md`（含第二轮 E81）+ `tickets/epic-80-…/epic-80-…-integration-report.md` + `tickets/epic-81-…/epic-81-…-integration-report.md` |
 
@@ -215,18 +215,53 @@ goal 状态置 `done`；放行前复核三项：① `-review.md` 每条发现带
   「短命入口的 settle」段。**口径**：本条**没有真机证据**（容器无外网、跑不了真实 provider），机器侧走完整 `_run_single`
   收尾路径承兑，与 E81-S10「真机 hitl 重切为机器承兑」同一取舍。
 
+- 2026-11-29 **只读 `/loop review`（用户回「1」，审查 Goal-5 全部状态与产物，零改动）**：结论 = **通过**（Critical 0 / High 0 /
+  Medium 1 / Low 5）。M1 = goal 信封未随 E81 追加重切 —— `brief.md` 的 Requirements 只到 `R1–R8`（E80 口径），Boundaries
+  仍写「不做跨进程 claim/租约」「不修 resume 的会话整份覆盖缺陷（只登记）」，而 E81-S06 已交付按 run 的跨进程 claim、
+  E81-S08 已交付「续跑不拥有会话文件」⇒ 两处与已交付事实相反。L1 = 81.5 票面 `verify` 仍指不存在的
+  `tests/cli/test_http_embed.py`（订正留痕在 plan:41 与 `epic-81-…md:99`）；L2 = 两份 plan 的 `baseline_revision` 是 8 位短 SHA；
+  L3 = Step 08 报告的 E81 轮三节用 `###`（按 `## 评审发现` 抽取只命中第一轮）；L4 = `story-e81-s09-plan.md` 无 entry 级
+  收口审查结论段；L5 = `epic-overview.md:52` 指向不存在的 `docs/frame.md`。实测：票树 `counts {total: 21, done: 21}`、
+  `next` 四项全空、声称的用例数复核 **39 passed**、台账与文档守卫 **91 passed / 1 skipped**。
+- 2026-11-29 **用户裁决（原话「1 2 3」）** ⇒ 按编号顺序执行：① 修 L2–L5（不动冻结段）；② `brief.md` 追加 `Decision:` 行覆盖
+  M1（不重切 Requirements）；③ 走 Step 04 重切信封（补 E81 段 `R9–R14` + `Done when` 增量 + 两条 Boundary 取代注记），
+  停在审批门等放行。
+- 2026-11-29 **落改（L2–L5 + M1 信封重切，共 6 文件 / +51 −8）**：`brief.md` +33（`Requirements · E81 增量（R9–R14）`、
+  `Done when · E81 增量`、两条 Boundary 加「自 E81 起部分取代」注记、Notes 两条 Decision）；`progress.md` 步骤表 04 行标注
+  「二次重切待审批」+ 本三条日志；`step-08-…/report.md` 的 E81 轮三节 `###` → `##` 并加轮次后缀（`## 第二轮 · E81` 改为
+  一行加粗说明，避免空章节）；`story-e81-s09-plan.md` 的 `baseline_revision` 补全 40 位 + 新增「entry 级收口审查（口径订正）」
+  段（如实写「由 epic 三审覆盖、不补造计数」）；`story-e81-s10-plan.md` 的 `baseline_revision` 补全 40 位；
+  `epic-overview.md:52` 的 `docs/frame.md` 订正为 `docs/framework.md` §五。**L1 未改**（改票面属 Step 06 重切口径）。
+  门禁实测：`pytest` 六守卫 **91 passed / 1 skipped**、`mkdocs build --strict` **rc=0 / 0 WARNING**、`tickets.py status` 仍
+  `counts {total: 21, done: 21}` / `problems` 无 / 三项依赖检查全空（信封重切不触碰票面，故票树零变化）。
+
+- 2026-11-29 **用户裁决（原话「3 4」）** ⇒ ① **先不提交**，并把两条 Boundary 的「取代注记」改成**直接重写旧句**（更彻底）；
+  ② 顺带处理 L1：走 Step 06 重切把 81.5 票面 `verify` 的路径回写为 `tests/test_cli_http_lifecycle.py`。
+- 2026-11-29 **落改（第二轮）**：`brief.md` 的 Boundaries 两条旧句删除并按新事实重写（「不做跨进程 claim/租约」→「不做 run 级
+  租约，跨进程互斥只做按 run 的 flock（`R9`）、串行按 `R10`」；「不修 resume 会话覆盖（只登记）」→「`R11` 定稿，不再列为待修
+  缺陷」），对应 Notes 的两条 Decision 同步改写；`tickets.toml` 的 81.5 `verify` 路径回写（三条编号判据与
+  `description`/`covers`/`after`/`write_set` 逐字未动）；`epic-81-…md` Notes 追加「Step 06 重切回写票面」Decision；
+  `story-e81-s05-drain-a822-plan.md` 补一句「票面已回写、无悬空路径」；步骤表 04/06 行与交接块同步。门禁实测：
+  `pytest tests/test_auto_resume_drain.py tests/test_cli_http_lifecycle.py -q` = **33 passed**（= 票面 verify 原文）、
+  `tickets.py status docs/Goal-5` 仍 `counts {total: 21, done: 21}` / `problems` 无 / 三项依赖检查空、
+  `tickets.toml` 内 `test_http_embed` 命中 **0**、文档/台账守卫 **96 passed / 1 skipped**、`mkdocs build --strict` rc=0 / 0 WARNING。
+  **两道审批门仍开着、本轮未提交。**
+- 2026-11-29 **用户裁决（原话「1」）⇒ 两道重切审批门同时放行**：Step 04（`brief.md` 的 `Requirements · E81 增量
+  （R9–R14）` + `Done when · E81 增量` + 两条 Boundary 按新事实重写）与 Step 06（81.5 票面 `verify` 路径回写 +
+  epic-81 Notes 的 Decision）均置 approved；同时授权按呈报的提交信息与 9 文件清单入库。放行前复核：文档/台账守卫
+  96 passed / 1 skipped、`mkdocs --strict` rc=0 / 0 WARNING、票树 `counts {total: 21, done: 21}` / `problems` 无。
+
 ## 交接块（下一轮入口）
 
-- 下一条：**none（Goal-5 全部 epic 已放行：E80 10/10 + E81 11/11，goal 状态 `done`）**
-- 票树实测（2026-11-29）：`tickets.py status docs/Goal-5` ⇒ `counts {total: 21, done: 21}`；两个 epic 容器 `done`；
+- 下一条：**none**（E80 10/10 + E81 11/11 已 `done`；Step 04 信封重切与 Step 06 票面回写均已放行并入库）
+- 票树实测（2026-11-29，放行后）：`tickets.py status docs/Goal-5` ⇒ `counts {total: 21, done: 21}`；两个 epic 容器 `done`；
   `problems` 无、`unpinned_after`/`undeclared_after`/`order_conflict` 全空
 - 必读（若要继续本 goal 外的活）：`_bmad-output/open-items.md`（5 条活动项：A55 / A67 `active`，A65 / A81 / A85 `frozen`）·
   `docs/Goal-5/brief.md`「延期项」（1 条，外部前置）
-- 未关闭的门：**无**
-- 本轮结论：① E81 收口三审（Critical 0 / High 2 / Medium 7 / Low 15，落改 19 处，未闭合 0）+ Step 08 放行；
-  ② 判据面新增 `test_a_claimed_run_does_not_burn_the_process_budget`（额度语义唯一判据）与
-  `test_report_and_resume_modes_agree_on_a_traced_run`（两档同源唯一判据）；③ 只读自证 `_fingerprint` 已改 `rglob`
-  （此前恒真）；④ 台账原登记 A86（单次 `heagent run` 入口不适用自动续跑）已在 settle 轮闭合
-  （`run_lifecycle.settle_auto_resume_tasks()` + `_run_single` 收尾等待，判据 6 例），活动项 6 → 5 条
-- 宿主上下文水位：**高**（本会话：三镜头审读 + 6 条注入反证 + 19 处落改 + 全量回归 502s + Step 08 放行，且已多次压缩）
-  ⇒ 下一轮换个会话；开工先读本交接块与 `tickets.py status docs/Goal-5`
+- 未关闭的门：**无**（两道重切门已由用户回「1」放行；goal 状态仍 `done`）
+- 本轮结论（只读 review 轮 + 两处重切）：① review 判定通过（C0/H0/M1/L5）；② M1 处置 = 信封重切（`R9–R14` 映射 E81 局内
+  R1–R6，entry `covers` 逐字未动）；③ L2–L5 已落改、L1 经 Step 06 重切回写票面（`test_http_embed` 命中归零）；
+  ④ 门禁：票面 verify 实跑 33 passed、六守卫 + api 文档页 96 passed / 1 skipped、`mkdocs --strict` rc=0 / 0 WARNING
+- 宿主上下文水位：**高**（本会话：只读 `/loop review` 通读 21 份 plan + 2 个 epic + 8 份步骤报告 + 台账四件套，
+  实跑判据 39 / 91 / 96 passed 三批；落改 9 文件 / +104 −20，含 Step 04 信封重切、Boundaries 重写、Step 06 票面回写，
+  且已多次压缩）⇒ 下一轮换个会话；开工先读本交接块 + `tickets.py status docs/Goal-5`，再按「未关闭的门」逐道放行

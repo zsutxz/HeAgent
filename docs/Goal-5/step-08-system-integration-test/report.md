@@ -71,9 +71,9 @@ verdict: 通过（放行）
 
 ---
 
-## 第二轮 · E81（2026-11-29，自动续跑残余风险闭合）
+**第二轮 · E81（2026-11-29，自动续跑残余风险闭合）** —— 以下三节与第一轮同层级，标题自带轮次后缀。
 
-### 评审发现
+## 评审发现（第二轮 · E81）
 
 - E81 的六条 Requirement 全部真交付（R1 跨进程唯一执行者 / R2 workspace 串行 / R3 续跑不拥有会话文件 /
   R4 取消与退出 drain / R5 可见性 + 只读重算 / R6 sweep 先于 prune），`off` / `report` 两档零行为变化未破。
@@ -84,7 +84,7 @@ verdict: 通过（放行）
 - 延期项复核：`docs/Goal-5/brief.md`「延期项」仅 1 条，类别 = **外部前置**（真机双入口承兑需宿主写 `.env` + 重启
   daemon + 两入口人工时序）⇒ 属出 goal 三类之一，不阻塞放行。
 
-### 质量门禁
+## 质量门禁（第二轮 · E81）
 
 | 门 | 命令 | 结果 |
 |----|------|------|
@@ -96,7 +96,7 @@ verdict: 通过（放行）
 | 契约基线 | `scripts/contract_snapshot.py --check` | 五份 `[OK]` |
 | 文档站 | `mkdocs build --strict` | exit 0 / 0 WARNING |
 
-### 系统集成结论
+## 系统集成结论（第二轮 · E81）
 
 逐 epic 集成场景（E81 内部跨 story）与跨 epic 端到端（E80 × E81）全部通过，确切命令与结果见
 `tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening-integration-report.md` 的 I1–I7。

@@ -43,6 +43,8 @@ RUNNING、下一进程不重复续跑同一 run」。A82 的另一半（取消�
 `EmbeddedHttpService` 生命周期的是 `tests/test_cli_http_lifecycle.py`。⇒ 本轮判据按
 `pytest tests/test_auto_resume_drain.py tests/test_cli_http_lifecycle.py -q` 执行，并把
 `tests/test_cli_http_lifecycle.py` 追加进 `write_set`（只许追加调用点用例，既有用例语义未动）。
+**票面已于 2026-11-29 Step 06 重切就地回写**（`tickets.toml` 的 `verify` 路径改成该文件，三条编号判据逐字未动，
+Decision 记于 epic Notes）⇒ 现在票面与实跑判据一致，无悬空路径。
 
 ## Code Map
 

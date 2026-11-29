@@ -211,6 +211,11 @@ crash 不留死锁），运行级唯一执行者复用 `ExecutionLedger` 既有�
   `EmbeddedHttpService.close()` 与 `_serve_web` 的 drain 移进 `finally`（关停链任一步抛错也不跳过后台续跑收尾）；
   ④ 补 `OSError` 在「锁已拿到」分支的判据（`resume()` 抛 `OSError` ⇒ `resume_failed` + 摘标记 + 加前缀，不记成
   `cross_process_claimed`）。四条均带注入反证（见 `-review.md` 的注入表）。
+- `Decision: 2026-11-29`（**Step 06 重切回写票面**，用户裁决「3 4」）**E81-S05 的 `verify` 路径就地回写**：
+  `tests/cli/test_http_embed.py`（仓里不存在）→ `tests/test_cli_http_lifecycle.py`（真实覆盖 `EmbeddedHttpService`
+  生命周期的那份，原已追加进 `write_set`）。三条编号判据（cancelled 且集合为空 / 有界返回未完成数 + WARNING / 空集合
+  返回 0）与 `description` / `covers` / `after` / `write_set` **逐字未动** ⇒ 属路径笔误订正，不放宽判据；动机是只读
+  `/loop review` 的 L1（票面与实跑判据不一致，且票面本身没有指向订正的指针）。
 - `Decision: 2026-11-29`（E81 收口三审镜头三 F5、F6 + 镜头一 F3）**CI 与台账面**：`coverage` job 的安装加 `gui` extra
   （GUI 退出 drain 的 4 例原在 CI 恒 `importorskip` 跳过）；短命入口缺口登记 **A86**（`active`，需裁定「单次入口应续」
   还是「不适用」）；「取消过的 run 此后不再自动续」（`resumed_from_iteration` 保留 ⇒ 盘面判 `already_resumed`）

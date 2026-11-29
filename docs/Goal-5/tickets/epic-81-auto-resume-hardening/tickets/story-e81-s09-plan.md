@@ -7,7 +7,7 @@ epic: epic-81-auto-resume-hardening
 risk: low
 hitl: false
 covers: ["R1", "R2", "R3", "R4", "R5", "R6"]
-baseline_revision: eee71922
+baseline_revision: eee71922fd71f1c3abbd5bc351786b119c72dccc
 status: done
 ---
 
@@ -100,6 +100,16 @@ exit 0 / 0 WARNING（日志 .heagent/tmp/Goal-5/81.9/mkdocs.log）
 **已知缺口（A85）为什么 `frozen` 而不是 `active`**：`bridge.cancel()` 只取消、不 `await` 前台 run；把前台 run 纳入
 退出等待会让 `ctrl+q` 最长等一个 run 的时长。后果与「进程崩溃」同形（快照停 `RUNNING`），由下一进程 sweep +
 跨进程 claim 兜底 —— 不重复执行、不残留 `auto_resume` 标记。故记「设计如此 + 恢复条件」，不记待办缺陷。
+
+### entry 级收口审查（口径订正，2026-11-29 只读 review 补记）
+
+结论 = **由 epic 收口三审统一覆盖，本票不单独成立审查记录**（如实记录，不补造 C/H/M/L 计数）。
+理由与证据：① 本票实现子会话在写出台账与文档改动后超迭代上限（`Exceeded 60 iterations`），宿主接手时只补了 plan、
+注入反证与门禁复跑，未再跑一次独立只读复审；② 本票交付面是文档与台账，其判据（守卫测试 + `mkdocs --strict` +
+注入反证）已逐条实跑并在 `## Verification` 留痕；③ 收口级别的审读发生在
+`tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening-review.md`（三镜头并行）与其回顾，本票涉及的
+A79/A80/A82/A83/A84/A85 口径均在该报告的「落改清单」与 §三闭合记录里有去向，未闭合 0。
+⇒ 读取本 plan 的后续会话不得据此认为「该票过了独立 entry 审查」。
 
 ## 未覆盖面
 

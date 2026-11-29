@@ -79,7 +79,7 @@ id = 5
 type = "story"
 title = "E81-S05 · 退出前有界 drain 后台续跑任务（A82②）"
 description = "`run_lifecycle` 暴露 `async def drain_auto_resume_tasks(timeout: float = 5.0) -> int`：对 `_AUTO_RESUME_TASKS` 逐个 `cancel()` 后 `asyncio.wait(..., timeout=timeout)` 收尾，返回未完成数（>0 记一条 WARNING，不静默）；调用点覆盖嵌入式 HTTP/WS 收尾（`cli/http.py::EmbeddedHttpService.close()` 与 `_serve_web` 的 finally）与 CLI 单次/交互结束路径，保证进程正常退出时不被硬杀、下一次 sweep 不重复续跑同一 run。幂等：集合已空时立即返回 0；`off` 档（从未构造任务）零行为变化。"
-verify = "`pytest tests/test_auto_resume_drain.py tests/cli/test_http_embed.py -q` 全绿（新文件）：① 三个永不结束的假续跑任务 ⇒ `drain` 返回前全部 cancelled 且集合为空，无 `Task was destroyed but it is pending` / `coroutine was never awaited` 告警（`caplog` + `warnings` 双断言）；② 有界：假任务忽略取消时 `drain(timeout=0.05)` 返回未完成数 1 并留 WARNING；③ 无任务 ⇒ 返回 0 且不创建任何 task"
+verify = "`pytest tests/test_auto_resume_drain.py tests/test_cli_http_lifecycle.py -q` 全绿（新文件）：① 三个永不结束的假续跑任务 ⇒ `drain` 返回前全部 cancelled 且集合为空，无 `Task was destroyed but it is pending` / `coroutine was never awaited` 告警（`caplog` + `warnings` 双断言）；② 有界：假任务忽略取消时 `drain(timeout=0.05)` 返回未完成数 1 并留 WARNING；③ 无任务 ⇒ 返回 0 且不创建任何 task"
 covers = ["R4"]
 after = [3]
 risk = "high"
