@@ -17,7 +17,15 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from heagent.agent.auto_resume import AutoResumeScanner, clone_loop_for_resume, effective_mode
+from heagent.agent.auto_resume import (
+    AUTO_RESUME_ERROR_PREFIX,
+    AUTO_RESUME_METADATA_KEY,
+    AUTO_RESUME_TRIGGER,
+    AutoResumeScanner,
+    clone_loop_for_resume,
+    effective_mode,
+    is_auto_resume,
+)
 from heagent.engine import RunContext, RunStatus
 from heagent.engine.hooks import SESSION_END, SESSION_START
 from heagent.events.protocol import error_kind_for
@@ -128,6 +136,20 @@ def run_elapsed_ms(loop: AgentLoop) -> int:
 _DELEGATION_DETAIL_KEYS = ("kind", "role", "workflow_step", "workflow_story", "goal_id", "goal_kind")
 
 
+def _clear_auto_resume_mark(run_context: RunContext) -> None:
+    """终态落盘前摘掉「本次是自动续跑」标记，**保留** ``resumed_from_iteration``。
+
+    为什么必须摘：标记会被 ``checkpoint`` 一路写回盘上快照，而 ``build_resume_state`` 每次
+    都原样把快照 ``context`` 交给续跑 —— 不摘的话，自动续跑失败之后**人工**再 ``resume()``
+    同一个 run 会被误标成 ``trigger="auto"`` 并吃到 ``auto-resume attempted:`` 前缀（最可能的
+    运维动作正好落在窗口里）。``resumed_from_iteration`` 相反：它是「曾经从第 N 轮自动重放过」
+    的历史事实，R4 的证据，留着。
+    """
+    metadata = run_context.metadata
+    if metadata is not None:
+        metadata.pop(AUTO_RESUME_METADATA_KEY, None)
+
+
 def _delegation_details(run_context: RunContext) -> dict[str, Any]:
     """为 ``run_started`` 日志行返回被委派 run 的身份信息。
 
@@ -166,6 +188,10 @@ async def init_or_resume(
     loop._run_started_perf = _started
     if _resume is not None:
         resume_details: dict[str, Any] = {"resume": True, "stream": stream}
+        # 自动续跑（E80）：details 加 ``trigger="auto"`` 而**不改事件类型**（AD-80-7）。
+        # 手工 ``resume()`` 的快照没有该 metadata 标记 ⇒ 不带此键，两者在事件流与日志里可区分。
+        if is_auto_resume(_resume.run_context):
+            resume_details["trigger"] = AUTO_RESUME_TRIGGER
         resume_details.update(_delegation_details(_resume.run_context))
         loop._emit("run_started", run_context=_resume.run_context, details=resume_details)
         # SessionStart 与 init_new_run 同口径（emit 之后触发）：resume 是「同 run_id 上的新一次
@@ -352,6 +378,7 @@ async def finish_run(
     调用方随后的动作仍各自保留：``run`` 返回答案、``run_stream`` yield ``done`` 事件。
     """
     run_context.mark_terminal(RunStatus.COMPLETED, iteration=state.iteration)
+    _clear_auto_resume_mark(run_context)  # 见函数 docstring：标记只在本次尝试在途期间存在
     await checkpoint(
         loop,
         run_context,
@@ -438,19 +465,26 @@ async def on_run_failed(
     """
     if duration_ms is None:
         duration_ms = run_elapsed_ms(loop)
+    error = str(exc)
+    # 自动续跑自身失败要能被一眼认出（R6）：前缀只在这一处加，手工 run / 手工 resume 的
+    # error 逐字不变（默认关档 INV-1）。判定依据是快照 metadata 上的自动续跑标记（随
+    # ``_ResumeState`` 从盘上进来），不看此刻的配置档位 —— 续跑与配置可能在时间上错开。
+    if is_auto_resume(run_context):
+        error = f"{AUTO_RESUME_ERROR_PREFIX} {error}"
     run_context.mark_terminal(RunStatus.FAILED, iteration=state.iteration)
+    _clear_auto_resume_mark(run_context)  # 判完前缀即摘：失败后的人工 resume 不得再被标成自动
     await checkpoint(
         loop,
         run_context,
         prompt=prompt,
         system=system_content,
         state=state,
-        error=str(exc),
+        error=error,
     )
     loop._emit(
         "run_failed",
         run_context=run_context,
-        details={"error": str(exc), "error_kind": error_kind_for(exc), "duration_ms": duration_ms},
+        details={"error": error, "error_kind": error_kind_for(exc), "duration_ms": duration_ms},
     )
 
 

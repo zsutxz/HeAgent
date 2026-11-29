@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
     from heagent.agent.loop import AgentLoop
     from heagent.config import Settings
+    from heagent.engine import RunContext
     from heagent.engine.container import EngineContainer
     from heagent.engine.store import RunSnapshot
 
@@ -58,6 +59,35 @@ REASON_MAX_PER_PROCESS = "max_per_process"  # 触到 AUTO_RESUME_MAX_PER_PROCESS
 REASON_SNAPSHOT_MISSING = "snapshot_missing"  # 二次 load 找不到快照
 REASON_JUDGE_ERROR = "judge_error"  # 判定器抛错（单 run 级降级，不外抛）
 REASON_RESUME_FAILED = "resume_failed"  # resume() 自身抛错（占位保留、不重试）
+
+# ── 可见性标记（AD-80-7：只走 details / metadata / 日志三条**既有**通道） ──
+#
+# 不新增 ``RunEventKind``、不给 ``RunStatus`` 加值、不改 ``SCHEMA_VERSION``、不复用
+# ``run_resumed``（那是暂停/恢复，语义不同）。三处落点各有唯一实现：
+# 写入侧 = 本模块 ``_mark_auto_resume``（落盘后 resume，metadata 随 ``_ResumeState`` 进入续跑）；
+# 读侧 = ``run_lifecycle.init_or_resume``（details）与 ``on_run_failed``（error 前缀）。
+
+#: 快照 ``metadata`` 上的「本次是一次**自动**续跑」标记键（读侧真值口径）。
+AUTO_RESUME_METADATA_KEY = "auto_resume"
+#: 重放起点所在的 ``metadata`` 键：最近轮边界（``AutoResumeVerdict.resumed_from_iteration``）。
+RESUMED_FROM_ITERATION_KEY = "resumed_from_iteration"
+#: ``run_started.details["trigger"]`` 的取值；手工 ``resume()`` 不带该键。
+AUTO_RESUME_TRIGGER = "auto"
+#: 自动续跑自身失败时 ``error`` 的前缀（唯一落点：``run_lifecycle.on_run_failed``）。
+AUTO_RESUME_ERROR_PREFIX = "auto-resume attempted:"
+
+
+def is_auto_resume(run_context: RunContext | None) -> bool:
+    """该 run 上下文是否带「本次是自动续跑」标记。
+
+    真值口径与 ``judge_auto_resume`` 的 ``cancelled`` 一致：键缺失 / 假值 = 手工路径
+    （默认关档下逐字不变，守 INV-1）。读侧只有本函数一处，避免三处可见性各写一遍判定。
+    """
+    if run_context is None:
+        return False
+    metadata = run_context.metadata or {}
+    return bool(metadata.get(AUTO_RESUME_METADATA_KEY))
+
 
 # ── 进程内「本进程已续集合」（AD-80-6：唯一执行者只用内存状态） ──
 #
@@ -255,8 +285,26 @@ class AutoResumeScanner:
         _ATTEMPTED_RUN_IDS.add(run_id)
         return None
 
+    async def _mark_auto_resume(self, run_id: str, verdict: AutoResumeVerdict) -> None:
+        """把「本次是自动续跑」与重放起点写进快照 ``metadata``，**先落盘再** ``resume()``。
+
+        为什么落在盘上而不是 ``resume_runtime.build_resume_state`` 里：``build_resume_state``
+        载入的是**磁盘**快照，其 ``context`` 会被原样当作 ``_ResumeState.run_context`` 交给
+        ``init_or_resume`` / ``on_run_failed`` ⇒ metadata 随行即三处可见性自然成立，无须改
+        ``resume_runtime``（其它 entry 的写集）。
+
+        写失败由调用方归入 ``resume_failed``（占位保留、不重试，INV-7）；快照在判定后消失
+        （并发 ``prune``）时静默跳过标记 —— ``resume()`` 自己会以 ``AgentResumeError`` 显性失败。
+        """
+        snapshot = await self._container.run_store.load(run_id)
+        if snapshot is None:
+            return
+        snapshot.context.metadata[RESUMED_FROM_ITERATION_KEY] = verdict.resumed_from_iteration
+        snapshot.context.metadata[AUTO_RESUME_METADATA_KEY] = True
+        await self._container.run_store.save(snapshot)
+
     async def _resume_all(self, candidate_ids: list[str]) -> AutoResumeReport:
-        """后台 task 体：逐条 判定 → 占位 → ``resume()``；单条失败只记条，不掉整批。"""
+        """后台 task 体：逐条 判定 → 占位 → 标记 → ``resume()``；单条失败只记条，不掉整批。"""
         report = AutoResumeReport(candidate_ids=list(candidate_ids))
         for run_id in candidate_ids:
             verdict = await self._judge_into(report, run_id)
@@ -267,6 +315,15 @@ class AutoResumeScanner:
                 report.skipped.append(ResumeCandidate(run_id=run_id, reason=blocked))
                 continue
             try:
+                await self._mark_auto_resume(run_id, verdict)
+                # 可见性第三处（AD-80-7）：一条 WARNING 公告「这个 run 正在被自动续跑」，
+                # 含重放起点与生效档位 —— 事后从 logs/ 就能还原，不必翻快照。
+                logger.warning(
+                    "run_auto_resume run_id=%s resumed_from_iteration=%d mode=%s",
+                    run_id,
+                    verdict.resumed_from_iteration,
+                    self.mode,
+                )
                 await self._loop_factory().resume(run_id)
             except asyncio.CancelledError:
                 # 进程退出 / 容器关闭：占位保留、不写额外终态，在途 run 保持 sweep 写的 FAILED。
