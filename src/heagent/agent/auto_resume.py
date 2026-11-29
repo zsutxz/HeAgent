@@ -144,15 +144,31 @@ def is_auto_resume(run_context: RunContext | None) -> bool:
 # handler 就是刻意隔离的两套），而「同一 run 在本进程最多一个执行者」是**进程**级承诺。
 _ATTEMPTED_RUN_IDS: set[str] = set()
 
+#: 本进程**真正开跑**过的续跑集合 —— ``AUTO_RESUME_MAX_PER_PROCESS`` 只按它计数。
+#:
+#: 为什么必须与 ``_ATTEMPTED_RUN_IDS`` 分开（E81 三审 F1）：占位的语义是「这条 run 本进程不再
+#: 尝试」（INV-7 不重试），它发生在抢跨进程锁**之前**；而额度语义是「本进程最多续跑几次」。把两者
+#: 合成一个集合，会让「抢锁失败（``cross_process_claimed``）/ 锁内被判 ``already_resumed`` /
+#: ``not_closed``」这些**一次都没真续跑**的路径白烧掉唯一额度 ⇒ 同一进程里后续所有候选一律
+#: ``max_per_process``，且它们不回灌（回灌只挂在 ``workspace_busy``）⇒ 这批候选永久丢失。
+#: 额度只在 ``resume()`` 真正被调用的那一刻记 —— 失败的 ``resume()`` 仍计（INV-7：不重试）。
+_RESUMED_RUN_IDS: set[str] = set()
+
 
 def reset_auto_resume_state() -> None:
-    """清空「本进程已续集合」（进程启动时天然为空；测试逐例隔离用）。"""
+    """清空「本进程已占位 / 已开跑」两份集合（进程启动时天然为空；测试逐例隔离用）。"""
     _ATTEMPTED_RUN_IDS.clear()
+    _RESUMED_RUN_IDS.clear()
 
 
 def attempted_run_ids() -> frozenset[str]:
     """本进程已占位的 ``run_id`` 快照（只读；判据与排障用）。"""
     return frozenset(_ATTEMPTED_RUN_IDS)
+
+
+def resumed_run_ids() -> frozenset[str]:
+    """本进程**真开跑**过的 ``run_id`` 快照（只读；额度判据与排障用）。"""
+    return frozenset(_RESUMED_RUN_IDS)
 
 
 def effective_mode(config: object) -> str:
@@ -252,6 +268,10 @@ def judge_closed_auto_resume(
     ``in_flight_tool`` → ``cancelled`` → ``superseded_by`` → ``already_completed`` →
     ``not_closed`` → ``already_resumed``。
 
+    另一进程**正在**续跑时会先命中 ``not_closed``（``resume_runtime`` 把快照写回 ``RUNNING`` 后才进 run）——
+    此时「谁在跑」由锁层回答，「快照还能不能续」由本函数回答，两者不冲突；收尾后再重算才会读到
+    ``already_resumed``。
+
     ``already_resumed`` 的判据是「盘上有痕迹」而非「这次是本进程续的」：``AUTO_RESUME_METADATA_KEY``
     为真，或 ``resumed_from_iteration`` 键**存在**（用 ``is not None`` 而不是真值——第 0 轮边界是
     合法重放起点，真值判据会把「从第 0 轮重放」漏成可续）。这条同时覆盖 A82 的已知残留（被取消的
@@ -288,6 +308,32 @@ def judge_closed_auto_resume(
     return AutoResumeVerdict(resumable=True, reason=REASON_OK, resumed_from_iteration=iteration)
 
 
+def _downgrade_when_trace_present(snapshot: RunSnapshot, verdict: AutoResumeVerdict) -> AutoResumeVerdict:
+    """扫描层补一道**盘面**判据：判可续但盘上留着自动续跑痕迹 ⇒ 改判 ``already_resumed``。
+
+    为什么加在扫描层而不改 :func:`judge_auto_resume`：那个判定器的契约是「只看 sweep 清单 + 快照
+    三信号」（AD-80-1，纯函数、不读盘上痕迹），改它会破坏 E80 已定稿的判定口径；而扫描层正是把
+    「清单」与「盘面」两份证据合起来的地方。少了这一步，``report`` 档会把一条**已被自动续跑、
+    随后被杀、再被 sweep 收尾**的 run 报成 ``resumable``，而 ``resume`` 档在锁内按
+    :func:`judge_closed_auto_resume` 判成 ``already_resumed`` 跳过 ⇒ 两档结论相反（E81 三审 F3），
+    事后照 ``report`` 行去查「为什么没续」会一无所获。
+
+    痕迹判据与 :func:`judge_closed_auto_resume` 的 ``already_resumed`` 逐字同口径：标记为真，
+    或重放起点键**存在**（``is not None``，第 0 轮是合法起点，真值判据会漏报）。
+    """
+    if not verdict.resumable:
+        return verdict
+    metadata = snapshot.context.metadata or {}
+    if is_auto_resume(snapshot.context) or metadata.get(RESUMED_FROM_ITERATION_KEY) is not None:
+        return AutoResumeVerdict(
+            resumable=False,
+            reason=REASON_ALREADY_RESUMED,
+            resumed_from_iteration=verdict.resumed_from_iteration,
+            in_flight_tool=verdict.in_flight_tool,
+        )
+    return verdict
+
+
 def _executed_entries(report: AutoResumeReport) -> list[str]:
     """把 ``executed`` 渲染成 ``<run_id>@<重放起点>`` 条目，与 ``report`` 档 ``resumable`` 栏同形。
 
@@ -308,7 +354,7 @@ def _superseded_by(snapshot: RunSnapshot) -> str | None:
     ``metadata`` 是旁路标记的唯一落点（Decision 2026-11-29）：只认非空字符串，其余形态一律
     当「无标记」—— 判不出取代就不判，续跑资格仍由 sweep 清单本身承载（AD-80-1）。
     """
-    raw = snapshot.context.metadata.get("superseded_by")
+    raw = (snapshot.context.metadata or {}).get("superseded_by")
     return raw if isinstance(raw, str) and raw else None
 
 
@@ -323,9 +369,12 @@ def _claim_lock_path(run_id: str) -> Path:
     **所有** run 的续跑一起挡掉（每次都要白等一个超时），而它们本来互不相干；按 run 分文件后，
     被挡下的只有同一个 run —— 这也正是 A79 描述的症状（同一 run 被执行两次），不多不少。
 
-    ``run_id`` 直接参与文件名：它由 ``RunStore`` 校验为单段标识（``<base>/<run_id>.json``），故不会
-    带路径分隔符。锁文件**刻意不删**（同 ``file_lock`` / ``goal_mutex`` 的 unlink 竞态论证；advisory
-    锁随进程退出自动释放，crash 不留死锁）。
+    ``run_id`` 直接参与文件名：本模块的调用方只有 ``sweep`` 输出的清单，而 ``RunStore.list_runs()`` 取的是
+    磁盘文件名的 stem ⇒ 不可能带路径分隔符。**注意真实保证的边界**：``RunContext.run_id`` 本身没有
+    ``pattern`` 校验、``RunStore`` 也不校验（``self._base / f"{run_id}.json"``）—— 若将来把本函数接到
+    用户可控的 run_id（HTTP 的「按 id 续跑」一类），拼路径即成写越界面，届时要在入口处先做单段校验。
+    锁文件**刻意不删**（同 ``file_lock`` / ``goal_mutex`` 的 unlink 竞态论证；advisory 锁随进程退出
+    自动释放，crash 不留死锁）。
     """
     return AUTO_RESUME_LOCK_DIR / f"auto_resume-{run_id}.lock"
 
@@ -443,13 +492,18 @@ class AutoResumeScanner:
     # ── 内部：判定 / 占位 / 续跑 ──
 
     async def _judge_into(self, report: AutoResumeReport, run_id: str) -> AutoResumeVerdict | None:
-        """load + judge 一条候选并把结果落进 ``report``；拿不到快照或判定器抛错返 ``None``。"""
+        """load + judge 一条候选并把结果落进 ``report``；拿不到快照或判定器抛错返 ``None``。
+
+        判定器之后立刻过一道 :func:`_downgrade_when_trace_present`：``report`` 与 ``resume`` 两档
+        共用本方法，痕迹在这里统一生效，两档对同一条 run 的结论才不会相反。
+        """
         try:
             snapshot = await self._container.run_store.load(run_id)
             if snapshot is None:
                 report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_SNAPSHOT_MISSING))
                 return None
             verdict = judge_auto_resume(snapshot, snapshot.messages, superseded_by=_superseded_by(snapshot))
+            verdict = _downgrade_when_trace_present(snapshot, verdict)
         except Exception as exc:  # 单 run 级降级：读快照与判定都不外抛（架构「失败处理」）
             logger.warning(
                 "run_auto_resume reason=%s run_id=%s error=%s",
@@ -469,10 +523,17 @@ class AutoResumeScanner:
         return verdict
 
     def _claim(self, run_id: str) -> str | None:
-        """进程内占位：**先 add 再投递**（投递失败也保留）；返回挡下它的原因，``None`` = 抢到。"""
+        """进程内占位：**先 add 再投递**（投递失败也保留）；返回挡下它的原因，``None`` = 抢到。
+
+        两道判据刻意分开：``already_attempted`` 读占位集合（同一条 run 本进程不再尝试），
+        ``max_per_process`` 读**已开跑**集合（``_RESUMED_RUN_IDS``）。额度**不**按占位计数 ——
+        占位发生在抢锁之前，被 ``cross_process_claimed`` / 锁内 ``already_resumed`` / ``not_closed``
+        挡下的候选一次都没真续跑，按占位计额会让「一条被别进程占住的 run」把本进程剩余候选
+        全判成 ``max_per_process``（E81 三审 F1）。
+        """
         if run_id in _ATTEMPTED_RUN_IDS:
             return REASON_ALREADY_ATTEMPTED
-        if len(_ATTEMPTED_RUN_IDS) >= AUTO_RESUME_MAX_PER_PROCESS:
+        if len(_RESUMED_RUN_IDS) >= AUTO_RESUME_MAX_PER_PROCESS:
             return REASON_MAX_PER_PROCESS
         _ATTEMPTED_RUN_IDS.add(run_id)
         return None
@@ -727,6 +788,7 @@ class AutoResumeScanner:
                         confirmed.resumed_from_iteration,
                         self.mode,
                     )
+                    _RESUMED_RUN_IDS.add(run_id)  # 额度只记**真开跑**（被拒路径不烧，见 _claim）
                     await self._loop_factory().resume(run_id)
             except asyncio.CancelledError:
                 if not held:
@@ -748,6 +810,10 @@ class AutoResumeScanner:
                 # **覆盖面限定在「标记已落盘 → ``resume()`` 未返回」这一窗口**：取消落在更早的
                 # ``_judge_into`` / ``_claim`` / 抢锁 上都走上面的早退（那类候选尚未落标记，事后按
                 # 「没续过」处理即可）；要连那段也留痕得把汇总提到循环外层（形态变更，未做）。
+                # 边界说明（E81 三审 F7）：``held`` 在 ``async with`` 进入时就置真，故取消落在
+                # ``_confirm_under_lock`` 上也会记 ``cancelled_by_shutdown`` —— 那时标记尚未落盘，
+                # 多记一次「被打断」+ 一次空摘标记；语义仍正确（这条 run 本进程不再尝试），只是
+                # triage 时别把它读成「盘上已有半截续跑」。
                 self.last_report = report
                 logger.warning(
                     "run_auto_resume mode=%s candidates=%d executed=[%s] skipped=[%s] cancelled=true",
@@ -852,5 +918,6 @@ __all__ = [
     "judge_auto_resume",
     "judge_closed_auto_resume",
     "reset_auto_resume_state",
+    "resumed_run_ids",
     "workspace_lock_path",
 ]

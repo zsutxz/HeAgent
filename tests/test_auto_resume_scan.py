@@ -502,3 +502,33 @@ async def test_failure_before_the_run_loop_still_gets_the_prefix(tmp_path: Any) 
     assert snapshot is not None
     assert ar.AUTO_RESUME_METADATA_KEY not in snapshot.context.metadata, "失败后必须摘标记，否则人工 resume 会被误标"
     assert (snapshot.error or "").startswith(ar.AUTO_RESUME_ERROR_PREFIX), "R6 的 error 前缀必须在两条失败路径上都落地"
+
+
+async def test_report_and_resume_modes_agree_on_a_traced_run(tmp_path: Any) -> None:
+    """盘上留着自动续跑痕迹的已收尾快照：``report`` 与 ``resume`` 两档都判 ``already_resumed``。
+
+    为什么必须有这条判据（E81 三审 F3）：两次判据一个信 sweep 清单、一个信盘面。少了扫描层那一道
+    盘面过滤，「已被自动续跑、随后被杀、再被 sweep 收尾」的 run 会在 ``report`` 档被报成
+    ``resumable``，而在 ``resume`` 档被锁内判成 ``already_resumed`` 跳过 ⇒ 两档结论相反，
+    事后照 ``report`` 行去查「为什么没续」会一无所获。
+    """
+    engine, closed = await _swept_engine(tmp_path, 1)
+    snapshot = await engine.run_store.load(closed[0])
+    assert snapshot is not None
+    snapshot.context.metadata[ar.AUTO_RESUME_METADATA_KEY] = True  # 「另一个进程续到一半被杀」的盘面
+    await engine.run_store.save(snapshot)
+
+    calls: list[str] = []
+    report_scanner = ar.AutoResumeScanner(_config(mode="report"), engine, lambda: _StubLoop(calls))
+    report = await report_scanner.scan_once(closed)
+    assert report.resumable == []
+    assert [(c.run_id, c.reason) for c in report.skipped] == [(closed[0], ar.REASON_ALREADY_RESUMED)]
+
+    ar.reset_auto_resume_state()  # report 档不占位；这里只为让两档互不干扰
+    resume_scanner = ar.AutoResumeScanner(_config(mode="resume"), engine, lambda: _StubLoop(calls))
+    task = resume_scanner.submit(closed)
+    assert task is not None
+    executed = await task
+    assert executed.executed == []
+    assert [(c.run_id, c.reason) for c in executed.skipped] == [(closed[0], ar.REASON_ALREADY_RESUMED)]
+    assert calls == []

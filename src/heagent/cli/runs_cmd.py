@@ -87,18 +87,20 @@ def _snapshot_paths(base: Path, limit: int) -> tuple[list[Path], int]:
     docstring 的「只有 0 / 2」契约，故单份 stat 失败（``OSError``）只跳过该路径；② 返回值带
     ``total``（截断前条数）—— 默认 ``--limit 50`` 在万级 runs 目录上只覆盖极少一部分，汇总行
     必须能读出「这次扫了多少 / 盘上共有多少」，否则「可续 4 条」会被误读成「真的只有 4 条」。
+
+    降级 ① 要求 **stat 只做一次**：``mtime`` 与文件名都从那一趟取，排序键不再二次 ``stat()``。
+    否则 prune 在「glob 之后、排序之前」删掉某份快照时，异常会从排序键里逃出去 —— 那正是降级 ①
+    想挡住的那条 traceback（E81 三审 F2）。
     """
-    paths: list[Path] = []
+    entries: list[tuple[float, str, Path]] = []
     for path in base.glob("*.json"):
         try:
-            paths.append(path)
-            path.stat()
+            entries.append((path.stat().st_mtime, path.name, path))
         except OSError:
-            paths.remove(path)  # 并发 prune 已删：跳过这一份，不让整条命令崩
-            continue
-    paths.sort(key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
-    total = len(paths)
-    selected = paths[:limit]
+            continue  # 并发 prune 已删：跳过这一份，不让整条命令崩
+    entries.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
+    total = len(entries)
+    selected = [path for _, _, path in entries[:limit]]
     selected.sort(key=lambda p: p.name)
     return selected, total
 

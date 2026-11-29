@@ -122,7 +122,10 @@ jobs:
           cache: pip
 
       - name: Install
-        run: pip install -e ".[dev,http]"
+        # `gui` 额外组装 textual：GUI 侧的退出 drain 判据（`tests/test_gui_auto_resume_drain.py`）
+        # 在缺 textual 时会 importorskip 整份跳过 ⇒ 只有这一处装它，CI 才真跑到那 4 例
+        # （E81 三审 F5：`test` / `coverage` 原都只装 `.[dev,http]`）。
+        run: pip install -e ".[dev,gui,http]"
 
       - name: Test + coverage
         run: pytest --cov=heagent --cov-fail-under=87 -m "not integration and not benchmark"

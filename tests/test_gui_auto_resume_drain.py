@@ -2,9 +2,11 @@
 
 `heagent gui`（Textual TUI）与 CLI 一样经 `init_new_run` → `_schedule_auto_resume` 投递后台续跑任务，
 却既不经过 `EmbeddedHttpService.close()` 也不经过 `_serve_web`（E81-S05 的两个调用点）⇒ 退出时不 drain
-的话，任务随事件循环关闭被硬杀在 `resume()` 中途，下一进程的 sweep 看到快照仍 FAILED 会**再续一遍**
-同一 run。钩子挂在 `HeAgentApp.action_quit()`（主路径）+ `on_unmount()`（兜底），两条都调用同一个
-模块级 `_drain_auto_resume_tasks()`，幂等由 `run_lifecycle.drain_auto_resume_tasks` 自身保证。
+的话，任务随事件循环关闭被硬杀在 `resume()` 中途。注意「下一进程会再续一遍同一 run」**不成立**：
+`sweep` 只收 `RUNNING` 快照，而留下的标记 / 重放起点会让后续判据落 `already_resumed`（E81 三审 F4）。
+钩子挂在 `HeAgentApp.action_quit()`（主路径）+ `on_unmount()`
+（兜底），两条都调用同一个模块级 `_drain_auto_resume_tasks()`，幂等由
+`run_lifecycle.drain_auto_resume_tasks` 自身保证。
 
 四条判据：
 

@@ -73,10 +73,16 @@ def _seed(base: Path, snapshot: RunSnapshot) -> Path:
 
 
 def _fingerprint(base: Path) -> dict[str, tuple[str, int]]:
-    """目录内全部 ``*.json`` 的 ``(sha256, mtime_ns)`` 快照，外加目录条目全集自证无新文件。"""
+    """``base`` **整树**每个文件的 ``(sha256, mtime_ns)``，外加目录条目全集自证无新文件。
+
+    必须 ``rglob``：调用方传的是 ``tmp_path`` 而快照摆在 ``tmp_path/runs/`` 子目录里 —— 用
+    ``glob("*")`` + ``is_file()`` 会滤掉整个子目录、指纹恒为 ``{}``，于是「两次运行盘面不变」
+    这条只读自证恒真（E81 三审镜头二 #11 实测：往快照里重写一遍内容仍是绿）。键用相对路径，
+    这样新增 / 删除任一层的文件都能被认出来。
+    """
     return {
-        path.name: (hashlib.sha256(path.read_bytes()).hexdigest(), path.stat().st_mtime_ns)
-        for path in sorted(base.glob("*"))
+        str(path.relative_to(base)): (hashlib.sha256(path.read_bytes()).hexdigest(), path.stat().st_mtime_ns)
+        for path in sorted(base.rglob("*"))
         if path.is_file()
     }
 
@@ -279,3 +285,31 @@ def test_unreadable_snapshot_is_skipped_with_a_stderr_hint(tmp_path: Path) -> No
     assert result.exit_code == 0, result.output
     assert "skip unreadable snapshot r-broken.json" in result.output, result.output
     assert {line.split("  ")[0] for line in _row_lines(result.output)} == {"r-good"}
+
+
+def test_each_snapshot_is_stated_exactly_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """每份快照只 ``stat`` 一次：排序键从同一趟里取 ``mtime``，不再二次 ``stat``（E81 三审 F2）。
+
+    为什么这条是牙：两次 ``stat`` 之间 live daemon 的 ``RunStore.prune`` 可能 unlink 掉快照，
+    第二次 stat 抛 ``FileNotFoundError`` ⇒ traceback + 退出码 1，破坏「只有 0 / 2」的契约。
+    既有「恒抛 stat」用例只覆盖第一趟（受保护那段），排序那一趟永远测不到。
+    """
+    import pathlib
+
+    base = tmp_path / "runs"
+    first = _seed(base, _snapshot("r-a"))
+    second = _seed(base, _snapshot("r-b"))
+
+    counts: dict[str, int] = {}
+    real_stat = pathlib.Path.stat
+
+    def _counting_stat(self: Path, *args: Any, **kwargs: Any) -> Any:
+        counts[str(self)] = counts.get(str(self), 0) + 1
+        return real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "stat", _counting_stat)
+    result = _run(base)
+
+    assert result.exit_code == 0, result.output
+    assert counts[str(first)] == 1
+    assert counts[str(second)] == 1

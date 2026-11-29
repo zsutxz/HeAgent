@@ -168,12 +168,14 @@ async def _serve_web(
         await asyncio.gather(*http_serve, *(ws_server.serve_forever() for ws_server in ws_servers))
     finally:
         # 关停顺序：HTTP 先（排空运行到终态），WS 后（关残余订阅连接 + listener）。
-        if http_server is not None:
-            await http_server.close()
-        await asyncio.gather(*(ws_server.close() for ws_server in ws_servers))
-        # 最后 drain 后台续跑任务：被取消的续跑会先 shield 清理盘上 ``auto_resume`` 标记，这里统一
-        # cancel + 有界 await，不让进程带着半截续跑退出。
-        await _drain_auto_resume_tasks()
+        try:
+            if http_server is not None:
+                await http_server.close()
+            await asyncio.gather(*(ws_server.close() for ws_server in ws_servers))
+        finally:
+            # 内层 finally：关停任一步抛错都不能把 drain 一起跳过 —— 被取消的续跑正是靠它
+            # shield 清理盘上 ``auto_resume`` 标记，漏掉就等于把半截续跑留给下一进程（E81 三审 A-1）。
+            await _drain_auto_resume_tasks()
 
 
 class EmbeddedHttpService:
@@ -333,40 +335,47 @@ class EmbeddedHttpService:
     async def close(self) -> None:
         """停止所有 listener 并回收 serve 任务，最后 drain 后台自动续跑任务（幂等、有界；HTTP 先 WS 后）。
 
-        drain 放最后：被取消的续跑会先 shield 清理盘上 ``auto_resume`` 标记，这里统一 cancel + 有界
-        await，退出中途不留半截续跑。``_closed`` 早退分支不再 drain：首调已收干净，服务关闭后不会
+        drain 放最后且包在 ``finally`` 里：被取消的续跑会先 shield 清理盘上 ``auto_resume`` 标记，
+        这里统一 cancel + 有界 await；关停链上**任何一步**抛错（listener 关停失败、任务等待期间
+        的取消）都不得把 drain 一起跳过，否则进程退出时后台续跑被硬杀、盘上留半截标记（E81 三审
+        A-1）。``_closed`` 早退分支不再 drain：首调已在 ``finally`` 里收干净，服务关闭后也不会
         再派生新的续跑任务，二次 close 保持纯 no-op。
         """
         if self._closed:
             return
         self._closed = True
-        # 关停顺序：HTTP 的 close() 排空在途运行到终态（SSE 随之终结），WS 的 close() 再关
-        # 残余订阅连接与 listener——顺序颠倒会让订阅者错过终态事件。
-        if self._http is not None:
-            await self._http.close()
-        await asyncio.gather(*(ws_server.close() for ws_server in self._ws_servers))
-        tasks, self._tasks = self._tasks, []
-        timeouts = [s.config.shutdown_timeout for s in self._ws_servers]
-        if self._http is not None:
-            timeouts.append(self._http.config.shutdown_timeout)
-        budget = max(timeouts, default=5.0) + 1.0
-        for task in tasks:
-            if task is None or task is asyncio.current_task():
-                continue
-            try:
-                await asyncio.wait_for(task, timeout=budget)
-            except TimeoutError:
-                safe_log(logger, logging.WARNING, "%s did not stop within %.1fs; cancelling", task.get_name(), budget)
-                task.cancel()
-                with contextlib.suppress(Exception):
-                    await task
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                # 已在 done callback 记过 ERROR：此处既不重抛（会掩盖退出原因），也不静默（已记录）。
-                safe_log(logger, logging.WARNING, "%s ended while closing: %s", task.get_name(), exc)
-        # 最后一步收尾后台自动续跑任务：退出路径上没有第二个钩子能收它们。
-        await _drain_auto_resume_tasks()
+        try:
+            # 关停顺序：HTTP 的 close() 排空在途运行到终态（SSE 随之终结），WS 的 close() 再关
+            # 残余订阅连接与 listener——顺序颠倒会让订阅者错过终态事件。
+            if self._http is not None:
+                await self._http.close()
+            await asyncio.gather(*(ws_server.close() for ws_server in self._ws_servers))
+            tasks, self._tasks = self._tasks, []
+            timeouts = [s.config.shutdown_timeout for s in self._ws_servers]
+            if self._http is not None:
+                timeouts.append(self._http.config.shutdown_timeout)
+            budget = max(timeouts, default=5.0) + 1.0
+            for task in tasks:
+                if task is None or task is asyncio.current_task():
+                    continue
+                try:
+                    await asyncio.wait_for(task, timeout=budget)
+                except TimeoutError:
+                    safe_log(
+                        logger, logging.WARNING, "%s did not stop within %.1fs; cancelling", task.get_name(), budget
+                    )
+                    task.cancel()
+                    with contextlib.suppress(Exception):
+                        await task
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    # 已在 done callback 记过 ERROR：此处既不重抛（会掩盖退出原因），也不静默（已记录）。
+                    safe_log(logger, logging.WARNING, "%s ended while closing: %s", task.get_name(), exc)
+        finally:
+            # 退出路径上没有第二个钩子能收后台续跑任务：放在 finally 里保证它不被前面任一步的
+            # 异常跳过（``CancelledError`` 仍按取消语义向上传播）。
+            await _drain_auto_resume_tasks()
 
     async def __aenter__(self) -> EmbeddedHttpService:
         await self.start()

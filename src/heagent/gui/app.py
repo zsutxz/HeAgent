@@ -41,7 +41,8 @@ async def _drain_auto_resume_tasks() -> int:
     为什么需要：``heagent gui`` 是第三个会派生后台续跑任务的进程入口（``AgentLoop.run_stream()``
     与 CLI 一样经 ``init_new_run`` → ``_schedule_auto_resume`` 投递），而它既不经过
     ``EmbeddedHttpService.close()`` 也不经过 ``_serve_web`` ⇒ 不做这一步，任务会随事件循环关闭被
-    硬杀在 ``resume()`` 中途，下一进程的 sweep 看到快照仍 FAILED 会**再续一遍**同一 run。
+    硬杀在 ``resume()`` 中途（盘上留下半截续跑痕迹）。注意「下一进程会再续一遍同一 run」不成立：
+    ``close_stale_running`` 只收 RUNNING 快照，而留下的标记 / 重放起点会让后续判据落 ``already_resumed``。
 
     为什么延迟导入：本模块属入口层，``run_lifecycle`` 会拉进整个运行栈；只有真发生退出时才需要它。
     延迟导入同时是测试缝：模块级 ``from … import`` 会把名字绑死在导入时刻，对

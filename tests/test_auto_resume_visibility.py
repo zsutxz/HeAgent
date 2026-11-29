@@ -254,12 +254,16 @@ async def test_failed_auto_resume_prefixes_error_and_is_not_retried(
     failed = [e for e in engine.events.recent_events if e.event_type == "run_failed" and e.run_id == run_id]
     assert failed and str(failed[-1].details["error"]).startswith("auto-resume attempted:")
 
-    # 同进程再来一次：占位挡住，投递次数仍为 1
+    # 同进程再来一次：不重试、投递次数仍为 1。
+    # 具体 reason 是 ``already_resumed`` 而不是 ``already_attempted``：失败善后摘掉了
+    # ``auto_resume`` 标记但**保留** ``resumed_from_iteration``（对事后人工 resume 是有效线索），
+    # 扫描层的盘面过滤因此先于「进程内已占位」命中 —— 与 ``judge_closed_auto_resume`` 同口径
+    # （两档对同一条 run 的结论不得相反，E81 三审 F3）。
     again = scanner.submit(closed)
     assert again is not None
     again_report = await again
     assert again_report.executed == []
-    assert [c.reason for c in again_report.skipped] == [ar.REASON_ALREADY_ATTEMPTED]
+    assert [c.reason for c in again_report.skipped] == [ar.REASON_ALREADY_RESUMED]
     assert calls == [run_id]
 
 

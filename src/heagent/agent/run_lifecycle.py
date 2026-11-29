@@ -23,6 +23,7 @@ from heagent.agent.auto_resume import (
     AUTO_RESUME_METADATA_KEY,
     AUTO_RESUME_TRIGGER,
     AutoResumeScanner,
+    _exc_brief,  # 任务级日志也做异常原文有界化（E81 三审 A-5）
     clone_loop_for_resume,
     effective_mode,
     is_auto_resume,
@@ -53,7 +54,7 @@ def _on_auto_resume_done(task: asyncio.Task[Any]) -> None:
         return
     exc = task.exception()
     if exc is not None:
-        logger.warning("auto-resume task failed (%s: %s)", type(exc).__name__, exc)
+        logger.warning("auto-resume task failed (%s)", _exc_brief(exc))
 
 
 def _schedule_auto_resume(candidates: Sequence[str], *, mode: str, loop: AgentLoop) -> asyncio.Task[Any] | None:
@@ -80,7 +81,7 @@ def _schedule_auto_resume(candidates: Sequence[str], *, mode: str, loop: AgentLo
             else scanner.submit(candidates)
         )
     except Exception as exc:
-        logger.warning("auto-resume scheduling failed (%s: %s); skipping", type(exc).__name__, exc)
+        logger.warning("auto-resume scheduling failed (%s); skipping", _exc_brief(exc))
         return None
     if task is not None:
         _AUTO_RESUME_TASKS.add(task)
@@ -121,6 +122,11 @@ def _deliver_pending_auto_resume(loop: AgentLoop) -> None:
 
     取空即清（``list`` + ``clear``）：同一批清单只投递一次，重复投递会撞
     ``already_attempted`` / ``cross_process_claimed`` 并留下误导性的 skip 行。
+
+    档位在**投递这一刻**现求（``effective_mode(loop._runtime)``）：挂起期间档位若被切走 ``resume``
+    （例如用户改了配置并重建了 loop），整批按新档位处置 —— 切到 ``report`` 会变成「只列不跑」、切到
+    ``off`` 则 ``_schedule_auto_resume`` 直接返 ``None`` ⇒ 这批候选**静默丢弃**。这等于关档语义
+    （INV-1：off 档零行为），但日志里不会有痕迹，排障时先看 ``RUN_AUTO_RESUME_MODE`` 当前值。
     """
     pending = list(loop._pending_auto_resume)
     if not pending:
@@ -160,7 +166,8 @@ async def drain_auto_resume_tasks(timeout: float = 5.0) -> int:
     """取消并等待全部在途后台续跑任务收尾，返回未完成数（退出路径专用）。
 
     这批任务由容器级集合持有、随进程存活：没有这一步，进程正常退出会把任务硬杀在 ``resume()``
-    中途，下个进程的 sweep 看到快照仍是 FAILED 就会再续一遍同一 run。集合为空时立即返回 0
+    中途（盘上留半截续跑痕迹）。「下个进程会再续一遍同一 run」不成立：sweep 只收 RUNNING 快照，
+    留下的标记 / 重放起点会让后续判据落 ``already_resumed``。集合为空时立即返回 0
     （幂等；``off`` 档从不构造任务，零行为变化）。忽略取消的任务至多等 ``timeout`` 秒：超时记
     一条 WARNING，引用留给它自己的 done callback 在真正结束时摘。
     """

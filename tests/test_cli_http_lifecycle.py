@@ -424,6 +424,31 @@ async def test_a_failing_drain_does_not_break_the_shutdown_path(
     assert "RuntimeError" in caplog.text
 
 
+async def test_drain_runs_even_when_a_listener_close_raises() -> None:
+    """listener 关停抛错也不许跳过 drain —— 它包在 ``finally`` 里（E81 三审 A-1）。
+
+    没有本用例时的旧形态：drain 排在关停链末尾、``_closed`` 已先置真 ⇒ 任一环抛错既跳过 drain、
+    二次 close 又走早退 ⇒ 后台续跑在进程退出时被硬杀，盘上留 ``auto_resume`` 标记。
+    """
+    from heagent.agent import run_lifecycle
+    from heagent.cli.http import EmbeddedHttpService
+
+    class _ExplodingHttp:
+        """HTTP listener 替身：``close()`` 直接炸（模拟 listener 关停失败）。"""
+
+        async def close(self) -> None:
+            raise RuntimeError("http close exploded (injected)")
+
+    task = _register_background_resume()
+    service = EmbeddedHttpService(_ExplodingHttp(), ())  # type: ignore[arg-type]
+
+    with pytest.raises(RuntimeError, match="injected"):
+        await service.close()
+
+    assert task.cancelled() is True
+    assert not run_lifecycle._AUTO_RESUME_TASKS
+
+
 @pytest.mark.embedded_http_service
 async def test_one_listener_dying_is_surfaced_while_the_others_keep_serving() -> None:
     """A49：**真实**双 listener 故障注入 —— 一条 serve 循环真死，``failure`` 拿到首个异常，其余仍活。

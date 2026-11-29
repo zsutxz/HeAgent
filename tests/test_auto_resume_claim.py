@@ -138,11 +138,16 @@ async def test_the_marker_written_by_another_process_wins_the_race(
 
     @contextlib.asynccontextmanager
     async def _lose_the_race(path: Path, *, timeout: float = 5.0) -> Any:
-        """在抢锁**之前**替「另一个进程」写下标记（真实的窗口：判定已完成、临界区未进入）。"""
-        snapshot = await engine.run_store.load(run_id)
-        assert snapshot is not None
-        snapshot.context.metadata[ar.AUTO_RESUME_METADATA_KEY] = True
-        await engine.run_store.save(snapshot)
+        """在抢**这条 run 的**锁之前替「另一个进程」写下标记（真实的窗口：判定已完成、临界区未进入）。
+
+        必须按路径分流：workspace 闸门用的是同一个 ``ar.file_lock``，而它跑在逐 run 判定**之前**
+        —— 不分流就会在判定前就写标记，把本用例变成「锁外判据已看见痕迹」（那属另一条判据）。
+        """
+        if path.name.startswith("auto_resume-"):
+            snapshot = await engine.run_store.load(run_id)
+            assert snapshot is not None
+            snapshot.context.metadata[ar.AUTO_RESUME_METADATA_KEY] = True
+            await engine.run_store.save(snapshot)
         async with real_file_lock(path, timeout=timeout):
             yield
 
@@ -156,6 +161,90 @@ async def test_the_marker_written_by_another_process_wins_the_race(
     # ``already_attempted`` 路径同口径）。
     assert [c.run_id for c in report.resumable] == [run_id]
     assert calls == []
+
+
+# ── 判据 5：被挡下的候选不烧本进程额度（三审 F1） ──
+
+
+async def _seed_two_and_sweep(tmp_path: Any) -> tuple[EngineContainer, list[str]]:
+    """种两条陈旧 running 再一次性收尾（``close_stale_running`` 按 run_id 升序返回）。"""
+    store = RunStore(base_dir=str(tmp_path / "runs"))
+    for iteration in (2, 3):
+        ctx = _stale_ctx(iteration=iteration)
+        await store.start(ctx, prompt="p", system="s")
+        await store.checkpoint(
+            ctx, prompt="p", system="s", messages=[Message(role=Role.USER, content="hi")], results=[]
+        )
+    engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
+    closed = await engine.close_stale_runs_once()
+    assert len(closed) == 2
+    return engine, closed
+
+
+async def test_a_claimed_run_does_not_burn_the_process_budget(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """第一条被另一进程占住 ⇒ 只落 ``cross_process_claimed``，额度留给第二条真续跑。
+
+    额度若按「占位」计数（旧形态），这条用例会看到 ``[cross_process_claimed, max_per_process]``：
+    一条被别进程占住的 run 把本进程唯一的续跑额度白烧掉，且被挡下的候选不回灌 ⇒ 永久丢失
+    （E81 三审 F1，epic R1 主场景的确定后果）。
+    """
+    engine, closed = await _seed_two_and_sweep(tmp_path)
+    _lock_dir(tmp_path, monkeypatch)
+    monkeypatch.setattr(ar, "AUTO_RESUME_LOCK_TIMEOUT", 0.2)
+    first, second = closed
+
+    calls: list[str] = []
+    scanner = ar.AutoResumeScanner(_config(), engine, lambda: _StubLoop(calls))
+    holder_entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def _hold() -> None:
+        async with real_file_lock(ar._claim_lock_path(first), timeout=5.0):
+            holder_entered.set()
+            await release.wait()
+
+    holder = asyncio.create_task(_hold())
+    try:
+        await holder_entered.wait()
+        report = await scanner._resume_all(closed)
+    finally:
+        release.set()
+        await holder
+
+    assert report.executed == [second]
+    assert [(c.run_id, c.reason) for c in report.skipped] == [(first, ar.REASON_CROSS_PROCESS_CLAIMED)]
+    assert calls == [second]
+    assert ar.resumed_run_ids() == frozenset({second})
+
+
+async def test_a_failing_resume_is_not_reported_as_a_lock_conflict(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``resume()`` 自己抛 ``OSError`` ⇒ ``resume_failed`` + 摘标记 + 加前缀，不记成 ``cross_process_claimed``。
+
+    ``OSError`` 在「抢锁」与「执行」两处都会出现、处置相反，分流靠「锁是否已拿到」。没有本用例时
+    把分流写死成 ``cross_process_claimed`` 全仓仍绿（所有失败面替身抛的都是 ``RuntimeError``），
+    于是盘上留带标记的坏档、事后人工 ``resume()`` 被误标 ``trigger="auto"``（E81 三审 A-2）。
+    """
+    engine, run_id = await _seed_and_sweep(tmp_path)
+    _lock_dir(tmp_path, monkeypatch)
+
+    class _DiskFullLoop:
+        async def resume(self, rid: str) -> str:
+            raise OSError("disk full (injected)")
+
+    scanner = ar.AutoResumeScanner(_config(), engine, _DiskFullLoop)
+
+    report = await scanner._resume_all([run_id])
+
+    assert report.executed == []
+    assert [(c.run_id, c.reason) for c in report.skipped] == [(run_id, ar.REASON_RESUME_FAILED)]
+    snapshot = await engine.run_store.load(run_id)
+    assert snapshot is not None
+    assert ar.AUTO_RESUME_METADATA_KEY not in snapshot.context.metadata, "失败善后必须摘标记"
+    assert (snapshot.error or "").startswith(ar.AUTO_RESUME_ERROR_PREFIX)
+    # 真开跑过的失败仍计额度（INV-7 不重试）：与「被拒路径不烧额度」是两件事。
+    assert ar.resumed_run_ids() == frozenset({run_id})
 
 
 # ── 判据 4：锁**按 run** 一文件（粒度决定的机器判据） ──
@@ -245,7 +334,7 @@ async def test_two_processes_resume_the_run_exactly_once(tmp_path: Any, monkeypa
     gate = tmp_path / "gate"
     release = tmp_path / "release"
     outs = [tmp_path / "out-1.json", tmp_path / "out-2.json"]
-    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT / "src"), "AUTO_RESUME_LOCK_DIR": ""}
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")}
 
     procs = [
         subprocess.Popen(  # noqa: S603 - 参数固定，无 shell
