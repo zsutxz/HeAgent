@@ -503,7 +503,7 @@ WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、
 | [frame/README.md](frame/README.md) | — | 索引与阅读顺序 |
 | [frame/layout.md](frame/layout.md) | 六（原） | `src/heagent/` 目录树速查（辅助，`src/` 为准） |
 | [frame/cli.md](frame/cli.md) | 4.1 | 子模块表、启动编排、测试缝 |
-| [frame/agent.md](frame/agent.md) | 4.2 | façade、状态与参数、注入顺序、子 Agent |
+| [frame/agent.md](frame/agent.md) | 4.2 | façade、状态与参数、注入顺序、子 Agent、自动续跑 |
 | [frame/providers.md](frame/providers.md) | 4.3 | 各 provider、容错四层、路由 |
 | [frame/tools.md](frame/tools.md) | 4.4 · 4.11 · 4.14 | 工具系统与沙箱后端、MCP、资源读取加固 |
 | [frame/context.md](frame/context.md) | 4.5 | 分层发现、计量、压缩与窗口重置、会话 |
