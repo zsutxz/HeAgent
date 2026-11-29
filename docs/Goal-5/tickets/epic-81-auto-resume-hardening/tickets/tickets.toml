@@ -68,9 +68,10 @@ write_set = [
   "src/heagent/cli/console.py",
   "src/heagent/agent/auto_resume.py",
   "tests/cli/test_runs_cmd.py",
-  "tests/test_architecture_contracts.py",
+  "tests/test_architecture_contracts.py",  # 仅同步 test_cli_package_layout_is_pinned 白名单（新增 cli/runs_cmd.py）
   "docs/frame/cli.md",
   "docs/frame/layout.md",
+  "docs/frame/agent.md",  # 仅拒绝面枚举补 already_resumed / not_closed（跨产物守卫强制，宿主裁定越界）
 ]
 
 [[entry]]

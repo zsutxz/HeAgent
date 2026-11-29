@@ -88,3 +88,9 @@ crash 不留死锁），运行级唯一执行者复用 `ExecutionLedger` 既有�
 - `Decision: 2026-11-29`（E81-S02 收口审查发现）E81-S10 的真机判据模式需区分两类行：`grep -ahE ' WARNING \[heagent\.agent\.auto_resume\] run_auto_resume '`
   自 S02 起会同时命中「逐 run 续跑公告」（含 `run_id=` / `resumed_from_iteration=`）与「收尾汇总行」（含 `candidates=`）
   ⇒ S10 的承兑判据按行内是否含 `candidates=` 分流，不得把汇总行当成第二次续跑。
+- `Decision: 2026-11-29`（E81-S04 收口审查升层）**拒绝面词表由 6 条扩到 8 条**：只读重算入口带来的
+  `already_resumed`（该 run 已续跑过）与 `not_closed`（快照仍是 RUNNING，尚未被 sweep 收尾）只由
+  `judge_closed_auto_resume` 产出，`judge_auto_resume` 与既有 6 条取值**逐字未变**（`git diff` 已核）⇒
+  不触及 Boundaries 的「不改 6 条 `judge_*` 拒绝理由」。两个新值已同批进 `docs/frame/agent.md` 的拒绝面枚举
+  （跨产物守卫 `test_documented_reject_reasons_match_the_code` 要求逐项相等）。`docs/frame/agent.md` 因此进入
+  81.3 与 81.4 的 `write_set`（各改一类枚举项），81.9 只做其余文档同步、不再动枚举。

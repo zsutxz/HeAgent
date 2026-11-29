@@ -37,6 +37,7 @@ src/heagent/
 │   ├── audit_cmd.py         # heagent audit list|export|verify：审计 JSONL 查询 / 导出 / 跨段哈希链校验（Story 67.2 / 67.3；段轮转 A61）
 │   ├── progress.py          # 工具执行耗时行 + 大文件读写进度（Story 64.8 / 64.9）
 │   ├── run_history.py       # 重启后的读侧事件回放：rollout.jsonl → SSE 负载（A35，2026-11-18）
+│   ├── runs_cmd.py          # heagent runs auto-resume：已收尾快照的可续清单只读重算（零写盘 / 零执行；E81-S04）
 │   ├── settings_audit.py    # CLI 侧用户级配置写入的统一审计留痕（A62，2026-11-21）
 │   ├── suggestions.py       # 错误场景 → ≥2 条可执行命令建议（Story 64.13）
 │   ├── wizard.py            # heagent init --interactive 配置向导（Story 64.14）

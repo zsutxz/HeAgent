@@ -526,6 +526,11 @@ from heagent.cli.tls_cmd import tls_cmd  # noqa: E402
 
 main.add_command(tls_cmd)
 
+# 运行清单：`runs auto-resume` 只读已收尾快照重算可续清单（不启运行时、不写盘、不发事件）。
+from heagent.cli.runs_cmd import runs_cmd  # noqa: E402
+
+main.add_command(runs_cmd)
+
 
 # 把 run 设为默认命令（heagent "hello" -> run "hello"）
 main.set_default_command("run")

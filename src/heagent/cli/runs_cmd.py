@@ -1,0 +1,202 @@
+"""``heagent runs auto-resume``：盘上已收尾快照的可续清单只读重算（E81-S04 / A83②）。
+
+为什么需要独立入口：``AutoResumeScanner.scan_once`` 的入参只能来自 engine sweep 的返回清单
+（AD-80-1），而 sweep 收尾当场就把快照改写成 FAILED —— 那个清单只在本进程「首个新 run 启动」的
+一刻求值一次，日志轮转或当时没人盯屏就再也拿不回来（台账 A83②）。本命令换一条路：直接读
+``<runs-dir>/<run_id>.json``，用 :func:`heagent.agent.auto_resume.judge_closed_auto_resume` 对
+**已收尾**快照重跑判据，产出与 ``report`` 档同形的清单（``run_id`` + 重放起点 + ``reason``）。
+
+只读承诺（判据 ``tests/cli/test_runs_cmd.py``）：本模块**不**写盘、不执行 run、不发事件、不构造
+``AgentLoop`` / ``EngineContainer`` / ``AutoResumeScanner``；同一目录连跑两次输出逐字相同，
+快照的 ``sha256`` 与 ``mtime`` 前后不变，目录里的文件集不变。也不走日志系统（只读命令不该在
+``logs/`` 里留 WARNING）——诊断信息一律 ``click.echo(..., err=True)``。
+
+退出码（与 ``heagent audit`` / ``heagent cron`` 同一约定）：
+
+- ``0``：正常产出报告（含 0 候选）；
+- ``2``：参数或 runs 目录不可用（目录不存在 / 无法列目录）。
+
+分层：入口层（``heagent/cli/``）。``heagent.engine.store`` 与 ``heagent.agent.auto_resume`` 都在
+**函数内**延迟导入 —— 只读命令不该让每次 ``heagent`` 启动都把运行栈拉进入口层。
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+import click
+
+from heagent.pub.types import ResumeCandidate
+
+if TYPE_CHECKING:
+    from heagent.engine.store import RunSnapshot
+
+#: 退出码（见模块 docstring）。
+EXIT_OK = 0
+EXIT_UNUSABLE = 2
+
+#: ``--runs-dir`` 缺省落点：与 ``RunStore`` 的默认基址同一相对路径（相对当前工作区）。
+DEFAULT_RUNS_DIR = ".heagent/runs"
+
+#: 默认扫描条数上限；按 mtime 新→旧取，避免老快照把新故障挤出视野。
+DEFAULT_LIMIT = 50
+
+#: 人读输出里「可续」那一栏的文案（``reason`` 在可续时为 ``ok``，读出来不像结论）。
+RESUMABLE_LABEL = "resumable"
+
+
+class _Row(NamedTuple):
+    """一条报告行：判定产物（``ResumeCandidate``）+ 渲染用的快照状态与可续标记。"""
+
+    candidate: ResumeCandidate
+    status: str
+    resumable: bool
+
+
+def _runs_dir(path: Path | None) -> Path:
+    """``--runs-dir`` 优先，否则按当前工作区的默认落点。"""
+    return path if path is not None else Path(DEFAULT_RUNS_DIR)
+
+
+def _ensure_readable(base: Path) -> None:
+    """目录不存在 / 列不动时按模块契约以退出码 2 显性退出（对齐 ``audit_cmd`` 的前置检查）。
+
+    只判「能不能列目录」这一步：单个快照损坏不算目录不可用（那是逐文件的降级，见 :func:`_load`）。
+    """
+    if not base.exists():
+        click.echo(f"[runs] runs directory not found: {base}", err=True)
+        raise SystemExit(EXIT_UNUSABLE)
+    try:
+        next(iter(base.iterdir()), None)
+    except OSError as exc:
+        click.echo(f"[runs] runs directory is unreadable ({type(exc).__name__}: {exc}): {base}", err=True)
+        raise SystemExit(EXIT_UNUSABLE) from exc
+
+
+def _snapshot_paths(base: Path, limit: int) -> tuple[list[Path], int]:
+    """列出待扫描的快照文件：按 mtime 新→旧取前 ``limit`` 个，再按文件名排序保证输出稳定。
+
+    为什么二次排序：``mtime`` 可能相等（同一批写入），若按 mtime 序输出则两次运行可能出现不同
+    行序；而「连跑两次输出逐字相同」是只读自证的一部分。
+    ``*.json`` 不会命中 ``<run_id>.json.lock`` 与心跳文件（后者不是 ``.json`` 后缀）。
+
+    两个刻意的降级：① ``stat()`` 无保护的话，live daemon 的 ``RunStore.prune`` 在 glob 与 stat
+    之间 unlink 掉某份快照就会抛 ``FileNotFoundError`` ⇒ traceback + 退出码 1，破坏模块
+    docstring 的「只有 0 / 2」契约，故单份 stat 失败（``OSError``）只跳过该路径；② 返回值带
+    ``total``（截断前条数）—— 默认 ``--limit 50`` 在万级 runs 目录上只覆盖极少一部分，汇总行
+    必须能读出「这次扫了多少 / 盘上共有多少」，否则「可续 4 条」会被误读成「真的只有 4 条」。
+    """
+    paths: list[Path] = []
+    for path in base.glob("*.json"):
+        try:
+            paths.append(path)
+            path.stat()
+        except OSError:
+            paths.remove(path)  # 并发 prune 已删：跳过这一份，不让整条命令崩
+            continue
+    paths.sort(key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
+    total = len(paths)
+    selected = paths[:limit]
+    selected.sort(key=lambda p: p.name)
+    return selected, total
+
+
+def _load(path: Path) -> RunSnapshot | None:
+    """读回一份快照；单份损坏只打一行 stderr 并跳过，不让整份清单消失。"""
+    from heagent.engine.store import RunSnapshot
+
+    try:
+        return RunSnapshot.model_validate(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError) as exc:
+        click.echo(f"[runs] skip unreadable snapshot {path.name} ({type(exc).__name__}: {exc})", err=True)
+        return None
+
+
+def _evaluate(paths: list[Path]) -> list[_Row]:
+    """逐快照重算可续判定（纯读 + 纯函数；不碰 store、不碰扫描器）。"""
+    from heagent.agent.auto_resume import judge_closed_auto_resume
+
+    rows: list[_Row] = []
+    for path in paths:
+        snapshot = _load(path)
+        if snapshot is None:
+            continue
+        verdict = judge_closed_auto_resume(snapshot, snapshot.messages)
+        rows.append(
+            _Row(
+                candidate=ResumeCandidate(
+                    run_id=snapshot.context.run_id,
+                    resumed_from_iteration=verdict.resumed_from_iteration,
+                    in_flight_tool=verdict.in_flight_tool,
+                    reason=verdict.reason,
+                ),
+                status=str(snapshot.context.status),
+                resumable=verdict.resumable,
+            )
+        )
+    return rows
+
+
+def _render_line(row: _Row) -> str:
+    """一行人读视图：``<run_id>  @<重放起点>  <status>  <reason|resumable>``。"""
+    reason = RESUMABLE_LABEL if row.resumable else row.candidate.reason
+    return f"{row.candidate.run_id}  @{row.candidate.resumed_from_iteration}  {row.status}  {reason}"
+
+
+def _render_json(row: _Row) -> dict[str, Any]:
+    """一条 JSON 条目：判定字段原样 + 快照状态（``resumable`` 由所在栏表达，不重复进条目）。"""
+    payload = row.candidate.model_dump()
+    payload["status"] = row.status
+    return payload
+
+
+@click.group("runs")
+def runs_cmd() -> None:
+    """Inspect persisted run snapshots (read-only)."""
+
+
+@runs_cmd.command("auto-resume")
+@click.option(
+    "--runs-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=None,
+    help=f"run snapshot directory (default: {DEFAULT_RUNS_DIR})",
+)
+@click.option(
+    "--limit",
+    type=click.IntRange(min=1),
+    default=DEFAULT_LIMIT,
+    show_default=True,
+    help="max snapshots to scan, newest first",
+)
+@click.option("--json", "as_json", is_flag=True, help="emit one machine-readable JSON object")
+def runs_auto_resume_cmd(runs_dir: Path | None, limit: int, as_json: bool) -> None:
+    """Recompute the resumable list from closed run snapshots (read-only, writes nothing)."""
+    base = _runs_dir(runs_dir)
+    _ensure_readable(base)
+    selected, total = _snapshot_paths(base, limit)
+    if total > len(selected):
+        click.echo(
+            f"[runs] scanned {len(selected)}/{total} snapshots (newest first); raise --limit to widen",
+            err=True,
+        )
+    rows = _evaluate(selected)
+    resumable = [row for row in rows if row.resumable]
+    skipped = [row for row in rows if not row.resumable]
+    summary = f"auto-resume report: resumable={len(resumable)} skipped={len(skipped)} scanned={len(selected)}/{total}"
+    if as_json:
+        payload = {
+            "candidates": [_render_json(row) for row in resumable],
+            "skipped": [_render_json(row) for row in skipped],
+            "closing_summary": summary,
+        }
+        click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
+        return
+    for row in rows:
+        click.echo(_render_line(row))
+    click.echo(summary)
+
+
+__all__ = ["DEFAULT_LIMIT", "DEFAULT_RUNS_DIR", "EXIT_OK", "EXIT_UNUSABLE", "runs_cmd"]

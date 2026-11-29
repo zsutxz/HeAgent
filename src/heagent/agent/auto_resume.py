@@ -54,6 +54,9 @@ REASON_IN_FLIGHT_TOOL = "in_flight_tool"  # 在途工具证据（AD-80-4，默�
 REASON_CANCELLED = "cancelled"  # metadata["cancelled"] 为真（用户已取消）
 REASON_SUPERSEDED = "superseded_by"  # 已被更新的 run 取代（带取代者 run_id）
 REASON_COMPLETED = "already_completed"  # 快照已 COMPLETED，续跑只会拿到缓存答案
+# 以下两条只由「已收尾快照重算」判据（``judge_closed_auto_resume``）产出：
+REASON_NOT_CLOSED = "not_closed"  # 快照仍是 RUNNING：sweep 还没收尾，重算不当它可续
+REASON_ALREADY_RESUMED = "already_resumed"  # 盘上留着自动续跑痕迹（标记或重放起点），不再续
 # 以下只在扫描/投递层出现（判定器不产出）：
 REASON_ALREADY_ATTEMPTED = "already_attempted"  # 本进程已占位（R7 单一执行者）
 REASON_MAX_PER_PROCESS = "max_per_process"  # 触到 AUTO_RESUME_MAX_PER_PROCESS
@@ -205,6 +208,60 @@ def judge_auto_resume(
         )
     if snapshot.context.status is RunStatus.COMPLETED:
         return AutoResumeVerdict(resumable=False, reason=REASON_COMPLETED, resumed_from_iteration=iteration)
+    return AutoResumeVerdict(resumable=True, reason=REASON_OK, resumed_from_iteration=iteration)
+
+
+def judge_closed_auto_resume(
+    snapshot: RunSnapshot,
+    messages: Sequence[Message],
+    *,
+    resumed_from_iteration_key: str = RESUMED_FROM_ITERATION_KEY,
+) -> AutoResumeVerdict:
+    """判定一个**已在盘上收尾**的快照能否续跑；纯函数，无 I/O、不读时钟（E81-S04 / A83②）。
+
+    为什么要第二个判据函数（不复用 :func:`judge_auto_resume`）：那个判据的入参是 sweep 当场返回
+    的清单，它靠「不在清单里 ⇒ 不可续」承载三信号（AD-80-1）；而本函数的调用方只有盘上快照，
+    没有清单——**可续资格必须由快照自己证明**，故这里要求 ``status == FAILED``（已收尾）却**反向**
+    要求盘上不留自动续跑痕迹。两者口径互补（一个信清单、一个信盘面），合成一个函数会让
+    「清单缺席」被误读成「三信号不满足」，也会让 sweep 路径凭空多出「重算」分支。
+
+    否决顺序（多信号同时命中取第一个，风险最高的排最前，与 ``judge_auto_resume`` 同序）：
+    ``in_flight_tool`` → ``cancelled`` → ``superseded_by`` → ``already_completed`` →
+    ``not_closed`` → ``already_resumed``。
+
+    ``already_resumed`` 的判据是「盘上有痕迹」而非「这次是本进程续的」：``AUTO_RESUME_METADATA_KEY``
+    为真，或 ``resumed_from_iteration`` 键**存在**（用 ``is not None`` 而不是真值——第 0 轮边界是
+    合法重放起点，真值判据会把「从第 0 轮重放」漏成可续）。这条同时覆盖 A82 的已知残留（被取消的
+    自动续跑 run 盘上留着标记）：痕迹残留只会让重算少报，不会让它重复投递。
+
+    ``cancelled`` 走真值口径、``superseded_by`` 只认非空字符串——与 ``judge_auto_resume`` 逐字同
+    口径（fail-closed 侧永不误放）。
+    """
+    iteration = snapshot.context.iteration
+    in_flight = _in_flight_tool_id(messages)
+    if in_flight is not None:
+        return AutoResumeVerdict(
+            resumable=False,
+            reason=f"{REASON_IN_FLIGHT_TOOL}:{in_flight}",
+            resumed_from_iteration=iteration,
+            in_flight_tool=True,
+        )
+    metadata = snapshot.context.metadata or {}
+    if bool(metadata.get("cancelled")):
+        return AutoResumeVerdict(resumable=False, reason=REASON_CANCELLED, resumed_from_iteration=iteration)
+    superseded_by = _superseded_by(snapshot)
+    if superseded_by:
+        return AutoResumeVerdict(
+            resumable=False,
+            reason=f"{REASON_SUPERSEDED}:{superseded_by}",
+            resumed_from_iteration=iteration,
+        )
+    if snapshot.context.status is RunStatus.COMPLETED:
+        return AutoResumeVerdict(resumable=False, reason=REASON_COMPLETED, resumed_from_iteration=iteration)
+    if snapshot.context.status is not RunStatus.FAILED:
+        return AutoResumeVerdict(resumable=False, reason=REASON_NOT_CLOSED, resumed_from_iteration=iteration)
+    if is_auto_resume(snapshot.context) or metadata.get(resumed_from_iteration_key) is not None:
+        return AutoResumeVerdict(resumable=False, reason=REASON_ALREADY_RESUMED, resumed_from_iteration=iteration)
     return AutoResumeVerdict(resumable=True, reason=REASON_OK, resumed_from_iteration=iteration)
 
 
@@ -560,10 +617,13 @@ __all__ = [
     "AUTO_RESUME_MAX_PER_PROCESS",
     "AUTO_RESUME_MODES",
     "AutoResumeScanner",
+    "REASON_ALREADY_RESUMED",
     "REASON_CANCELLED_BY_SHUTDOWN",
+    "REASON_NOT_CLOSED",
     "attempted_run_ids",
     "clone_loop_for_resume",
     "effective_mode",
     "judge_auto_resume",
+    "judge_closed_auto_resume",
     "reset_auto_resume_state",
 ]

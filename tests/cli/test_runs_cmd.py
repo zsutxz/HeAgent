@@ -1,0 +1,281 @@
+"""``heagent runs auto-resume``（E81-S04 / A83②）：已收尾快照的只读重算判据。
+
+四条判据对准本命令的三条承诺：
+
+- **清单口径**：盘上 FAILED 且无自动续跑痕迹 ⇒ 可续；``cancelled`` / 已带 ``auto_resume`` 痕迹 ⇒
+  进 ``skipped`` 且 ``reason`` 逐字对得上；
+- **只读自证**：同一目录连跑两次输出逐字相同，且全部 ``*.json`` 的 ``sha256`` 与 ``mtime``、目录
+  文件集前后不变（注入口任何写盘动作都会让这例转红）；
+- **两个出口**：``--json`` 可 ``json.loads`` 且带 ``candidates`` / ``skipped`` / ``closing_summary``；
+  runs 目录不存在 ⇒ 退出码 2 + 人读提示。
+
+第 5 例直接打判据函数本身（补 ``in_flight_tool`` / ``already_completed`` / ``not_closed`` 三条分支，
+它们走 CLI 端到端要么造消息、要么造 COMPLETED 快照，直接调纯函数更省且口径不变）。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import pathlib
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from click.testing import CliRunner
+
+from heagent.agent.auto_resume import (
+    AUTO_RESUME_METADATA_KEY,
+    REASON_ALREADY_RESUMED,
+    REASON_CANCELLED,
+    REASON_COMPLETED,
+    REASON_IN_FLIGHT_TOOL,
+    REASON_NOT_CLOSED,
+    REASON_OK,
+    RESUMED_FROM_ITERATION_KEY,
+    judge_closed_auto_resume,
+)
+from heagent.cli.runs_cmd import EXIT_UNUSABLE, runs_cmd
+from heagent.engine import RunStatus
+from heagent.engine.context import RunContext
+from heagent.engine.store import RunSnapshot
+from heagent.pub.types import Message, Role, ToolCall
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+SUMMARY = "auto-resume report: resumable=1 skipped=2 scanned=3/3"
+
+
+# ── 夹具 ──
+
+
+def _snapshot(
+    run_id: str,
+    *,
+    status: RunStatus = RunStatus.FAILED,
+    iteration: int = 3,
+    metadata: dict[str, Any] | None = None,
+    messages: list[Message] | None = None,
+) -> RunSnapshot:
+    """造一份与 ``RunStore.save`` 同形的快照（本文件不构造 engine / store）。"""
+    context = RunContext(run_id=run_id, status=status, iteration=iteration, metadata=metadata or {})
+    return RunSnapshot(context=context, prompt="hi", messages=list(messages or []))
+
+
+def _seed(base: Path, snapshot: RunSnapshot) -> Path:
+    """按 ``RunStore`` 的落盘形态（``model_dump(mode="json")`` + 2 空格缩进）写一份快照。"""
+    base.mkdir(parents=True, exist_ok=True)
+    path = base / f"{snapshot.context.run_id}.json"
+    path.write_text(json.dumps(snapshot.model_dump(mode="json"), ensure_ascii=False, indent=2), encoding="utf-8")
+    return path
+
+
+def _fingerprint(base: Path) -> dict[str, tuple[str, int]]:
+    """目录内全部 ``*.json`` 的 ``(sha256, mtime_ns)`` 快照，外加目录条目全集自证无新文件。"""
+    return {
+        path.name: (hashlib.sha256(path.read_bytes()).hexdigest(), path.stat().st_mtime_ns)
+        for path in sorted(base.glob("*"))
+        if path.is_file()
+    }
+
+
+def _run(base: Path, *extra: str) -> Any:
+    return CliRunner().invoke(runs_cmd, ["auto-resume", "--runs-dir", str(base), *extra])
+
+
+def _row_lines(output: str) -> list[str]:
+    """只留清单行：去掉末尾汇总行与 ``[runs] …`` 诊断行（``CliRunner`` 默认把 stderr 混进 output）。"""
+    return [line for line in output.splitlines() if line and not line.startswith(("auto-resume report:", "[runs] "))]
+
+
+# ── 判据 1：清单口径 ──
+
+
+def test_reports_resumable_and_skipped_with_reasons(tmp_path: Path) -> None:
+    """1 可续 + 2 被拒，且两条 ``reason`` 逐字正确（``cancelled`` / ``already_resumed``）。"""
+    base = tmp_path / "runs"
+    _seed(base, _snapshot("r-resumable", iteration=7))
+    _seed(base, _snapshot("r-cancelled", metadata={"cancelled": True}))
+    _seed(base, _snapshot("r-auto", metadata={AUTO_RESUME_METADATA_KEY: True}))
+
+    result = _run(base)
+
+    assert result.exit_code == 0, result.output
+    lines = _row_lines(result.output)
+    assert len(lines) == 3
+    assert result.output.splitlines()[-1] == SUMMARY
+    by_id = {line.split("  ")[0]: line for line in lines}
+    assert by_id["r-resumable"] == "r-resumable  @7  failed  resumable"
+    assert by_id["r-cancelled"].endswith(f"failed  {REASON_CANCELLED}")
+    assert by_id["r-auto"].endswith(f"failed  {REASON_ALREADY_RESUMED}")
+
+
+# ── 判据 2：只读自证（连跑两次逐字相同 + 盘面不变）──
+
+
+def test_second_run_is_byte_identical_and_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: Any
+) -> None:
+    """只读承诺：两次输出相同、``tmp_path`` **整树**不变、且不往日志系统写任何 WARNING。
+
+    为什么把取证面扩到 ``tmp_path`` 整树：只盯 ``runs/`` 会漏掉「越界写」（cwd / ``logs/`` /
+    ``.heagent/*.lock``）。``monkeypatch.chdir(tmp_path)`` 把默认落点与任何相对路径写都关进同一
+    棵树里；``caplog`` 断言零 WARNING 则把「只读命令不走日志系统（不污染 ``logs/``）」变成可执行判据
+    —— 否则把 ``click.echo`` 改成 ``logger.warning`` 不会有任何用例转红。
+    """
+    base = tmp_path / "runs"
+    _seed(base, _snapshot("r-resumable"))
+    _seed(base, _snapshot("r-cancelled", metadata={"cancelled": True}))
+    _seed(base, _snapshot("r-auto", metadata={AUTO_RESUME_METADATA_KEY: True}))
+    monkeypatch.chdir(tmp_path)
+    before = _fingerprint(tmp_path)
+
+    with caplog.at_level(logging.WARNING):
+        first = _run(base, "--json")
+        second = _run(base, "--json")
+
+    assert first.exit_code == 0, first.output
+    assert second.exit_code == 0, second.output
+    assert first.output == second.output
+    assert _fingerprint(tmp_path) == before
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+
+
+# ── 判据 3：``--json`` 结构 ──
+
+
+def test_json_output_is_parseable_and_has_three_keys(tmp_path: Path) -> None:
+    """``--json`` 输出可 ``json.loads``，三键齐备；RUNNING 快照落 ``skipped`` 的 ``not_closed``。"""
+    base = tmp_path / "runs"
+    _seed(base, _snapshot("r-resumable", iteration=2))
+    _seed(base, _snapshot("r-running", status=RunStatus.RUNNING))
+    _seed(base, _snapshot("r-resumed", metadata={RESUMED_FROM_ITERATION_KEY: 0}))
+
+    result = _run(base, "--json")
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert set(payload) >= {"candidates", "skipped", "closing_summary"}
+    assert payload["closing_summary"] == SUMMARY
+    assert [entry["run_id"] for entry in payload["candidates"]] == ["r-resumable"]
+    assert payload["candidates"][0]["resumed_from_iteration"] == 2
+    assert payload["candidates"][0]["reason"] == REASON_OK
+    skipped = {entry["run_id"]: entry["reason"] for entry in payload["skipped"]}
+    assert skipped == {"r-resumed": REASON_ALREADY_RESUMED, "r-running": REASON_NOT_CLOSED}
+
+
+# ── 判据 4：runs 目录不存在 ──
+
+
+def test_missing_runs_dir_exits_two(tmp_path: Path) -> None:
+    """目录不存在 ⇒ 退出码 2，且提示落在 stderr（不能在 stdout 里混进清单）。"""
+    missing = tmp_path / "nope"
+    result = _run(missing)
+
+    assert result.exit_code == EXIT_UNUSABLE
+    assert "runs directory not found" in result.output + (result.stderr or "")
+
+
+# ── 判据 5：判据函数本身的三条分支 ──
+
+
+@pytest.mark.parametrize(
+    ("snapshot", "messages", "expected"),
+    [
+        (
+            _snapshot("r-inflight"),
+            [
+                Message(
+                    role=Role.ASSISTANT,
+                    content="",
+                    tool_calls=[ToolCall(id="call-1", name="shell", arguments={})],
+                ),
+            ],
+            f"{REASON_IN_FLIGHT_TOOL}:call-1",
+        ),
+        (_snapshot("r-completed", status=RunStatus.COMPLETED), [], REASON_COMPLETED),
+        (_snapshot("r-running", status=RunStatus.RUNNING), [], REASON_NOT_CLOSED),
+        (_snapshot("r-ok", iteration=5), [], REASON_OK),
+    ],
+)
+def test_judge_closed_auto_resume_branches(
+    snapshot: RunSnapshot,
+    messages: list[Message],
+    expected: str,
+) -> None:
+    """纯函数面：在途证据优先于状态、COMPLETED 幂等拒、RUNNING 不认作已收尾。"""
+    verdict = judge_closed_auto_resume(snapshot, messages)
+
+    assert verdict.reason == expected
+    assert verdict.resumable is (expected == REASON_OK)
+    assert verdict.resumed_from_iteration == snapshot.context.iteration
+
+
+# ── 判据 5：``--limit`` 截断必须可见（不能把「只扫了一部分」报成「盘上就这么多」）──
+
+
+def test_limit_truncation_is_visible_in_summary_and_stderr(tmp_path: Path) -> None:
+    """``--limit`` 小于盘上份数时：只扫最新的，且 stderr + 汇总行都写明「扫了多少 / 共多少」。"""
+    base = tmp_path / "runs"
+    for run_id in ("r-old", "r-mid", "r-new"):
+        path = _seed(base, _snapshot(run_id))
+        # 拉开 mtime，让「最新两份」是确定的（文件系统 mtime 精度足够，仍显式错开）
+        path.touch()
+    os.utime(base / "r-old.json", (1_600_000_000, 1_600_000_000))
+    os.utime(base / "r-mid.json", (1_700_000_000, 1_700_000_000))
+    os.utime(base / "r-new.json", (1_800_000_000, 1_800_000_000))
+
+    result = _run(base, "--limit", "2")
+
+    assert result.exit_code == 0, result.output
+    assert "scanned=2/3" in result.output, result.output
+    assert "raise --limit" in result.output, result.output
+    scanned = {line.split("  ")[0] for line in _row_lines(result.output)}
+    assert scanned == {"r-mid", "r-new"}, scanned
+
+
+# ── 判据 6：``stat()`` 竞态（并发 prune 删掉快照）不得把整条命令打崩 ──
+
+
+def test_snapshot_vanishing_between_glob_and_stat_is_skipped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """glob 与 stat 之间被 ``RunStore.prune`` 删掉的快照只跳过该份，退出码仍是 0。
+
+    没有这层降级时该竞态会抛 ``FileNotFoundError`` ⇒ traceback + 退出码 1，破坏模块 docstring
+    的「只有 0 / 2」退出码契约（live daemon 下 prune 与只读命令并发是常态，不是罕见路径）。
+    """
+    base = tmp_path / "runs"
+    _seed(base, _snapshot("r-kept"))
+    victim = _seed(base, _snapshot("r-vanished"))
+
+    real_stat = pathlib.Path.stat
+
+    def _flaky_stat(self: pathlib.Path, *args: Any, **kwargs: Any) -> Any:
+        if self.name == victim.name:
+            raise FileNotFoundError(str(self))
+        return real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "stat", _flaky_stat)
+
+    result = _run(base)
+
+    assert result.exit_code == 0, result.output
+    assert "scanned=1/1" in result.output, result.output
+    assert {line.split("  ")[0] for line in _row_lines(result.output)} == {"r-kept"}
+
+
+# ── 判据 7：单份坏档只跳过该份（plan 里写了，这里补成判据）──
+
+
+def test_unreadable_snapshot_is_skipped_with_a_stderr_hint(tmp_path: Path) -> None:
+    """坏 JSON ⇒ 退出码 0、stderr 一行跳过提示、其余快照照常出清单。"""
+    base = tmp_path / "runs"
+    _seed(base, _snapshot("r-good"))
+    (base / "r-broken.json").write_text("{not json", encoding="utf-8")
+
+    result = _run(base)
+
+    assert result.exit_code == 0, result.output
+    assert "skip unreadable snapshot r-broken.json" in result.output, result.output
+    assert {line.split("  ")[0] for line in _row_lines(result.output)} == {"r-good"}
