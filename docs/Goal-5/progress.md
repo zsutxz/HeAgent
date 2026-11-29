@@ -139,11 +139,14 @@ AST 导入守卫展开 `from heagent import agent`、`AUTO_RESUME_MODES` ↔ `Se
 - 2026-11-29 **81.9 的实现子会话同样超限**（60 次迭代无最终回报）⇒ 宿主接手补 plan、注入反证与门禁复跑；台账与文档改动由子会话落盘、宿主逐处复核。
 - 2026-11-29 **`auto` 停在唯一剩余真门**：81.10 是 `hitl`（真机双进程承兑，须人操作），不在自动放行之列；epic 收口三审的前置「全部 entry 达 built/in-review/done」未满足（81.10 仍 `planned`）⇒ 三审不触发、Step 08 未开跑。
 
+- 2026-11-29 **`auto` 第四轮起手取证（命中同一 `hitl` 真门，未做任何自动推进）**：`tickets.py status docs/Goal-5/tickets` 实测 `counts {total: 21, done: 10, review: 10, planned: 1}`、`ready_to_start = [81.10]`、`blocked` 空、`problems` 无、`unpinned_after` / `undeclared_after` / `order_conflict` 全空；工作树 clean、HEAD `8932d81c`。**调用口径订正**：`--project-root` 必须是仓库根（或省略让脚本从 cwd 上溯找 `_bmad/`），指 `docs/Goal-5/tickets` 现报 `cannot read the BMad config: …/_bmad/scripts/config_utils.py is missing`。本次新增三项取证：① 精确判据 `grep -ahE ' WARNING \[heagent\.agent\.auto_resume\] run_auto_resume '` 命中 **4 行**、全部 `mode=report`（较 80.7 那轮多出 3 行：17:23:28 `candidates=5`、18:05:15 `candidates=2`、18:11:56 `candidates=2`），`mode=resume` 全局 **0 行** ⇒ 81.10 的真机承兑从未执行；② 项目 `.env` 现为默认关姿态（`RUN_AUTO_RESUME_ENABLED` / `RUN_AUTO_RESUME_MODE` 两行均注释，有效键 0 条）；③ `.heagent/runs/` 现存 **6743** 份快照（completed 5690 / failed 1016 / **running 37**）、`.alive` 心跳 **0** 个 ⇒ 陈旧候选现成、无需另行制造（running 的 `updated_at` 10:18–14:07；容器时钟 11:45Z ≈ 本地 19:45 ⇒ 早于 13:45 者已过 `run_stale_idle_hours=6.0`）。epic 收口三审前置未满足（81.10 仍 `planned`）⇒ 不触发。
+
 ## 交接块（下一轮入口）
 
 - 下一条：**81.10**（`hitl: true` · 真机双进程承兑）—— **须人操作**，`auto` 不代做；完成后 epic 收口三审 → Step 08
 - 票树实测（2026-11-29，`tickets.py status|next docs/Goal-5`）：E81 `{total: 11, review: 10, planned: 1}`；`ready_to_start = [81.10]`；`blocked` 空；`problems` 无、三项依赖检查全空
 - 必读：`docs/Goal-5/tickets/epic-81-auto-resume-hardening/tickets/story-e81-s09-plan.md`（台账口径与闭合清单）· `story-e81-s07-run-workspace-a79-plan.md`（形态 B + 未覆盖面：单次 CLI 不生效）· `_bmad-output/open-items.md`（现 5 条活动项）
 - 未关闭的门：**81.10 `hitl`**（人工步骤 = 真机 `.env` 置 `RUN_AUTO_RESUME_ENABLED=true` + `RUN_AUTO_RESUME_MODE=resume` → 重启 daemon → 让 **daemon/gui 侧**（**不要**用单次 `heagent run`）触发第二条 sweep → 断言同一 `run_id` 只出现一次 `resumed_from_iteration=` 公告 + 一条 `cross_process_claimed` / `workspace_busy` → `.env` 复原）
+- 现成种子（2026-11-29 19:45 实测，人工半场可直接用）：`.heagent/runs/` 有 **37** 条 `running` 快照、`.alive` 心跳 0 个，`updated_at` 10:18–14:07 ⇒ 早于 13:45 的那些已过 `run_stale_idle_hours=6.0`，不必另行制造陈旧 run；`.env` 现为默认关（`RUN_AUTO_RESUME_*` 两行注释）
 - 本轮结论：① 81.9 完成台账五条闭合 + A85 新号 + 三处文档；② 81.7 形态 B 已提交（`eee71922`）；③ 81.10 之后按契约开跑 epic 三审（新会话）→ Step 08
 - 宿主上下文水位：**高**（① 本会话已收口 4 条 entry；② 已跑 12+ 轮门禁、8 次注入反证；③ 两个实现子会话 60 次超限）⇒ **建议 `/clear` 或另开会话**；人工完成 81.10 后发 `/loop next` 由新会话跑三审
