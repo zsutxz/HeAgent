@@ -94,16 +94,51 @@ write_set = [
 [[entry]]
 id = 6
 type = "story"
-title = "E80-S06 · 文档同步、两条 gap 登记与真机 report 承兑"
-description = "`docs/frame/agent.md` 与 `docs/frame/engine.md` 写明「同仓两种崩溃语义并存」+ 开关/档位/三处可见性/1 次上限；`_bmad-output/open-items.md` 新增两条 gap（跨进程双跑、resume 的 `session.save(base=None)` 整份覆盖）并保留取消态落盘形态的 deferred 指针；真机 `report` 档留下一行 `run_auto_resume` WARNING 与可续清单、该 run 终态仍 FAILED。"
-verify = "可观察：`.env` 置 `RUN_AUTO_RESUME_ENABLED=true` / `RUN_AUTO_RESUME_MODE=report` 重启并制造一个陈旧 run 后，`grep -h run_auto_resume logs/*.log` 得 ≥1 行且该 run 快照 `status=failed`；同批 `mkdocs build --strict` 0 warning"
+title = "E80-S06 · 文档同步与三条 gap 登记（无 hitl）"
+description = "`docs/frame/agent.md` 补 `auto_resume.py` 小节（开关 / 档位 / 三信号 / 三处可见性 / 在途信标摘除 / 拒绝面与 `AUTO_RESUME_MAX_PER_PROCESS=1` 常数）；`docs/frame/engine.md` 明写「同仓两种崩溃语义并存」（主循环可选续跑 vs 编排层 checkpoint 归一化保持现状）与 `close_stale_runs_once()` 清单口径；`docs/frame/config.md` 补 `run_stale_idle_hours` 行；`tests/fixtures/README.md` 登记 `run_snapshots/` 数据域；`_bmad-output/open-items.md` 新增三条 gap（A79 跨进程双跑 `active` / A80 `resume` 的 `session.save(base=None)` 整份覆盖 `active` / A81 `superseded_by` 写入侧缺失 `frozen` + 裁定指针）并同步计数（open-items 头部与速读节 / epic-overview 两处 / `_bmad-output/README.md` 一行）。"
+verify = "`pytest tests/test_deferred_id_registry.py tests/test_deferred_ledger.py tests/test_docs_links.py tests/test_fixtures_contract.py -q` 全绿且 `mkdocs build --strict` 0 warning"
 covers = ["R1", "R8"]
 after = [4]
 risk = "low"
-hitl = true
-parallel_group = "pr-4"
+hitl = false
+parallel_group = "pr-5"
 write_set = [
   "docs/frame/agent.md",
   "docs/frame/engine.md",
+  "docs/frame/config.md",
+  "tests/fixtures/README.md",
   "_bmad-output/open-items.md",
+  "_bmad-output/epic-overview.md",
+  "_bmad-output/README.md",
+]
+
+[[entry]]
+id = 7
+type = "story"
+title = "E80-S07 · 真机 report 档承兑（hitl）"
+description = "在真机（非容器、有 daemon 的宿主）把 `.env` 置 `RUN_AUTO_RESUME_ENABLED=true` + `RUN_AUTO_RESUME_MODE=report` 并重启 daemon，制造一个陈旧 `running` run（`RUN_STALE_IDLE_HOURS` 默认 6h 到期、无心跳），确认日志留一行 `run_auto_resume` WARNING 与该 run 的可续清单、其终态仍 `failed`；随后把 `.env` 复原为默认关（`RUN_AUTO_RESUME_ENABLED=false` / `RUN_AUTO_RESUME_MODE=off`）。"
+verify = "可观察：`grep -ahE ' WARNING \\[heagent\\.agent\\.auto_resume\\] run_auto_resume ' logs/*.log` ≥1 行，且该 run 快照 `status=failed`；**不得**改用字面判据 `grep -h run_auto_resume logs/*.log`（`tool_call_started|completed` 会把命令原文写进 `target=` 回显，命中数随每次 grep 自增、恒不可能归零）"
+covers = ["R1", "R8"]
+after = [6]
+risk = "low"
+hitl = true
+parallel_group = "pr-5"
+write_set = [
+  ".env",
+]
+
+[[entry]]
+id = 8
+type = "story"
+title = "E80-S08 · 跨文档枚举与夹具域契约补齐"
+description = "`docs/framework.md` 的 frame 索引表把 `frame/agent.md` 摘要补上「自动续跑」（现在只写 façade/状态与参数/注入顺序/子 Agent）；`tests/fixtures/README.md` 已补 `tls/` 与 `run_snapshots/` 两域，故 `tests/test_fixtures_contract.py` 的数据域白名单由三域（`ws_tls` / `contract_baselines` / `js`）扩到五域，并在该文件头注释写明「新增数据域必须同时进白名单，否则本守卫对该域不设防」；判据自带注入反证（从白名单删一域 ⇒ 红）。`docs/framework.md` 只改 frame 索引摘要行，不碰 §4.18 / §8.x / S-3 矩阵块。"
+verify = "`pytest tests/test_fixtures_contract.py tests/test_docs_links.py tests/test_frame_index_contract.py tests/test_security_posture_contract.py tests/test_workflow_transition_reason.py -q` 全绿 + `mkdocs build --strict` 0 warning + 注入反证（白名单删 `run_snapshots` ⇒ 该测试转红）"
+covers = ["R1"]
+after = [6]
+risk = "low"
+hitl = false
+parallel_group = "pr-6"
+write_set = [
+  "docs/framework.md",
+  "tests/test_fixtures_contract.py",
 ]

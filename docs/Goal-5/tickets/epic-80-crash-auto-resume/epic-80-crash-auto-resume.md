@@ -16,7 +16,7 @@ status: in-progress
 ## Description
 
 主循环今天在「本进程首个新 run 启动」时把陈旧 `running` 快照**收尾为 FAILED**
-（`src/heagent/agent/run_lifecycle.py:171` → `src/heagent/engine/container.py:295-319` →
+（`src/heagent/agent/run_lifecycle.py:240-242` → `src/heagent/engine/container.py:295-330` →
 `src/heagent/engine/store.py:223-289`），恢复只能由人显式点一次（GUI `src/heagent/gui/screens/runs.py:134`）。
 本 epic 在这条既有收尾链上补一层**可选策略**：
 
@@ -70,3 +70,5 @@ status: in-progress
 - `Decision: 2026-11-29` 编号口径：epic `covers` 与 `brief.md` 信封都是 `R1–R8`（`brief.md` 前段那份 R1–R9 是 Step 01 的分析编号，已被信封取代，entry 只引用信封编号）。
 - `Decision: 2026-11-29（80.3 收口订正上一条）` 取消态旁路标记**只读不写**：判定只认 `RunContext.metadata["cancelled"]` 的**真值**即跳过（含 `"false"` / `"no"` / `1` / `["x"]` 等解释不了的真值，一律落「判到取消」侧，fail-closed）；**键缺失或假值（`False` / `0` / `None`）= 没有取消标记 ⇒ 放行**——写入侧本 goal 不实现、标记天然常缺，若缺失也判「不可续」则本功能恒不触发、R2 直接失效（与 R6「**为真**的 run 不被续跑」及 80.4 规格一致）。取代标记 `superseded_by` 反之：只认非空字符串，其余形态当「无标记」（判不出取代就不判，续跑资格仍由 sweep 清单本身承载）。落盘形态进 `open-items.md`。
 - `Decision: 2026-11-29（80.4 收口）` **`superseded_by` 的写入侧不做**（R6「被新 run 取代」半边标**未覆盖**，与 brief `R9`「取消场景未覆盖」同款处置）：按时间推断的任何定义都会误杀功能 —— 触发扫描的入口本身就是「某个新 run 的初始化」，故「同 workspace 下存在更晚 `started_at` 的 run」在触发时刻**恒真**（退一步限定「更晚且仍 RUNNING」同样恒真，那个新 run 定义上就是 RUNNING）；批量候选里第二条起还会被自己前面的同批 run 判成取代。可行信号只能是**显式动作**（同 `session_id` 的 `request_id` 幂等命中 / 提交时写 `metadata["superseded_by"]`），属新需求面。判定器只读口径（非空字符串 + 作为否决信号）保留并由 80.4 用例钉住；缺口登记（新增 A 号 + 四处计数 + 速读分组，状态 `frozen` + 裁定指针指本条）归 **80.6**。
+- `Decision: 2026-11-29（80.6 重切，用户裁决「2 3」）` 原 80.6 把「文档 + gap 登记」与「真机承兑」装进同一条，唯一 `hitl` 使整条无法在 `auto` 下推进；`verify` 又用了字面 `grep -h run_auto_resume logs/*.log`——`logs/*.log` 的 `tool_call_started|completed` 会把命令原文写进 `target=` 回显，命中数随每次 grep 自增（实测 55 → 59），恒不可能归零。重切为两条：**80.6 = 文档同步 + 三条 gap 登记（`hitl=false`，判据 = 台账/文档守卫 + `mkdocs build --strict`）**、**80.7 = 真机 `report` 档承兑（`hitl=true`，判据改为带转义的精确 grep）**；两条同批 `pr-5`，`80.7.after=[6]` 只表达表序（真机承兑不消费文档产物）。三条 gap 的 A 号取 **A79–A81**（A68–A70 已被历史闭合/退役占用，`test_deferred_ledger.py` 的互斥断言当场判红）。
+- `Decision: 2026-11-29（80.6 收口审查后追加 80.8）` 三处越界发现不在 80.6 的冻结写集内 ⇒ 按闭环标准在本 epic 追加 **80.8**（`hitl=false`、`after=[6]`）：① `docs/framework.md` 的 frame 索引摘要未含「自动续跑」；② `tests/test_fixtures_contract.py` 的数据域白名单硬编码三域（`ws_tls`/`contract_baselines`/`js`）⇒ 对 `tests/fixtures/tls/` 与 `run_snapshots/` **不设防**（实证：`tls/` 从未登记而该测试全绿）；其余 2 处 Medium + 5 处 Low 属 80.6 写集内，当轮落改（不进新 entry）。
