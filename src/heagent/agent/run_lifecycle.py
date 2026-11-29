@@ -85,6 +85,46 @@ def _schedule_auto_resume(candidates: Sequence[str], *, mode: str, loop: AgentLo
     return task
 
 
+async def drain_auto_resume_tasks(timeout: float = 5.0) -> int:
+    """取消并等待全部在途后台续跑任务收尾；返回**未完成数**（A82② / R4 的退出面）。
+
+    为什么需要：``_schedule_auto_resume`` 投递的任务是「容器级持有、随进程退出」的后台 task，此前
+    没有任何 shutdown 钩子 —— 进程正常退出时它被硬杀在 ``resume()`` 中途，而下一个进程的 sweep
+    看到快照仍是 FAILED 会**再续一遍**同一 run。退出前显式 cancel + 有界 await 把「退出中途」收成
+    一个确定点：盘上要么是 S03 清理后的「没续过」，要么是 ``resume()`` 自己写下的终态。
+
+    幂等：集合为空（含 ``off`` 档，从未构造过任务）时**立即返回 0**，不建协程、不 await、不打日志
+    —— ``off`` 档因此零行为变化，重复调用也恒返 0。
+
+    有界：``asyncio.wait(..., timeout=timeout)`` 只保证「至多等 ``timeout`` 秒」。忽略取消的任务
+    留在集合里，由它自己的 done callback（``_on_auto_resume_done``）在真的结束时摘引用；未完成数
+    > 0 时记一条 WARNING（含未完成数与 timeout）—— 关停路径上静默丢任务正是 A82② 要消除的形状。
+
+    为什么要先物化清单：``_on_auto_resume_done`` 会在任务结束的瞬间改写集合，边遍历边 cancel 会
+    ``RuntimeError: Set changed size during iteration``。跳过的两类：已 ``done()`` 的（无需取消）与
+    ``asyncio.current_task()``（取消自己只会让调用方立刻吃 ``CancelledError``，而调用方正是负责
+    收尾的那个人）。
+    """
+    tasks = [task for task in _AUTO_RESUME_TASKS if not task.done() and task is not asyncio.current_task()]
+    if not tasks:
+        return 0
+    for task in tasks:
+        task.cancel()
+    done, pending = await asyncio.wait(tasks, timeout=timeout)
+    # 已收尾的那批在此显式摘引用，不依赖 callback 的调度时机：``asyncio.wait`` 返回时 done callback
+    # 可能还排在事件循环队列里，而调用方紧接着就要断言「集合已空」（退出路径没有第二次机会）。
+    # 这是 ``_on_auto_resume_done`` 的幂等补位（同为 ``discard`` 语义），不是第二条所有权路径。
+    _AUTO_RESUME_TASKS.difference_update(done)
+    unfinished = len(pending)
+    if unfinished:
+        logger.warning(
+            "auto-resume drain unfinished=%d timeout=%.2fs: background resume task(s) ignored cancellation",
+            unfinished,
+            timeout,
+        )
+    return unfinished
+
+
 @dataclass
 class AgentState:
     """单次循环执行的可变内部状态（dataclass：轻量、可变、无需序列化）。"""

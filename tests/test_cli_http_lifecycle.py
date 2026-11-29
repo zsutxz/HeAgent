@@ -369,6 +369,66 @@ async def test_service_lifecycle_is_idempotent_and_reports_no_failure(
     _assert_port_free(port)
 
 
+def _register_background_resume() -> asyncio.Task[Any]:
+    """按生产口径登记一个「永不结束」的后台续跑任务：进容器级集合 + 挂收尾 callback。"""
+    from heagent.agent import run_lifecycle
+
+    task = asyncio.create_task(asyncio.sleep(3600))
+    run_lifecycle._AUTO_RESUME_TASKS.add(task)
+    task.add_done_callback(run_lifecycle._on_auto_resume_done)
+    return task
+
+
+async def test_embedded_service_close_drains_background_resume_tasks() -> None:
+    """A82②：`EmbeddedHttpService.close()` 收尾时取消并 await 后台续跑任务。
+
+    没有这两步，CLI 正常退出时那个后台 task 会在 `resume()` 中途被事件循环硬杀，下一个进程的
+    sweep 看到快照仍 FAILED 就**再续一遍**同一 run。双关（无 listener）的服务同样要 drain：
+    休眠服务也是 CLI 的退出路径。
+    """
+    from heagent.agent import run_lifecycle
+    from heagent.cli.http import EmbeddedHttpService
+
+    task = _register_background_resume()
+    service = EmbeddedHttpService(None, ())
+
+    await service.close()
+
+    assert task.cancelled() is True
+    assert not run_lifecycle._AUTO_RESUME_TASKS
+
+
+async def test_serve_web_finally_drains_background_resume_tasks() -> None:
+    """A82②：`http-server` 命令的收尾 finally 同样 drain（Ctrl+C 走的就是这条路径）。"""
+    from heagent.agent import run_lifecycle
+    from heagent.cli.http import _serve_web
+
+    task = _register_background_resume()
+
+    await _serve_web(None, ())
+
+    assert task.cancelled() is True
+    assert not run_lifecycle._AUTO_RESUME_TASKS
+
+
+async def test_a_failing_drain_does_not_break_the_shutdown_path(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """drain 自己炸了也不许让 `close()` 抛：关停期的异常只记 WARNING（fail-safe）。"""
+    from heagent.cli.http import EmbeddedHttpService
+
+    async def _boom() -> int:
+        raise RuntimeError("drain exploded (injected)")
+
+    monkeypatch.setattr("heagent.agent.run_lifecycle.drain_auto_resume_tasks", _boom)
+    caplog.set_level(logging.WARNING, logger="heagent.cli.http")
+
+    await EmbeddedHttpService(None, ()).close()  # 不抛即通过
+
+    assert "auto-resume drain at shutdown failed" in caplog.text
+    assert "RuntimeError" in caplog.text
+
+
 @pytest.mark.embedded_http_service
 async def test_one_listener_dying_is_surfaced_while_the_others_keep_serving() -> None:
     """A49：**真实**双 listener 故障注入 —— 一条 serve 循环真死，``failure`` 拿到首个异常，其余仍活。

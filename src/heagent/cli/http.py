@@ -110,6 +110,33 @@ def _ws_access_note(config: WsServerConfig, sandbox_backend: str | None = None) 
     return f"(run & CLI WebSocket entry; local only; no authentication{suffix}{host_note})"
 
 
+async def _drain_auto_resume_tasks() -> int:
+    """退出前取消并收尾后台自动续跑任务（A82②）；**关停路径 fail-safe**：异常只记 WARNING，不外抛。
+
+    两条退出路径共用这一处：``http-server`` 命令的 ``_serve_web`` 与内嵌服务的
+    ``EmbeddedHttpService.close()``。两者分工不同（前者「跑到底直到 Ctrl+C」，后者是 CLI 的生命周期），
+    但「退出前必须取消后台续跑」是同一条契约 —— 各写一份，迟早只改一边。
+
+    为什么延迟导入：本模块属入口层，``run_lifecycle`` 会拉进整个运行栈；只有真发生关停时才需要它。
+    延迟导入同时是测试缝：模块级 ``from … import`` 会把名字绑死在导入时刻，对
+    ``heagent.agent.run_lifecycle.drain_auto_resume_tasks`` 打的桩就看不见。
+
+    有界预算不在这里定：唯一真源是 ``run_lifecycle.drain_auto_resume_tasks`` 的默认值（把「取消后台
+    协程」与 listener 的 ``shutdown_timeout``（排空在途 run）绑在同一个数上，会让两边互相顶）。
+    """
+    try:
+        from heagent.agent.run_lifecycle import drain_auto_resume_tasks  # noqa: PLC0415
+
+        return await drain_auto_resume_tasks()
+    except asyncio.CancelledError:
+        # 关停本身被打断：照既有约定原样传播（``close()`` 里别的 await 也是这么处理的）。
+        raise
+    except Exception as exc:
+        # 关停期把异常抛给调用方，等于把「进程正常退出」变成「退出时报错」，而此刻能做的只有记录。
+        logger.warning("auto-resume drain at shutdown failed (%s: %s)", type(exc).__name__, exc)
+        return 0
+
+
 async def _serve_web(
     http_server: HttpServer | None, ws_servers: tuple[WsServer, ...], sandbox_backend: str | None = None
 ) -> None:
@@ -151,6 +178,10 @@ async def _serve_web(
         if http_server is not None:
             await http_server.close()
         await asyncio.gather(*(ws_server.close() for ws_server in ws_servers))
+        # 最后一步才 drain 后台续跑任务（A82②）：listener 关闭期间被取消的续跑先走 S03 的 shield
+        # 清理（摘盘上 ``auto_resume`` 标记），这里再统一 cancel + 有界 await。顺序反过来的话，标记
+        # 清理还没来得及落盘，进程就可能带着半截续跑退出。
+        await _drain_auto_resume_tasks()
 
 
 class EmbeddedHttpService:
@@ -161,7 +192,8 @@ class EmbeddedHttpService:
     ``EmbeddedHttpService``：它仍是入口层那个「伴随 CLI 的网页服务」单元，拥有 N 条 listener、一个生命周期。
 
     - ``start()``：先 HTTP 后逐个 WS 绑定 + 就绪门禁（任一 WS 失败回滚已启动的全部）+ 后台 serve 任务 + stderr 公告；
-    - ``close()``：幂等、全程有界，**HTTP 先**（排空运行到终态）**WS 后**（关订阅连接 + listener）；
+    - ``close()``：幂等、全程有界，**HTTP 先**（排空运行到终态）**WS 后**（关订阅连接 + listener），
+      最后 drain 后台自动续跑任务（cancel + 有界 await，A82②）；
     - ``failure``：任一 serve 循环**意外**结束时的首个异常。交互模式每轮检查它——任一 listener
       挂掉而 CLI 还在正常聊天，等于「页面/订阅打不开但看着一切正常」，正是 AD-5 要消除的假可用状态。
     """
@@ -307,7 +339,17 @@ class EmbeddedHttpService:
         safe_log(logger, logging.ERROR, "%s stopped unexpectedly: %s", task.get_name(), error)
 
     async def close(self) -> None:
-        """停止所有 listener 并回收 serve 任务（幂等、有界；HTTP 先 WS 后）。"""
+        """停止所有 listener 并回收 serve 任务（幂等、有界；HTTP 先 WS 后）。
+
+        收尾顺序的最后一步是 drain 后台自动续跑任务（A82②：cancel + 有界 await）—— 放在 listener
+        与 serve 任务之后，是因为关闭期间被取消的续跑要先走 S03 的 shield 清理（摘 ``auto_resume``
+        标记）才轮到统一收尾，两道都做完才算「退出中途不留半截续跑」。
+
+        ``self._closed`` 的早退分支**不**再 drain：首次调用已把本服务生命周期内派生的续跑任务收干净，
+        第二次只该是纯 no-op（`test_service_lifecycle_is_idempotent_and_reports_no_failure` 正是这么
+        断言的）；在早退分支补一次 drain 会让「第二次 close 顺带阻塞至多 5 秒」成为可能，而它换不来
+        任何覆盖面 —— 服务已关闭后不该再派生出新的续跑任务。
+        """
         if self._closed:
             return
         self._closed = True
@@ -336,6 +378,9 @@ class EmbeddedHttpService:
             except Exception as exc:
                 # 已在 done callback 记过 ERROR：此处既不重抛（会掩盖退出原因），也不静默（已记录）。
                 safe_log(logger, logging.WARNING, "%s ended while closing: %s", task.get_name(), exc)
+        # 最后一步：后台自动续跑任务（A82②）。退出路径上再没有第二个钩子能收它们，漏在这里就等于
+        # 让进程在 ``resume()`` 中途被硬杀。
+        await _drain_auto_resume_tasks()
 
     async def __aenter__(self) -> EmbeddedHttpService:
         await self.start()
