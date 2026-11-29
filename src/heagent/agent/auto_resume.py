@@ -199,6 +199,20 @@ def judge_auto_resume(
     return AutoResumeVerdict(resumable=True, reason=REASON_OK, resumed_from_iteration=iteration)
 
 
+def _executed_entries(report: AutoResumeReport) -> list[str]:
+    """把 ``executed`` 渲染成 ``<run_id>@<重放起点>`` 条目，与 ``report`` 档 ``resumable`` 栏同形。
+
+    为什么要回查：``executed`` 是 ``list[str]``（只存 run_id），重放起点只在 ``report.resumable``
+    的条目上带 —— 两栏拼起来才是「续跑了谁 + 从第几轮重放」，这条汇总行才够同口径 ``grep``。
+
+    为什么回查恒能命中：``executed`` 只在判定可续并占位成功后追加，而可续判定同时把条目写进
+    ``resumable``（``executed ⊆ resumable``）。回查落空时退化成裸 ``run_id``：宁可少一个起点，
+    也不让整条汇总行因为一个字段丢失而消失。
+    """
+    boundaries = {c.run_id: c.resumed_from_iteration for c in report.resumable}
+    return [f"{run_id}@{boundaries[run_id]}" if run_id in boundaries else run_id for run_id in report.executed]
+
+
 def _superseded_by(snapshot: RunSnapshot) -> str | None:
     """读取代标记（「同工作区已有更新 run」的 run_id）；写入侧不在本 goal（80.4 接线）。
 
@@ -245,6 +259,8 @@ class AutoResumeScanner:
         产出后打**一条** WARNING —— 这是 ``report`` 档的**唯一可见性出口**（该档不写事件、
         不跑 ``resume``，故 AD-80-7 的三处通道一处也走不到），也是 E80-S07 真机承兑的判据来源：
         真机 ``logs/`` 里一条行就能读出「可续清单 + 重放起点 + 拒绝原因」，不必翻快照。
+        对称地，``resume`` 档的清单出口 = ``_resume_all`` 收尾那条汇总行（字段口径与本行同形，
+        只把 ``resumable`` 栏换成 ``executed``）。
 
         两个刻意留白：**空清单不产日志**（sweep 没东西可续是稳态，打日志只会淹掉真信号；
         ``off`` 档根本不构造扫描器，故本行恒 ``mode=report``）；**在途证据不进 ``resumable`` 栏**
@@ -359,7 +375,16 @@ class AutoResumeScanner:
             logger.warning("run_auto_resume reason=cleanup_failed run_id=%s error=%s", run_id, _exc_brief(exc))
 
     async def _resume_all(self, candidate_ids: list[str]) -> AutoResumeReport:
-        """后台 task 体：逐条 判定 → 占位 → 标记 → ``resume()``；单条失败只记条，不掉整批。"""
+        """后台 task 体：逐条 判定 → 占位 → 标记 → ``resume()``；单条失败只记条，不掉整批。
+
+        收尾打**一条**汇总 WARNING（``mode=resume`` + ``candidates`` + ``executed=[<run_id>@<iter>]``
+        + ``skipped=[<run_id>:<reason>]``）—— 这是 ``resume`` 档的**清单出口**，与 ``report`` 档
+        ``scan_once`` 那条清单行同形（同一批字段口径，一条 ``grep`` 就能读两档）。为什么必须在
+        收尾补：逐 run 三处日志只记「真进了续跑」的那条，被 ``in_flight_tool`` / ``cancelled`` /
+        ``superseded_by`` / ``already_completed`` / ``already_attempted`` / ``max_per_process`` 挡下的
+        候选此前一行都不留 ⇒ 事后无法回答「这次扫到 4 条、为什么只续了 1 条」（台账 A83①）。
+        空候选不产日志（``submit`` 已在空清单返 ``None``，此处只作保底）。
+        """
         report = AutoResumeReport(candidate_ids=list(candidate_ids))
         for run_id in candidate_ids:
             verdict = await self._judge_into(report, run_id)
@@ -396,7 +421,20 @@ class AutoResumeScanner:
                 report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_RESUME_FAILED))
                 continue
             report.executed.append(run_id)
+        # 与 ``scan_once`` 同序：先落 ``last_report`` 再记日志（判据读日志，不读内存；两处顺序一致
+        # 才不会有「内存里已有报告、日志却还没打」的窗口）。
         self.last_report = report
+        if report.candidate_ids:
+            # ``resume`` 档的清单出口：与 ``scan_once`` 那条同形（``executed`` 替代 ``resumable``，
+            # 因为该档的可续条目早已被逐条公告过，这里要报的是「最终到底续了哪几条」）。
+            # ``self.mode`` 恒为 ``resume``：``submit()`` 是唯一入口（``mode != "resume"`` 早退）。
+            logger.warning(
+                "run_auto_resume mode=%s candidates=%d executed=[%s] skipped=[%s]",
+                self.mode,
+                len(report.candidate_ids),
+                " ".join(_executed_entries(report)),
+                " ".join(f"{c.run_id}:{c.reason}" for c in report.skipped),
+            )
         return report
 
 

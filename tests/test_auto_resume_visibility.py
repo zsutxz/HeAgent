@@ -37,7 +37,7 @@ from heagent.agent.loop import AgentLoop
 from heagent.engine import EngineContainer, RunStatus
 from heagent.engine.context import RunContext
 from heagent.engine.store import RunStore
-from heagent.pub.types import Message, ProviderResponse, Role, TokenUsage
+from heagent.pub.types import Message, ProviderResponse, Role, TokenUsage, ToolCall
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -116,7 +116,9 @@ def _started_events(engine: EngineContainer, run_id: str) -> list[Any]:
 
 
 def _auto_resume_warnings(caplog: Any) -> list[logging.LogRecord]:
-    """``run_auto_resume`` 公告行（成功侧恒一条；失败侧另有 ``reason=…`` 行）。"""
+    """``run_auto_resume`` 的全部 WARNING 行：``resume`` 档 = 逐 run 公告 + 收尾汇总各一条，
+    ``report`` 档 = 清单一条，失败侧另有 ``reason=…`` 行。**``candidates=`` 是汇总行/清单行的判别特征**
+    （逐 run 公告从不带该字段）。"""
     return [r for r in caplog.records if r.levelno == logging.WARNING and r.getMessage().startswith("run_auto_resume")]
 
 
@@ -173,15 +175,25 @@ async def test_resumed_from_iteration_lands_in_metadata(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_one_auto_resume_warning_per_resume(tmp_path: Path, caplog: Any) -> None:
-    """③ 恰好一条 ``run_auto_resume`` WARNING，含 run_id / 重放起点 / 生效档位。"""
+    """③ 逐 run 公告**恰一条**（含 run_id / 重放起点 / 生效档位），汇总行**恰一条**。
+
+    两条行同档但职责不同，别合并成 ``>= 1``：公告说「这一条正在被续跑」，汇总说「整批续了谁、
+    拒了谁」（``candidates=`` 是汇总行的判别特征，公告行从不带该字段）。
+    """
     _engine, _report, run_id = await _run_auto_resume(tmp_path, caplog, iteration=3)
 
-    warnings = _auto_resume_warnings(caplog)
-    assert len(warnings) == 1, [r.getMessage() for r in warnings]
-    line = warnings[0].getMessage()
-    assert f"run_id={run_id}" in line
-    assert "resumed_from_iteration=3" in line
-    assert "mode=resume" in line
+    lines = [r.getMessage() for r in _auto_resume_warnings(caplog)]
+    notices = [line for line in lines if "candidates=" not in line]
+    summaries = [line for line in lines if "candidates=" in line]
+    assert len(notices) == 1, lines
+    assert len(summaries) == 1, lines
+    assert f"run_id={run_id}" in notices[0]
+    assert "resumed_from_iteration=3" in notices[0]
+    assert "mode=resume" in notices[0]
+    assert "mode=resume" in summaries[0]
+    assert "candidates=1" in summaries[0]
+    assert f"executed=[{run_id}@3]" in summaries[0], summaries[0]
+    assert "skipped=[]" in summaries[0], summaries[0]
 
 
 @pytest.mark.asyncio
@@ -478,6 +490,138 @@ async def test_report_mode_empty_candidate_list_logs_nothing(tmp_path: Path, cap
     assert report.candidate_ids == []
     assert report.resumable == report.skipped == report.executed == []
     assert [r.getMessage() for r in caplog.records if r.getMessage().startswith("run_auto_resume")] == []
+
+
+# ── R8 对称侧：``resume`` 档收尾的汇总行（台账 A83①） ──
+
+
+def _in_flight_messages(call_id: str) -> list[Message]:
+    """assistant 发了工具调用却没有对应 ``role=tool`` 结果 ⇒ 「崩溃停在工具执行中」。"""
+    return [
+        Message(role=Role.USER, content="hi"),
+        Message(role=Role.ASSISTANT, content="", tool_calls=[ToolCall(id=call_id, name="file_write", arguments={})]),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_resume_mode_logs_one_summary_of_resumed_and_rejected(tmp_path: Path, caplog: Any) -> None:
+    """``resume`` 档收尾打**恰一条**汇总行：续了谁、拒了谁、每条为什么。
+
+    没有这一行的旧形态里，被 ``in_flight_tool`` / ``cancelled`` / ``superseded_by`` 挡下的候选
+    **一条日志都不留**（逐 run 那三处只覆盖「真进了续跑」的路径）⇒ 事后无法回答「扫到 4 条、
+    为什么只续了 1 条」。故本用例同时钉四件事：恰一条、``candidates=4``、三个 ``reason`` 各在、
+    ``executed=[<run_id>@<iter>]`` 指向真续跑的那条。删掉 ``_resume_all`` 收尾那条
+    ``logger.warning`` 调用即变红。
+
+    四条候选全部来自**真 sweep**（都是 48h 陈旧的 running）—— 候选集不旁路 INV-3。
+    """
+    store = RunStore(base_dir=str(tmp_path / "runs"))
+    resumable_id = await _seed(store, _stale_ctx(iteration=4))
+    superseded_id = await _seed(store, _stale_ctx(metadata={"superseded_by": "r-newer"}))
+    cancelled_id = await _seed(store, _stale_ctx(metadata={"cancelled": True}))
+    in_flight_ctx = _stale_ctx()
+    await store.start(in_flight_ctx, prompt="p", system="s")
+    in_flight_id = in_flight_ctx.run_id
+    await store.checkpoint(
+        in_flight_ctx,
+        prompt="p",
+        system="s",
+        messages=_in_flight_messages("call-1"),
+        results=[],
+    )
+
+    engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
+    closed = await engine.close_stale_runs_once()
+    assert sorted(closed) == sorted([resumable_id, superseded_id, cancelled_id, in_flight_id])
+
+    loop = AgentLoop(_StubProvider(), engine=engine, context_dir=str(tmp_path), max_iterations=10)
+    scanner = ar.AutoResumeScanner(_config(), engine, lambda: ar.clone_loop_for_resume(loop))
+    with caplog.at_level(logging.WARNING):
+        task = scanner.submit(closed)
+    assert task is not None
+    report = await task
+
+    # 前提：只有一条真被续跑，另三条全部落进 skipped（三种不同 reason）
+    assert report.executed == [resumable_id]
+    assert {c.reason for c in report.skipped} == {
+        f"{ar.REASON_SUPERSEDED}:r-newer",
+        ar.REASON_CANCELLED,
+        f"{ar.REASON_IN_FLIGHT_TOOL}:call-1",
+    }
+
+    lines = [r.getMessage() for r in _auto_resume_warnings(caplog)]
+    summaries = [line for line in lines if "candidates=" in line]
+    assert len(summaries) == 1, lines
+    line = summaries[0]
+    assert line.startswith("run_auto_resume "), line
+    assert "mode=resume" in line
+    assert "candidates=4" in line
+    # 三栏各逐项钉字面值（不拿 report 自己的渲染值自证）
+    assert f"executed=[{resumable_id}@4]" in line, line
+    assert f"{superseded_id}:{ar.REASON_SUPERSEDED}:r-newer" in line, line
+    assert f"{cancelled_id}:{ar.REASON_CANCELLED}" in line, line
+    assert f"{in_flight_id}:{ar.REASON_IN_FLIGHT_TOOL}:call-1" in line, line
+    # 逐 run 公告只有真续跑那一条（汇总行不替代它，也不复制它）
+    notices = [ln for ln in lines if "candidates=" not in ln]
+    assert len(notices) == 1, lines
+    assert f"run_id={resumable_id}" in notices[0]
+
+
+@pytest.mark.asyncio
+async def test_resume_mode_logs_summary_even_when_every_candidate_is_skipped(tmp_path: Path, caplog: Any) -> None:
+    """整批**全被拒**也必须产一条汇总（``executed=[]``）——与 ``report`` 档同名用例对称。
+
+    为什么这条不能省：把收尾条件写成 ``if report.executed:`` 时，本用例是**唯一**会转红的守卫
+    （另两例都恰好有一条真续跑）。丢掉它，「扫到 3 条、一条都没续」这种最该被看见的批次在
+    ``logs/`` 里恒无痕迹 —— 恰是 A83① 要消除的形态。
+    """
+    store = RunStore(base_dir=str(tmp_path / "runs"))
+    superseded_id = await _seed(store, _stale_ctx(metadata={"superseded_by": "r-newer"}))
+    cancelled_id = await _seed(store, _stale_ctx(metadata={"cancelled": True}))
+    in_flight_ctx = _stale_ctx()
+    await store.start(in_flight_ctx, prompt="p", system="s")
+    in_flight_id = in_flight_ctx.run_id
+    await store.checkpoint(
+        in_flight_ctx,
+        prompt="p",
+        system="s",
+        messages=_in_flight_messages("call-9"),
+        results=[],
+    )
+
+    engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
+    closed = await engine.close_stale_runs_once()
+    assert sorted(closed) == sorted([superseded_id, cancelled_id, in_flight_id])
+
+    loop = AgentLoop(_StubProvider(), engine=engine, context_dir=str(tmp_path), max_iterations=10)
+    scanner = ar.AutoResumeScanner(_config(), engine, lambda: ar.clone_loop_for_resume(loop))
+    with caplog.at_level(logging.WARNING):
+        task = scanner.submit(closed)
+    assert task is not None
+    report = await task
+
+    assert report.executed == []
+    assert {c.reason for c in report.skipped} == {
+        f"{ar.REASON_SUPERSEDED}:r-newer",
+        ar.REASON_CANCELLED,
+        f"{ar.REASON_IN_FLIGHT_TOOL}:call-9",
+    }
+
+    lines = [r.getMessage() for r in _auto_resume_warnings(caplog)]
+    summaries = [ln for ln in lines if "candidates=" in ln]
+    assert len(summaries) == 1, lines
+    line = summaries[0]
+    assert "mode=resume" in line
+    assert "candidates=3" in line
+    assert "executed=[]" in line, line
+    for snippet in (
+        f"{superseded_id}:{ar.REASON_SUPERSEDED}:r-newer",
+        f"{cancelled_id}:{ar.REASON_CANCELLED}",
+        f"{in_flight_id}:{ar.REASON_IN_FLIGHT_TOOL}:call-9",
+    ):
+        assert snippet in line, line
+    # 一条都没续 ⇒ 逐 run 公告一条也没有（汇总行不得替代它）
+    assert [ln for ln in lines if "candidates=" not in ln] == []
 
 
 # ── 标记的生命周期与「不改坏 sweep 快照」判据 ──

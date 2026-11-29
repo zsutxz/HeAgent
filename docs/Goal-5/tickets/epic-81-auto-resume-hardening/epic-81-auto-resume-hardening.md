@@ -78,3 +78,13 @@ crash 不留死锁），运行级唯一执行者复用 `ExecutionLedger` 既有�
 - `resume` 档一次判定含「可续 + 3 类被拒」时恰一条汇总 WARNING；已 FAILED 快照上跑只读重算入口能重出同一份清单。
 - 陈旧且超保留期的 running 快照进清单、被收尾为 FAILED，下一次 prune 才回收（`tests/test_run_store_stale_running.py` 扩例）。
 - `pytest tests/test_auto_resume_*.py tests/test_run_store_stale_running.py tests/test_config_catalog.py -q` 全绿；`mkdocs build --strict` 0 warning。
+
+## Notes
+
+- `Decision: 2026-11-29`（E81-S02 收口审查升层）**取消批次是否补发汇总行**，由 E81-S03 一并裁定：`_resume_all` 的
+  `except asyncio.CancelledError: raise` 分支目前直穿，整条汇总行不产 ⇒ 该批「被 `in_flight_tool` / `cancelled` 挡下」的候选
+  仍无日志痕迹。两种去向：① 在取消分支用 `asyncio.shield` 补发一次汇总（与 S03 的摘标记清理同一处 `finally`）；
+  ② 明确「取消批次不产汇总」并在 `docs/frame/agent.md` 与 docstring 写明。**S03 必须择一并落判据**，不得留悬空。
+- `Decision: 2026-11-29`（E81-S02 收口审查发现）E81-S10 的真机判据模式需区分两类行：`grep -ahE ' WARNING \[heagent\.agent\.auto_resume\] run_auto_resume '`
+  自 S02 起会同时命中「逐 run 续跑公告」（含 `run_id=` / `resumed_from_iteration=`）与「收尾汇总行」（含 `candidates=`）
+  ⇒ S10 的承兑判据按行内是否含 `candidates=` 分流，不得把汇总行当成第二次续跑。
