@@ -119,3 +119,61 @@ async def test_drain_without_tasks_creates_nothing_and_logs_nothing(caplog: pyte
 
     assert set(asyncio.all_tasks()) == before  # 没新造任务（连收尾协程都没有）
     assert [record.getMessage() for record in caplog.records if record.name == LOGGER] == []
+
+
+# ── 判据 4：settle 等自然完成、**不取消**（单次入口，A86） ──
+
+
+async def test_settle_waits_for_tasks_without_cancelling_them() -> None:
+    """两个会自然结束的假任务 ⇒ ``settle`` 返回 2：都跑到了结尾、一个都没被取消、集合回空。
+
+    这条对 ``drain`` 是**反义判据**：同一批任务走 ``drain`` 会全部 ``cancelled`` ⇒ 单次入口的续跑
+    全作废（A86）。故断言里既查「等到了」也查「没取消」。
+    """
+    finished: list[str] = []
+
+    async def _quick(name: str) -> None:
+        await asyncio.sleep(0.01)
+        finished.append(name)
+
+    tasks = [_register(asyncio.create_task(_quick("a"))), _register(asyncio.create_task(_quick("b")))]
+
+    waited = await run_lifecycle.settle_auto_resume_tasks()
+
+    assert waited == 2
+    assert [task.cancelled() for task in tasks] == [False, False]
+    assert sorted(finished) == ["a", "b"]  # 真跑进循环体并走完，不是「发个信号就返回」
+    assert not run_lifecycle._AUTO_RESUME_TASKS
+
+
+async def test_settle_ignores_finished_tasks_and_stays_silent_when_empty(caplog: pytest.LogCaptureFixture) -> None:
+    """已结束的任务不计数也不等；集合空时返回 0、不建 task、不打日志（幂等）。"""
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    done_task = _register(asyncio.create_task(_forever()))
+    done_task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await done_task
+    await asyncio.sleep(0)  # 让 done callback 摘掉引用
+    before = set(asyncio.all_tasks())
+
+    assert await run_lifecycle.settle_auto_resume_tasks() == 0
+    assert await run_lifecycle.settle_auto_resume_tasks() == 0
+
+    assert set(asyncio.all_tasks()) == before
+    assert [record.getMessage() for record in caplog.records if record.name == LOGGER] == []
+
+
+async def test_settle_does_not_raise_when_the_batch_fails(caplog: pytest.LogCaptureFixture) -> None:
+    """批次炸了也只由 done callback 记一条，``settle`` 照常返回 —— 续跑失败不得打断单次入口的退出。"""
+    caplog.set_level(logging.WARNING, logger=LOGGER)
+
+    async def _boom() -> None:
+        raise RuntimeError("resume blew up")
+
+    _register(asyncio.create_task(_boom()))
+
+    assert await run_lifecycle.settle_auto_resume_tasks() == 1
+
+    lines = [record.getMessage() for record in caplog.records if "auto-resume task failed" in record.getMessage()]
+    assert len(lines) == 1, lines
+    assert "resume blew up" in lines[0]

@@ -196,17 +196,37 @@ exit 0 / 0 WARNING、`contract_snapshot --check` 五份 `[OK]`。
 goal 状态置 `done`；放行前复核三项：① `-review.md` 每条发现带层内去向且**未闭合 0**；② `brief.md`「延期项」仅 1 条
 （类别 = 外部前置：真机双入口承兑）；③ `tickets.py status` 无 `blocked` / `unknown` / `problems`，三项依赖检查全空。
 
+- 2026-11-29 **`/loop auto` 第九轮起手取证（goal 已完成，停在 goal 完成停点，未做任何状态推进）**：`docs/current` = `Goal-5`；
+  `tickets.py status docs/Goal-5` ⇒ `counts {total: 21, done: 21}`、两个 epic 容器均 `done`、`problems` 无、
+  `unpinned_after` / `undeclared_after` / `order_conflict` 全空；`next` ⇒ `ready_to_refine` / `ready_to_start` / `in_progress` /
+  `blocked` 四项全空；工作树 clean、HEAD `f0a7f793`（Step 08 放行，E81 收口为 done）。延期项复核：`brief.md` 仅 1 条，
+  类别 = 外部前置（真机双入口承兑），符合「出 goal 三类」⇒ Step 08 放行与 goal 置 `done` 均已完成，`auto` 无下一步可驱动。
+
+- 2026-11-29 **用户裁决（原话「都改」）⇒ A86 按形态①实施并闭合（不转 frozen）**：新增
+  `run_lifecycle.settle_auto_resume_tasks()`（不取消、不超时，只 `asyncio.wait` 到批次自然跑完），调用点接在
+  `cli/interactive.py::_run_single` 的 `finally`（活动回顾 / `end_run` 之后、内嵌服务关闭之前）⇒ 单次入口不再把刚投递的
+  续跑批次带走；daemon / GUI / `http-server` 的 `drain`（先 `cancel()`）语义**不变**。判据：`tests/test_auto_resume_drain.py`
+  新增 3 例（等自然完成且不取消 / 已结束不计数且空集合静默 / 批次抛错不打断退出）+ 新文件
+  `tests/test_auto_resume_single_entry.py` 3 例（正常路径等到 / 失败路径 `finally` 也等到 / 无批次纯 no-op）。
+  注入反证 2 条：删 `_run_single` 的 settle 调用 ⇒ 2 failed；把 settle 写成先 `cancel()` ⇒ 4 failed（含 drain 两例），
+  复原后 9 passed 逐字绿。门禁：`ruff check` / `format --check`（`src tests scripts`）全绿、`mypy` 两源文件无 issue、
+  相邻回归 **213 passed**、台账与文档守卫 **82 passed**、`mkdocs build --strict` exit 0。台账：A86 从活动表与速读节迁入
+  `retrospective-all-cycles.md` §三「本轮闭合」，四处计数 **6 → 5**；`docs/frame/agent.md` 的 A86 条改为「已闭合」并新增
+  「短命入口的 settle」段。**口径**：本条**没有真机证据**（容器无外网、跑不了真实 provider），机器侧走完整 `_run_single`
+  收尾路径承兑，与 E81-S10「真机 hitl 重切为机器承兑」同一取舍。
+
 ## 交接块（下一轮入口）
 
 - 下一条：**none（Goal-5 全部 epic 已放行：E80 10/10 + E81 11/11，goal 状态 `done`）**
 - 票树实测（2026-11-29）：`tickets.py status docs/Goal-5` ⇒ `counts {total: 21, done: 21}`；两个 epic 容器 `done`；
   `problems` 无、`unpinned_after`/`undeclared_after`/`order_conflict` 全空
-- 必读（若要继续本 goal 外的活）：`_bmad-output/open-items.md`（6 条活动项：A55 / A67 / A86 `active`，A65 / A81 / A85 `frozen`）·
+- 必读（若要继续本 goal 外的活）：`_bmad-output/open-items.md`（5 条活动项：A55 / A67 `active`，A65 / A81 / A85 `frozen`）·
   `docs/Goal-5/brief.md`「延期项」（1 条，外部前置）
 - 未关闭的门：**无**
 - 本轮结论：① E81 收口三审（Critical 0 / High 2 / Medium 7 / Low 15，落改 19 处，未闭合 0）+ Step 08 放行；
   ② 判据面新增 `test_a_claimed_run_does_not_burn_the_process_budget`（额度语义唯一判据）与
   `test_report_and_resume_modes_agree_on_a_traced_run`（两档同源唯一判据）；③ 只读自证 `_fingerprint` 已改 `rglob`
-  （此前恒真）；④ 台账新增 A86（单次 `heagent run` 入口不适用自动续跑）
+  （此前恒真）；④ 台账原登记 A86（单次 `heagent run` 入口不适用自动续跑）已在 settle 轮闭合
+  （`run_lifecycle.settle_auto_resume_tasks()` + `_run_single` 收尾等待，判据 6 例），活动项 6 → 5 条
 - 宿主上下文水位：**高**（本会话：三镜头审读 + 6 条注入反证 + 19 处落改 + 全量回归 502s + Step 08 放行，且已多次压缩）
   ⇒ 下一轮换个会话；开工先读本交接块与 `tickets.py status docs/Goal-5`

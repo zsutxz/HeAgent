@@ -228,7 +228,16 @@ workspace 闸门 = 一把按 workspace 推导的锁 `auto_resume.workspace_lock_
 而非互相替代的原因。GUI 的前台 run（`gui/screens/chat.py:188` / `:244` 的 `_pending_submit`）与手动续跑
 （`gui/screens/runs.py:140` 的 `_pending_resume`）**不进** `_AUTO_RESUME_TASKS` ⇒ 退出时不被 drain，见下面的 A85。
 
-**已知缺口**（登记在 `_bmad-output/open-items.md`；E81 把其中四条推到闭合，口径以此处为准）：
+**短命入口的 settle**（A86，2026-11-29 闭合）：单次 `heagent run` 是**会退出**的进程，而形态 B 的投递点就在它自己那次
+run 的 `finally` —— 走上面的 `drain`（先 `cancel()`）等于把刚起步的批次整批作废。因此另有一条
+`run_lifecycle.settle_auto_resume_tasks()`：**不取消、不设超时**，只 `asyncio.wait` 到批次自然跑完并把引用从容器级集合
+摘掉（异常一律由 task 的 done callback 记，不向调用方抛）。调用点是 `cli/interactive.py::_run_single` 的 `finally`
+（`show_tool_activity` / `end_run` 之后、内嵌服务关闭之前）⇒ 后面 `EmbeddedHttpService.close()` 的 drain 再见到时集合
+已空。**为什么不设预算**：单次入口前台、有人值守，等多久与它自己那次 run 同一量级；Ctrl+C 由取消链路（shield 摘标记）
+兜底。**不改长生命周期入口**：daemon / GUI / `http-server` 的 drain 语义不变（见上表）—— 它们的批次可能已跑了很久，
+「进程要走」时取消是对的选择。判据 `tests/test_auto_resume_drain.py` + `tests/test_auto_resume_single_entry.py`。
+
+**已知缺口**（登记在 `_bmad-output/open-items.md`；E81 把其中四条推到闭合，A86 由 2026-11-29 的 settle 轮补上第五条，口径以此处为准）：
 
 - **A79 已闭合**（跨进程双跑 + workspace 无互斥）：按 run 的跨进程 claim（E81-S06，抢不到落 `cross_process_claimed`）
   + 形态 B 的延后投递与 workspace 闸门（E81-S07，闸门忙落 `workspace_busy` 并回灌）。两条边界写明**不消除**：
@@ -242,10 +251,9 @@ workspace 闸门 = 一把按 workspace 推导的锁 `auto_resume.workspace_lock_
 - **A85 ＝ 设计如此、不扩 drain**（用户 2026-11-29 裁定「其他按你」）：GUI 的前台 run 与手动续跑不进
   `_AUTO_RESUME_TASKS`，`bridge.cancel()` 只取消不 `await` ⇒ 其后果与崩溃同形，由下一进程 sweep + 跨进程 claim
   兜底。把前台 run 纳入退出等待会让 `ctrl+q` 最长等一个 run 的时长，属产品取舍而非缺陷。
-- **A86 ＝ 短命入口不适用**（E81 三审升层，`active`）：形态 B 把投递点放在 run 终结侧（`execute_run` / `stream_run`
-  的 `finally`），而**单次** `heagent run` 进程在那一轮结束后就退出 ⇒ 刚投递的批次被进程收尾取消，自动续跑在单次
-  入口**不生效**（长生命周期入口 —— daemon / `heagent gui` / `http-server` —— 不受影响）。补救 = 下一次长生命周期
-  启动跑 sweep，或用只读重算入口 `heagent runs auto-resume` 取清单；不要把「单次 run 没续跑」当故障立项。
+- **A86 ＝ 已闭合**（短命入口，2026-11-29 用户裁定「单次入口应续」）：`run_lifecycle.settle_auto_resume_tasks()`
+  在单次 `heagent run` 收尾处等刚投递的批次自然跑完（不取消、不设超时），机制见上面的「短命入口的 settle」段；
+  daemon / GUI / `http-server` 的 drain 语义不变。
 - **取消过的那条 run 此后不再自动续**（E81 三审镜头一 F3 成文）：取消分支摘 `auto_resume` 标记但**保留**
   `resumed_from_iteration`（对事后人工 `resume()` 是有效线索）⇒ 该 run 之后会按盘面判成 `already_resumed`，
   自动续跑对它**永久关闭** —— 这是 INV-7「不重试」的有意后果，恢复手段只有人工 `heagent resume <run_id>`。

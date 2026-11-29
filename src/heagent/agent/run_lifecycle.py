@@ -162,6 +162,30 @@ async def _hold_workspace_lock(loop: AgentLoop) -> AsyncExitStack | None:
     return stack
 
 
+async def settle_auto_resume_tasks() -> int:
+    """等刚投递的后台续跑批次**自然跑完**，返回等到的条数（短命入口专用，A86）。
+
+    与 :func:`drain_auto_resume_tasks` 的唯一差别是「取不取消」，而这条差别决定了跑不跑得成：
+
+    - ``drain`` 服务**进程要走了**（daemon 关停 / GUI 退出 / HTTP 收尾）：批次留着必被硬杀，取消是
+      最好结局；取消过的 run 已被写上前缀标记与重放起点，事后按盘面判成 ``already_resumed`` ⇒ 那条
+      run 的自动续跑就此永久关闭（可以接受，因为下次启动本来也没有更好的时机）。
+    - 本函数服务**刚投递完的短命入口**（单次 ``heagent run``，形态 B 的投递点在 run 终结的
+      ``finally``）：任务此刻才起步，进程随即退出 —— 走 ``drain`` 等于把这一批原封不动作废。
+
+    因此这里**不取消、不设超时**：单次入口是前台、有人值守的，等多久与「它自己那次 run 要跑多久」
+    同一量级，Ctrl+C 由取消链路（E81-S03 的 shield 摘标记）兜底。只等未完成的任务，集合为空时返回 0
+    （幂等；``off`` / ``report`` 档的批次在投递时就不产生长任务）。
+    """
+    tasks = [task for task in _AUTO_RESUME_TASKS if not task.done() and task is not asyncio.current_task()]
+    if not tasks:
+        return 0
+    # 不传 timeout ⇒ ``asyncio.wait`` 永不取消被等对象；异常已由 done callback 记账，这里不取回。
+    await asyncio.wait(tasks)
+    _AUTO_RESUME_TASKS.difference_update(tasks)
+    return len(tasks)
+
+
 async def drain_auto_resume_tasks(timeout: float = 5.0) -> int:
     """取消并等待全部在途后台续跑任务收尾，返回未完成数（退出路径专用）。
 

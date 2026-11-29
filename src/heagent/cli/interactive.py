@@ -317,6 +317,11 @@ async def _run_single(
             # 活动回顾放 finally：出错/超预算时「它到底动了什么」往往才是最需要看的。
             show_tool_activity(loop)
             _hub_call(hub, "end_run")
+            # A86：单次入口是短命进程，收尾处要等刚投递的续跑批次**自然跑完**（函数内导入，
+            # 与上面 ``_build_loop`` 同一条缝纪律：测试 patch ``run_lifecycle`` 即可打中）。
+            from heagent.agent.run_lifecycle import settle_auto_resume_tasks  # noqa: PLC0415
+
+            await settle_auto_resume_tasks()
 
 
 def _setup_readline() -> None:
