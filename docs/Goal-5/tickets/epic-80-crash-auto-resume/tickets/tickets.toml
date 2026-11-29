@@ -142,3 +142,19 @@ write_set = [
   "docs/framework.md",
   "tests/test_fixtures_contract.py",
 ]
+
+[[entry]]
+id = 9
+type = "story"
+title = "E80-S09 · ADR-002 判据口径补齐（四条判据 / 五域）"
+description = "`docs/decisions/adr-0002-test-data-single-home.md` 的 Decision 段把「守卫是 `tests/test_fixtures_contract.py` 的三条可执行判据」改成不写死条数的口径（原三条 → E80-S08 起四条，指向新增 Amendment），并在文末追加一条 `**Amendment（E80-S08，2026-11-29）**`：判据增至四条（新增「磁盘数据域集合 == `_DATA_DOMAINS` 白名单」双向判据）、数据域由三域扩到五域（+ `tls/`、`run_snapshots/`）；`docs/decisions/README.md` 的 ADR-002 行摘要同步为「四条可执行判据」。原 Context / Why 与决策叙述不改写，增量只进 Amendment。"
+verify = "`pytest tests/test_docs_links.py -q` 全绿 + `mkdocs build --strict` 0 warning + `grep -c '三条可执行判据' docs/decisions/adr-0002-test-data-single-home.md docs/decisions/README.md` 两文件均为 0 + `grep -c 'Amendment（E80-S08' docs/decisions/adr-0002-test-data-single-home.md` == 1"
+covers = ["R1"]
+after = [8]
+risk = "low"
+hitl = false
+parallel_group = "pr-7"
+write_set = [
+  "docs/decisions/adr-0002-test-data-single-home.md",
+  "docs/decisions/README.md",
+]
