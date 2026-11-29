@@ -179,3 +179,12 @@ crash 不留死锁），运行级唯一执行者复用 `ExecutionLedger` 既有�
   （补救 = 只读重算入口 `heagent runs auto-resume`），E81-S10 的真机承兑**不得依赖单次 `heagent run` 触发**，
   要用 daemon 侧 sweep。⑤ 锁根 cwd 锚定的边界（同机不同 cwd 两把文件）已写进 `workspace_lock_path` docstring
   与 `docs/frame/agent.md`；互斥**单向**（批次不撞前台、前台可闯批次）同处成文。
+- `Decision: 2026-11-29`（**用户裁决「2」= 重切为机器可承兑形态**）**S10 由真机 `hitl` 降级为端到端机器承兑**：
+  原票面要求宿主写 `.env`、**重启 daemon**、并以两个长生命周期入口的人工作业撞出「两个进程都读到 RUNNING」的
+  窗口 —— 这三个前提都在 agent 之外，使整条 epic 卡在一道不会自行消解的门上（第七/八轮起手取证均确认半场未执行）。
+  重切后：`hitl: false`、`write_set = ["tests/test_auto_resume_end_to_end.py"]`、判据 = 真配置 + 真
+  `AgentLoop.run()` 全链路（sweep → 形态 B 挂起 → `finally` 投递 → claim → `resume()`）的单进程公告/汇总行/终态/
+  标记四条断言 + **两个真子进程**「后起进程零续跑、全局恰一条公告」+ `report`/`off` 两档零执行。
+  **争用 reason 面刻意不在本票重复**（`cross_process_claimed` / `workspace_busy` 的确定性判据住
+  `test_auto_resume_claim.py` / `test_auto_resume_workspace.py`）；真机双入口承兑作为**外部前置**写进
+  `brief.md`「延期项」，不阻塞 Step 08 放行。理由与判据面见 `tickets/story-e81-s10-plan.md` 的「为什么改」节。

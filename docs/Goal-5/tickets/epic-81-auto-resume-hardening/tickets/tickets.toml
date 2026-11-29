@@ -175,16 +175,16 @@ write_set = [
 [[entry]]
 id = 10
 type = "story"
-title = "E81-S10 · 真机双进程承兑（hitl）"
-description = "在真机（非容器、有 daemon 的宿主）把 `.env` 置 `RUN_AUTO_RESUME_ENABLED=true` + `RUN_AUTO_RESUME_MODE=resume` 并重启 daemon，制造一个陈旧 `running` run，随后让**另一个长生命周期入口**（daemon 的 HTTP/WS 提交，或 `heagent gui`）在同一 workspace 触发第二条 sweep —— **不要用单次 `heagent run \"ping\"` 触发**（E81-S07 形态 B：投递在 run 终结侧，单次进程会立刻收事件循环并取消刚投递的批次 ⇒ 该形态下自动续跑不生效，见 epic Notes 的 S07 收口 Decision）：确认恰好一次续跑（一条 `run_id=... resumed_from_iteration=... mode=resume` 公告）、另一方留 `cross_process_claimed` 或 `workspace_busy`、无第二次续跑；随后把 `.env` 复原为默认关。"
-verify = "可观察：`grep -ahE ' WARNING \\[heagent\\.agent\\.auto_resume\\] run_auto_resume ' logs/*.log` 中同一 `run_id` 只出现**一次**续跑公告，且另有且仅有 `cross_process_claimed` / `workspace_busy` 一条；**不得**改用字面判据 `grep -h run_auto_resume logs/*.log`（工具调用回显会让命中数随每次 grep 自增）"
+title = "E81-S10 · 端到端承兑（单进程真链路 + 双真进程唯一性）"
+description = "原票面「真机双进程承兑」（`hitl`：宿主置 `.env`、重启 daemon、人工制造并发窗口）改为**机器可承兑**的端到端判据：新增 `tests/test_auto_resume_end_to_end.py`，在真配置（`RUN_AUTO_RESUME_ENABLED` / `RUN_AUTO_RESUME_MODE` 经环境变量 → `effective_mode`）下跑**真** `AgentLoop.run()` 全链路（`init_new_run` 的 sweep → 形态 B 挂起 → `execute_run`/`stream_run` 的 `finally` 投递 → claim 锁 → `resume()`），断言 ①逐 run 公告恰一条且带 `resumed_from_iteration=2`、②`resume` 档汇总行 `executed=[<run_id>@2]` 与公告对得上、③种子快照终态 `completed`、`resumed_from_iteration` 保留、`auto_resume` 标记已摘、④runs 目录不为续跑另开一条 run；第二例起**两个真子进程**（共享 runs 目录、共享 cwd 锁根 `AUTO_RESUME_LOCK_DIR`、同一 workspace），验「后起进程零续跑、跨进程合计恰一条公告、种子不被二次续跑」；第三/四例在真链路上验 `report` 档只出一条清单行零执行、`off` 档零 `run_auto_resume` 行且不挂起；第五/六例补两条失败面：⑤ workspace 闸门被占 ⇒ 整批 `workspace_busy` 后经**生产** `requeue` 闭包回灌挂起清单、下一次投递真续一次（闭包被改成空操作时其余判据全绿 ⇒ 这条是它的唯一判据）、⑥ 前台 run 抛错时 `finally` 仍投递（种子已 FAILED，下一进程 sweep 只认 RUNNING ⇒ 不投递即永久滞留）。**争用 reason 面不在此票重复**：`cross_process_claimed` / `workspace_busy` 由 `tests/test_auto_resume_claim.py` / `tests/test_auto_resume_workspace.py` 的确定性判据（持有锁 / 持有 workspace 锁）守着；「两个真机进程都读到 RUNNING 再抢同一把锁」只能靠时序撞出来，属真机承兑面，转 `brief.md`「延期项」（类别 = 外部前置）。"
+verify = "`pytest tests/test_auto_resume_end_to_end.py -q` 全绿（6 例：单进程真链路 / 双真进程 / report / off / 闸门忙回灌后重投递 / 前台失败仍投递）+ 注入反证五条全红（实测）：① `_deliver_pending_auto_resume` 直接 `return` ⇒ 4 例红（A/B/E/F）；② 投递挪回 `init_new_run` ⇒ A、E 红（该注入是竞态、存在 `requeue` 假绿分支，确定性兜底住 `test_auto_resume_workspace.py` 的时序判据）；③ `_schedule_auto_resume` 的 `report` 分支改走 `submit` ⇒ C 红；④ `init_new_run` 的 `if mode == \"resume\"` 改 `if True` ⇒ D 红；⑤ `_build_scanner` 的生产 `requeue` 闭包空转 ⇒ E 红（`off` 档不构造扫描器由 `test_auto_resume_scan.py` 守，不在本票）"
 covers = ["R1", "R2"]
 after = [9]
 risk = "low"
-hitl = true
+hitl = false
 parallel_group = "pr-10"
 write_set = [
-  ".env",
+  "tests/test_auto_resume_end_to_end.py",
 ]
 
 [[entry]]

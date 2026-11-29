@@ -97,3 +97,13 @@
 - `Decision: 2026-11-29` 两条 gap（多进程双跑 / resume 覆盖 session）不立项，只进 `open-items.md`。
 - `Decision: 2026-11-29` 否掉 `/api/runs` 增字段（O2-B）：动 HTTP/WS 契约快照，超「三处改动」预算，记后续增强。
 - `Decision: 2026-11-29` epic 内 story 顺序：S2（返回形态，判据面最硬）与 S1（配置面）并行首批，S3→S4→S5 后置，S6 串行收口。
+
+## 延期项（只收出 goal 三类：外部前置 / 待用户裁决 / 真实联调与证据缺口）
+
+- 2026-11-29 · **类别 = 外部前置** · 来源 = E81-S10（原真机 `hitl` 承兑，重切为机器承兑）· **真机双入口承兑未执行**：
+  需宿主写 `.env`（`RUN_AUTO_RESUME_ENABLED=true` + `RUN_AUTO_RESUME_MODE=resume`）、重启 daemon，并以 daemon 的
+  HTTP/WS 提交 + `heagent gui` 两个长生命周期入口同时撞出「两个进程都读到同一 RUNNING」的窗口，观察
+  「恰一条 `resumed_from_iteration=` 公告 + 另一进程一条 `cross_process_claimed` / `workspace_busy`」。
+  判据 = `grep -ahE ' WARNING \[heagent\.agent\.auto_resume\] run_auto_resume ' logs/*.log`（精确模式，避免工具回显自增）。
+  阻塞点：agent 不能重启宿主 daemon，也不能保证两入口的人工时序。机器侧等价覆盖见
+  `tests/test_auto_resume_end_to_end.py`（单进程真链路 + 双真进程唯一性 + 两档零执行）。

@@ -94,3 +94,29 @@
 - 并行声明：每条 entry 都带 `parallel_group` 与 `write_set`；首批 81.1（`run_lifecycle.py` + `test_run_store_stale_running.py`）与 81.2（`auto_resume.py` + `test_auto_resume_visibility.py`）写集不相交 ⇒ 成批并行；其余按表序串行（同文件 `auto_resume.py` 被 81.2/81.3/81.6/81.7 依次改）。
 - `unknown` 全空。
 
+## 附：E81-S10 二次重切（2026-11-29，用户裁决「2」）
+
+**触发**：`/loop next` 与 `/loop auto` 连续两轮起手取证都停在 81.10 的真机 `hitl` 门上（`.env` 有效键 0 条、
+`mode=resume` 公告 0 行 ⇒ 人工半场从未执行）。用户裁决「重切为机器可承兑形态」。
+
+**改动**（只动 81.10 一条，表序与 `after=[9]` 不变）：
+
+| 字段 | 原 | 新 |
+| --- | --- | --- |
+| `title` | `E81-S10 · 真机双进程承兑（hitl）` | `E81-S10 · 端到端承兑（单进程真链路 + 双真进程唯一性）` |
+| `hitl` | `true` | `false` |
+| `verify` | 真机 `grep` 公告唯一 + 争用行 | `pytest tests/test_auto_resume_end_to_end.py -q` 4 例 + 三条注入反证 |
+| `write_set` | `[".env"]` | `["tests/test_auto_resume_end_to_end.py"]` |
+| `risk` / `covers` / `parallel_group` / `after` | — | 不变（`low` / `R1`·`R2` / `pr-10` / `[9]`） |
+
+**判据面划分**（避免与既有票重复、也避免 flaky）：
+
+- 本票：真配置 → 真 `AgentLoop.run()` 全链路（公告 / 汇总行 / 终态 / 标记摘除 / 不为续跑另开 run）+
+  两个真子进程「后起零续跑、全局恰一条公告」+ `report`·`off` 两档零执行。
+- 仍在既有票：`cross_process_claimed`（`test_auto_resume_claim.py`，含真两进程 + 文件锁）与
+  `workspace_busy`（`test_auto_resume_workspace.py`，含时序断言）。
+- 出 goal：真机双入口承兑（`.env` + daemon 重启 + 双入口人工时序）→ `brief.md`「延期项」，类别 = 外部前置。
+
+**决策记录**：epic Notes 已追加 `Decision: 2026-11-29`（含降级理由与判据面划分）；`tickets.py status docs/Goal-5`
+实测 `counts {total: 21, done: 10, review: 10, planned: 1}` 不变（81.10 仍 `planned`），`problems` 空、
+三项依赖检查全空。
