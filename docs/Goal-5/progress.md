@@ -3,7 +3,7 @@
 - 目标：崩溃后续跑：run 自动恢复（引擎评估自研补齐项）
 - Initiative：Goal-5（goal 目录本身即 initiative 根，Step 04 写定）
 - 状态：in-progress（2026-11-29 E80 已 Step 08 放行并 10 条 entry 全 `done`；同日新开 E81 承接 `open-items` 的 A79 / A80 / A82 / A83 / A84）
-- 当前步骤：**Step 07 停在唯一剩余真门（81.10 `hitl` 真机承兑）**（E81 `counts {total: 11, review: 10, planned: 1}`；已 `built` = 81.1–81.9 + 81.11；`ready_to_start = [81.10]`（hitl，须人操作））
+- 当前步骤：**Step 07 全部完成（E81 11/11 `built`）→ 收口三审已跑（Critical 0 / High 2 / Medium 7 / Low 15，未闭合 0）→ 下一动作 = Step 08 系统集成**（`ready_to_start` 空、`blocked` 空、`problems` 无）
 
 ## 步骤状态
 
@@ -15,13 +15,13 @@
 | 04 | define-product-scope | completed（approved 2026-11-29） | `prd-crash-auto-resume/prd-crash-auto-resume.md` + `brief.md`「目标与产出」+ `tickets/`（1 个 epic：E80） |
 | 05 | design-architecture | completed（2026-11-29） | `architecture-crash-auto-resume/architecture-crash-auto-resume.md`（7 AD / 7 INV / 接口形状 / 5 条刻意留开）；E80 `sources:` 已采纳 |
 | 06 | refine-stories | completed（approved 2026-11-29） | `step-06-refine-stories/report.md` + E80 Requirements R1–R8 + `tickets/epic-80-crash-auto-resume/tickets/tickets.toml`（6 entry） |
-| 07 | implement-story | completed（10 条 entry 全 `built` → 收口审查 → `done`） | 十份 plan：`story-e80-s01-…` … `story-e80-s10-report-plan.md` |
+| 07 | implement-story | completed（E80 10 条 + E81 11 条全部 `built` → 收口审查 → 收口三审） | E80 十份 plan + E81 十一份 plan；E81 三审报告 `tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening-review.md` + 回顾 |
 | 08 | system-integration-test | completed（2026-11-29 放行） | `step-08-system-integration-test/report.md` + `tickets/epic-80-crash-auto-resume/epic-80-crash-auto-resume-integration-report.md` |
 
 ## Epic 与 entry（Step 06 后维护，状态抄自 `tickets.py status`）
 
 - E80 `epic-80-crash-auto-resume`：`counts {total: 10, done: 10}`；epic 容器 `done`、`refined: true`、`next_id: 11`
-- E81 `epic-81-auto-resume-hardening`：`counts {total: 11, built: 10, planned: 1}`（`status` 口径 `review: 10`）；epic 容器 `in-progress`、`refined: true`、`next_id: 12`；仅剩 **81.10 `hitl`**（真机双进程承兑，须人操作）
+- E81 `epic-81-auto-resume-hardening`：`counts {total: 11, built: 11}`（`status` 口径 `review: 11`）；epic 容器 `in-progress`、`refined: true`、`next_id: 12`；81.10 已由真机 `hitl` 重切为机器承兑，`hitl` 面 0 条
 - `unpinned_after` / `undeclared_after` / `order_conflict` 全空，`problems` 无
 - 批次：`pr-1` 80.1+80.2、`pr-2` 80.3、`pr-3` 80.4、`pr-4` 80.5、`pr-5` 80.6、`pr-6` 80.8、`pr-7` 80.9（**均已完成**）→ 剩 **80.7**（`hitl: true`，**需人操作**，不进批、不在 `auto` 自动放行之列）
 
@@ -157,11 +157,43 @@ AST 导入守卫展开 `from heagent import agent`、`AUTO_RESUME_MODES` ↔ `Se
 - 2026-11-29 **`/loop auto` 第八轮起手取证（命中同一 `hitl` 真门，未做任何自动推进）**：三项判据与第七轮逐项同值 —— 精确 grep 仍 **4 行、全 `mode=report`**、`mode=resume` **0 行**；`.env:85-86` 两行注释（有效键 **0**）；`next` 仍 `ready_to_start = [81.10 (hitl=True)]`、全树 `counts {total: 21, done: 10, review: 10, planned: 1}`、`blocked` 空；HEAD `f3f2ee4a`。**本轮补充取证**：81.10 的 plan **尚不存在**（`find docs/Goal-5 81.10` 返回 `file: null` / `status: ""`，预期路径 `…/tickets/story-e81-s10-hitl-plan.md`）⇒ 人工半场的 runbook 只能由交接块承载；且承兑判据「另有且仅有 `cross_process_claimed` / `workspace_busy` 一条」**要求第二条 sweep 来自第二个长生命周期入口**（daemon + `heagent gui`，或两个 daemon），单进程只跑一次 sweep 只能拿到续跑公告、拿不到争用行。
 
 - 2026-11-29 **用户裁决「2」⇒ 81.10 重切为机器可承兑形态（Step 06 重切 + 当轮实现 + entry 级收口审查）**：原票面是真机 `hitl`（需宿主写 `.env`、重启 daemon、两个长生命周期入口的人工时序），连续两轮取证都停在门前 ⇒ 重切为 `tests/test_auto_resume_end_to_end.py`（`hitl=false`、`write_set` 只含该文件、`verify` 换六例 + 五条注入）。判据面划分：本票 = 真配置 + 真 `AgentLoop.run()` 全链路（公告 / 汇总行 / 终态 / 标记摘除 / 不为续跑另开 run）+ 两个真子进程「后起零续跑、全局恰一条公告」+ `report`/`off` 两档零执行 + **E 闸门忙经生产 `requeue` 闭包回灌后下一次投递真续** + **F 前台 run 抛错时 `finally` 仍投递**；争用 reason（`cross_process_claimed`/`workspace_busy`）仍住 `test_auto_resume_claim.py`/`test_auto_resume_workspace.py`；真机双入口承兑转 `brief.md`「延期项」（外部前置）。实测：本票 **6 passed**、9 文件相邻回归 **96 passed**、文档与台账守卫 **66 passed**、`ruff` 全绿；注入反证 **5 条全红**（不投递 4 failed / 投递挪回 init 2 failed / report 走 submit 1 failed / off 也挂起 1 failed / requeue 空转 1 failed），复原后 `src/` 零残留（两次撞 9p `Errno 22`，用 `git checkout --` 归位）。**entry 级收口审查 = 有条件通过（C0/H0/M5/L6）**，五条 Medium 当轮落改：① A 例等待顺序（公告在 `resume()` 之前、汇总行在收尾）、② 票面 verify 的 off 半句事实错误、③ plan 把竞态注入写成确定性红、④ 生产 `requeue` 闭包无判据（补 E 例）、⑤ 失败路径投递无判据（补 F 例）；L1–L3/L5/L6 全部落改，L4（真实重放起点）声明不由本票覆盖。
+- 2026-11-29 **E81 epic 收口三审（单文档三镜头：`task_parallel` 三路只读审读 → 宿主串行核验 → 统一落改）**：报告
+`tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening-review.md`，回顾 `…-retrospective.md`（含 `## 三审记录`，
+未闭合 **0**）。合并后计数 = Critical **0** / High **2** / Medium **7** / Low **15**。两条 High：① 额度按「占位」而非
+「真开跑」计数 ⇒ 一条被别进程占住的 run 白烧本进程唯一额度、后续候选全 `max_per_process` 且不回灌（`cross_process_claimed`
+→ 候选永久丢失）；② `tests/cli/test_runs_cmd.py::_fingerprint` 的 `glob("*")` 对 `tmp_path/runs/*.json` 恒返回 `{}`
+⇒「只读不写盘」自证恒真（A83 的闭合证据链因此断过）。镜头一首次派单因通读 11 份 plan 超 60 次迭代未回报，收紧到
+「epic + 票面 verify + 2 份 plan」重跑通过。
+- 2026-11-29 **收口轮落改 19 处（全部带判据或文档指针，未闭合 0）**：
+  ① `_RESUMED_RUN_IDS` 与 `_ATTEMPTED_RUN_IDS` 拆开（额度只记真开跑）+ 判据 `test_a_claimed_run_does_not_burn_the_process_budget`；
+  ② 盘面过滤下沉到扫描层 `_downgrade_when_trace_present`（`report` / `resume` 两档同源，判定器本身未改）+ 判据
+  `test_report_and_resume_modes_agree_on_a_traced_run`（连带订正 visibility 的期望 reason：`already_attempted` → `already_resumed`）；
+  ③ `_fingerprint` 改 `rglob` + 相对路径键；④ `_snapshot_paths` 每份快照只 `stat` 一次 + 判据 `test_each_snapshot_is_stated_exactly_once`；
+  ⑤ `EmbeddedHttpService.close()` / `_serve_web` 的 drain 进 `finally` + 判据 `test_drain_runs_even_when_a_listener_close_raises`；
+  ⑥ 补 `OSError`「锁已拿到」分支判据（`resume_failed` + 摘标记 + 前缀，不记成 `cross_process_claimed`）；⑦ `coverage` job 装
+  `.[dev,gui,http]`（GUI 4 例原在 CI 恒 skip）；⑧ 台账新增 **A86**（短命入口不适用，`active`）+ 四处计数 5 → 6；
+  ⑨ epic Outcome / R4 字面按 S11 Decision 订正（「不留 pending + 不产生第二次执行」）；⑩ frame 已知缺口段补 A86 与「取消过
+  的 run 此后不再自动续」；其余为 docstring / 注释 / 死配置 / None 防御等 Low 项（明细见报告的「落改清单」）。
+  **注入反证 5 条实跑**（额度 / 盘面过滤 / drain `finally` / 单次 stat / 只读自证双跑对照：新指纹红、旧 `glob` 指纹绿），
+  全部「红 → 逐字节复原 → 绿」。
+- 2026-11-29 **收口轮门禁实测**：判据面 **299 passed**（15 文件）、落改后复跑 **196 passed**（13 文件）、台账两守卫
+  **16 passed**、文档/CI/发版守卫 **31 passed / 1 skipped**、`ruff check` / `format --check`（`src tests scripts`）全绿、
+  `mypy` 五个改动源文件无 issue、`contract_snapshot --check` 五份 `[OK]`、`mkdocs build --strict` exit 0 / 0 WARNING。
+  **口径提醒**：`ruff check .` 会把 `.heagent/tmp/py311-venv-linux` 扫进来（2490 条噪声）⇒ 门禁三段写 `src tests scripts`。
+
 ## 交接块（下一轮入口）
 
-- 下一条：**none（转 epic 收口三审）**—— E81 全部 11 条 entry 已达 `built`/`done`，`ready_to_start` 空
-- 票树实测（2026-11-29，`tickets.py status|next docs/Goal-5`）：`counts {total: 21, done: 10, review: 11}`；`ready_to_start` 空；`blocked` 空；`problems` 无、`unpinned_after`/`undeclared_after`/`order_conflict` 全空
-- 必读：`docs/Goal-5/tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening.md`（R1–R6 + 12 条 Decision）· `…/tickets/story-e81-s10-plan.md`（本轮重切与承兑，含收口审查表）· `_bmad-output/open-items.md`（现 5 条活动项）
-- 未关闭的门：**无 `hitl`**（81.10 已降级为机器承兑）；下一步按总则 13 自动开跑 **E81 epic 收口三审**（三镜头并行 → 合并一份 `-review.md` → 串行落改 → 回顾 → 提交），随后 Step 08 → 放行
-- 本轮结论：① 81.10 重切 + 实现 + 收口审查完成（6 例 / 五条注入 / 96 passed 回归）；② **真机双入口承兑降级为 `brief.md`「延期项」（外部前置）**，是 Step 08 放行前必须复核的三类之一；③ 新守卫 `test_workspace_busy_requeues_and_the_next_delivery_resumes` 是生产 `requeue` 闭包的**唯一**判据；④ 三审前置已满足，可开跑
-- 宿主上下文水位：**高**（本会话：已收口 entry 1 条 + 重切 + 六例实现 + 五条注入 + 两轮守卫，且已发生多次上下文压缩）⇒ 建议 `/clear` 或另开会话再发 `/loop next`；下一轮开工先重读本交接块与 `tickets.py status`
+- 下一条：**none（Step 07 已全部完成，下一动作 = Step 08 系统集成及测试）**
+- 票树实测（2026-11-29，`tickets.py status|next docs/Goal-5`）：`counts {total: 21, done: 10, review: 11}`（E81 11/11 `built`）；
+  `ready_to_start` 空；`blocked` 空；`problems` 无、`unpinned_after`/`undeclared_after`/`order_conflict` 全空
+- 必读：`docs/Goal-5/tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening-review.md`（三镜头发现在此）·
+  `…-retrospective.md`（`## 三审记录`）· `epic-81-auto-resume-hardening.md`（R1–R6 + 22 条 Decision）·
+  `step-07-implement-story/` 下的 11 份 plan
+- 未关闭的门：**无**（81.10 的 `hitl` 已重切为机器承兑；真机双入口承兑作为 `brief.md`「延期项（外部前置）」一条，
+  Step 08 放行前复核「延期项只剩三类」时就是它）
+- 本轮结论：① E81 收口三审完成，Critical 0 / High 2 / Medium 7 / Low 15，落改 19 处、未闭合 0；② 额度语义已与占位拆开
+  （`_RESUMED_RUN_IDS`）；③ `report` 与 `resume` 两档共用 `_judge_into` 的盘面过滤；④ 台账 6 条活动项（新增 A86）；⑤ 下一步跑
+  Step 08：逐 epic 集成场景 + 跨 epic 端到端 + 仓库一键门禁，报告落 `step-08-system-integration-test/report.md` 与
+  `tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening-integration-report.md`
+- 宿主上下文水位：**高**（本会话：三镜头审读 + 6 条注入反证 + 19 处落改 + 4 轮门禁，且已发生多次上下文压缩）
+  ⇒ 建议先 `/clear` 或另开会话再发 `/loop next`；下一轮开工先重读本交接块与 `tickets.py status`

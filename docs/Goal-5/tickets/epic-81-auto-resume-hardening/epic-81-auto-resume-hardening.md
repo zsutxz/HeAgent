@@ -50,7 +50,8 @@ crash 不留死锁），运行级唯一执行者复用 `ExecutionLedger` 既有�
 ## Outcome
 
 两个进程同时启动只产生一次续跑，且续跑与前台 run 不在同一 workspace 上并发执行；取消后快照
-里没有残留的 `auto_resume` 标记、退出中途不留 RUNNING；`resume` 档被拒候选在 `logs/` 可读，
+里没有残留的 `auto_resume` 标记、退出中途不留 pending 续跑任务且不产生第二次执行（被中断的续跑
+快照仍是 `RUNNING`，交给下一进程 sweep 收尾）；`resume` 档被拒候选在 `logs/` 可读，
 已 FAILED 的快照可随时只读重算出可续清单；既陈旧又超保留期的 running 快照仍进清单并在收尾后
 由下次 prune 回收；`open-items.md` 中 A79 / A80 / A82 / A83 / A84 五条按闭合或退役口径迁出活动节。
 
@@ -59,7 +60,7 @@ crash 不留死锁），运行级唯一执行者复用 `ExecutionLedger` 既有�
 - **R1**（← A79 上半）同一 run 在**任意进程**下最多一个执行者：CLI 与 GUI/daemon 同时启动时，同一可续 run 只被续跑一次；被挡下的一方留下可检索的 `reason`（不是静默跳过）。
 - **R2**（← A79 下半）`mode=resume` 时后台续跑与前台 run 不并发改同一 workspace：以 workspace 粒度（或 run 串行）互斥，前台 run 不被长时间阻塞；`mode=report` 与 `off` 档零行为变化（零执行）。
 - **R3**（← A80）续跑不以整份覆盖方式写会话：若续跑写会话，须按 run 段追加且该 session 既有轮次逐条保留；若不写，须在文档写明并给出「续跑内容去哪看」的落点。先复核现状再定形态，复核结论进 epic Notes。
-- **R4**（← A82）取消与退出面闭合：`CancelledError` 分支尽力摘掉 `auto_resume` 标记（`asyncio.shield`，不二次取消）；进程退出前对后台续跑任务显式 cancel + 有界 await，退出中途不留 RUNNING、下一进程不重复续跑同一 run。
+- **R4**（← A82）取消与退出面闭合：`CancelledError` 分支尽力摘掉 `auto_resume` 标记（`asyncio.shield`，不二次取消）；进程退出前对后台续跑任务显式 cancel + 有界 await ⇒ **退出中途不留 pending 任务、不产生第二次执行**（被中断的续跑快照仍是 `RUNNING`，由下一进程 sweep 收尾；「不留 RUNNING」是 drain-only 形态达不到的，按 Notes 的 S11 收口 Decision 订正，E81 收口三审镜头一 F1）。
 - **R5**（← A83）可见性补齐：`resume` 档收尾补一条与 `report` 档同格式的汇总 WARNING（被拒候选含 `reason`）；`report` 档清单可随时只读重算（不依赖「本进程首个新 run 启动」这一窗口），入口不改写任何快照。
 - **R6**（← A84）顺序依赖消除：`close_stale_runs_once()` 先于 `prune_runs_once()` 求值（或 prune 跳过 RUNNING 快照）⇒ 同时满足「陈旧」与「超保留期」的 running 快照仍进清单并在收尾后按下次 prune 回收。
 
@@ -188,3 +189,29 @@ crash 不留死锁），运行级唯一执行者复用 `ExecutionLedger` 既有�
   **争用 reason 面刻意不在本票重复**（`cross_process_claimed` / `workspace_busy` 的确定性判据住
   `test_auto_resume_claim.py` / `test_auto_resume_workspace.py`）；真机双入口承兑作为**外部前置**写进
   `brief.md`「延期项」，不阻塞 Step 08 放行。理由与判据面见 `tickets/story-e81-s10-plan.md` 的「为什么改」节。
+- `Decision: 2026-11-29`（E81 收口三审落改）**规格字面按既有 Decision 订正，不改交付范围**：Outcome 与 R4 原写
+  「退出中途不留 RUNNING」，与 Notes 的 S11 收口 Decision（drain-only 形态下被中断快照仍是 `RUNNING`）自相矛盾 ⇒
+  统一为「不留 pending 续跑任务 + 不产生第二次执行」。属口径订正（实现与判据都未变），不触 Boundaries。
+- `Decision: 2026-11-29`（E81 收口三审镜头三 F1）**额度与占位拆成两份状态**：`AUTO_RESUME_MAX_PER_PROCESS`
+  只按 `_RESUMED_RUN_IDS`（`resume()` 真被调用的那一刻）计数；`_ATTEMPTED_RUN_IDS` 继续承载「本进程不再尝试这条
+  run」（INV-7 不重试）。旧形态把两者合一 ⇒ 一条被别进程占住的 run（`cross_process_claimed`）白烧掉本进程唯一额度，
+  后续候选全落 `max_per_process` 且不回灌 ⇒ 候选永久丢失。判据 =
+  `tests/test_auto_resume_claim.py::test_a_claimed_run_does_not_burn_the_process_budget`。
+- `Decision: 2026-11-29`（E81 收口三审镜头三 F3）**盘面过滤下沉到扫描层**：`_judge_into` 在
+  `judge_auto_resume` 之后过一道 `_downgrade_when_trace_present`（标记真值或 `resumed_from_iteration` 键存在 ⇒
+  `already_resumed`）。判定器本身**未改**（AD-80-1 的「不读盘上痕迹」纯函数契约保持），改的是「清单 + 盘面」的汇合点
+  ⇒ `report` 与 `resume` 两档对同一条 run 结论一致。判据 =
+  `tests/test_auto_resume_scan.py::test_report_and_resume_modes_agree_on_a_traced_run`；连带订正
+  `test_auto_resume_visibility.py::test_failed_auto_resume_prefixes_error_and_is_not_retried` 的期望 reason
+  （`already_attempted` → `already_resumed`，两档同源的必然结果）。
+- `Decision: 2026-11-29`（E81 收口三审镜头二 #11 / 镜头三 F2 / 镜头二 A-1、A-2）**判据面四处补齐**：
+  ① `tests/cli/test_runs_cmd.py::_fingerprint` 改 `rglob`（原 `glob("*")` 对 `tmp_path/runs/` 恒返回 `{}` ⇒
+  「只读不写盘」自证恒真，A83 的闭合证据链因此断过）；② `runs_cmd._snapshot_paths` 每份快照只 `stat` 一次
+  （排序键不再二次 stat，否则 prune 在窗口里删档会让异常逃出、破坏 0/2 退出码契约）；③
+  `EmbeddedHttpService.close()` 与 `_serve_web` 的 drain 移进 `finally`（关停链任一步抛错也不跳过后台续跑收尾）；
+  ④ 补 `OSError` 在「锁已拿到」分支的判据（`resume()` 抛 `OSError` ⇒ `resume_failed` + 摘标记 + 加前缀，不记成
+  `cross_process_claimed`）。四条均带注入反证（见 `-review.md` 的注入表）。
+- `Decision: 2026-11-29`（E81 收口三审镜头三 F5、F6 + 镜头一 F3）**CI 与台账面**：`coverage` job 的安装加 `gui` extra
+  （GUI 退出 drain 的 4 例原在 CI 恒 `importorskip` 跳过）；短命入口缺口登记 **A86**（`active`，需裁定「单次入口应续」
+  还是「不适用」）；「取消过的 run 此后不再自动续」（`resumed_from_iteration` 保留 ⇒ 盘面判 `already_resumed`）
+  写进 `docs/frame/agent.md` 已知缺口段。

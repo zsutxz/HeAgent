@@ -7,7 +7,7 @@
 
 ## 活动（未闭合）条目
 
-当前活动项：**5 条**（`frozen` 3：A65 / A81 / A85；`active` 2：A55 / A67）。
+当前活动项：**6 条**（`frozen` 3：A65 / A81 / A85；`active` 3：A55 / A67 / A86）。
 
 | ID | 主题 | 状态 | 说明 |
 | --- | --- | --- | --- |
@@ -16,6 +16,7 @@
 | A67 | devcontainer 启动耗时为估算值 | `active` | **origin=新增（2026-11-19 Epic 65 retro #2 升台账）**。`README.md` / `.devcontainer/` 标「约 2–3 分钟」，但立项时所在开发容器无 docker daemon（`docker info` 不可用）⇒ 从未实测。触发条件 = 首次在有 daemon 的机器上 `devcontainer up`；闭合动作 = 回填实测值，偏差超 2 倍则改文案（判据 = 实测秒数写进 README 该行）。**2026-11-21 复测阻塞**：本开发容器 `docker info` = UNAVAILABLE 且无 `devcontainer` CLI ⇒ 仍无法实测；需在有 daemon 的宿主执行一次 `devcontainer up` 并回填。**操作卡（2026-11-24 E78-S03）**：① 在有 daemon 的机器上 `cd <repo> && time devcontainer up --workspace-folder .`；② 记 `real` 秒数并注明冷/热启动（首次含镜像构建）；③ 回填 `README.md`「约 2–3 分钟」那一行；④ 偏差 > 2 倍即改文案，判据 = 实测秒数写进该行 |
 | A81 | 两个旁路标记 `superseded_by` / `cancelled` 都只有读侧、没有写侧（R6 两半边未覆盖） | `frozen` | **origin=新增（2026-11-29 E80 收口，2026-11-29 三审扩写）**。`judge_auto_resume` 读 `metadata["superseded_by"]` 与 `metadata["cancelled"]` 决定「已被新 run 取代 / 用户已取消就不续跑」，但仓内**两者都没有写入侧**（`cancelled` 连读侧口径的落盘形态都无处产生）⇒ 这两条否决在生产里恒不可达，只有测试手工塞 metadata 能造出来；改按时间推断（收尾时刻已有更新的 run 在跑）则该条件在触发时刻恒真 ⇒ 必误杀全部候选。**裁定指针：2026-11-29 E80-S04 收口裁定「写入侧不做」，Decision 记于 `docs/Goal-5/tickets/epic-80-crash-auto-resume/epic-80-crash-auto-resume.md` Notes 的 80.4 收口条**。恢复条件 = 出现真实的「run 被新 run 取代」语义（显式 supersede API 或调度器接管）时再补写入侧，判据 = 写入即拒、缺失/假值即放行 |
 | A85 | **已知缺口**：GUI 的前台 run 与手动续跑不进退出 drain（设计如此） | `frozen` | **origin=新增（2026-11-29 E81-S11 收口审查，用户裁决「其他按你」）**。`heagent gui` 的退出 drain（E81-S11）只覆盖后台续跑任务（`run_lifecycle._AUTO_RESUME_TASKS`）；GUI 的**前台 run**（`gui/screens/chat.py:188` / `:244` 的 `_pending_submit`）与**手动续跑**（`gui/screens/runs.py:140` 的 `_pending_resume`）都不进该集合 ⇒ 退出时不被 drain，`bridge.cancel()` 只取消任务、不 `await` ⇒ 后果与「进程崩溃」同形（快照停在 `RUNNING`），由下一进程的 sweep + 跨进程 claim（E81-S06）兜底 —— 不重复执行，也不会残留 `auto_resume` 标记（该标记只由自动续跑写）。**为什么不修**：把前台 run 纳入退出等待会让 `ctrl+q` 最长等一个 run 的时长（用户正等着退出的那一刻），收益（省一次「下次启动才收尾」）与代价不匹配。**裁定指针：2026-11-29 用户裁决原话「其他按你」+ epic Notes 的 S11 收口 Decision**（`docs/Goal-5/tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening.md`）；恢复条件 = 用户明确要求「GUI 退出必须等前台 run 收尾」（那时须给 `ctrl+q` 加有界预算并接受最长等一个 run） |
+| A86 | **已知缺口**：短命入口（单次 `heagent run`）不适用自动续跑 | `active` | **origin=新增（2026-11-29 E81 收口三审镜头三 F6 升层）**。形态 B 把投递点放在 run 终结侧（`run_lifecycle.execute_run` / `stream_run` 的 `finally`，落盘 → 释放 workspace 锁 → 投递），而**单次** `heagent run` 进程在那一轮结束后即退出 ⇒ 刚投递的批次被进程收尾取消，自动续跑在单次入口**不生效**（daemon / `heagent gui` / `http-server` 等长生命周期入口不受影响）。触发条件 = 用户用单次入口跑一条崩溃 run 并期望它被自动续上；现状补救 = 下一次长生命周期启动跑 sweep，或用只读重算入口`heagent runs auto-resume` 直接取清单（`heagent runs auto-resume --runs-dir .heagent/runs`）。**闭合动作（须先裁定）**：① 若裁定「单次入口应续」⇒ 在单次入口的收尾处 `await drain_auto_resume_tasks()` 之前先 await 刚投递的批次（属形态 B 投递点的重切，需改 `run_lifecycle` 与 `cli/console.py`），判据 = 单次 `heagent run` 结束后 `logs/` 恰有一行 `run_auto_resume run_id=… resumed_from_iteration=…` 且快照转 `COMPLETED`；② 若裁定「不适用」⇒ 本条转 `frozen` 并带裁定指针。细节见 `docs/frame/agent.md` 的已知缺口段 |
 
 ### 速读（按行动姿态分组）
 
@@ -29,6 +30,7 @@
   - A65 —— 用户裁定暂停 Pages 发布，恢复条件已写明
   - A81 —— 裁定「superseded_by 写入侧不做」，恢复条件 = 出现真实的 run 取代语义
   - A85 —— **已知缺口**（设计如此）：GUI 前台 run / 手动续跑不进退出 drain，恢复条件 = 用户要求「退出等前台 run 收尾」
+  - A86 —— **已知缺口**：单次 `heagent run` 入口不适用自动续跑（形态 B 的必然），需裁定「单次入口应续（重切投递点）」或「不适用（转 frozen）」
 
 ### 维护规则（活动项）
 
