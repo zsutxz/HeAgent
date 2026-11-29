@@ -7,7 +7,7 @@ risk: medium
 hitl: false
 covers: ["R1", "R3"]
 baseline_revision: 17f4ac5aaff3fd708d1fdf9b95277a9e394cc9e9
-status: built
+status: done
 ---
 
 # E80-S01 · sweep 返回形态改为收尾清单（list[str]）

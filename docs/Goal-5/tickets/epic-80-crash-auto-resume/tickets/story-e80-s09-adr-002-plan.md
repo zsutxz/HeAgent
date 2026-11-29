@@ -7,7 +7,7 @@ risk: low
 hitl: false
 covers: ["R1"]
 baseline_revision: 6dd0eae26d52d153a1b0a90c4c8fbe6ba5fd492f
-status: built
+status: done
 ---
 
 # E80-S09 · ADR-002 判据口径补齐（四条判据 / 五域）

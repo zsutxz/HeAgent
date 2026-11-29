@@ -7,7 +7,7 @@ risk: low
 hitl: false
 covers: ["R1", "R8"]
 baseline_revision: ede6fac1b4c8c5d97e498409cf0c29a04f6ecbf0
-status: built
+status: done
 ---
 
 # E80-S06 · 文档同步与三条 gap 登记（无 hitl）

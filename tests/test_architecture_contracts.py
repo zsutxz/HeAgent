@@ -486,9 +486,7 @@ def test_loop_strategy_modules_do_not_runtime_import_loop_facade() -> None:
         if name.startswith("heagent.agent.") and name != "heagent.agent.loop"
     )
     assert scanned, "loop façade 运行期导入不含任何 agent 子模块——派生失效（导入形态变了？）"
-    offenders = [
-        f"agent/{name}" for name in scanned if "heagent.agent.loop" in runtime_imports(SRC / "agent" / name)
-    ]
+    offenders = [f"agent/{name}" for name in scanned if "heagent.agent.loop" in runtime_imports(SRC / "agent" / name)]
     assert offenders == [], "策略模块运行期导入 loop façade（成环）：" + ", ".join(offenders)
 
 
@@ -846,9 +844,12 @@ def test_documented_slash_commands_exist_in_registry() -> None:
         if line.startswith("交互模式内置"):
             # 只认反引号包裹的 `/name`——路径（.heagent/commands）不是斜杠命令。
             documented.update(re.findall(r"`/([a-z][a-z0-9-]*)`", line))
-    faq_section = (SRC.parents[1] / "docs" / "faq.md").read_text(encoding="utf-8").split(
-        "### 交互模式有哪些斜杠命令？", 1
-    )[1].split("\n### ", 1)[0]
+    faq_section = (
+        (SRC.parents[1] / "docs" / "faq.md")
+        .read_text(encoding="utf-8")
+        .split("### 交互模式有哪些斜杠命令？", 1)[1]
+        .split("\n### ", 1)[0]
+    )
     for fenced in re.findall(r"```text\n(.*?)```", faq_section, re.DOTALL):
         # 只认行首命令（/goal 行内枚举的子命令与文件路径不进校验面）。
         documented.update(re.findall(r"^/([a-z][a-z0-9-]*)", fenced, re.MULTILINE))

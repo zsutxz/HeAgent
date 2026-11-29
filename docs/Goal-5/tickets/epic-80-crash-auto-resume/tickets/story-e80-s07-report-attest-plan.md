@@ -7,7 +7,7 @@ risk: low
 hitl: true
 covers: ["R1", "R8"]
 baseline_revision: 330193a0df3987ac06334db66abefe11b3f3dc4b
-status: built
+status: done
 ---
 
 # E80-S07 · 真机 report 档承兑（hitl）

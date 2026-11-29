@@ -8,7 +8,7 @@ sources: ["docs/Goal-5/prd-crash-auto-resume/prd-crash-auto-resume.md", "docs/Go
 after: []
 risk: medium
 refined: true
-status: in-progress
+status: done
 ---
 
 # E80 · 主循环崩溃后自动续跑（默认关 / 首期 report）

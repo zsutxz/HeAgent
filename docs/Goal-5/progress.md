@@ -2,8 +2,8 @@
 
 - 目标：崩溃后续跑：run 自动恢复（引擎评估自研补齐项）
 - Initiative：Goal-5（goal 目录本身即 initiative 根，Step 04 写定）
-- 状态：in-progress
-- 当前步骤：step-07-implement-story → **epic 收口三审 / Step 08**（10 条 entry 全 `built` 并收口；80.7 的真机承兑已由真机证据达成）
+- 状态：done（2026-11-29 Step 08 放行；10 条 entry 全 `done`）
+- 当前步骤：**完成**（Step 08 已放行；goal 状态 `done`）
 
 ## 步骤状态
 
@@ -15,11 +15,12 @@
 | 04 | define-product-scope | completed（approved 2026-11-29） | `prd-crash-auto-resume/prd-crash-auto-resume.md` + `brief.md`「目标与产出」+ `tickets/`（1 个 epic：E80） |
 | 05 | design-architecture | completed（2026-11-29） | `architecture-crash-auto-resume/architecture-crash-auto-resume.md`（7 AD / 7 INV / 接口形状 / 5 条刻意留开）；E80 `sources:` 已采纳 |
 | 06 | refine-stories | completed（approved 2026-11-29） | `step-06-refine-stories/report.md` + E80 Requirements R1–R8 + `tickets/epic-80-crash-auto-resume/tickets/tickets.toml`（6 entry） |
-| 07 | implement-story | in-progress（10 条 entry 全 `built` 并过 entry 级收口审查） | 十份 plan：`story-e80-s01-…` … `story-e80-s10-report-plan.md` |
+| 07 | implement-story | completed（10 条 entry 全 `built` → 收口审查 → `done`） | 十份 plan：`story-e80-s01-…` … `story-e80-s10-report-plan.md` |
+| 08 | system-integration-test | completed（2026-11-29 放行） | `step-08-system-integration-test/report.md` + `tickets/epic-80-crash-auto-resume/epic-80-crash-auto-resume-integration-report.md` |
 
 ## Epic 与 entry（Step 06 后维护，状态抄自 `tickets.py status`）
 
-- E80 `epic-80-crash-auto-resume`：`counts {total: 10, review: 10}`（80.1–80.10 全 `built`）；epic 容器 `in-progress`、`refined: true`、`next_id: 11`
+- E80 `epic-80-crash-auto-resume`：`counts {total: 10, done: 10}`；epic 容器 `done`、`refined: true`、`next_id: 11`
 - `unpinned_after` / `undeclared_after` / `order_conflict` 全空，`problems` 无
 - 批次：`pr-1` 80.1+80.2、`pr-2` 80.3、`pr-3` 80.4、`pr-4` 80.5、`pr-5` 80.6、`pr-6` 80.8、`pr-7` 80.9（**均已完成**）→ 剩 **80.7**（`hitl: true`，**需人操作**，不进批、不在 `auto` 自动放行之列）
 
@@ -85,17 +86,35 @@ AST 导入守卫展开 `from heagent import agent`、`AUTO_RESUME_MODES` ↔ `Se
 `ruff check` / `format --check` / `mypy`（两源文件）全绿、`mkdocs build --strict` exit 0 / 0 WARNING、
 `contract_snapshot --check` 五份 `[OK]`。
 
+- 2026-11-29 **Step 08 系统集成及测试（放行）**：报告 `docs/Goal-5/step-08-system-integration-test/report.md` + 逐 epic
+`epic-80-crash-auto-resume-integration-report.md`。七个集成场景全过：I1 story 间主路径 **88 passed**、I2 配置三档 + 归一化
+（真 `Settings`）、I3 真机承兑证据复核（精确 grep **1 行** + 快照 `failed` + 标记已摘）、I4 契约面（五份 `[OK]` + events/ws
+**42 passed**）、I5 文档/台账/安全口径 **107 passed / 1 skipped**、I6 失败与恢复路径 **2 passed**、I7 架构契约 + 格式
+（**42 passed** + 563 files formatted）。
+- 2026-11-29 **质量门禁实测**：全量 `pytest -m "not integration and not benchmark"`（node 已进 PATH）= **6093 passed / 2 failed /
+  18 skipped / 30 deselected / 1 xfailed in 351.25s**；两条红 = `tests/test_epic35.py::TestWebFetchGuardContent` 两例，
+  `scripts/verify_baseline.py` 判 **environmental**（工作树与 HEAD 副本同谱 2 failed，根因 = 容器无 DNS）；`ruff check`
+  `All checks passed!`、`ruff format --check` 563 files formatted、`mypy src` 仅既有 `winjob.py:91` 平台噪声、`bandit -r src/ -ll`
+  0 High / 0 Medium、`mkdocs build --strict` exit 0 / 0 WARNING。
+- 2026-11-29 **本步发现并修复 1 条既有门禁红（非 E80 引起）**：`tests/test_architecture_contracts.py` 在 HEAD 上
+  `ruff format --check` 不过（最近改动 `af9ff980` 2026-11-28，不在 `17f4ac5a..HEAD` 区间）⇒ 做 **format-only** 修复，
+  修复后 42 passed、格式门全绿。
+- 2026-11-29 **放行**：逐条 `mark done`（80.1–80.10 共 10 条，`counts {total: 10, done: 10}`、`problems` 空、`blocked` 空）、
+  epic 容器置 `done`、goal 状态置 `done`。放行前复核三项：① 各 epic `-review.md` 每条发现带层内去向且**未闭合 0**；
+  ② `brief.md` **无「延期项」段** ⇒ 出 goal 三类 0 条；③ `tickets.py status` 无 `blocked` / `unknown` / `problems`。
+
 ## 交接块（下一轮入口）
 
-- 下一条：`none（转 Step 08）` —— 10 条 entry 全 `built`，epic 收口三审已完成且「未闭合 0」
-- 票树实测（2026-11-29 第七轮，`tickets.py status|next docs/Goal-5`）：E80 `counts {"total": 10, "review": 10}`；
+- 下一条：`none（goal 已完成）` —— E80 10 条 entry 全 `done`，epic 容器 `done`，Step 08 已放行
+- 票树实测（2026-11-29 第八轮，`tickets.py status|next docs/Goal-5`）：E80 `counts {"total": 10, "done": 10}`；
   `ready_to_start` 空；`blocked` 空；`problems` 无；`unpinned_after` / `undeclared_after` / `order_conflict` 全空；
-  epic 容器 `in-progress` / `refined: true` / `next_id: 11`
-- 必读：`epic-80-crash-auto-resume-review.md`（三镜头 + 落改清单 + 未闭合计数）· `epic-80-crash-auto-resume-retrospective.md`
-  （`## 三审记录`）· `docs/Goal-5/architecture-crash-auto-resume/`（AD/INV，Step 08 的集成场景要用）· 十条 plan 的 `## Verification`
-- 未关闭的门：**无**。Step 08 只差「系统集成报告 + 逐 epic 集成报告 + 放行后逐条 `mark done` + goal 置 `done`」
-- 本轮结论：① E80 的**并发面**是风险集中地（审批串台、会话覆写两条 High 已修，剩余由 A79/A82/A83/A84 承接）；
-  ② `resume` 档在真机从未跑过（只有 `StubProvider` 单测），上线门槛 = 四件套做完；首期形态 `report` 档已真机承兑；
-  ③ 新增三种可复用判据形态（文档枚举 ↔ 代码常量、双真源双向、源码文本版 AST 守卫 + 不落盘注入反证）
-- 宿主上下文水位：**高**（① 本会话已收口 6 条 entry（80.7 承兑 + 收尾）与 1 个 epic 三审；② 未发生上下文压缩；
-  ③ 全量门禁 ≥6 轮 ⇒ 取高。下一轮开工先重读本交接块；若要清零上下文，`/clear` 后发 `/loop next`）
+  epic 容器 `done` / `refined: true` / `next_id: 11`
+- 必读（若要接下一次工作）：`_bmad-output/open-items.md` 的活动项（9 条：A55 / A67 / A79 / A80 / A81 / A82 / A83 / A84 + A65
+  `frozen`）· 本文件决策日志末四条（三审 / 落改 / Step 08 / 放行）· `epic-80-crash-auto-resume-review.md`（并发面结论与四条承接）
+- 未关闭的门：**无**。`resume` 档的上线前置（A79 / A82 / A83 / A84）是**下一个 goal** 的输入，不是本 goal 的未闭合项
+- 本轮结论：① 首期形态（默认关 + `report` 档）真机实证可用；`resume` 档只有单测证据、并发面四件套未收敛前不要开；
+  ② 台账从 6 条涨到 9 条，都是 E80 收口如实登记的、带闭合判据的可动手项；③ `docs/frame/agent.md` 的自动续跑小节是这套机制的
+  唯一文档落点（含三处可见性、拒绝面枚举与四条已知缺口指针）
+- 宿主上下文水位：**高**（① 本会话收口 6 条 entry + 1 个 epic 三审 + Step 08；② 未发生上下文压缩；③ 全量门禁 1 轮 +
+  定点门禁 ≥8 轮 ⇒ 取高。下一轮开工先重读本交接块；`/clear` 后发 `/loop next` 会因当前 goal 已完成而无处推进 ⇒ 建议先
+  `reset` 或直接以新目标立项）

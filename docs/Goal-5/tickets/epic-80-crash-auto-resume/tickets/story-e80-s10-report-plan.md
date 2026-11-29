@@ -7,7 +7,7 @@ risk: low
 hitl: false
 covers: ["R8"]
 baseline_revision: 8e8f0e737343bccb8df625890394505652e5cd6c
-status: built
+status: done
 ---
 
 # E80-S10 · report 档可见性出口（可续清单落日志）

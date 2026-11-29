@@ -7,7 +7,7 @@ risk: medium
 hitl: false
 covers: ["R4", "R6"]
 baseline_revision: ef07249984a839d515498e7ed63d33c9f6aa44ac
-status: built
+status: done
 ---
 
 # E80-S04 · 重放起点可见性与失败回落

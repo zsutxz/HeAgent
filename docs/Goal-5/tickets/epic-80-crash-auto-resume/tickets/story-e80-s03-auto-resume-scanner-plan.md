@@ -7,7 +7,7 @@ risk: high
 hitl: false
 covers: ["R2", "R3", "R7", "R8"]
 baseline_revision: 19046781dfa9e35ea5c44c1d7ae8e5a9602fa94e
-status: built
+status: done
 ---
 
 # E80-S03 · 可续判定器 + 扫描器 + 后台投递接线

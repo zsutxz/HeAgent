@@ -7,7 +7,7 @@ risk: low
 hitl: false
 covers: ["R5"]
 baseline_revision: c42ef3b4322269e8672d1a23550ac1d80fc7fd2f
-status: built
+status: done
 ---
 
 # E80-S05 · 契约零破坏判据 + 旧快照夹具

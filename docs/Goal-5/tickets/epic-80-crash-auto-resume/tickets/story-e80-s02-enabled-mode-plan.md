@@ -7,7 +7,7 @@ risk: low
 hitl: false
 covers: ["R1", "R8"]
 baseline_revision: 17f4ac5aaff3fd708d1fdf9b95277a9e394cc9e9
-status: built
+status: done
 ---
 
 # E80-S02 · 自动续跑配置面（enabled + mode，默认关）

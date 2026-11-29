@@ -7,7 +7,7 @@ risk: low
 hitl: false
 covers: ["R1"]
 baseline_revision: e54b35b3e29f5eea46b67fe8dd57f0f0adc52fe1
-status: built
+status: done
 ---
 
 # E80-S08 · 跨文档枚举与夹具域契约补齐
