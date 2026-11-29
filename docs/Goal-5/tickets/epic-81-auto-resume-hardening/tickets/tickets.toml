@@ -89,6 +89,7 @@ write_set = [
   "src/heagent/agent/run_lifecycle.py",
   "src/heagent/cli/http.py",
   "tests/test_auto_resume_drain.py",
+  "tests/test_cli_http_lifecycle.py",  # 宿主裁定 2026-11-29：verify 路径订正后追加（只许加调用点用例）
 ]
 
 [[entry]]
@@ -176,4 +177,20 @@ hitl = true
 parallel_group = "pr-10"
 write_set = [
   ".env",
+]
+
+[[entry]]
+id = 11
+type = "story"
+title = "E81-S11 · GUI 退出路径同样 drain 后台续跑任务（A82② 补漏）"
+description = "`heagent gui`（Textual TUI）是第三个会派生后台续跑任务的进程入口：`AgentLoop.run_stream()` 与 CLI 一样经 `init_new_run` → `_schedule_auto_resume` 投递后台任务，但 GUI 既不经过 `EmbeddedHttpService.close()` 也不经过 `_serve_web` ⇒ 退出时没有任何 drain，后台续跑任务随事件循环关闭被硬杀，下一进程的 sweep 看到快照仍 FAILED 会再续一遍同一 run（正是 A82② 要消除的形状）。在 `HeAgentApp` 的退出路径上 await `run_lifecycle.drain_auto_resume_tasks()`：`action_quit`（Ctrl+Q）与 Textual 的 `on_unmount` 二选一或都挂，须在 docstring 写明为何选这个钩子、以及它覆盖不到哪种退出方式（如 `SIGKILL`）；drain 异常只记 WARNING、不阻断退出（沿用 `cli/http.py::_drain_auto_resume_tasks` 的 fail-safe 口径），重复调用幂等。"
+verify = "`pytest tests/test_gui_auto_resume_drain.py tests/test_gui_goal.py -q` 全绿（新文件）：① 注册一个永不结束的假续跑任务后驱动 App 的退出钩子 ⇒ 任务 cancelled、`_AUTO_RESUME_TASKS` 清空、无 `Task was destroyed but it is pending` 告警；② 无任务时钩子不阻塞、不产日志（幂等）；③ drain 抛错时退出流程仍走完（fail-safe，只留 WARNING）；注入反证：删掉钩子里的 drain 调用 ⇒ 用例①转红"
+covers = ["R4"]
+after = [5]
+risk = "medium"
+hitl = false
+parallel_group = "pr-11"
+write_set = [
+  "src/heagent/gui/app.py",
+  "tests/test_gui_auto_resume_drain.py",
 ]

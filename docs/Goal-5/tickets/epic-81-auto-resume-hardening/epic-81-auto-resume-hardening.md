@@ -94,3 +94,13 @@ crash 不留死锁），运行级唯一执行者复用 `ExecutionLedger` 既有�
   不触及 Boundaries 的「不改 6 条 `judge_*` 拒绝理由」。两个新值已同批进 `docs/frame/agent.md` 的拒绝面枚举
   （跨产物守卫 `test_documented_reject_reasons_match_the_code` 要求逐项相等）。`docs/frame/agent.md` 因此进入
   81.3 与 81.4 的 `write_set`（各改一类枚举项），81.9 只做其余文档同步、不再动枚举。
+- `Decision: 2026-11-29`（E81-S05 开工前）**判据路径订正 + write_set 追加**：票面 `verify` 写的
+  `tests/cli/test_http_embed.py` 在仓里不存在（`ls tests/cli/` 只有 `test_port_finder.py` / `test_runs_cmd.py`），
+  真实覆盖 `EmbeddedHttpService` 生命周期的是 `tests/test_cli_http_lifecycle.py`。处置 = 判据改跑
+  `pytest tests/test_auto_resume_drain.py tests/test_cli_http_lifecycle.py -q`，并把后者追加进 81.5 的
+  `write_set`（只许追加调用点用例）。属**判据路径笔误**，不改语义、不触 Boundaries。
+- `Decision: 2026-11-29`（E81-S05 收口审查升层）**GUI 退出路径补漏 → 追加 E81-S11**：`heagent gui`（Textual）
+  同样经 `init_new_run` → `_schedule_auto_resume` 派生后台续跑任务，却既不经过 `EmbeddedHttpService.close()`
+  也不经过 `_serve_web` ⇒ 81.5 的两个调用点覆盖不到它，退出时任务随事件循环关闭被硬杀（下一进程会再续一遍
+  同一 run = A82② 原形状）。按闭环标准走本 epic 层追加 entry（`after=[5]`，`pr-11`），不在 81.5 内越界改
+  `gui/`（不在其写集）。
