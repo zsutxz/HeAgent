@@ -140,3 +140,19 @@ crash 不留死锁），运行级唯一执行者复用 `ExecutionLedger` 既有�
   （既有缺陷，台账 A80）」这句（默认路径零写），而唯一能改它的 81.6 已 `built`（写集窗口关闭）；`agent.md` 的
   clone 行、「续跑内容的落点」段与已知缺口 A80 句同属 R3「若不写须在文档写明」半边。故两者按宿主裁定越界落地
   （`auto_resume.py` **仅注释订正**、`agent.md` **仅那三段**），81.9 只做一致性复核 + 台账 A80 改写（其描述已补 A80 口径）。
+- `Decision: 2026-11-29`（E81-S11 收口）**GUI 退出面 drain 落地 = 两处钩子 + 一处刻意重复的 fail-safe 包装**：
+  `gui/app.py::action_quit`（主路径，`super()` 之前）+ `on_unmount`（兜底，Textual 1.0 的 `_shutdown()` 会
+  **await** `Unmount` 事件，实测证据在 plan 的「钩子选择」表）；包装与 `cli/http.py::_drain_auto_resume_tasks`
+  同形是**刻意重复**（抽公共要么造成 gui↔cli 横向入口依赖、要么把关停语义下沉进 agent 层）；有界预算不另设，
+  唯一真源仍是 `run_lifecycle.drain_auto_resume_tasks` 的 `timeout=5.0`。判据 = `tests/test_gui_auto_resume_drain.py`
+  4 例（drain 到终态 / 无任务静默幂等 / `App.exit()` 路径由 `on_unmount` 兜住（spy `calls == ["drain"]`）/
+  drain 抛错不阻断退出）。三条注入反证全红后逐字节复原。
+- `Decision: 2026-11-29`（E81-S11 收口审查升降层）① **A82 闭合口径订正**（M2）：drain-only 形态下被中断的续跑
+  快照**仍是 RUNNING**（取消分支只 `raise`，写终态在 sweep 侧）⇒ 台账口径只能写「不留 pending 任务 + 不产生
+  第二次执行，快照仍 RUNNING 由下一进程 sweep 收尾」，**不得**写「退出中途不留 RUNNING」；② **81.9 依赖与文档面**
+  （M3）：81.9 的 `after` 加 `11`，description 点名 drain 的**三个入口**（`cli/http.py::_serve_web` /
+  `EmbeddedHttpService.close()` / `gui/app.py::action_quit` + `on_unmount`）；③ **新缺口登记（类别 = 待用户裁决）**：
+  GUI 的手动续跑 `gui/screens/runs.py:140`（`_pending_resume`）与前台 `gui/screens/chat.py:188/244`
+  （`_pending_submit`）**都不进** `_AUTO_RESUME_TASKS`，退出时不被 drain —— 它不属 R4 字面（R4 只覆盖后台续跑任务），
+  且「GUI 退出是否应等前台 run 收尾」是设计裁决（`bridge.cancel()` 已取消前台 task，只是不 await；不 await 的后果
+  与崩溃同形，由下一进程 sweep + 跨进程 claim 兜底）⇒ 交用户裁决，81.9 在台账开新 A 号（取全局最大号 + 1）承接。
