@@ -58,3 +58,39 @@
 
 - 待用户放行：E80 的 Requirements R1–R8 + 6 条 entry（含 1 条 `hitl=true`）。
 - 放行后即进 Step 07：按 `pr-1` → `pr-2` → `pr-3` → `pr-4` 批次实现，每 entry 一条 plan、`built` 后逐条收口。
+
+---
+
+## 附：E81 追加细化（2026-11-29）
+
+- goal：`Goal-5`；epic：`E81`（`docs/Goal-5/tickets/epic-81-auto-resume-hardening/`）
+- 触发：用户指令「在 goal5 中新开一个 epic，解决 A79 后的 open items」⇒ 需求源是 `_bmad-output/open-items.md` 的**活动台账项**本身，不走新 PRD / new spine（复用 E80 的 spine 与 frame 页）。产物已提交 `eaade6be`。
+- 范围判定：纳入 A79 / A80 / A82 / A83 / A84；**排除** A81（`frozen` + 裁定指针「写入侧不做」）与 A55 / A65 / A67（序号在 A79 之前）。
+
+### Epic 细化（E81）
+
+- Requirements `R1–R6`（正文见 epic 文件）：R1 跨进程唯一执行者｜R2 workspace 互斥｜R3 续跑会话落盘语义｜R4 取消与退出面｜R5 可见性与可重算清单｜R6 sweep/prune 顺序。A79 拆上下两半（R1/R2），A82 与 A83 各含两半但共一条 R（其两半在 entry 层拆开）。
+- Outcome / Done when 回读：5 条 Done when 分别映射到 81.1（顺序）、81.2（汇总行）、81.3（取消）、81.4（重算）、81.5（drain）、81.6（跨进程）、81.7（workspace）的 `verify`；真机面单独挂 `hitl=true` 的 81.10。
+- `Decision: 2026-11-29` 不新写 PRD / architecture：E81 的需求与判据直接由台账 A 项的「闭合动作 + 判据」转写，`sources:` 指 open-items + E80 三审报告 + `docs/frame/{agent,engine}.md`。
+- `Decision: 2026-11-29` A80 先复核再择形态（实测：`resume()` 不传 `session_id` ⇒ 默认路径不写会话，台账原「整份覆盖」描述不可复现）⇒ 81.8 的 `verify` 写成二形态择一，A80 台账口径改写归 81.9。
+- `Decision: 2026-11-29` 跨进程互斥只复用 `heagent.pub.persist.file_lock`（`goal/mutex.py` 为范式），不引入新依赖；取消清理必须 `asyncio.shield`。
+
+### Story 拆分（E81）
+
+| id | type | title | covers | after | risk | parallel_group | hitl |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | story | E81-S01 陈旧收尾提前到 run prune 之前（A84） | R6 | — | medium | pr-1 | false |
+| 2 | story | E81-S02 resume 档被拒候选补一条汇总 WARNING（A83①） | R5 | — | low | pr-2 | false |
+| 3 | story | E81-S03 取消路径 shield 摘标记（A82①） | R4 | 2 | high | pr-3 | false |
+| 4 | story | E81-S04 可续清单只读重算入口（A83②） | R5 | 2 | medium | pr-4 | false |
+| 5 | story | E81-S05 退出前有界 drain 后台续跑任务（A82②） | R4 | 3 | high | pr-5 | false |
+| 6 | story | E81-S06 跨进程续跑唯一执行者（A79 上半） | R1 | 3 | high | pr-6 | false |
+| 7 | story | E81-S07 续跑与前台 run 的 workspace 互斥（A79 下半） | R2 | 6 | high | pr-7 | false |
+| 8 | story | E81-S08 续跑会话落盘语义复核与实施（A80） | R3 | 5 | high | pr-8 | false |
+| 9 | story | E81-S09 文档同步与五条台账闭合 | R1–R6 | 4, 6, 7, 8 | low | pr-9 | false |
+| 10 | story | E81-S10 真机双进程承兑 | R1, R2 | 9 | low | pr-10 | **true** |
+
+- 树检查（`tickets.py status docs/Goal-5/tickets`）：E81 `counts {total: 10, planned: 10}`、容器 `in-progress` / `refined: true`；`problems` 无；`unpinned_after` / `undeclared_after` / `order_conflict` 全空；`next` 的 `ready_to_start = ['81.1', '81.2']`。
+- 并行声明：每条 entry 都带 `parallel_group` 与 `write_set`；首批 81.1（`run_lifecycle.py` + `test_run_store_stale_running.py`）与 81.2（`auto_resume.py` + `test_auto_resume_visibility.py`）写集不相交 ⇒ 成批并行；其余按表序串行（同文件 `auto_resume.py` 被 81.2/81.3/81.6/81.7 依次改）。
+- `unknown` 全空。
+
