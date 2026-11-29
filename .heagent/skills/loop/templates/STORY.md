@@ -40,5 +40,5 @@
 ## 状态推进
 
 只用 `tickets.py mark <goal 目录> <ref> <status>`（`draft` → `ready-for-dev` → `in-progress` → `in-review` →
-`built` → `done`，另有 `blocked` / `dropped`）。build 只到 `built`；`done` 只在用户 `approve`
-之后写。
+`built` → `done`，另有 `blocked` / `dropped`）。build 只到 `built`；`done` 只在放行后写（`/loop auto` 下放行自动发生，
+`hitl` 仍停）。

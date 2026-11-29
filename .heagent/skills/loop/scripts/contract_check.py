@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """contract_check —— /loop 契约文本的静态自检（纯 stdlib，只读）。
 
-校验四类问题，任一命中即退出码 1：
+校验五类问题，任一命中即退出码 1：
 1. 契约正文中反引号引用的仓库内路径必须真实存在；
 2. 陈旧口径不得出现在契约正文中（大写 `Docs/`、`_he-output/works`、`sprint-status`、
    `--envelope`、`_bmad-output/initiative-`）。被否定语境（不产/不写/废弃/旧口径…）包住的行放行；
 3. `tickets.py` 的子命令示例必须带显式 goal 目录，不得写成 `mark <ref>` 这类裸写法；
-4. Step 01 至 Step 08 小节齐全，且 `templates/` 下每个模板都被契约或脚本引用。
+4. Step 01 至 Step 08 小节齐全，且 `templates/` 下每个模板都被契约或脚本引用；
+5. 交接块口径一致：清洁点是**每条 entry**（不是批末），且交接块六项含「宿主上下文水位」——
+   该字段缺任一处即报（清洁点被写回「按批」时，逐条交接的水位信号会一起消失）。
 
 用法：python .heagent/skills/loop/scripts/contract_check.py
 """
@@ -33,6 +35,15 @@ STALE = [
 TICKETS_BARE = re.compile(r'tickets\.py\s+(mark|find|pull|status|next|move)\s+<ref>')
 PATH_TOKEN = re.compile(r'`((?:\.heagent|scripts|templates|references)/[^`\s<>]+)`')
 STEP_HEAD = re.compile(r'^## Step (0[1-8]):', re.M)
+
+HANDOFF_REQUIRED = [
+    ('SKILL.md', '每条 entry 一次', '总则 11 的清洁点不是每条 entry'),
+    ('SKILL.md', '宿主上下文水位', '总则 11 未写交接块的「宿主上下文水位」'),
+    ('workflow.md', '宿主上下文水位', '步骤纪律未写交接块的「宿主上下文水位」'),
+    ('references/closeout.md', '六项缺一不可', '交接块项数未写成六项'),
+    ('references/closeout.md', '宿主上下文水位是必填信号', '缺「宿主上下文水位」判据段'),
+    ('templates/PROGRESS.md', '宿主上下文水位', '新 goal 骨架的交接块缺「宿主上下文水位」'),
+]
 
 
 def path_exists(token: str) -> bool:
@@ -85,12 +96,20 @@ def main() -> int:
             if f.name not in text:
                 problems.append(f'templates/{f.name}: 契约与脚本均未引用（死模板）')
 
+    for rel_name, needle, why in HANDOFF_REQUIRED:
+        target = PKG / rel_name
+        if not target.is_file():
+            problems.append(f'{rel_name}: 契约文件缺失')
+        elif needle not in target.read_text(encoding='utf-8'):
+            problems.append(f'{rel_name}: {why}')
+
     if problems:
         print(f'FAIL  {len(problems)} 处')
         for p in problems:
             print('  ' + p)
         return 1
-    print('PASS  契约文本通过静态检查（路径、陈旧口径、票树显式目录、Step 01-08、模板引用）')
+    print('PASS  契约文本通过静态检查（路径、陈旧口径、票树显式目录、Step 01-08、模板引用、'
+          '交接块六项与水位）')
     return 0
 
 
