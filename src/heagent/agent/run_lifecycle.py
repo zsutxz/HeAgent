@@ -67,7 +67,15 @@ def _schedule_auto_resume(candidates: Sequence[str], *, mode: str, loop: AgentLo
         return None
     try:
         scanner = AutoResumeScanner(loop._runtime, loop.engine, lambda: clone_loop_for_resume(loop))
-        task = asyncio.create_task(scanner.scan_once(candidates)) if mode == "report" else scanner.submit(candidates)
+        # 档位单真源（E80 三审镜头二 F1）：分派与日志一律以 ``scanner.mode`` 为准，形参 ``mode``
+        # 只服务上面那次「off 档不碰 loop 任何属性」的早退（INV-1 的判据正是「不读 loop」）。
+        # 二者不一致时按配置侧执行 —— 否则调用点写错档位会让 resume 静默不执行（``submit`` 返
+        # ``None`` ⇒ 零日志零动作），而 ``scan_once`` 又可能打出与档位不符的 ``mode=`` 行。
+        task = (
+            asyncio.create_task(scanner.scan_once(candidates))
+            if scanner.mode == "report"
+            else scanner.submit(candidates)
+        )
     except Exception as exc:
         logger.warning("auto-resume scheduling failed (%s: %s); skipping", type(exc).__name__, exc)
         return None
@@ -148,6 +156,9 @@ def _clear_auto_resume_mark(run_context: RunContext) -> None:
     metadata = run_context.metadata
     if metadata is not None:
         metadata.pop(AUTO_RESUME_METADATA_KEY, None)
+    # 对外口径（``/api/runs`` / GUI 读快照的人最易误读）：快照上出现 ``resumed_from_iteration``
+    # 只表示「这条 run 曾从第 N 轮自动重放过」，**不**代表当前这次是自动续跑 —— 判后者只看
+    # ``metadata[AUTO_RESUME_METADATA_KEY]``（终态已摘）或 ``run_started.details.trigger``。
 
 
 def _delegation_details(run_context: RunContext) -> dict[str, Any]:

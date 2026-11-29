@@ -394,3 +394,107 @@ async def test_enabled_config_actually_reaches_the_scanner(tmp_path: Any, monkey
     await asyncio.sleep(0)  # 让 report 档的后台 task 跑到首次调度
 
     assert seen == ["report"]
+
+
+# ── E80 三审落改：克隆面隔离（审批 / 会话）、档位单真源、日志有界 ──
+
+
+def test_clone_isolates_approval_and_session() -> None:
+    """续跑克隆：``engine`` 走浅投影（``approval_handler`` 不随迁）、``session`` 不随迁、其余共享。
+
+    两条都是「后台续跑不得侵占前台」的具体化：共享 engine 会把 CLI 的交互式审批带进后台
+    （抢 stdin，且审批提示里没有 run 标识），共享 session 会以 ``save(base=None)`` 整份覆写
+    前台正在进行的会话。
+    """
+    from heagent.engine.approval import ConsoleApprovalHandler
+
+    engine = EngineContainer()
+    engine.approval_handler = ConsoleApprovalHandler(prompt_fn=lambda *_a: "n")
+    template = SimpleNamespace(
+        provider=object(),
+        registry=object(),
+        guard=object(),
+        middlewares=[],
+        max_iterations=7,
+        skills=None,
+        facts=None,
+        profile=None,
+        soul=None,
+        session=object(),
+        compressor=None,
+        window_reset=None,
+        cron_store=None,
+        engine=engine,
+        context_dir=None,
+        # ``_runtime`` 传 None：``AgentLoop`` 会自己 resolve（真 ``ResolvedRuntimeConfig``），
+        # 本用例只核克隆面，档位由配置默认值决定。
+        _runtime=None,
+        delegation_depth=2,
+        subagent_announcer=None,
+    )
+
+    clone = ar.clone_loop_for_resume(template)
+
+    assert clone.engine is not engine, "engine 必须是浅投影：直接共享会让后台续跑改到前台的审批面"
+    assert clone.engine.approval_handler is None, "后台续跑不得继承交互式审批（APPROVAL_REQUIRED 走阻断路径）"
+    assert engine.approval_handler is not None, "阳性对照：模板 loop 的 engine 不得被改写"
+    assert clone.session is None, "后台续跑不得写会话文件（resume 的 save(base=None) 是整份覆写）"
+    assert clone.engine.run_store is engine.run_store and clone.engine.policy is engine.policy
+    assert clone.max_iterations == 7 and clone.delegation_depth == 2, "其余面仍随迁"
+
+
+async def test_dispatch_follows_the_scanner_mode_not_the_argument(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """档位单真源：调用点误传 ``mode="report"`` 而配置是 ``resume`` ⇒ 仍必须真续跑。
+
+    分派与日志都以 ``scanner.mode`` 为准，形参只服务「``off`` 档不碰 loop 任何属性」那次早退。
+    旧实现按形参分派，这类不一致会退化成「静默不执行 + 零日志」。
+    """
+    engine, closed = await _swept_engine(tmp_path, 1)
+    calls: list[str] = []
+    monkeypatch.setattr(run_lifecycle, "clone_loop_for_resume", lambda _loop: _StubLoop(calls))
+    loop = SimpleNamespace(_runtime=_config(mode="resume"), engine=engine)
+
+    task = run_lifecycle._schedule_auto_resume(closed, mode="report", loop=loop)
+
+    assert task is not None
+    report = await task
+    assert report.executed == closed, "配置为 resume 时必须走 submit（旧实现按形参走 scan_once）"
+    assert calls == closed
+
+
+def test_error_brief_is_bounded() -> None:
+    """逐 run 失败行的异常原文**有界**（200 字符 + 截断标记），不把整段消息落进日志。"""
+    brief = ar._exc_brief(RuntimeError("x" * 500))
+    assert brief.startswith("RuntimeError: ")
+    assert "truncated 500 chars" in brief
+    assert len(brief) < 260
+    assert ar._exc_brief(RuntimeError("short")) == "RuntimeError: short"
+
+
+async def test_failure_before_the_run_loop_still_gets_the_prefix(tmp_path: Any) -> None:
+    """``resume()`` 在进 ``run()`` 之前就抛错 ⇒ 仍补 R6 的 ``error`` 前缀并摘掉自动续跑标记。
+
+    ``run_lifecycle.on_run_failed`` 只在**进了** ``run()`` 之后才有机会加前缀；``build_resume_state``
+    抛错走的是没有 run 生命周期的分支（E80 三审镜头一 F1 的落改判据）。
+    """
+    engine, closed = await _swept_engine(tmp_path, 1)
+
+    class _BoomLoop:
+        """``resume()`` 直接抛错：模拟「进 run() 之前就失败」。"""
+
+        async def resume(self, run_id: str) -> str:
+            raise RuntimeError("build_resume_state blew up")
+
+    scanner = ar.AutoResumeScanner(_config(mode="resume"), engine, _BoomLoop)
+    task = scanner.submit(closed)
+
+    assert task is not None
+    report = await task
+    assert report.executed == []
+    assert [(c.run_id, c.reason) for c in report.skipped] == [(closed[0], ar.REASON_RESUME_FAILED)]
+    snapshot = await engine.run_store.load(closed[0])
+    assert snapshot is not None
+    assert ar.AUTO_RESUME_METADATA_KEY not in snapshot.context.metadata, "失败后必须摘标记，否则人工 resume 会被误标"
+    assert (snapshot.error or "").startswith(ar.AUTO_RESUME_ERROR_PREFIX), "R6 的 error 前缀必须在两条失败路径上都落地"

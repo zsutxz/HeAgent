@@ -82,7 +82,7 @@
 | `effective_mode(config)` | 派生**生效档位**：`run_auto_resume_enabled=False` 时恒 `off`（配置里的 `mode` 被忽略），否则取 `run_auto_resume_mode`（`off`/`report`/`resume`）。`off` 档**不构造扫描器、不新增日志行** |
 | `judge_auto_resume(snapshot, messages, *, superseded_by)` | 纯函数（无 I/O、不读时钟）：三信号（`status==RUNNING` / `updated_at` 闲置超 `run_stale_idle_hours` / 心跳不新鲜）由 sweep 判定、**本函数刻意不重判**（拿到快照时它已被改写成 FAILED），只补 `COMPLETED` 幂等半边与「已发 `tool_calls` 但缺对应结果」的在途证据，输出 `AutoResumeVerdict`（`resumable` / `reason` / `resumed_from_iteration` / `in_flight_tool`） |
 | `AutoResumeScanner` | 两入口：`scan_once`（`report` 档唯一入口，只产 `AutoResumeReport`、零执行，末尾一条 `mode=report` 清单 WARNING）与 `submit`（`resume` 档唯一入口，单 task 内串行 判定 → 占位 → `AgentLoop.resume(run_id)`） |
-| `clone_loop_for_resume(loop)` | 续跑用 loop 克隆（`delegation_depth` / `subagent_announcer` 一并带过），不污染当前新 run 的 loop |
+| `clone_loop_for_resume(loop)` | 续跑用 loop 克隆（`delegation_depth` / `subagent_announcer` 一并带过），不污染当前新 run 的 loop。**两处刻意不随迁**：`engine` 走**浅投影**（`approval_handler=None` ⇒ `APPROVAL_REQUIRED` 落既有阻断路径，后台续跑不抢终端 stdin，也不会替已崩溃的 run 拿到前台用户的 `y`）、`session=None`（`resume` 以 `save(base=None)` 整份覆写会话，续跑不拥有会话文件；完整消息在 run 快照里）。`steering_callback` / `follow_up_callback` 同样不搬（后台拿不到用户输入） |
 | 常数 | `AUTO_RESUME_MAX_PER_PROCESS = 1`（每进程启动上限，**写死、不设配置键**：安全护栏而非运维旋钮）、`AUTO_RESUME_METADATA_KEY = "auto_resume"`、`RESUMED_FROM_ITERATION_KEY = "resumed_from_iteration"`、`AUTO_RESUME_ERROR_PREFIX = "auto-resume attempted:"` |
 
 **触发链（唯一入口）**：本进程首个新 run 启动时 `run_lifecycle.py:240-242` 先 `await close_stale_runs_once()` 拿收尾清单，
@@ -103,12 +103,15 @@
 run_auto_resume mode=report candidates=<n> resumable=[<run_id>@<resumed_from_iteration>] skipped=[<run_id>:<reason>]
 ```
 
-两条边界刻意如此：**空清单不产日志**（sweep 无收尾是稳态，记了只会淹掉真信号）；**本行恒 `mode=report`**
-因为只有 `report` 档会调 `scan_once`（调用点在 `run_lifecycle._schedule_auto_resume`，该方法本身不校验 `self.mode`）；**在途证据不进 `resumable` 栏**（带在途工具证据的候选按 AD-80-4
+两条边界刻意如此：**空清单不产日志**（sweep 无收尾是稳态，记了只会淹掉真信号）；**本行的 `mode=` 取 `scanner.mode`**
+——`run_lifecycle._schedule_auto_resume` 的分派与日志都按 `scanner.mode`（配置侧），形参 `mode` 只服务「`off` 档不碰
+`loop` 任何属性」那次早退（`scan_once` 自身不校验档位，所以**别**绕开该调用点直接构造 `resume` 档 scanner 去调它）；**在途证据不进 `resumable` 栏**（带在途工具证据的候选按 AD-80-4
 fail-closed 判定即拒），其工具 id 随 `skipped` 栏的 `reason`（`in_flight_tool:<call_id>`）一起出现，一处落点即可反查（上面枚举里的
 `<tool>` 指的就是这个 `call.id`）。
 `reason` 取值复用下面的拒绝面枚举，不新造词。判定器降级（`reason=judge_error`）是**逐 run** 的行，与这条汇总行并存
-——「恰一条」只约束汇总行本身（`report` 档不跑 `resume`，故不会有公告/失败行）。真机承兑口径：
+——「恰一条」只约束汇总行本身（`report` 档不跑 `resume`，故不会有公告/失败行）。两类行字段面不同：**汇总行**只含
+`mode` / `candidates` / `run_id@iteration` / `run_id:reason`（无 prompt、无工具入参）；**逐 run 行**另带 `error=`，
+其值是 `_exc_brief()` 压过的「类型 + 截断到 200 字符的消息」（异常原文可能夹快照字段或模型输出片段，不整段落盘）。真机承兑口径：
 `grep -ahE ' WARNING \[heagent\.agent\.auto_resume\] run_auto_resume ' logs/*.log`。
 
 `metadata["auto_resume"]` 是**在途信标**，终态 checkpoint 前由 `run_lifecycle._clear_auto_resume_mark()` 摘除
@@ -120,16 +123,22 @@ fail-closed 判定即拒），其工具 id 随 `skipped` 栏的 `reason`（`in_f
 在续跑之前就把 `metadata["auto_resume"]=True` 随快照落盘 ⇒ 被取消的自动续跑 run 盘上**留着**该标记，
 事后人工 `resume()` 它仍会被标成 `trigger="auto"` 并吃 `auto-resume attempted:` 前缀。同进程由
 `AUTO_RESUME_MAX_PER_PROCESS` / 已续集合挡住重复，跨进程重新标记属既有边界。裁定见 E80-S04 收口
-（`story-e80-s04-visibility-fallback-plan.md` 的 Implementation Notes）。
+（`story-e80-s04-visibility-fallback-plan.md` 的 Implementation Notes）。**同族面**（进程退出 / 容器关闭时
+后台任务被回收、无 shutdown 钩子也无超时）与修法约束（取消中再 `await` 会二次取消，需 `shield`）登记为 A82。
 
 **拒绝面（`reason` 枚举）**：`in_flight_tool:<tool>` / `cancelled` / `superseded_by:<run_id>` / `already_completed` /
 `already_attempted`（本进程已占位，R7 单一执行者）/ `max_per_process` / `snapshot_missing` / `judge_error` /
-`resume_failed`。取消态口径是**真值即拒、缺失/假值即放行**（`metadata["cancelled"]` 只读不写；反着读会让「有在途证据」
+`resume_failed`。**本枚举有跨产物判据**（`tests/test_auto_resume_contract.py` 的
+`test_documented_reject_reasons_match_the_code`：本清单与 `REASON_*` 常量逐项相等）——改代码常量或改这张清单
+必须同批改另一处，否则守卫转红。取消态口径是**真值即拒、缺失/假值即放行**（`metadata["cancelled"]` 只读不写；反着读会让「有在途证据」
 与「用户已取消」两类判据恒不触发）。续跑自身失败写 FAILED 且 `error` 前缀 `auto-resume attempted:`
 （唯一落点 `run_lifecycle.py:473`，**默认关时逐字不变**），同进程不重试。
 
-**已知缺口**（不在本模块修，登记在 `_bmad-output/open-items.md`）：跨进程双跑无 claim（A79）、`resume` 的
-`session.save(base=None)` 整份覆盖会话（A80）、`superseded_by` 只有读侧没有写侧（A81）。
+**已知缺口**（不在本模块修，登记在 `_bmad-output/open-items.md`）：跨进程双跑无 claim、同进程与前台 run 共用
+workspace 无互斥（A79）；`resume` 的 `session.save(base=None)` 整份覆盖会话（A80，自动续跑侧已由「克隆不共享
+`session`」隔离，剩余面仅手工 `resume()`）；两个旁路标记 `superseded_by` 与 `cancelled` 都只有读侧没有写侧
+（A81）；取消/退出路径的标记残留与无 shutdown 取消（A82）；`resume` 档跳过原因零日志、`report` 档清单不可
+重算（A83）；`sweep` 与 `prune_runs` 的顺序依赖，陈旧 running 可能先被保留期删掉（A84）。
 
 ### middleware.py — 中间件管道
 

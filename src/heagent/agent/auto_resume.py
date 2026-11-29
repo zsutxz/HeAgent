@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 from typing import TYPE_CHECKING
 
@@ -75,6 +76,19 @@ RESUMED_FROM_ITERATION_KEY = "resumed_from_iteration"
 AUTO_RESUME_TRIGGER = "auto"
 #: 自动续跑自身失败时 ``error`` 的前缀（唯一落点：``run_lifecycle.on_run_failed``）。
 AUTO_RESUME_ERROR_PREFIX = "auto-resume attempted:"
+
+
+def _exc_brief(exc: BaseException, *, limit: int = 200) -> str:
+    """把异常压成**有界**的一行（``类型: 截断后的消息``），只用于日志。
+
+    为什么截断：``AgentResumeError`` / provider 侧异常的消息里可能带快照字段或模型输出片段，
+    而 ``run_auto_resume`` 这两条逐 run 行的定位只需要「哪类错、大意在说什么」——异常原文整段
+    落盘既换不来可检索性，又把这批日志变成内容泄漏面（E80 三审镜头二 F2）。
+    """
+    text = str(exc)
+    if len(text) > limit:
+        text = f"{text[:limit]}…(truncated {len(text)} chars)"
+    return f"{type(exc).__name__}: {text}"
 
 
 def is_auto_resume(run_context: RunContext | None) -> bool:
@@ -256,9 +270,10 @@ class AutoResumeScanner:
     def submit(self, candidate_ids: Sequence[str]) -> asyncio.Task[AutoResumeReport] | None:
         """把候选交给**单个**后台 task（扫描与投递在 task 内串行，逐条判定→占位→续跑）。
 
-        同步方法：占位与投递之间没有 await，故「两扫描器并发只有一个进入续跑」不靠锁
-        —— 单线程事件循环里这一段天然原子。``mode != "resume"`` 或无候选 ⇒ 返 ``None``，
-        一个 ``AgentLoop`` 都不构造。
+        同步方法：本方法自身不占位（占位在 task 体内的 ``_claim``），「两扫描器并发只有一个
+        进入续跑」靠的是 ``_claim`` 的**同步原子性**（先 ``add`` 再投递、整段无 ``await``），
+        而不是「本方法没有 await」—— 别把 ``_claim`` 挪出 ``_resume_all`` 或给它加 await 前置。
+        ``mode != "resume"`` 或无候选 ⇒ 返 ``None``，一个 ``AgentLoop`` 都不构造。
         """
         if self.mode != "resume" or not candidate_ids:
             return None
@@ -268,19 +283,18 @@ class AutoResumeScanner:
 
     async def _judge_into(self, report: AutoResumeReport, run_id: str) -> AutoResumeVerdict | None:
         """load + judge 一条候选并把结果落进 ``report``；拿不到快照或判定器抛错返 ``None``。"""
-        snapshot = await self._container.run_store.load(run_id)
-        if snapshot is None:
-            report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_SNAPSHOT_MISSING))
-            return None
         try:
+            snapshot = await self._container.run_store.load(run_id)
+            if snapshot is None:
+                report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_SNAPSHOT_MISSING))
+                return None
             verdict = judge_auto_resume(snapshot, snapshot.messages, superseded_by=_superseded_by(snapshot))
-        except Exception as exc:  # 判定器异常：单 run 级降级，绝不外抛（架构「失败处理」）
+        except Exception as exc:  # 单 run 级降级：读快照与判定都不外抛（架构「失败处理」）
             logger.warning(
-                "run_auto_resume reason=%s run_id=%s error=%s: %s",
+                "run_auto_resume reason=%s run_id=%s error=%s",
                 REASON_JUDGE_ERROR,
                 run_id,
-                type(exc).__name__,
-                exc,
+                _exc_brief(exc),
             )
             report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_JUDGE_ERROR))
             return None
@@ -320,6 +334,30 @@ class AutoResumeScanner:
         snapshot.context.metadata[AUTO_RESUME_METADATA_KEY] = True
         await self._container.run_store.save(snapshot)
 
+    async def _record_failed_before_start(self, run_id: str) -> None:
+        """``resume()`` 在**进入** ``run()`` 之前就失败时的善后：补 R6 的 error 前缀 + 摘标记。
+
+        为什么需要这一支：``run_lifecycle.on_run_failed`` 只在已经进了 ``run()`` 之后才有机会加前缀；
+        ``build_resume_state`` 抛 ``AgentResumeError``（快照被并发 prune / 不可解析）时根本没有 run 生命周期，
+        而 ``_mark_auto_resume`` 已经把标记落盘 ⇒ 不补这一手，盘上会留「带自动标记但不带前缀」的形态，
+        事后人工 ``resume()`` 同一 run 还会被误标成 ``trigger="auto"``（E80 三审镜头一 F1）。
+        """
+        try:
+            snapshot = await self._container.run_store.load(run_id)
+        except Exception as exc:  # 善后读盘失败只记一条，不掩盖原始失败
+            logger.warning("run_auto_resume reason=cleanup_failed run_id=%s error=%s", run_id, _exc_brief(exc))
+            return
+        if snapshot is None or not is_auto_resume(snapshot.context):
+            return
+        snapshot.context.metadata.pop(AUTO_RESUME_METADATA_KEY, None)
+        error = snapshot.error or ""
+        if not error.startswith(AUTO_RESUME_ERROR_PREFIX):
+            snapshot.error = f"{AUTO_RESUME_ERROR_PREFIX} {error}".strip()
+        try:
+            await self._container.run_store.save(snapshot)
+        except Exception as exc:
+            logger.warning("run_auto_resume reason=cleanup_failed run_id=%s error=%s", run_id, _exc_brief(exc))
+
     async def _resume_all(self, candidate_ids: list[str]) -> AutoResumeReport:
         """后台 task 体：逐条 判定 → 占位 → 标记 → ``resume()``；单条失败只记条，不掉整批。"""
         report = AutoResumeReport(candidate_ids=list(candidate_ids))
@@ -347,12 +385,14 @@ class AutoResumeScanner:
                 raise
             except Exception as exc:
                 logger.warning(
-                    "run_auto_resume reason=%s run_id=%s error=%s: %s",
+                    "run_auto_resume reason=%s run_id=%s error=%s",
                     REASON_RESUME_FAILED,
                     run_id,
-                    type(exc).__name__,
-                    exc,
+                    _exc_brief(exc),
                 )
+                # 进 ``run()`` 就失败的形态（``build_resume_state`` 抛错）：``on_run_failed`` 没机会加前缀 ⇒
+                # 这里补前缀 + 摘标记，R6 才在**两条**失败路径上都成立（E80 三审镜头一 F1）。
+                await self._record_failed_before_start(run_id)
                 report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_RESUME_FAILED))
                 continue
             report.executed.append(run_id)
@@ -361,7 +401,7 @@ class AutoResumeScanner:
 
 
 def clone_loop_for_resume(loop: AgentLoop) -> AgentLoop:
-    """为一次续跑装配一个**独立**的 ``AgentLoop``（复用 provider / engine / 记忆与会话）。
+    """为一次续跑装配一个**独立**的 ``AgentLoop``（复用 provider / 记忆；engine 走浅投影）。
 
     为什么必须新建：投递点落在 ``init_new_run``（当前新 run 正在同一个 loop 上跑），在同一个
     loop 上再 ``resume()`` 会让 messages / active_tool / 暂停态互相踩。为什么延迟导入：
@@ -369,8 +409,23 @@ def clone_loop_for_resume(loop: AgentLoop) -> AgentLoop:
 
     上下文管理策略（``compressor`` / ``window_reset`` 二选一）随迁：续跑跑得比主 run 更久时
     同样需要压缩/清窗，丢了两者会让长 run 在续跑段爆上下文。
+
+    **刻意不随迁**的三项，各有理由（对称破缺要说清，否则像漏搬）：``session`` 见下（整份覆写
+    会写掉前台会话）、``engine.approval_handler`` 见下（不得抢终端 stdin）、
+    ``steering_callback`` / ``follow_up_callback`` **不搬**是有意的——后台续跑取不到用户输入，
+    搬过来只会让它去抢前台 run 的排队消息。
     """
     from heagent.agent.loop import AgentLoop as _AgentLoop  # 见 docstring：避免运行期成环
+
+    # 审批面**不**随迁（E80 三审镜头三 #1.1）：``engine`` 是共享可变对象，CLI 装配期会往里塞
+    # ``ConsoleApprovalHandler``；照搬会让后台续跑在用户正交互的终端上抢 stdin，而提示里没有
+    # run 标识 ⇒ 用户可能替一条已崩溃的 run 授权高危工具。浅拷贝一份并把 handler 置 ``None``：
+    # ``APPROVAL_REQUIRED`` 于是走 executor 既有的「未注入 handler = 等同阻断」路径（fail-closed，
+    # 见 ``engine/approval.py`` 模块 docstring 的默认语义）；模板 loop 的 engine 逐字段不变。
+    # ``copy.copy`` 不过 ``__post_init__``（不会重跑 runner 装配判定），且浅拷贝共享 ``_PruneGate``
+    # 与 ``_runs_stale_closed`` 等进程内单闸 ⇒ 不会因多一份容器而二次清理/二次 sweep。
+    engine = copy.copy(loop.engine)
+    engine.approval_handler = None
 
     return _AgentLoop(
         loop.provider,
@@ -382,11 +437,14 @@ def clone_loop_for_resume(loop: AgentLoop) -> AgentLoop:
         facts=loop.facts,
         profile=loop.profile,
         soul=loop.soul,
-        session=loop.session,
+        # 会话**不**随迁（E80 三审镜头三 #1.2）：resume 路径以 ``session.save(base=None)`` 整份
+        # 覆写会话文件（既有缺陷，台账 A80）；共享 session 等于让后台续跑写掉前台**正在进行**
+        # 的会话历史。续跑的完整消息在 run 快照里（``/api/runs/<id>`` 可查），无需再写会话。
+        session=None,
         compressor=loop.compressor,
         window_reset=loop.window_reset.config if loop.window_reset is not None else None,
         cron_store=loop.cron_store,
-        engine=loop.engine,
+        engine=engine,
         context_dir=loop.context_dir,
         runtime_config=loop._runtime,
         # 委派面随迁：续跑段若再委派子 Agent，深度闸门与进度横幅应与模板 loop 同口径，

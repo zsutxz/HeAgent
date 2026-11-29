@@ -252,10 +252,14 @@ def _reset_auto_resume_attempts() -> Iterator[None]:
     进程会跑上千条用例，不清会让「另一个用例续跑过 r1」变成假失败。
     """
     from heagent.agent.auto_resume import reset_auto_resume_state
+    from heagent.agent.run_lifecycle import _AUTO_RESUME_TASKS
 
     reset_auto_resume_state()
     yield
     reset_auto_resume_state()
+    # 后台任务引用同样是模块级状态（E80 三审）：不清会让上一例没跑完的 task 计入下一例的
+    # 「容器级持有」断言，或让 `assert not _AUTO_RESUME_TASKS` 类判据失去判别力。
+    _AUTO_RESUME_TASKS.clear()
 
 
 @pytest.fixture(scope="session")

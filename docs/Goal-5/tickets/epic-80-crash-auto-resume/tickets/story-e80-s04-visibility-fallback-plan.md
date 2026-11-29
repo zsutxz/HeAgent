@@ -118,6 +118,10 @@ status: built
 | F 公告降级为 `logger.debug` | 可见性③红 | `1 failed, 8 passed` |
 | 全部复原 | 9 passed | `9 passed`，sha256 与注入前一致 |
 
+> **三审复核（2026-11-29，E80 收口）**：本表「9 passed」是当时快照；三审现场重跑为 **12 passed**
+> （s10 之后又加 3 例，现共 15 例）。历史表不再改写，以复核值为准 —— 见
+> `epic-80-crash-auto-resume-review.md` 的「落改清单 L8」。
+
 ## Implementation Notes
 
 **实现要点（为什么这么写）**

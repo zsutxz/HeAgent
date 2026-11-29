@@ -66,11 +66,36 @@
 
 - 2026-11-29 **票树全绿**：`counts {total: 10, review: 10}`，`ready_to_start` 空、`blocked` 空、`problems` 无、三项依赖检查全空 ⇒ 触发 **epic 收口三审**（总则 13）。
 
+- 2026-11-29 **E80 epic 收口三审（单文档三镜头，`task_parallel` 并行审读 → 宿主串行核验）**：报告
+`docs/Goal-5/tickets/epic-80-crash-auto-resume/epic-80-crash-auto-resume-review.md`，回顾
+`…-retrospective.md`（含 `## 三审记录`，未闭合 **0**）。计数 = Critical 0 / **High 2（均当轮落改）** / Medium 16 / Low 25。
+两条 High 都出在「E80 让续跑与前台 run 同进程并发」这条新面上：① 克隆共享 `engine` ⇒ 后台续跑继承 CLI 的
+`ConsoleApprovalHandler`，会在用户正交互的终端抢 stdin 且提示无 run 标识；② 克隆共享 `session` ⇒ `resume` 的
+`save(base=None)` 整份覆写写掉前台**正在进行**的会话（A80 从「事后回看才发现」升级为当场丢）。修法各一行级：
+engine 浅投影 + `approval_handler=None`（fail-closed 阻断）、`session=None`（续跑不拥有会话文件）。
+- 2026-11-29 **收口轮落改 13 处**（全部带判据或台账去向）：档位单真源（分派/日志统一按 `scanner.mode`）、
+`_exc_brief` 截断逐 run 行异常原文（200 字符）、`_record_failed_before_start`（R6 前缀在「进 `run()` 前失败」也成立 + 摘标记）、
+AST 导入守卫展开 `from heagent import agent`、`AUTO_RESUME_MODES` ↔ `Settings` Literal 跨域判据、文档拒绝面 ↔ `REASON_*`
+跨产物判据、`_judge_into` 的 `load` 挪进 `try`、conftest 清 `_AUTO_RESUME_TASKS`、三处 docstring 口径（`submit` 占位语义 /
+克隆三项刻意不随迁 / `resumed_from_iteration` 对外含义）、两份 plan 追加「三审复核」行。
+**8 条注入反证**全「红 → 逐字节复原 → 绿」。台账同步：新增 **A82**（取消/退出面的标记残留 + 无 shutdown 取消）、
+**A83**（`resume` 档被拒候选零日志 + `report` 档清单不可重算）、**A84**（`sweep` 与 `prune_runs` 顺序），
+扩写 A79（+同进程 workspace 无互斥）与 A81（两个旁路标记均无写侧）；活动项 6 → **9 条**，四处计数同步。
+- 2026-11-29 收口轮门禁实测：`pytest`（14 个判据文件）**260 passed**、焦点集 **50 passed**、台账两守卫 **16 passed**、
+`ruff check` / `format --check` / `mypy`（两源文件）全绿、`mkdocs build --strict` exit 0 / 0 WARNING、
+`contract_snapshot --check` 五份 `[OK]`。
+
 ## 交接块（下一轮入口）
 
-- 下一条：**E80 epic 收口三审** → **Step 08 系统集成测试**（10 条 entry 全 `built` 并过 entry 级收口审查；`ready_to_start` 空）
-- 票树实测（2026-11-29 第六轮，`tickets.py status|next docs/Goal-5`）：E80 `counts {"total": 10, "review": 10}`；`ready_to_start` 空；`blocked` 空；`problems` 无；`unpinned_after` / `undeclared_after` / `order_conflict` 全空；epic 容器 `in-progress` / `refined: true` / `next_id: 11`
-- 必读：本文件决策日志末两条（80.7 承兑证据链 + 票树全绿）· `story-e80-s07-report-attest-plan.md`（承兑证据四段与还原动作）· `docs/Goal-5/architecture-crash-auto-resume/architecture-crash-auto-resume.md`（AD-80-1…7 / INV-1…7，三审镜头二要用）
-- 未关闭的门：**无**（80.7 的 `hitl` 已由真机证据达成；`.env` 已复原默认关，不留承兑期姿态）
-- 本轮结论：① 80.7 的 `hitl` 不是「agent 代做」而是宿主实际重启 daemon 后留下的真机证据，agent 只做取证/计划/还原；② 精确 grep 判据（带反斜杠转义）两次实测均 1 行、不自增，字面 grep 判据永久禁用；③ 种子快照留在 `.heagent/runs/` 由保留期回收，属已登记的同族 gap；④ 下一步是 epic 收口三审（三镜头并行 → 合并一份 `-review.md`）与 Step 08
-- 宿主上下文水位：**高**（本会话已收口 4 条 entry 收尾 + 1 条承兑 + 4 轮全量门禁；未压缩；下一轮开工先重读本交接块，建议 `/clear` 后发 `/loop next`）
+- 下一条：`none（转 Step 08）` —— 10 条 entry 全 `built`，epic 收口三审已完成且「未闭合 0」
+- 票树实测（2026-11-29 第七轮，`tickets.py status|next docs/Goal-5`）：E80 `counts {"total": 10, "review": 10}`；
+  `ready_to_start` 空；`blocked` 空；`problems` 无；`unpinned_after` / `undeclared_after` / `order_conflict` 全空；
+  epic 容器 `in-progress` / `refined: true` / `next_id: 11`
+- 必读：`epic-80-crash-auto-resume-review.md`（三镜头 + 落改清单 + 未闭合计数）· `epic-80-crash-auto-resume-retrospective.md`
+  （`## 三审记录`）· `docs/Goal-5/architecture-crash-auto-resume/`（AD/INV，Step 08 的集成场景要用）· 十条 plan 的 `## Verification`
+- 未关闭的门：**无**。Step 08 只差「系统集成报告 + 逐 epic 集成报告 + 放行后逐条 `mark done` + goal 置 `done`」
+- 本轮结论：① E80 的**并发面**是风险集中地（审批串台、会话覆写两条 High 已修，剩余由 A79/A82/A83/A84 承接）；
+  ② `resume` 档在真机从未跑过（只有 `StubProvider` 单测），上线门槛 = 四件套做完；首期形态 `report` 档已真机承兑；
+  ③ 新增三种可复用判据形态（文档枚举 ↔ 代码常量、双真源双向、源码文本版 AST 守卫 + 不落盘注入反证）
+- 宿主上下文水位：**高**（① 本会话已收口 6 条 entry（80.7 承兑 + 收尾）与 1 个 epic 三审；② 未发生上下文压缩；
+  ③ 全量门禁 ≥6 轮 ⇒ 取高。下一轮开工先重读本交接块；若要清零上下文，`/clear` 后发 `/loop next`）

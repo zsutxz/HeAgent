@@ -126,6 +126,10 @@ status: built
 | `judge_auto_resume` 去掉在途证据门 | 在途证据三例红 | `3 failed, 29 passed` |
 | 全部复原后 | 32 passed | `32 passed`，`sha256` 与注入前一致 |
 
+> **三审复核（2026-11-29，E80 收口）**：本表「32 passed」是当时快照；三审现场重跑为 **34 passed**
+> （judge 19 + scan 15，s05/s10 之后各加过用例）。历史表不再改写，以复核值为准 —— 见
+> `epic-80-crash-auto-resume-review.md` 的「落改清单 L8」。
+
 ## Implementation Notes
 
 **实现要点（为什么这么写）**

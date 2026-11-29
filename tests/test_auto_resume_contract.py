@@ -26,6 +26,7 @@ from __future__ import annotations
 import ast
 import json
 import logging
+import re
 import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -136,14 +137,24 @@ def _emitted_kinds(path: Path) -> set[str]:
 
 
 def _imported_modules(path: Path) -> set[str]:
-    """抽出该模块的全部导入目标（``import a.b`` → ``a.b``；``from a.b import c`` → ``a.b``）。"""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    """抽出该模块的全部导入目标（``import a.b`` → ``a.b``；``from a.b import c`` → ``a.b`` 与 ``a.b.c``）。"""
+    return _imported_modules_of_source(path.read_text(encoding="utf-8"))
+
+
+def _imported_modules_of_source(source: str) -> set[str]:
+    """同上，但输入是**源码文本**——便于注入反证：不必落盘就能验这道守卫有牙。
+
+    ``from heagent import agent`` 只给出 ``heagent``，但语义上它就是 ``heagent.agent`` 的导入；
+    不展开这条写法，守卫对「换个 import 形态」恒真（E80 三审镜头二 F5 的注入反证实测漏判）。
+    """
+    tree = ast.parse(source)
     modules: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             modules.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             modules.add(node.module)
+            modules.update(f"{node.module}.{alias.name}" for alias in node.names if alias.name != "*")
     return modules
 
 
@@ -450,3 +461,56 @@ async def test_auto_resume_failure_does_not_disturb_the_new_run(
     assert stale_snapshot.context.status is RunStatus.FAILED
     assert ar.AUTO_RESUME_METADATA_KEY not in stale_snapshot.context.metadata
     assert any(ar.REASON_RESUME_FAILED in record.getMessage() for record in caplog.records)
+
+
+# ── 跨产物与跨域判据（E80 三审落改：把「文档抄本」与「两份真源」变成可执行判据） ──
+
+
+def test_import_guard_sees_the_from_package_form() -> None:
+    """守卫有牙：``from heagent import agent``（含别名）必须展开成 ``heagent.agent``。
+
+    三审镜头二 F5 的注入反证：旧实现只收 ``ImportFrom.module``，这条写法实测漏判
+    （``offenders == []``），守卫对「换个 import 形态」恒真。
+    """
+    assert "heagent.agent" in _imported_modules_of_source("from heagent import agent\n")
+    assert "heagent.agent" in _imported_modules_of_source("from heagent import agent as A\n")
+    # 阴性对照：包内其它符号不得被误解成子层导入（否则守卫开始误报 engine 合法导入）
+    assert "heagent.agent" not in _imported_modules_of_source("from heagent import pub\n")
+    assert "heagent.agent" not in _imported_modules_of_source("from heagent.pub.types import Message\n")
+
+
+def test_auto_resume_modes_match_the_settings_literal() -> None:
+    """``AUTO_RESUME_MODES`` 与 ``Settings.run_auto_resume_mode`` 的 ``Literal`` 必须同域（双向）。
+
+    ``effective_mode`` 用前者判合法、配置面用后者约束写入口；只改一侧时另一侧会静默错
+    （加第四档而 ``effective_mode`` 认不出 ⇒ 合法值被归 ``off``，属 fail-silent）。
+    """
+    from typing import get_args
+
+    from heagent.config import Settings
+
+    annotation = Settings.model_fields["run_auto_resume_mode"].annotation
+    assert set(get_args(annotation)) == set(ar.AUTO_RESUME_MODES)
+
+
+def test_documented_reject_reasons_match_the_code() -> None:
+    """跨产物：``docs/frame/agent.md`` 的拒绝面枚举必须与 ``REASON_*`` 常量逐项相等。
+
+    行号锚会漂、散文抄本会旧（三审镜头二 F8 注入反证：删文档枚举里一项时无用例转红）⇒
+    把「文档枚举」变成可执行判据，真机 ``grep`` 读到的 ``reason=`` 才不会再和文档对不上。
+    """
+    root = Path(__file__).resolve().parents[1]
+    lines = (root / "docs/frame/agent.md").read_text(encoding="utf-8").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("**拒绝面（`reason` 枚举）**"))
+    paragraph: list[str] = []
+    for line in lines[start:]:
+        if not line.strip():
+            break
+        paragraph.append(line)
+    enumerated = "\n".join(paragraph).split("。", 1)[0]  # 只取枚举那一句，避免把下文 `error` 等词收进来
+    documented = {tok.split(":", 1)[0] for tok in re.findall(r"`([a-z_][a-z_:<>]*)`", enumerated)}
+    documented.discard("reason")  # 该行标题自身引用的键名，不是 reason 取值
+    coded = {v for name, v in vars(ar).items() if name.startswith("REASON_") and v != ar.REASON_OK}
+    assert documented == coded, (
+        f"文档枚举与 REASON_* 常量不一致：文档多 {sorted(documented - coded)} / 代码多 {sorted(coded - documented)}"
+    )
