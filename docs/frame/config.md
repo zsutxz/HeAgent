@@ -92,6 +92,7 @@
 | `run_retention_days` | 7 | `.heagent/runs/` 运行快照（`<run_id>.json` + 配套 `.lock` + `<run_id>/` 产物目录）保留天数；全新 run 启动时清理一次（0=禁用）。`pub/persist.py` 刻意保留 `.lock`（规避 unlink 竞态），本项是 runs 侧唯一回收时机 |
 | `ledger_retention_days` | 7 | `.heagent/ledger/` 幂等记录保留天数；全新 run 启动时清理一次（0=禁用） |
 | `prune_min_interval_seconds` | 900 | 过期清理的**跨进程节流**：距上次清理不足此间隔就跳过扫描（0=每次都扫）。短命 CLI 进程靠它省掉「每次启动重扫万级目录」 |
+| `run_stale_idle_hours` | 6.0 | 陈旧 `running` 快照的收尾阈值：`updated_at` 距今超过此小时数**且**心跳 `<run_id>.alive` 也不新鲜，才在本进程首个新 run 启动时收尾为 FAILED（0=禁用收尾）。自动续跑（下两键）只在收尾清单非空时才被触发 |
 | `run_auto_resume_enabled` | False | 主循环崩溃后的**自动续跑总开关**（E80）：False（默认）= 零行为变更——陈旧收尾的收尾集合 / 日志行 / 终态 / `error` 文案与开启前逐字一致（R1） |
 | `run_auto_resume_mode` | `off` | 续跑档位三选一：`off`（不构造扫描器、不新增日志行）/ `report`（只产出可续清单：`run_id` + 重放起点 + 在途证据标注，零执行）/ `resume`（真续跑）。`enabled=False` 时一律按 `off` 处理；档位切换的凭证就是本键本身，不另设「二次确认」键。每进程启动最多续跑 **1 次**，写常数 `AUTO_RESUME_MAX_PER_PROCESS`、**刻意不设配置键**（安全护栏而非运维旋钮） |
 | `log_retention_days` | 14 | `logs/` 日志文件保留天数（CLI/GUI 启动时回收；0=禁用） |

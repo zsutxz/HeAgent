@@ -32,6 +32,16 @@
 
 **已知限制：**
 
+- **同仓两种崩溃语义并存（E80 明写）**：① 主循环（本页 `RunStore` + `container.close_stale_runs_once()`）在**本进程首个
+  新 run 启动时**把陈旧 `running` 快照收尾为 FAILED，并可经 `agent/auto_resume.py`（4.2）按 `RUN_AUTO_RESUME_MODE`
+  可选续跑——`resume` 档真续跑、`report` 档只列清单，默认 `off` 时与历史行为逐字一致；② 工作流编排
+  （`workflow_runner.from_checkpoint`：盘上见到 RUNNING 即「进程死在步骤中段」⇒ 归一化为 PENDING 后重新驱动该步）
+  **保持现状、不做自动续跑**。两条语义刻意不统一：主循环的恢复对象是「消息级快照 + 轮边界」，编排层的恢复对象是
+  「步骤状态机 checkpoint」，合并会同时放宽两侧不变量。
+- **`close_stale_runs_once()` 返回本次收尾清单**（`list[str]`，按 `list_runs` 遍历序即 run_id 升序、去重、不含先前已
+  FAILED 的快照）：收尾当场就写 FAILED 并删心跳，事后无法再从盘上重判「本次扫到了谁」——需要按 id 决定后续处置的
+  调用方（自动续跑）只能在此拿。短路（同进程二次调用 / `run_stale_idle_hours <= 0`）与故障分支一律返回 `[]`，
+  单条快照的写 FAILED / 回填时钟 / 删心跳 / 逐条 WARNING 与汇总 INFO 文案**未变**。
 - **Sandbox 后端**：`execute_in_sandbox()` 默认 Passthrough 透传；`FirejailBackend` 仅隔离 shell 子进程、非完美边界（机制见 `docs/sandbox.md`）
 - **安全边界**：SafetyGuard / PolicyEngine / sandbox 三层的边界地位见 §4.18。
 - **陈旧 run 收尾只看两条信号**：快照 `updated_at`（轮边界刷新）+ 工具在途心跳（`<run_id>.alive`）。

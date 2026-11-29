@@ -68,6 +68,54 @@
 易变块。自动前缀缓存（deepseek/openai 等）按字节匹配、从第一个分叉字节起失效，易变块必须整体排在
 稳定块之后，否则排在其后的 memory 等稳定内容每次新 run 都吃全价输入。
 
+### auto_resume.py — 崩溃后自动续跑（E80，默认关）
+
+> 判定器与扫描器住 `agent/`，`engine/` 只把 `close_stale_runs_once()` 的返回形态改成清单
+> （`list[str]`）——`engine ↛ agent` 红线由「判定逻辑在 agent、引擎只报事实」守住（AD-80-2）。
+>
+> 本模块**不属于** `loop.py` 的 façade sibling 策略模块（framework §三 枚举的
+> `run_lifecycle` / `stream_runtime` / `resume_runtime` / `context_runtime` / `message_ports` 那五个），
+> 而是挂在 run 生命周期旁的独立模块：它不被 `AgentLoop` 委托调用，只被 `run_lifecycle` 在收尾链上后台投递。
+
+| 组件 | 说明 |
+|------|------|
+| `effective_mode(config)` | 派生**生效档位**：`run_auto_resume_enabled=False` 时恒 `off`（配置里的 `mode` 被忽略），否则取 `run_auto_resume_mode`（`off`/`report`/`resume`）。`off` 档**不构造扫描器、不新增日志行** |
+| `judge_auto_resume(snapshot, messages, *, superseded_by)` | 纯函数（无 I/O、不读时钟）：三信号（`status==RUNNING` / `updated_at` 闲置超 `run_stale_idle_hours` / 心跳不新鲜）由 sweep 判定、**本函数刻意不重判**（拿到快照时它已被改写成 FAILED），只补 `COMPLETED` 幂等半边与「已发 `tool_calls` 但缺对应结果」的在途证据，输出 `AutoResumeVerdict`（`resumable` / `reason` / `resumed_from_iteration` / `in_flight_tool`） |
+| `AutoResumeScanner` | 两入口：`scan_once`（`report` 档唯一入口，只产 `AutoResumeReport`、零执行）与 `submit`（`resume` 档唯一入口，单 task 内串行 判定 → 占位 → `AgentLoop.resume(run_id)`） |
+| `clone_loop_for_resume(loop)` | 续跑用 loop 克隆（`delegation_depth` / `subagent_announcer` 一并带过），不污染当前新 run 的 loop |
+| 常数 | `AUTO_RESUME_MAX_PER_PROCESS = 1`（每进程启动上限，**写死、不设配置键**：安全护栏而非运维旋钮）、`AUTO_RESUME_METADATA_KEY = "auto_resume"`、`RESUMED_FROM_ITERATION_KEY = "resumed_from_iteration"`、`AUTO_RESUME_ERROR_PREFIX = "auto-resume attempted:"` |
+
+**触发链（唯一入口）**：本进程首个新 run 启动时 `run_lifecycle.py:240-242` 先 `await close_stale_runs_once()` 拿收尾清单，
+非空才 `_schedule_auto_resume(...)` **后台投递**（不 await、恒不抛，异常只记一条 warning，不影响本 run 的 `run_started`）。
+候选集**恒等于** sweep 返回值，不二次扫盘——收尾当场已写 FAILED 并删心跳，事后重判必假（AD-80-1）。
+
+**三处可见性**（R4；任一自动续跑都可事后从盘上/日志对账）：
+
+1. `run_started.details.trigger="auto"`（与既有 `resume: true` **并存**，`run_resumed` 未挪用）；
+2. `RunContext.metadata["resumed_from_iteration"]`（最近轮边界）；
+3. 一条 `WARNING [heagent.agent.auto_resume] run_auto_resume …`，三条落点：判定器降级（`reason=judge_error`）、
+   续跑公告（带 `resumed_from_iteration` 与生效 `mode`）、续跑失败（`reason=resume_failed`）。
+
+`metadata["auto_resume"]` 是**在途信标**，终态 checkpoint 前由 `run_lifecycle._clear_auto_resume_mark()` 摘除
+（只摘信标、**保留** `resumed_from_iteration`）：不摘的话，自动续跑失败后人工再 `resume()` 同一 run 会被误标成
+`trigger="auto"` 并吃到 `auto-resume attempted:` 前缀，而那正是最可能的运维动作。
+
+**取消路径不摘（已知残留）**：`CancelledError` / `GeneratorExit` 从 `run()` / `run_stream()` 直接传出，
+不经 `finish_run`（正常完成）也不经 `on_run_failed`（失败）⇒ 两处摘除都不执行，而 `_mark_auto_resume`
+在续跑之前就把 `metadata["auto_resume"]=True` 随快照落盘 ⇒ 被取消的自动续跑 run 盘上**留着**该标记，
+事后人工 `resume()` 它仍会被标成 `trigger="auto"` 并吃 `auto-resume attempted:` 前缀。同进程由
+`AUTO_RESUME_MAX_PER_PROCESS` / 已续集合挡住重复，跨进程重新标记属既有边界。裁定见 E80-S04 收口
+（`story-e80-s04-visibility-fallback-plan.md` 的 Implementation Notes）。
+
+**拒绝面（`reason` 枚举）**：`in_flight_tool:<tool>` / `cancelled` / `superseded_by:<run_id>` / `already_completed` /
+`already_attempted`（本进程已占位，R7 单一执行者）/ `max_per_process` / `snapshot_missing` / `judge_error` /
+`resume_failed`。取消态口径是**真值即拒、缺失/假值即放行**（`metadata["cancelled"]` 只读不写；反着读会让「有在途证据」
+与「用户已取消」两类判据恒不触发）。续跑自身失败写 FAILED 且 `error` 前缀 `auto-resume attempted:`
+（唯一落点 `run_lifecycle.py:473`，**默认关时逐字不变**），同进程不重试。
+
+**已知缺口**（不在本模块修，登记在 `_bmad-output/open-items.md`）：跨进程双跑无 claim（A79）、`resume` 的
+`session.save(base=None)` 整份覆盖会话（A80）、`superseded_by` 只有读侧没有写侧（A81）。
+
 ### middleware.py — 中间件管道
 
 ```python
