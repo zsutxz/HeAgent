@@ -22,9 +22,11 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from heagent.engine import RunStatus
+from heagent.pub.persist import file_lock
 from heagent.pub.types import AutoResumeReport, AutoResumeVerdict, Message, ResumeCandidate, Role
 
 if TYPE_CHECKING:
@@ -46,6 +48,15 @@ AUTO_RESUME_MAX_PER_PROCESS = 1
 
 #: 三档的合法取值，与 ``Settings.run_auto_resume_mode`` 的 ``Literal`` 同域。
 AUTO_RESUME_MODES: tuple[str, ...] = ("off", "report", "resume")
+
+#: 跨进程占位的锁根。**cwd 锚定**（与 ``goal/mutex.py`` 的 ``.heagent/goal.lock`` 同口径）：
+#: 同一 workspace 里的 CLI 与 GUI/daemon 从同一个 cwd 启动 ⇒ 算到同一个目录、互相看得见。
+#: 两个 cwd 不同但共享同一 runs 目录的进程**不共享**这把锁 —— 该边界由「一个 workspace 一个
+#: 运行时状态区」这条既有约定兜底，不在本模块猜 runs 目录（``RunStore`` 没有公开的路径访问器）。
+AUTO_RESUME_LOCK_DIR = Path(".heagent")
+#: 抢锁超时（秒）。被挡下的一方快速失败并落 ``cross_process_claimed``：续跑是后台动作，让第二个
+#: 进程等一次完整 ``resume()``（可能是分钟级）没有收益，下一批 sweep 自然会再扫到同一条。
+AUTO_RESUME_LOCK_TIMEOUT = 5.0
 
 # ── 判定理由（``reason`` 的取值；带冒号的是「原因:主体」，主体供人工定位） ──
 
@@ -72,6 +83,10 @@ REASON_RESUME_FAILED = "resume_failed"  # resume() 自身抛错（占位保留�
 #: 等于给「所有 reason 取值都必须进文档」这条判据开一个口子。故本常量与 ``docs/frame/agent.md``
 #: 的枚举**同批**落地（宿主裁定 2026-11-29：S03 越写该文件的一行枚举，S09 再做完整文档同步）。
 REASON_CANCELLED_BY_SHUTDOWN = "cancelled_by_shutdown"
+#: 另一**进程**已占住这条 run 的续跑（E81-S06 / A79 上半）。与 ``already_attempted``（本进程已
+#: 占位，R7）刻意分开：前者是跨进程文件锁抢不到，后者是进程内集合命中，两者的处置与排查方向
+#: 不同（前者要问「另一个进程是谁」，后者只关乎本进程的 ``AUTO_RESUME_MAX_PER_PROCESS``）。
+REASON_CROSS_PROCESS_CLAIMED = "cross_process_claimed"
 
 # ── 可见性标记（AD-80-7：只走 details / metadata / 日志三条**既有**通道） ──
 #
@@ -289,6 +304,24 @@ def _superseded_by(snapshot: RunSnapshot) -> str | None:
     return raw if isinstance(raw, str) and raw else None
 
 
+# ── 跨进程占位锁 ──
+
+
+def _claim_lock_path(run_id: str) -> Path:
+    """跨进程占位锁文件：**按 run** 一文件（``.heagent/auto_resume-<run_id>.lock``）。
+
+    粒度为什么按 run 而不是「整批一把锁」：锁覆盖的临界区是「二次判定 → 写标记 → ``resume()``」，
+    其中 ``resume()`` 是分钟级的真执行。整批一把锁意味着「A 进程正在续 run-1」会把 B 进程
+    **所有** run 的续跑一起挡掉（每次都要白等一个超时），而它们本来互不相干；按 run 分文件后，
+    被挡下的只有同一个 run —— 这也正是 A79 描述的症状（同一 run 被执行两次），不多不少。
+
+    ``run_id`` 直接参与文件名：它由 ``RunStore`` 校验为单段标识（``<base>/<run_id>.json``），故不会
+    带路径分隔符。锁文件**刻意不删**（同 ``file_lock`` / ``goal_mutex`` 的 unlink 竞态论证；advisory
+    锁随进程退出自动释放，crash 不留死锁）。
+    """
+    return AUTO_RESUME_LOCK_DIR / f"auto_resume-{run_id}.lock"
+
+
 # ── 扫描器 ──
 
 
@@ -398,6 +431,37 @@ class AutoResumeScanner:
         _ATTEMPTED_RUN_IDS.add(run_id)
         return None
 
+    async def _confirm_under_lock(self, run_id: str) -> AutoResumeVerdict | None:
+        """跨进程锁内的**二次确认**：重新 load + 按「已收尾快照」口径判定，不写 ``report``。
+
+        为什么判定要做两遍：第一次判定发生在抢锁之前（候选清单是 sweep 给的，判定纯函数），
+        但两条进程可能在同一窗口各自判出「可续」—— 真正的裁决点在锁**里面**：谁先写下
+        ``metadata["auto_resume"]`` 标记，谁就拥有这条 run；后进来的一方在锁内重读盘，看到标记
+        即落 ``already_resumed``。这也是 brief R3「续跑前重新载入快照二次确认」的落点。
+
+        为什么用 :func:`judge_closed_auto_resume` 而不是第一次那个判定器：``judge_auto_resume``
+        的入参是 sweep 当场返回的清单，它靠「不在清单里」承载「已收尾 / 无在途 / 心跳过期」三个
+        信号（AD-80-1）⇒ 它**不读**盘上的续跑痕迹，拿它做二次确认会让「另一进程刚写完标记」漏判
+        （实测：判据 2 直接转红，run 被续了两遍）。锁内只有盘面可依，正好是 ``judge_closed_auto_resume``
+        的口径（``already_resumed`` / ``not_closed`` / ``in_flight_tool`` 都由快照自己证明）。
+
+        返回 ``None`` 表示这一轮拿不到可用判定（快照消失 / 判定器抛错），由调用方按
+        ``snapshot_missing`` 记 —— 与 ``_judge_into`` 的降级口径一致，但不重复往 ``report`` 里写。
+        """
+        try:
+            snapshot = await self._container.run_store.load(run_id)
+            if snapshot is None:
+                return None
+            return judge_closed_auto_resume(snapshot, snapshot.messages)
+        except Exception as exc:  # 单 run 级降级：锁内判定同样不外抛
+            logger.warning(
+                "run_auto_resume reason=%s run_id=%s error=%s",
+                REASON_JUDGE_ERROR,
+                run_id,
+                _exc_brief(exc),
+            )
+            return None
+
     async def _mark_auto_resume(self, run_id: str, verdict: AutoResumeVerdict) -> None:
         """把「本次是自动续跑」与重放起点写进快照 ``metadata``，**先落盘再** ``resume()``。
 
@@ -439,6 +503,24 @@ class AutoResumeScanner:
             await self._container.run_store.save(snapshot)
         except Exception as exc:
             logger.warning("run_auto_resume reason=cleanup_failed run_id=%s error=%s", run_id, _exc_brief(exc))
+
+    async def _record_resume_failure(self, report: AutoResumeReport, run_id: str, exc: BaseException) -> None:
+        """``resume()`` / 标记落盘失败的回流：一条逐 run 失败日志 + R6 前缀善后 + 记 skip。
+
+        抽出来的原因：``OSError`` 一族在**抢锁**与**执行**两处都会出现，而处置相反（前者
+        ``cross_process_claimed`` 跳过、后者 ``resume_failed`` 善后）。调用方用「锁是否已拿到」
+        分流后，两条路径共用这一处善后，免得同一段善后抄两遍、只改了其中一处。
+        """
+        logger.warning(
+            "run_auto_resume reason=%s run_id=%s error=%s",
+            REASON_RESUME_FAILED,
+            run_id,
+            _exc_brief(exc),
+        )
+        # 进 ``run()`` 就失败的形态（``build_resume_state`` 抛错）：``on_run_failed`` 没机会加前缀 ⇒
+        # 这里补前缀 + 摘标记，R6 才在**两条**失败路径上都成立（E80 三审镜头一 F1）。
+        await self._record_failed_before_start(run_id)
+        report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_RESUME_FAILED))
 
     async def _clear_auto_resume_mark(self, run_id: str) -> bool:
         """摘掉 ``metadata["auto_resume"]``（取消路径专用：**不加** error 前缀、**不**改状态）。
@@ -493,18 +575,45 @@ class AutoResumeScanner:
             if blocked is not None:
                 report.skipped.append(ResumeCandidate(run_id=run_id, reason=blocked))
                 continue
+            held = False
             try:
-                await self._mark_auto_resume(run_id, verdict)
-                # 可见性第三处（AD-80-7）：一条 WARNING 公告「这个 run 正在被自动续跑」，
-                # 含重放起点与生效档位 —— 事后从 logs/ 就能还原，不必翻快照。
-                logger.warning(
-                    "run_auto_resume run_id=%s resumed_from_iteration=%d mode=%s",
-                    run_id,
-                    verdict.resumed_from_iteration,
-                    self.mode,
-                )
-                await self._loop_factory().resume(run_id)
+                # 跨进程占位（E81-S06 / A79 上半）：锁覆盖「二次判定 → 写标记 → ``resume()``」整段，
+                # 被挡下的一方在 ``timeout`` 后落 ``cross_process_claimed`` 并跳过本 run。
+                async with file_lock(_claim_lock_path(run_id), timeout=AUTO_RESUME_LOCK_TIMEOUT):
+                    held = True
+                    confirmed = await self._confirm_under_lock(run_id)
+                    if confirmed is None or not confirmed.resumable:
+                        # 锁内重读后不可续：最常见的是另一进程刚写完标记（``already_resumed``），
+                        # 也可能是快照被 prune 掉、或已被对方续成 RUNNING（``not_closed``）。用**锁内**
+                        # 的判定记 skip，不用锁外那份陈旧结论。
+                        #
+                        # 刻意**不**把锁外那一条从 ``resumable`` 摘掉：``resumable`` 记的是「锁外判定认为
+                        # 可续」这一事实，与 ``skipped``（最终归属）不是同一栏语义 —— 既有的
+                        # ``already_attempted`` / ``max_per_process`` 等被拒路径同样两栏并存
+                        # （81.2 口径），只在这一条路径上摘会让两处口径分叉。
+                        report.skipped.append(
+                            ResumeCandidate(
+                                run_id=run_id,
+                                reason=confirmed.reason if confirmed is not None else REASON_SNAPSHOT_MISSING,
+                            )
+                        )
+                        continue
+                    await self._mark_auto_resume(run_id, confirmed)
+                    # 可见性第三处（AD-80-7）：一条 WARNING 公告「这个 run 正在被自动续跑」，
+                    # 含重放起点与生效档位 —— 事后从 logs/ 就能还原，不必翻快照。
+                    logger.warning(
+                        "run_auto_resume run_id=%s resumed_from_iteration=%d mode=%s",
+                        run_id,
+                        confirmed.resumed_from_iteration,
+                        self.mode,
+                    )
+                    await self._loop_factory().resume(run_id)
             except asyncio.CancelledError:
+                if not held:
+                    # 还没进临界区（连锁都没拿到）：盘上没有本进程写的标记，无善后可做 ——
+                    # 直接放行取消，不记 ``cancelled_by_shutdown``（那条 reason 的语义是
+                    # 「标记已落盘、续跑被打断」，套在这里会误导事后 triage）。
+                    raise
                 # 进程退出 / 容器关闭：占位保留（INV-7 不重试）、**不写额外终态**（在途 run 保持
                 # sweep 写的 FAILED；``mark_terminal`` 不允许二次写）。
                 #
@@ -517,7 +626,7 @@ class AutoResumeScanner:
                 # 汇总行永不执行 ⇒ 事后无法回答「这批扫到几条、取消时停在哪一条」。同步 logger
                 # 不需要 shield（日志不 await），故放在 shield 之前，二次取消也至少留一行。
                 # **覆盖面限定在「标记已落盘 → ``resume()`` 未返回」这一窗口**：取消落在更早的
-                # ``_judge_into`` / ``_claim`` 上时本块根本进不来（那类候选尚未落标记，事后按
+                # ``_judge_into`` / ``_claim`` / 抢锁 上都走上面的早退（那类候选尚未落标记，事后按
                 # 「没续过」处理即可）；要连那段也留痕得把汇总提到循环外层（形态变更，未做）。
                 self.last_report = report
                 logger.warning(
@@ -529,17 +638,22 @@ class AutoResumeScanner:
                 )
                 await asyncio.shield(self._clear_auto_resume_mark(run_id))
                 raise
-            except Exception as exc:
+            except OSError as exc:
+                if held:
+                    # 锁已拿到 ⇒ 这个 OSError 来自标记写盘或 ``resume()`` 自身，走既有失败回落。
+                    await self._record_resume_failure(report, run_id, exc)
+                    continue
+                # 抢锁超时（``file_lock`` 到点抛 ``OSError``）：另一进程正占着这条 run 的续跑。
                 logger.warning(
                     "run_auto_resume reason=%s run_id=%s error=%s",
-                    REASON_RESUME_FAILED,
+                    REASON_CROSS_PROCESS_CLAIMED,
                     run_id,
                     _exc_brief(exc),
                 )
-                # 进 ``run()`` 就失败的形态（``build_resume_state`` 抛错）：``on_run_failed`` 没机会加前缀 ⇒
-                # 这里补前缀 + 摘标记，R6 才在**两条**失败路径上都成立（E80 三审镜头一 F1）。
-                await self._record_failed_before_start(run_id)
-                report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_RESUME_FAILED))
+                report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_CROSS_PROCESS_CLAIMED))
+                continue
+            except Exception as exc:
+                await self._record_resume_failure(report, run_id, exc)
                 continue
             report.executed.append(run_id)
         # 与 ``scan_once`` 同序：先落 ``last_report`` 再记日志（判据读日志，不读内存；两处顺序一致
@@ -614,11 +728,13 @@ def clone_loop_for_resume(loop: AgentLoop) -> AgentLoop:
 
 
 __all__ = [
+    "AUTO_RESUME_LOCK_TIMEOUT",
     "AUTO_RESUME_MAX_PER_PROCESS",
     "AUTO_RESUME_MODES",
     "AutoResumeScanner",
     "REASON_ALREADY_RESUMED",
     "REASON_CANCELLED_BY_SHUTDOWN",
+    "REASON_CROSS_PROCESS_CLAIMED",
     "REASON_NOT_CLOSED",
     "attempted_run_ids",
     "clone_loop_for_resume",

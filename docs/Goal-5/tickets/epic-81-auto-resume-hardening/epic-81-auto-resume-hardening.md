@@ -104,3 +104,13 @@ crash 不留死锁），运行级唯一执行者复用 `ExecutionLedger` 既有�
   也不经过 `_serve_web` ⇒ 81.5 的两个调用点覆盖不到它，退出时任务随事件循环关闭被硬杀（下一进程会再续一遍
   同一 run = A82② 原形状）。按闭环标准走本 epic 层追加 entry（`after=[5]`，`pr-11`），不在 81.5 内越界改
   `gui/`（不在其写集）。
+- `Decision: 2026-11-29`（E81-S06 实现期）**跨进程锁的三条形态选择**：① **粒度按 run**
+  （`<AUTO_RESUME_LOCK_DIR>/auto_resume-<run_id>.lock`）—— 临界区含分钟级的 `resume()`，整批一把锁会让
+  一条慢续跑把别的 run 一起挡掉；② **锁根 cwd 锚定** `Path(".heagent")`（与 `goal/mutex.py` 的
+  `.heagent/goal.lock` 同口径），刻意不去猜 runs 目录（`RunStore` 无公开路径访问器），代价写明为
+  「跨 cwd 但共享 runs 目录的两进程不共享此锁」；③ **锁内二次确认用 `judge_closed_auto_resume`**，
+  不用 `judge_auto_resume` —— 后者靠「不在 sweep 清单里」承载三信号、不读盘上痕迹，实测因此把同一 run
+  续了两遍（判据 2 转红）。超时 5s：被挡方是后台任务，快速失败后下一批 sweep 再扫。
+- `Decision: 2026-11-29`（E81-S06 越界）**拒绝面枚举同批落地**：新常量 `REASON_CROSS_PROCESS_CLAIMED`
+  必须与 `docs/frame/agent.md` 的枚举同批（`test_documented_reject_reasons_match_the_code` 要求逐项相等），
+  故 `docs/frame/agent.md` 进入 81.6 的 `write_set`（81.3 / 81.4 同先例），81.9 不再动枚举。

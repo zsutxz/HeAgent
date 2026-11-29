@@ -129,6 +129,7 @@ fail-closed 判定即拒），其工具 id 随 `skipped` 栏的 `reason`（`in_f
 **拒绝面（`reason` 枚举）**：`in_flight_tool:<tool>` / `cancelled` / `superseded_by:<run_id>` / `already_completed` /
 `already_attempted`（本进程已占位，R7 单一执行者）/ `max_per_process` / `snapshot_missing` / `judge_error` /
 `resume_failed` / `cancelled_by_shutdown`（批次被取消或关停打断时「当前那一条」的 skip 原因，E81-S03）/
+`cross_process_claimed`（另一进程正占着这条 run 的续跑锁，E81-S06）/
 `not_closed`（快照仍 RUNNING，sweep 尚未收尾）/ `already_resumed`（盘上留着自动续跑标记或重放起点）——
 后两项只由 judge_closed_auto_resume（已收尾快照重算，E81-S04）产出。**本枚举有跨产物判据**（`tests/test_auto_resume_contract.py` 的
 `test_documented_reject_reasons_match_the_code`：本清单与 `REASON_*` 常量逐项相等）——改代码常量或改这张清单

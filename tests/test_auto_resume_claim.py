@@ -1,0 +1,300 @@
+"""跨进程续跑唯一执行者（E81-S06 / R1，台账 A79 上半）。
+
+三条判据对应票面 verify：
+
+1. **跨进程被挡**：另一持有者占着同一 run 的锁 ⇒ 本进程落 ``cross_process_claimed``、不执行续跑；
+2. **锁内二次确认**：另一进程在本进程「判定之后、抢锁之前」写下标记 ⇒ 本进程在锁内重读到
+   ``already_resumed`` 并跳过（没有这一层就是 A79 的原始症状：两条进程各跑一遍）；
+3. **两进程真并发**：两个 ``subprocess`` 同时抢同一 run，恰好一次 ``resume()`` 被执行。
+
+锁**按 run** 一文件（``.heagent/auto_resume-<run_id>.lock``）：判据 4 把这条粒度钉住，免得后人
+改成「整批一把锁」—— 那会让「A 进程正在续 run-1」把 B 进程所有 run 的续跑一起挡掉。
+
+为什么两进程用例要自己造闸门：``resume()`` 若立即返回，后来者拿到锁时标记已在盘上，落
+``already_resumed``（也是正确行为，但不是 ``cross_process_claimed`` 那条路径）。要让「抢锁超时」
+这条路径**必然**被走到，胜者必须持锁超过败者的超时 ⇒ 假 ``resume()`` 卡在释放文件上，败者的
+``AUTO_RESUME_LOCK_TIMEOUT`` 设成 1.0s、胜者持锁约 2s。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import subprocess  # noqa: S404 - 本用例的被测对象就是「两个真进程」
+import sys
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+from heagent.agent import auto_resume as ar
+from heagent.engine import EngineContainer
+from heagent.engine.context import RunContext
+from heagent.engine.store import RunStore
+from heagent.pub.persist import file_lock as real_file_lock
+from heagent.pub.types import Message, Role
+
+if TYPE_CHECKING:
+    import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _config(*, mode: str = "resume") -> SimpleNamespace:
+    return SimpleNamespace(run_auto_resume_enabled=True, run_auto_resume_mode=mode)
+
+
+def _stale_ctx(*, iteration: int = 2, idle_hours: float = 48.0) -> RunContext:
+    ctx = RunContext(iteration=iteration)
+    ctx.updated_at = (datetime.now() - timedelta(hours=idle_hours)).isoformat(timespec="seconds")
+    return ctx
+
+
+async def _seed_and_sweep(tmp_path: Any) -> tuple[EngineContainer, str]:
+    """种一条陈旧 running 并用**真** sweep 收尾，返回 ``(container, run_id)``。"""
+    store = RunStore(base_dir=str(tmp_path / "runs"))
+    ctx = _stale_ctx()
+    await store.start(ctx, prompt="p", system="s")
+    messages = [Message(role=Role.USER, content="hi")]
+    await store.checkpoint(ctx, prompt="p", system="s", messages=messages, results=[])
+    engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
+    closed = await engine.close_stale_runs_once()
+    assert len(closed) == 1
+    return engine, closed[0]
+
+
+class _StubLoop:
+    """``resume()`` 替身：只记账（真执行由判据 3 的两进程用例覆盖）。"""
+
+    def __init__(self, calls: list[str]) -> None:
+        self.calls = calls
+
+    async def resume(self, run_id: str) -> str:
+        self.calls.append(run_id)
+        return "ok"
+
+
+def _lock_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """把锁根钉到 tmp 目录（默认是仓库根的 ``.heagent/``，测试不该在仓里留锁文件）。"""
+    monkeypatch.setattr(ar, "AUTO_RESUME_LOCK_DIR", tmp_path / "locks")
+
+
+# ── 判据 1：另一进程占着锁 ⇒ 本进程落 cross_process_claimed ──
+
+
+async def test_a_held_lock_makes_the_second_process_skip(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """另一个持有者占着同一 run 的锁 ⇒ ``cross_process_claimed``、零执行、汇总行留痕。"""
+    engine, run_id = await _seed_and_sweep(tmp_path)
+    _lock_dir(tmp_path, monkeypatch)
+    monkeypatch.setattr(ar, "AUTO_RESUME_LOCK_TIMEOUT", 0.2)
+
+    calls: list[str] = []
+    scanner = ar.AutoResumeScanner(_config(), engine, lambda: _StubLoop(calls))
+
+    # 「另一个进程」= 同一进程里另开一个 fd 持锁：flock/msvcrt 的锁属于打开文件描述，
+    # 同进程另开一次同样会撞（这也是 file_lock 在 goal 域跨 CLI×GUI 互斥能生效的前提）。
+    holder_entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def _hold() -> None:
+        async with real_file_lock(ar._claim_lock_path(run_id), timeout=5.0):
+            holder_entered.set()
+            await release.wait()
+
+    holder = asyncio.create_task(_hold())
+    try:
+        await holder_entered.wait()
+        report = await scanner._resume_all([run_id])
+    finally:
+        release.set()
+        await holder
+        # 断言前把持锁方放掉：若实现里没有锁，这段会白等 —— 故先记结果再等（见上）。
+
+    assert report.executed == []
+    assert [(c.run_id, c.reason) for c in report.skipped] == [(run_id, ar.REASON_CROSS_PROCESS_CLAIMED)]
+    assert calls == []  # 一次 resume 都没进
+    lines = [r.getMessage() for r in caplog.records if "run_auto_resume mode=resume" in r.getMessage()]
+    assert len(lines) == 1
+    assert f"{run_id}:{ar.REASON_CROSS_PROCESS_CLAIMED}" in lines[0]
+
+
+# ── 判据 2：锁内二次确认（另一进程在窗口里写下标记） ──
+
+
+async def test_the_marker_written_by_another_process_wins_the_race(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """判定通过后被别人抢写标记 ⇒ 锁内重读落 ``already_resumed``，不重复执行。"""
+    engine, run_id = await _seed_and_sweep(tmp_path)
+    _lock_dir(tmp_path, monkeypatch)
+
+    calls: list[str] = []
+    scanner = ar.AutoResumeScanner(_config(), engine, lambda: _StubLoop(calls))
+
+    @contextlib.asynccontextmanager
+    async def _lose_the_race(path: Path, *, timeout: float = 5.0) -> Any:
+        """在抢锁**之前**替「另一个进程」写下标记（真实的窗口：判定已完成、临界区未进入）。"""
+        snapshot = await engine.run_store.load(run_id)
+        assert snapshot is not None
+        snapshot.context.metadata[ar.AUTO_RESUME_METADATA_KEY] = True
+        await engine.run_store.save(snapshot)
+        async with real_file_lock(path, timeout=timeout):
+            yield
+
+    monkeypatch.setattr(ar, "file_lock", _lose_the_race)
+
+    report = await scanner._resume_all([run_id])
+
+    assert report.executed == []
+    assert [(c.run_id, c.reason) for c in report.skipped] == [(run_id, ar.REASON_ALREADY_RESUMED)]
+    # ``resumable`` 仍留锁外那条（「判定可续」与「最终归属」是两栏不同语义，与 81.2 的
+    # ``already_attempted`` 路径同口径）。
+    assert [c.run_id for c in report.resumable] == [run_id]
+    assert calls == []
+
+
+# ── 判据 4：锁**按 run** 一文件（粒度决定的机器判据） ──
+
+
+def test_the_claim_lock_is_scoped_per_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """不同 run 落到不同锁文件：一条慢续跑不该把别的 run 一起挡掉。"""
+    _lock_dir(tmp_path, monkeypatch)
+    first, second = ar._claim_lock_path("run-a"), ar._claim_lock_path("run-b")
+
+    assert first != second
+    assert first.parent == second.parent == tmp_path / "locks"
+    assert "run-a" in first.name
+
+
+# ── 判据 3：两进程真并发 ⇒ 恰好一次执行 ──
+
+_DRIVER = '''\
+"""两进程并发续跑的驱动脚本（由测试写到 tmp 目录后以子进程启动）。"""
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import heagent.agent.auto_resume as ar
+from heagent.engine.container import EngineContainer
+from heagent.engine.store import RunStore
+
+runs_dir, run_id, exec_log, gate, release, out = sys.argv[1:7]
+
+# 子进程里才有意义的两项：超时压到 1s（败者快速失败）+ 锁根 = 共享的 cwd。
+ar.AUTO_RESUME_LOCK_TIMEOUT = 1.0
+
+
+class _GatedLoop:
+    """假 ``resume()``：先原子追加执行记录，再卡到 ``release`` 出现（模拟一次真续跑）。"""
+
+    async def resume(self, rid: str) -> str:
+        with open(exec_log, "a", encoding="utf-8") as handle:
+            handle.write(rid + chr(10))
+            handle.flush()
+        while not Path(release).exists():
+            await asyncio.sleep(0.05)
+        return "ok"
+
+
+async def main() -> None:
+    store = RunStore(base_dir=runs_dir)
+    engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
+    config = SimpleNamespace(run_auto_resume_enabled=True, run_auto_resume_mode="resume")
+    scanner = ar.AutoResumeScanner(config, engine, _GatedLoop)
+
+    Path(gate + ".ready").write_text("ready", encoding="utf-8")
+    while not Path(gate).exists():
+        await asyncio.sleep(0.02)
+
+    task = scanner.submit([run_id])
+    report = await task
+    Path(out).write_text(
+        json.dumps(
+            {
+                "executed": report.executed,
+                "skipped": [[c.run_id, c.reason] for c in report.skipped],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+asyncio.run(main())
+'''
+
+
+async def test_two_processes_resume_the_run_exactly_once(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """两个真进程同时抢同一 run：恰好一次 ``resume()``，另一方 ``cross_process_claimed``。"""
+    _engine, run_id = await _seed_and_sweep(tmp_path)
+    lock_root = tmp_path / "ws"
+    lock_root.mkdir()
+    driver = tmp_path / "driver.py"
+    driver.write_text(_DRIVER, encoding="utf-8")
+
+    exec_log = tmp_path / "executions.log"
+    gate = tmp_path / "gate"
+    release = tmp_path / "release"
+    outs = [tmp_path / "out-1.json", tmp_path / "out-2.json"]
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT / "src"), "AUTO_RESUME_LOCK_DIR": ""}
+
+    procs = [
+        subprocess.Popen(  # noqa: S603 - 参数固定，无 shell
+            [
+                sys.executable,
+                str(driver),
+                str(tmp_path / "runs"),
+                run_id,
+                str(exec_log),
+                str(gate),
+                str(release),
+                str(out),
+            ],
+            cwd=str(lock_root),  # 锁根 = cwd（两进程共享 ⇒ 看得见同一把锁）
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        for out in outs
+    ]
+    try:
+        # 两个子进程都装配完毕再一起放行（否则「同时抢」会退化成串行）。
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if all((gate.parent / f"{gate.name}.ready").exists() for _ in procs):
+                break
+            await asyncio.sleep(0.02)
+        else:  # pragma: no cover - 装配失败时给出可读原因
+            raise AssertionError("子进程未在 30s 内就绪")
+        (gate.parent / f"{gate.name}.ready").unlink()
+        gate.write_text("go", encoding="utf-8")
+
+        # 胜者持锁卡在 release 上；败者 1s 超时 ⇒ 必然走 cross_process_claimed 那条路径。
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and not exec_log.exists():
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(1.5)
+        release.write_text("done", encoding="utf-8")
+
+        for proc in procs:
+            code = await asyncio.to_thread(proc.wait, 30)
+            assert code == 0, proc.stderr.read().decode("utf-8", "replace")  # type: ignore[union-attr]
+
+        results = [json.loads(out.read_text(encoding="utf-8")) for out in outs]
+        executed = [run_id for result in results for _ in result["executed"]]
+        skipped = [tuple(item) for result in results for item in result["skipped"]]
+
+        assert executed == [run_id]  # 恰好一次
+        assert [line for line in exec_log.read_text(encoding="utf-8").splitlines() if line] == [run_id]
+        assert skipped == [(run_id, ar.REASON_CROSS_PROCESS_CLAIMED)]
+    finally:
+        for proc in procs:
+            if proc.poll() is None:  # pragma: no cover - 失败路径兜底，避免留孤儿进程
+                proc.kill()

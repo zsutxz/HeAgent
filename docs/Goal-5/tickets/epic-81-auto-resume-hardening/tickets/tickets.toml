@@ -106,6 +106,7 @@ parallel_group = "pr-6"
 write_set = [
   "src/heagent/agent/auto_resume.py",
   "tests/test_auto_resume_claim.py",
+  "docs/frame/agent.md",  # 仅拒绝面枚举补 cross_process_claimed（跨产物守卫强制，宿主裁定）
 ]
 
 [[entry]]
