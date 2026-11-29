@@ -6,10 +6,11 @@ import asyncio
 import contextlib
 import logging
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
-from heagent.agent.loop import AgentLoop, AgentState
+from heagent.agent.loop import AgentLoop, AgentState, _ResumeState
 from heagent.agent.middleware import Request, compose
 from heagent.config import reset_settings
 from heagent.context.session import SessionStore
@@ -27,6 +28,9 @@ from heagent.pub.types import (
     ToolCall,
     ToolSchema,
 )
+
+if TYPE_CHECKING:
+    from heagent.engine import EngineContainer
 
 
 pytestmark = pytest.mark.usefixtures("clean_settings")
@@ -912,6 +916,157 @@ def _register(registry: ToolRegistry, name: str, handler: object) -> None:
         ),
         handler,
     )
+
+
+def _seed_session(tmp_path: Path) -> tuple[SessionStore, str, Path, bytes]:
+    """造一个**已有轮次**的会话文件，返回 ``(store, session_id, 文件路径, 基线字节)``。"""
+    sid = "sess-a80"
+    sessions = SessionStore(base_dir=str(tmp_path / "sessions"))
+    sessions.save(
+        sid,
+        [Message(role=Role.USER, content="older"), Message(role=Role.ASSISTANT, content="old ans")],
+    )
+    path = tmp_path / "sessions" / f"{sid}.json"
+    return sessions, sid, path, path.read_bytes()
+
+
+def _manual_resume_state(loop: AgentLoop) -> _ResumeState:
+    """给一次「调用方主动带 ``_resume``」的续跑造最小状态（不读盘上快照）。
+
+    ``run_context`` 刻意不带 ``session_id``：素材取自「调用方把 ``_resume`` 与 ``session_id``
+    同时递给 ``run()``」这一形态，正是屏蔽点要挡住的那个。
+    """
+    return _ResumeState(
+        state=AgentState(),
+        run_context=loop._ensure_run_context(session_id=None),
+        prompt="resume me",
+        system=None,
+    )
+
+
+def _tmp_engine(tmp_path: Path) -> EngineContainer:
+    """给下面两条用例一个**指向临时目录**的 engine。
+
+    默认 engine 的 run store 是相对 cwd 的 ``.heagent/runs``（开发机上万条快照）——
+    一次 ``run()`` 收尾就多写两条快照进真实运行区，测试不该有这种副作用。
+    """
+    from heagent.engine import EngineContainer as _EngineContainer
+    from heagent.engine.store import RunStore
+
+    return _EngineContainer(run_store=RunStore(base_dir=str(tmp_path / "runs")))
+
+
+def _ignoring_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelno == logging.WARNING and "Ignoring session_id=" in r.getMessage()
+    ]
+
+
+class TestResumeOwnsNoSessionFile:
+    """R3 形态②（E81-S08 / A80）：续跑**不拥有**会话文件。
+
+    两层判据：``resume()`` 真跑一次后会话文件逐字节未变（默认路径现状）；``run()`` /
+    ``run_stream()`` 收到「续跑 + ``session_id``」并存时把 ``session_id`` 屏蔽掉，使
+    ``persist_and_cache`` 的 ``save(base=None)`` 整份覆写在**结构上不可达**（既有轮次因此不可能
+    被写掉）。只改一处入口 = 另一条入口裸奔，故两条入口各一例。
+    """
+
+    @pytest.mark.asyncio
+    async def test_resume_does_not_write_the_session(
+        self, tmp_path: Path, fresh_registry: ToolRegistry, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """真 ``resume()`` 续跑一条 FAILED 快照：会话文件逐字节不变（既有轮次一条不丢）。
+
+        顺带钉住屏蔽点的 ``session_id is None`` 早退：默认续跑路径**一条屏蔽 WARNING 都不该有**
+        （去掉该早退分支就会给每次续跑多打一条 ``Ignoring session_id=None``）。
+        """
+        from heagent.engine import EngineContainer, RunStatus
+        from heagent.engine.store import RunStore
+
+        sessions, sid, path, baseline = _seed_session(tmp_path)
+        store = RunStore(base_dir=str(tmp_path / "runs"))
+        engine = EngineContainer(run_store=store)
+        ctx = engine.create_run_context(session_id=sid, workspace_root=str(tmp_path))
+        await store.start(ctx, prompt="crashed", system="s")
+        await store.checkpoint(
+            ctx,
+            prompt="crashed",
+            system="s",
+            messages=[Message(role=Role.USER, content="crashed")],
+            results=[],
+        )
+
+        loop = AgentLoop(
+            StubProvider([_final("done")]),
+            registry=fresh_registry,
+            session=sessions,
+            engine=engine,
+            context_dir=str(tmp_path),
+            max_iterations=10,
+        )
+        with caplog.at_level(logging.WARNING):
+            assert await loop.resume(ctx.run_id) == "done"
+
+        # 前提：续跑真的跑了（否则「文件没变」只是因为它根本没执行）
+        snapshot = await store.load(ctx.run_id)
+        assert snapshot is not None
+        assert snapshot.context.status is RunStatus.COMPLETED
+        # 形态②的「续跑内容去哪看」：快照里能定位到这次续跑的答案
+        assert snapshot.final_answer == "done"
+        assert _ignoring_warnings(caplog) == [], "默认续跑不该触发屏蔽 WARNING（session_id 本就是 None）"
+        assert path.read_bytes() == baseline, "续跑写了会话文件（R3 形态②：续跑不拥有会话文件）"
+
+    @pytest.mark.asyncio
+    async def test_run_masks_session_id_when_resuming(
+        self, tmp_path: Path, fresh_registry: ToolRegistry, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """``run()`` 收到「续跑 + ``session_id``」：屏蔽并留**恰一条** WARNING，会话不被覆写。"""
+        sessions, sid, path, baseline = _seed_session(tmp_path)
+        loop = AgentLoop(
+            StubProvider([_final("done")]),
+            registry=fresh_registry,
+            session=sessions,
+            engine=_tmp_engine(tmp_path),
+            context_dir=str(tmp_path),
+            max_iterations=10,
+        )
+
+        with caplog.at_level(logging.WARNING):
+            await loop.run("resume me", session_id=sid, _resume=_manual_resume_state(loop))
+
+        warnings = _ignoring_warnings(caplog)
+        assert len(warnings) == 1, warnings
+        assert f"Ignoring session_id={sid!r}" in warnings[0]
+        assert path.read_bytes() == baseline, "屏蔽点没生效：续跑以 base=None 整份覆写了会话"
+
+    @pytest.mark.asyncio
+    async def test_run_stream_masks_session_id_when_resuming(
+        self, tmp_path: Path, fresh_registry: ToolRegistry, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """流式入口与 ``run()`` **对称**：同一条屏蔽，不写会话。
+
+        两入口各调一次 ``persist_and_cache``，只屏蔽非流式那条等于留一半裸奔。
+        """
+        sessions, sid, path, baseline = _seed_session(tmp_path)
+        loop = AgentLoop(
+            StubProvider([_final("done")]),
+            registry=fresh_registry,
+            session=sessions,
+            engine=_tmp_engine(tmp_path),
+            context_dir=str(tmp_path),
+            max_iterations=10,
+        )
+
+        events: list[object] = []
+        with caplog.at_level(logging.WARNING):
+            async for event in loop.run_stream("resume me", session_id=sid, _resume=_manual_resume_state(loop)):
+                events.append(event)
+
+        assert any(getattr(e, "type", None) == "done" for e in events)  # 前提：流式续跑真的跑完
+        assert len(_ignoring_warnings(caplog)) == 1
+        assert path.read_bytes() == baseline, "流式入口没接屏蔽：续跑以 base=None 整份覆写了会话"
 
 
 class TestSandboxWorkspaceVisibility:

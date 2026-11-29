@@ -699,3 +699,46 @@ async def test_marking_keeps_the_sweep_snapshot_evidence(tmp_path: Path) -> None
     }
     assert after.error is not None and after.error.startswith("interrupted:")
     assert engine.run_store._heartbeat_path(run_id).exists() is False
+
+
+# ── R3 形态②：续跑不拥有会话文件（A80 / E81-S08） ──
+
+
+@pytest.mark.asyncio
+async def test_auto_resume_owns_no_session_file(tmp_path: Path) -> None:
+    """自动续跑**不写**会话文件：克隆不随迁 ``session``，真续跑后会话目录仍为空。
+
+    两层的分工要说准，别把「取证」当「第二道牙」：
+
+    1. **本用例的牙** = ``clone_loop_for_resume`` 的 ``session=None``（刻意对称破缺：模板 loop 有
+       会话、克隆没有）。搬成 ``session=loop.session`` 时，后台续跑会在前台 run 正在写的会话上
+       动手 —— 前台那轮对话有被写掉的风险，这条断言当场转红。
+    2. **结构性兜底的取证** = 真续跑后会话目录仍为空。这一层**不独立成立**：入口屏蔽
+       （``run_lifecycle.mask_session_id_on_resume``）保证 ``persist_and_cache`` 拿不到
+       ``session_id``，所以即便克隆随迁了会话也不会真写盘 —— 要造出写盘必须同时撤掉屏蔽。
+       保留它的意义是给「续跑不拥有会话文件」这句话留一条端到端观测，而不是当第二道闸。
+    """
+    from heagent.context.session import SessionStore
+
+    sessions_dir = tmp_path / "sessions"
+    sessions_dir.mkdir()
+    engine, closed = await _swept_engine(tmp_path)
+    loop = AgentLoop(
+        _StubProvider(),
+        engine=engine,
+        context_dir=str(tmp_path),
+        session=SessionStore(base_dir=str(sessions_dir)),
+        max_iterations=10,
+    )
+
+    cloned = ar.clone_loop_for_resume(loop)
+    assert loop.session is not None  # 前提：模板 loop 真有会话可写
+    assert cloned.session is None, "克隆随迁了 session：后台续跑会写掉前台正在进行的会话"
+
+    scanner = ar.AutoResumeScanner(_config(), engine, lambda: ar.clone_loop_for_resume(loop))
+    task = scanner.submit(closed)
+    assert task is not None
+    report = await task
+
+    assert report.executed == closed  # 前提：这一条真的被续跑了
+    assert list(sessions_dir.glob("*.json")) == [], "续跑写了会话文件（R3 形态②：续跑不拥有会话文件）"

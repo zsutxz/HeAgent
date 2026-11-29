@@ -123,3 +123,20 @@ crash 不留死锁），运行级唯一执行者复用 `ExecutionLedger` 既有�
   与可能的 `loop.py`，属重切）。源码改动已全部回退（工作树 = `42e41128` 干净态）。
 - `Decision: 2026-11-29`（连带影响）81.9 的 `after=[4,6,7,8]` 含 81.7 ⇒ 81.7 未解除前 81.9 / 81.10 不可达；
   81.8（A80 会话语义）与 81.11（GUI 退出 drain）不依赖 81.7，**可以先做**。
+- `Decision: 2026-11-29`（E81-S08 复核结论 + 形态裁定）**A80 取形态②「续跑不拥有会话文件」**：复核实测
+  `AgentLoop.resume()` / `resume_stream()` 调 `run(...)` / `run_stream(...)` 时**不传** `session_id` ⇒
+  `persist_and_cache` 的 `if loop.session and session_id` 恒假 ⇒ 默认路径**不写**会话（`SessionStore.save` 零调用、
+  会话文件逐字节不变）⇒ 台账原描述的「`save(base=None)` 整份覆盖」在默认路径**不可复现**；残存风险只剩
+  「调用方同时给 `session_id` 与 `_resume`」一个方向（实测该组合确会整份覆写、既有轮次消失）。裁定不做形态①
+  （让续跑写会话、按 run 段追加）：那要在**全 run 共享**的持久化主路径上新机件，风险与收益不匹配，且会让
+  `docs/frame/agent.md` 的 clone 理由句变假。②的落点是**入口**唯一 fail-closed 屏蔽
+  `run_lifecycle.mask_session_id_on_resume()`（`run()` / `run_stream()` 对称接线：屏蔽「续跑 + `session_id`」
+  并存并留一条 WARNING），`persist_and_cache` 在续跑路径因此永远拿不到 `session_id` ⇒ 整份覆写在续跑路径
+  **结构上不可达**；克隆的 `session=None` 是第二道（挡住「后台写掉前台正在进行的会话」）。判据 =
+  `tests/test_agent_loop.py::TestResumeOwnsNoSessionFile` 三例（resume 不写会话 + `run` / `run_stream` 各一例屏蔽，
+  另含「默认续跑零 WARNING」与「快照 `final_answer` 可定位续跑内容」）+ `tests/test_auto_resume_visibility.py::test_auto_resume_owns_no_session_file`。
+- `Decision: 2026-11-29`（E81-S08 越界裁定）**`src/heagent/agent/auto_resume.py` 与 `docs/frame/agent.md` 进 81.8 的
+  `write_set`**：本 entry 的复核证伪了 `clone_loop_for_resume` 里「resume 路径以 `save(base=None)` 整份覆写会话文件
+  （既有缺陷，台账 A80）」这句（默认路径零写），而唯一能改它的 81.6 已 `built`（写集窗口关闭）；`agent.md` 的
+  clone 行、「续跑内容的落点」段与已知缺口 A80 句同属 R3「若不写须在文档写明」半边。故两者按宿主裁定越界落地
+  （`auto_resume.py` **仅注释订正**、`agent.md` **仅那三段**），81.9 只做一致性复核 + 台账 A80 改写（其描述已补 A80 口径）。

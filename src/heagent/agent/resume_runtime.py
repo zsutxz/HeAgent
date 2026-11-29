@@ -4,6 +4,9 @@
 取得 ``(snapshot, _ResumeState | None)``：已完成的 run 返回 ``(snapshot, None)`` 由
 façade 直接短路返回缓存答案；未完成则重建「原 prompt + 进度摘要」窗口注入
 ``run()`` / ``run_stream()`` 续跑。
+
+续跑**不写**会话文件（``session_id`` 被入口屏蔽，见 ``run_lifecycle.mask_session_id_on_resume``）：
+续跑内容的落点 = run 快照 + 事件流。
 """
 
 from __future__ import annotations

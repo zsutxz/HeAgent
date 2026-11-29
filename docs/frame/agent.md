@@ -82,7 +82,7 @@
 | `effective_mode(config)` | 派生**生效档位**：`run_auto_resume_enabled=False` 时恒 `off`（配置里的 `mode` 被忽略），否则取 `run_auto_resume_mode`（`off`/`report`/`resume`）。`off` 档**不构造扫描器、不新增日志行** |
 | `judge_auto_resume(snapshot, messages, *, superseded_by)` | 纯函数（无 I/O、不读时钟）：三信号（`status==RUNNING` / `updated_at` 闲置超 `run_stale_idle_hours` / 心跳不新鲜）由 sweep 判定、**本函数刻意不重判**（拿到快照时它已被改写成 FAILED），只补 `COMPLETED` 幂等半边与「已发 `tool_calls` 但缺对应结果」的在途证据，输出 `AutoResumeVerdict`（`resumable` / `reason` / `resumed_from_iteration` / `in_flight_tool`） |
 | `AutoResumeScanner` | 两入口：`scan_once`（`report` 档唯一入口，只产 `AutoResumeReport`、零执行，末尾一条 `mode=report` 清单 WARNING）与 `submit`（`resume` 档唯一入口，单 task 内串行 判定 → 占位 → `AgentLoop.resume(run_id)`） |
-| `clone_loop_for_resume(loop)` | 续跑用 loop 克隆（`delegation_depth` / `subagent_announcer` 一并带过），不污染当前新 run 的 loop。**两处刻意不随迁**：`engine` 走**浅投影**（`approval_handler=None` ⇒ `APPROVAL_REQUIRED` 落既有阻断路径，后台续跑不抢终端 stdin，也不会替已崩溃的 run 拿到前台用户的 `y`）、`session=None`（`resume` 以 `save(base=None)` 整份覆写会话，续跑不拥有会话文件；完整消息在 run 快照里）。`steering_callback` / `follow_up_callback` 同样不搬（后台拿不到用户输入） |
+| `clone_loop_for_resume(loop)` | 续跑用 loop 克隆（`delegation_depth` / `subagent_announcer` 一并带过），不污染当前新 run 的 loop。**两处刻意不随迁**：`engine` 走**浅投影**（`approval_handler=None` ⇒ `APPROVAL_REQUIRED` 落既有阻断路径，后台续跑不抢终端 stdin，也不会替已崩溃的 run 拿到前台用户的 `y`）、`session=None`（续跑**不拥有**会话文件：入口 `mask_session_id_on_resume` 已屏蔽续跑时的 `session_id`，本克隆不共享 `session` 是第二道；续跑内容见 run 快照与事件流）。`steering_callback` / `follow_up_callback` 同样不搬（后台拿不到用户输入） |
 | 常数 | `AUTO_RESUME_MAX_PER_PROCESS = 1`（每进程启动上限，**写死、不设配置键**：安全护栏而非运维旋钮）、`AUTO_RESUME_METADATA_KEY = "auto_resume"`、`RESUMED_FROM_ITERATION_KEY = "resumed_from_iteration"`、`AUTO_RESUME_ERROR_PREFIX = "auto-resume attempted:"` |
 
 **触发链（唯一入口）**：本进程首个新 run 启动时 `run_lifecycle.py:240-242` 先 `await close_stale_runs_once()` 拿收尾清单，
@@ -95,6 +95,12 @@
 2. `RunContext.metadata["resumed_from_iteration"]`（最近轮边界）；
 3. 一条 `WARNING [heagent.agent.auto_resume] run_auto_resume …`，三条落点：判定器降级（`reason=judge_error`）、
    续跑公告（带 `resumed_from_iteration` 与生效 `mode`）、续跑失败（`reason=resume_failed`）。
+
+**续跑内容的落点**（R3 形态②，E81-S08）：续跑**不写**会话文件 —— 入口 `AgentLoop.run()` / `run_stream()`
+经 `run_lifecycle.mask_session_id_on_resume()` 屏蔽「续跑 + `session_id`」并存（留一条 WARNING），
+`persist_and_cache` 因此在续跑路径永远拿不到 `session_id`；克隆再用 `session=None` 作第二道。
+要回看一次续跑跑了什么，看 **run 快照**（`/api/runs/<id>`：`prompt` / `messages` / `final_answer` / `metadata`）
+与**事件流**，会话文件里没有续跑段。
 
 **`report` 档一条清单日志**（R8）：该档只列不跑，上面三处一处也走不到（不写事件、不 `resume`），
 故唯一取证出口是 `scan_once` 末尾一条清单 WARNING ——
@@ -138,8 +144,9 @@ fail-closed 判定即拒），其工具 id 随 `skipped` 栏的 `reason`（`in_f
 （唯一落点 `run_lifecycle.py:473`，**默认关时逐字不变**），同进程不重试。
 
 **已知缺口**（不在本模块修，登记在 `_bmad-output/open-items.md`）：跨进程双跑无 claim、同进程与前台 run 共用
-workspace 无互斥（A79）；`resume` 的 `session.save(base=None)` 整份覆盖会话（A80，自动续跑侧已由「克隆不共享
-`session`」隔离，剩余面仅手工 `resume()`）；两个旁路标记 `superseded_by` 与 `cancelled` 都只有读侧没有写侧
+workspace 无互斥（A79）；`resume` 与 `session_id` 并存时会整份覆盖会话（A80 —— E81-S08 已在入口屏蔽该组合，
+覆盖在续跑路径结构上不可达，续跑不写会话、内容见快照 + 事件流；台账改写归 E81-S09）；两个旁路标记
+`superseded_by` 与 `cancelled` 都只有读侧没有写侧
 （A81）；取消/退出路径的标记残留与无 shutdown 取消（A82）；`resume` 档跳过原因零日志、`report` 档清单不可
 重算（A83）；`sweep` 与 `prune_runs` 的顺序依赖，陈旧 running 可能先被保留期删掉（A84）。
 

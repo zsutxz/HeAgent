@@ -167,6 +167,35 @@ class _RunInit:
     prompt: str  # 原始 prompt（恢复时可能已替换为 _resume.prompt）
 
 
+def mask_session_id_on_resume(session_id: str | None, resume: _ResumeState | None) -> str | None:
+    """续跑时**屏蔽** ``session_id``：裁定「续跑不拥有会话文件」（E81-S08 / A80 / R3 形态②）。
+
+    为什么在**入口**屏蔽，而不是只靠 ``resume()`` 自己不传：``resume()`` / ``resume_stream()``
+    今天确实不传 ``session_id``，所以默认路径本就不写会话（实测 ``SessionStore.save`` 零调用）；
+    但 ``_ResumeState`` 是 ``run()`` 的公开形参，任何调用方都能把两者**同时**给它，此时
+    ``persist_and_cache`` 的收尾就是 ``save(base=None)`` **整份覆写** —— 磁盘上同一 session 的
+    既有轮次一条不剩（``_ResumeState.state.session_base`` 在续跑路径恒 ``None``，因为
+    ``init_or_resume`` 的恢复分支不读会话，合并基线无从建立）。屏蔽点放在唯一单写入口之前，
+    覆盖风险就从「靠调用方自觉」变成「结构上不可达」：``persist_and_cache`` 在续跑路径永远
+    拿不到 ``session_id``。
+
+    为什么不做「让续跑写会话」：那需要一套「按 run 段追加」的落盘机件，改动落在**全 run 共享**
+    的持久化主路径上，风险与收益不匹配；续跑的内容本就有确定落点 —— run 快照（``/api/runs/<id>``）
+    + 事件流，见 ``resume_runtime`` 的模块 docstring。
+
+    默认路径零行为变化：``resume is None`` 时原样返回（手工 run 与非续跑调用逐字不受影响），
+    ``session_id is None`` 时也不会走到日志（既不判别也不出声，``off`` 档与既有稳态无新日志）。
+    """
+    if resume is None or session_id is None:
+        return session_id
+    logger.warning(
+        "Ignoring session_id=%r on resume of run %s: 续跑不拥有会话文件（内容见 run 快照与事件流）",
+        session_id,
+        resume.run_context.run_id,
+    )
+    return None
+
+
 def run_elapsed_ms(loop: AgentLoop) -> int:
     """本次 run 从起点到现在的整数毫秒（**唯一**计算式）。
 

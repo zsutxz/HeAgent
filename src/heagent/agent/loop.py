@@ -59,6 +59,7 @@ from heagent.agent.run_lifecycle import (
     _RunInit,
     execute_run,
     init_or_resume,
+    mask_session_id_on_resume,
     on_run_failed,
 )
 from heagent.agent.stream_runtime import stream_run
@@ -256,10 +257,12 @@ class AgentLoop:
             prompt: 用户输入。
             system: 可选的附加系统提示词（与自动注入的 soul/context/skills/facts 合并）。
             session_id: 会话 ID；提供时从 ``session`` 恢复历史消息并在结束时落盘。
+                ``_resume`` 非 None 时**被屏蔽**（续跑不写会话，见 ``mask_session_id_on_resume``）。
             _resume: 恢复专用（由 ``resume()`` 注入），非 None 时跳过初始化、续跑旧 run。
 
         返回最终回答字符串。实现见 ``run_lifecycle.execute_run``。
         """
+        session_id = mask_session_id_on_resume(session_id, _resume)
         return await execute_run(self, prompt, system=system, session_id=session_id, _resume=_resume)
 
     async def run_stream(
@@ -283,7 +286,11 @@ class AgentLoop:
         → 被 ``stream_run`` 的 ``except Exception`` 当成运行失败（写 FAILED 终态 + 发
         run_failed 事件），且 session 落盘 / ``close_run`` 被推迟到调用方返回之后。
         ``aclosing`` 把内层的 aclose 拉回同一 Context，收尾因此是确定性的。
+
+        ``session_id`` 与 ``run()`` 同口径：``_resume`` 非 None 时**被屏蔽**（续跑不写会话，
+        见 ``run_lifecycle.mask_session_id_on_resume``）——两条入口对称，只改一处等于没改。
         """
+        session_id = mask_session_id_on_resume(session_id, _resume)
         agen = stream_run(self, prompt, system=system, session_id=session_id, _resume=_resume)
         async with aclosing(agen):
             async for event in agen:
@@ -299,6 +306,8 @@ class AgentLoop:
           2. 若该 run 已 COMPLETED，直接返回缓存的最终答案，无需重跑。
           3. 否则经 ``resume_runtime.build_resume_state`` 重建「原 prompt + 进度摘要」窗口。
           4. 用原 run_id、原 system、重建状态注入 ``run()`` 续跑。
+          5. 刻意不传 ``session_id``：续跑不拥有会话文件（R3 形态②，见
+             ``run_lifecycle.mask_session_id_on_resume``）；续跑内容落在 run 快照与事件流。
         """
         snapshot, _resume = await build_resume_state(self, run_id)
         if _resume is None:
@@ -310,6 +319,8 @@ class AgentLoop:
 
         已 COMPLETED 的 run 直接 yield 单个 ``done`` 事件（带缓存答案）；未完成的
         run 同样按 progress_summary 重建窗口后，用原 run_id 流式续跑。
+        与 :meth:`resume` 同口径：**刻意不传** ``session_id``（续跑不拥有会话文件，R3 形态②，
+        见 ``run_lifecycle.mask_session_id_on_resume``）。
         """
         snapshot, _resume = await build_resume_state(self, run_id)
         if _resume is None:

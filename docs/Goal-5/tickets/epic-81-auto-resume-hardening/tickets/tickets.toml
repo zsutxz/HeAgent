@@ -143,13 +143,15 @@ write_set = [
   "src/heagent/agent/resume_runtime.py",
   "tests/test_agent_loop.py",
   "tests/test_auto_resume_visibility.py",
+  "src/heagent/agent/auto_resume.py",  # 宿主裁定 2026-11-29：仅 clone_loop_for_resume 的注释订正（原理由「resume 以 save(base=None) 整份覆写」被本 entry 复核证伪）
+  "docs/frame/agent.md",  # 宿主裁定 2026-11-29：仅「续跑内容的落点」段 + clone 行 + 已知缺口 A80 句（R3 形态②要求成文）
 ]
 
 [[entry]]
 id = 9
 type = "story"
 title = "E81-S09 · 文档同步与五条台账闭合"
-description = "`docs/frame/agent.md`：auto_resume 小节补「跨进程 claim / workspace 互斥 / 取消摘标记 / 退出 drain / resume 档汇总行」与锁文件位置；`docs/frame/engine.md`：陈旧收尾与 run prune 的先后关系成文；`_bmad-output/open-items.md`：A79 / A80 / A82 / A83 / A84 按实情迁「闭合历史」（`retrospective-all-cycles.md` §三）或改写口径，活动表与速读节双向同步、四处计数同批改（`open-items.md` 头部与速读节 / `epic-overview.md` 两处 / `_bmad-output/README.md` 导航行）；`epic-overview.md` 顺手登记 E80 / E81 两行（现无 E80 行）。"
+description = "`docs/frame/agent.md`：auto_resume 小节补「跨进程 claim / workspace 互斥 / 取消摘标记 / 退出 drain / resume 档汇总行」与锁文件位置；`docs/frame/engine.md`：陈旧收尾与 run prune 的先后关系成文；`_bmad-output/open-items.md`：A79 / A80 / A82 / A83 / A84 按实情迁「闭合历史」（`retrospective-all-cycles.md` §三）或改写口径，活动表与速读节双向同步、四处计数同批改（`open-items.md` 头部与速读节 / `epic-overview.md` 两处 / `_bmad-output/README.md` 导航行）；`epic-overview.md` 顺手登记 E80 / E81 两行（现无 E80 行）。**A80 口径**（宿主裁定 2026-11-29）：A80 的代码与 `docs/frame/agent.md` 三处旧陈述（clone 行 / 「续跑内容的落点」段 / 已知缺口句）已由 E81-S08 落成形态②，本 entry 只做**一致性复核** + 台账改写（活动口径 = 「`resume` 与 `session_id` 并存时的覆盖风险已由入口 `mask_session_id_on_resume` 封死，续跑不写会话、内容见快照 + 事件流」）。"
 verify = "`pytest tests/test_deferred_id_registry.py tests/test_deferred_ledger.py tests/test_docs_links.py tests/test_frame_index_contract.py -q` 全绿 + `mkdocs build --strict` 0 warning + 注入反证：速读节删一条仍活动的 ID ⇒ 台账守卫红"
 covers = ["R1", "R2", "R3", "R4", "R5", "R6"]
 after = [4, 6, 7, 8]

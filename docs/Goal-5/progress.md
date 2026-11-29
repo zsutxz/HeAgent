@@ -3,7 +3,7 @@
 - 目标：崩溃后续跑：run 自动恢复（引擎评估自研补齐项）
 - Initiative：Goal-5（goal 目录本身即 initiative 根，Step 04 写定）
 - 状态：in-progress（2026-11-29 E80 已 Step 08 放行并 10 条 entry 全 `done`；同日新开 E81 承接 `open-items` 的 A79 / A80 / A82 / A83 / A84）
-- 当前步骤：**E81 立项完成、待开工**（E81 10 条 entry 全 `planned`；`ready_to_start` = 81.1 / 81.2）
+- 当前步骤：**Step 07 进行中**（E81 `counts {total: 11, review: 7, in-progress: 1(blocked 81.7), planned: 3}`；已 `built` = 81.1–81.6 + 81.8；`ready_to_start` = 81.11；**81.7 置 `blocked` 等形态裁决**，81.9（waiting_on 7）/ 81.10（waiting_on 9）暂不可达）
 
 ## 步骤状态
 
@@ -21,7 +21,7 @@
 ## Epic 与 entry（Step 06 后维护，状态抄自 `tickets.py status`）
 
 - E80 `epic-80-crash-auto-resume`：`counts {total: 10, done: 10}`；epic 容器 `done`、`refined: true`、`next_id: 11`
-- E81 `epic-81-auto-resume-hardening`：`counts {total: 10, planned: 10}`；epic 容器 `in-progress`、`refined: true`、`next_id: 11`；批次 `pr-1` 81.1、`pr-2` 81.2、`pr-3` 81.3、`pr-4` 81.4、`pr-5` 81.5、`pr-6` 81.6、`pr-7` 81.7、`pr-8` 81.8、`pr-9` 81.9、`pr-10` 81.10（`hitl: true`，不进 `auto` 自动放行）
+- E81 `epic-81-auto-resume-hardening`：`counts {total: 11, built: 7, blocked: 1, planned: 3}`（`status` 口径 `review: 7`）；epic 容器 `in-progress`、`refined: true`、`next_id: 12`；批次 `pr-1` 81.1、`pr-2` 81.2、`pr-3` 81.3、`pr-4` 81.4、`pr-5` 81.5、`pr-6` 81.6、`pr-7` 81.7（blocked）、`pr-8` 81.8、`pr-9` 81.9、`pr-10` 81.10（`hitl: true`，不进 `auto` 自动放行）、`pr-11` 81.11
 - `unpinned_after` / `undeclared_after` / `order_conflict` 全空，`problems` 无
 - 批次：`pr-1` 80.1+80.2、`pr-2` 80.3、`pr-3` 80.4、`pr-4` 80.5、`pr-5` 80.6、`pr-6` 80.8、`pr-7` 80.9（**均已完成**）→ 剩 **80.7**（`hitl: true`，**需人操作**，不进批、不在 `auto` 自动放行之列）
 
@@ -123,11 +123,15 @@ AST 导入守卫展开 `from heagent import agent`、`AUTO_RESUME_MODES` ↔ `Se
 
 - 2026-11-29 **Step 07 `81.7` 置 `blocked`（真门：需用户裁决形态，无代码提交）**：按票面实现到判据时发现**规格自相矛盾** —— 续跑的唯一触发点是前台 run 的 `init_new_run`，此刻该前台 run 必然在执行中 ⇒「前台 run 已在同一 workspace 执行则不并发进入」这条闸门在**每一次真实触发**上都会命中，`resume` 档变成永远 `workspace_busy`、一条都不续（实测 `test_auto_resume_contract.py::test_auto_resume_failure_does_not_disturb_the_new_run` 转红 = 后台续跑根本没跑起来；另 `test_two_processes_resume_the_run_exactly_once` 的败者由 `cross_process_claimed` 变 `workspace_busy`，证明该闸门在最外层且挡住了本该执行的那次）。**源码改动已全部 `git checkout` 回退**（工作树 = `42e41128` 干净态，`pytest tests/test_auto_resume_claim.py tests/test_auto_resume_contract.py tests/test_auto_resume_cancel.py tests/test_auto_resume_drain.py -q` = **27 passed**），只留 `mark blocked` 与 plan 的两种形态分析。两选项：**A** 豁免触发这次 sweep 的那个 run（改动小、R2 字面仍被违背）；**B** 续跑排到触发 run 结束之后（真正串行，需重切 `write_set` 到 `run_lifecycle.py` 终结三处与可能的 `loop.py`）。连带：81.9 的 `after` 含 81.7 ⇒ 81.9/81.10 不可达；**81.8 与 81.11 不受影响，可先做**。
 
+
+- 2026-11-29 **Step 07 收口（81.8 · A80 会话语义）**：复核证实 `resume()` / `resume_stream()` 调 `run(...)` **不传** `session_id` ⇒ 默认路径 `SessionStore.save` **零调用**、会话文件逐字节不变（台账原描述的「`save(base=None)` 整份覆盖」不可复现）；残存风险只剩「调用方同时给 `session_id` 与 `_resume`」（实测该组合确整份覆写、既有轮次消失）。**形态裁定 = ②「续跑不拥有会话文件」+ 入口唯一 fail-closed 屏蔽**：新增 `run_lifecycle.mask_session_id_on_resume()`，`AgentLoop.run()` / `run_stream()` 对称接线（屏蔽并存并留一条 WARNING），`persist_and_cache` 在续跑路径永远拿不到 `session_id` ⇒ 覆写结构上不可达；克隆 `session=None` 作第二道。判据 `TestResumeOwnsNoSessionFile` 三例 + `test_auto_resume_owns_no_session_file`；宿主收口轮实测 174 passed、`mkdocs build --strict` exit 0 / 0 WARNING、`ruff`/`format`/`mypy` 全绿。**越界裁定**（epic Notes 两条 Decision）：`auto_resume.py`（仅注释）与 `docs/frame/agent.md`（「续跑内容的落点」段 + clone 行 + 已知缺口 A80 句）补进 81.8 `write_set`，81.9 只做一致性复核 + 台账 A80 改写（其 description 已补 A80 口径）。**entry 级收口审查** C0/H0/M3/L3/Info2，M-1…L-3 **全部当轮落改**、Info 两条不处置，未闭合 0。
+- 2026-11-29 **81.8 的宿主落改三条**：① 新用例改走 `.heagent/tmp` 的 run store（原写法往真实 `.heagent/runs` 每次写两条快照，实测 12447 → 12447 已归零）；② 补「默认续跑零屏蔽 WARNING」与 `snapshot.final_answer` 两条断言（注入 `if resume is None:` 与删 `run_stream` 屏蔽行均实测 1 failed，复原后 sha256 逐字节一致）；③ `test_auto_resume_owns_no_session_file` 的 docstring 订正为「层 1 = 牙，层 2 = 结构性兜底取证、不独立成立」。
+
 ## 交接块（下一轮入口）
 
-- 下一条：**先裁决 81.7 的形态（A / B）**，再继续。不依赖 81.7 的可开工项：`81.8`（A80 续跑会话落盘语义复核与实施，`pr-8`）、`81.11`（GUI 退出 drain 补漏，`pr-11`）
-- 票树实测（2026-11-29，`tickets.py status|next docs/Goal-5`）：E81 `{total: 11, review: 6, planned: 4, blocked: 1}`；`ready_to_start = [81.8, 81.11]`；`blocked` = 81.7（真门）、81.9（waiting_on 7/8）、81.10（waiting_on 9）；`problems` 无、三项依赖检查全空
-- 必读：`docs/Goal-5/tickets/epic-81-auto-resume-hardening/tickets/story-e81-s07-run-workspace-a79-plan.md`（blocked 原因 + A/B 两形态 + 各自的 write_set/判据要求）· epic 文件 `## Notes` 的最新 2 条 Decision · `src/heagent/agent/run_lifecycle.py::init_new_run`（触发点）· `src/heagent/agent/auto_resume.py` 的 `_schedule_auto_resume` 调用链
-- 未关闭的门：**81.7 形态裁决（用户）** · **81.10**（`hitl` 真机双进程承兑）· **81.8 的设计门**（A80 先复核再择形态，结论须进 epic Notes）
-- 本轮结论：① 81.5（退出 drain）与 81.6（按 run 跨进程锁）已 `built` + 各一次提交（`351f4983` / `42e41128`，重切提交 `05a0c52f`）；② **81.7 触发点 vs 闸门互斥** ⇒ 置 blocked、源码零改动；③ 若要 A：把 `owner_task` 传给 workspace 闸门即可，判据可复用本轮已写但未提交的 4 个用例思路（前台持锁 / 第二个续跑 / 不同 workspace / report-off 不取锁）；若选 B：`write_set` 必须扩到 `run_lifecycle.py` 的终结三处，并补一条**时序判据**（续跑在触发 run 结束后才开始）
-- 宿主上下文水位：**高**（① 本会话已收口 3 条 entry + 1 条 blocked；② 未发生上下文压缩但已接近上限；③ 多轮定点门禁 + 6 次注入反证；子 Agent 工具通道异常、实现均由宿主接手）⇒ **建议 `/clear` 或另开会话**后发 `/loop next`，先重读交接块与 81.7 的 plan 再动手
+- 下一条：**先裁决 81.7 的形态（A / B）**（真门，`blocked` 中）。`auto` 下可继续开工的是 **`81.11`**（GUI 退出 drain 补漏，`pr-11`，与 81.7 无关）；`81.9`（waiting_on 7）/ `81.10`（waiting_on 9）在 81.7 解除前不可达
+- 票树实测（2026-11-29，`tickets.py status|next docs/Goal-5`）：E81 `{total: 11, review: 7, in-progress: 1, planned: 3}`；`ready_to_start = [81.11]`；`blocked` = 81.7（真门）/ 81.9（waiting_on 7）/ 81.10（waiting_on 9）；`problems` 无、三项依赖检查全空
+- 必读：`docs/Goal-5/tickets/epic-81-auto-resume-hardening/tickets/story-e81-s08-a80-plan.md`（A80 形态②结论 + 收口审查表）· `story-e81-s07-run-workspace-a79-plan.md`（blocked 原因 + A/B 两形态）· epic 文件 `## Notes` 最新 4 条 Decision
+- 未关闭的门：**81.7 形态裁决（用户）** · **81.10**（`hitl` 真机双进程承兑）· 无其它
+- 本轮结论：① 81.8 = A80 形态②「续跑不拥有会话文件」落地（入口 `mask_session_id_on_resume` 屏蔽 `session_id`，`run`/`run_stream` 对称；克隆 `session=None` 第二道），默认路径本就零写会话已实测；② `auto_resume.py`（仅注释）与 `docs/frame/agent.md`（「续跑内容的落点」段 + clone 行 + A80 句）已按宿主裁定越界落地，81.9 只做一致性复核 + 台账改写；③ 新用例已改走临时 run store，不再往真实 `.heagent/runs` 写快照；④ 台账 `epic-overview.md` 仍缺 E80/E81 两行（归 81.9）
+- 宿主上下文水位：**高**（① 本会话已收口 1 条 entry（81.8）+ 1 次独立反证；② 未发生上下文压缩但已跑了 6 轮门禁；③ 子会话迭代 52 / 32 次，接近工具上限）⇒ **建议 `/clear` 或另开会话**后发 `/loop next`；本会话继续也可，下一条是 81.11

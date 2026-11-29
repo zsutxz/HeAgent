@@ -710,9 +710,11 @@ def clone_loop_for_resume(loop: AgentLoop) -> AgentLoop:
         facts=loop.facts,
         profile=loop.profile,
         soul=loop.soul,
-        # 会话**不**随迁（E80 三审镜头三 #1.2）：resume 路径以 ``session.save(base=None)`` 整份
-        # 覆写会话文件（既有缺陷，台账 A80）；共享 session 等于让后台续跑写掉前台**正在进行**
-        # 的会话历史。续跑的完整消息在 run 快照里（``/api/runs/<id>`` 可查），无需再写会话。
+        # 会话**不**随迁（E80 三审镜头三 #1.2，E81-S08 复核后订正理由）：续跑**不拥有**会话文件——
+        # 裁定落点是入口屏蔽（``run_lifecycle.mask_session_id_on_resume``：续跑 + ``session_id``
+        # 并存时屏蔽后者），本克隆再不共享 ``session`` 是第二道（两层各自独立：入口屏蔽挡住
+        # ``save(base=None)`` 整份覆盖，克隆不共享挡住「后台写掉前台正在进行的会话」）。
+        # 续跑内容的落点 = run 快照（``/api/runs/<id>``）+ 事件流。
         session=None,
         compressor=loop.compressor,
         window_reset=loop.window_reset.config if loop.window_reset is not None else None,
