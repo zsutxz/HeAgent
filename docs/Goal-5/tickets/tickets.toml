@@ -1,0 +1,12 @@
+# 崩溃后续跑（主循环自动恢复）—— epic 表序即构建顺序（E80）
+# 人读编号三处一致：code / title 前缀 / epic 文件 frontmatter 的 code
+# covers 引用 brief.md 信封 Requirements 的 R1–R8（与 PRD §5 同编号）
+
+[[epic]]
+id = 80
+slug = "epic-80-crash-auto-resume"
+code = "E80"
+title = "E80 · 主循环崩溃后自动续跑（默认关 / 首期 report）"
+description = "主循环在「首个新 run 启动」这一既有收尾点上，对三信号全真且无在途工具证据的陈旧 run 给出一条可见的续跑策略——默认关时收尾集合、日志、终态与 error 文案逐字零变化；开启后 report 档只产出可续清单与重放起点且零执行，resume 档复用既有 resume() 投递后台续跑；每次自动续跑都能从事件 details.trigger=auto、快照 metadata.resumed_from_iteration 与一条 run_auto_resume WARNING 三处读到重放起点；事件/状态契约五不动保持不变，续跑自身失败写 FAILED 并前置 auto-resume attempted:、上限 1 次/进程启动；两条残余风险（多进程双跑、resume 覆盖 session）入台账不修"
+covers = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"]
+after = []
