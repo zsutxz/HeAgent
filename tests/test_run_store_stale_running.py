@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from datetime import datetime, timedelta
 
 import pytest
@@ -308,6 +309,73 @@ class TestCloseStaleRunsOnce:
         assert any("Closed 2 stale running snapshots as FAILED" in record.message for record in caplog.records)
         # 进程内只扫一次（_runs_stale_closed 去重）
         assert await engine.close_stale_runs_once() == []
+
+    @pytest.mark.asyncio
+    async def test_sweep_before_prune_keeps_the_snapshot_alive(self, tmp_path, monkeypatch) -> None:
+        """全新 run 启动：先收尾再 prune——既陈旧又超保留期的 running 快照必须先拿到 FAILED（A84）。
+
+        走 ``AgentLoop.run()`` 的真实启动路径（而不是手调两个 ``*_once``），否则本用例对
+        ``init_new_run`` 的调用序不敏感。反序时这条快照会被 prune 按 mtime 静默删掉：既没有
+        FAILED（统计里少一条被中断的 run），也不进续跑清单（清单只在收尾当场可判）。
+        """
+        monkeypatch.chdir(tmp_path)
+        store = RunStore(base_dir=str(tmp_path / "runs"))
+        # 同时满足两判据：updated_at 超空闲阈值（6h）、文件 mtime 超保留期（7d）
+        seed_hours = 24 * 30
+        ctx = _stale_ctx(idle_hours=seed_hours)
+        await _seed(store, ctx)
+        record = store._path(ctx.run_id)
+        _age(record, hours=seed_hours)
+
+        # 前提自检：把「双满足」变成可判事实，否则常量被改弱时本用例会静默失效
+        # （mtime 判据走真实时钟——`RunStore.prune` 用 `time.time()` 算 cutoff；idle 判据走 `NOW`）。
+        assert time.time() - record.stat().st_mtime > 7 * 86_400, "种子快照文件 mtime 必须超出保留期"
+        idle = (NOW - datetime.fromisoformat(ctx.updated_at)).total_seconds() / 3600
+        assert idle > 6.0, f"种子快照必须超出空闲阈值，实测 idle={idle}h"
+
+        loop = AgentLoop(_StubProvider(), max_iterations=2)
+        loop.engine.run_store = store
+        loop.engine.run_retention_days = 7
+        loop.engine.run_stale_idle_hours = 6.0
+
+        # 包住底层收尾与 prune（容器 ``*_once`` 只是薄委托）：记下清单与调用序，不改行为
+        order: list[str] = []
+        swept: list[list[str]] = []
+        prunes: list[int] = []
+        real_sweep = store.close_stale_running
+        real_prune = store.prune
+
+        async def _sweep_spy(**kwargs) -> list[str]:
+            closed = await real_sweep(**kwargs)
+            order.append("sweep")
+            swept.append(closed)
+            return closed
+
+        async def _prune_spy(**kwargs) -> int:
+            removed = await real_prune(**kwargs)
+            order.append("prune")
+            prunes.append(removed)
+            return removed
+
+        monkeypatch.setattr(store, "close_stale_running", _sweep_spy)
+        monkeypatch.setattr(store, "prune", _prune_spy)
+
+        await loop.run("hi")
+
+        # ① 收尾清单拿得到（反序时记录已被删 ⇒ 清单为空）
+        assert swept and swept[0] == [ctx.run_id]
+        # ② prune 仍在启动路径上、且排在收尾之后（删掉 prune 或换回旧序都会让这两条红）
+        assert order[:2] == ["sweep", "prune"], order
+        # ③ 本次启动里的 prune 没删它：写 FAILED 已刷新 mtime ⇒ 不在保留期外（返回 0 且文件在）
+        assert prunes and prunes[0] == 0, prunes
+        assert record.exists()
+        snapshot = await store.load(ctx.run_id)
+        assert snapshot is not None
+        assert snapshot.context.status is RunStatus.FAILED
+        # ④ 再放一个保留期后，下一次 prune（新容器 = 新去重门，真扫）才回收它
+        _age(record, hours=seed_hours)
+        assert await EngineContainer(run_store=store, run_retention_days=7).prune_runs_once() == 1
+        assert not record.exists()
 
     @pytest.mark.asyncio
     async def test_zero_threshold_disables_sweep(self, tmp_path) -> None:

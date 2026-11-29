@@ -244,13 +244,17 @@ async def init_new_run(
     非流式带 ``session_id``），与两个入口重构前的行为逐字段一致。
     """
     await loop.engine.prune_ledger_once()  # 全新 run 启动清理一次；resume 不触发（那次 run 启动已清过）
-    await loop.engine.prune_runs_once()  # 同上去重：run 快照/锁/产物目录按 run_retention_days 回收
     # 同上去重：崩溃进程遗留的陈旧 running 快照收尾为 FAILED。清单是自动续跑的**唯一**来源
     # （AD-80-1：收尾当场已写 FAILED 并删心跳，事后重判必假）⇒ 交给后台投递、绝不 await，
     # 也不得阻塞或吞掉下面的 run_started。
+    # 收尾必须排在 prune_runs_once 之前（A84）：prune 只按文件 mtime 判过期，一条既陈旧
+    # （idle > run_stale_idle_hours）又超保留期（mtime 早于 run_retention_days）的 running 快照
+    # 若先被 prune，就既拿不到 FAILED 也进不了续跑清单；反过来的话收尾写 FAILED 会刷新 mtime，
+    # 本次 prune 自然跳过它，下次 prune 才回收。
     closed = await loop.engine.close_stale_runs_once()
     if closed:
         _schedule_auto_resume(closed, mode=effective_mode(loop._runtime), loop=loop)
+    await loop.engine.prune_runs_once()  # 与 ledger 清理同去重门：run 快照/锁/产物目录按 run_retention_days 回收
     state = AgentState(max_iterations=loop.max_iterations)
     accumulated = TokenUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
     run_context = loop._ensure_run_context(session_id=session_id)
