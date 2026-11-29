@@ -113,8 +113,8 @@ write_set = [
 id = 7
 type = "story"
 title = "E81-S07 · 续跑与前台 run 的 workspace 互斥（A79 下半）"
-description = "`mode=resume` 下后台续跑进入执行面前取 **workspace 粒度**互斥（进程内 `asyncio.Lock` 以 `workspace_root` 为键 + 跨进程文件锁 `.heagent/workspace-<hash>.lock`），前台 run 若已在同一 workspace 执行则不并发进入、记 `reason=workspace_busy` 进汇总行；前台 run 侧不阻塞等待（不排队拖慢交互），只在续跑侧「拿不到就跳过本批」。`mode=report` / `off` 零行为变化（`report` 零执行、`off` 不构造扫描器）；锁键推导单点成文（同一 workspace 的不同入口必须算出同一键）。"
-verify = "`pytest tests/test_auto_resume_workspace.py tests/test_auto_resume_scan.py -q` 全绿（新文件）：① 前台 run 持锁时续跑跳过并留 `workspace_busy`；② 续跑持锁时第二个续跑跳过；③ 不同 `workspace_root` 互不阻塞；④ `report`/`off` 档不取锁；注入反证：锁键去掉 workspace 分量 ⇒ 用例③红"
+description = "**形态 B（用户裁决 2026-11-29，原话「1 b」）：真正 run 串行 + workspace 闸门**。① **延后投递**：`init_new_run` 的 sweep 结果在 `mode=resume` 下只挂起（`loop._pending_auto_resume`），**不立即投递**；投递点移到 run 的终结侧（`execute_run` / `stream_run` 的 `finally`，`persist_and_cache` 与**释放 workspace 锁之后**）—— 触发本次 sweep 的前台 run 因此永远不与续跑并发（这正是原票面「触发点 = 前台 run 启动那一刻」与闸门互斥的根因）。`mode=report` 仍即时扫（零执行、无 workspace 风险），`off` 档不挂起不取锁（零行为变化）。② **workspace 粒度互斥**：`mode=resume` 时前台 run 在 `execute_run` / `stream_run` 入口**非阻塞**尝试持有 `.heagent/workspace-<sha256(workspace_root)[:16]>.lock`（拿不到就照常跑、绝不排队 —— 前台不被拖慢），续跑批次在临界区前非阻塞尝试同一把锁，拿不到就把整批记 `reason=workspace_busy` 并跳过；锁键推导单点成文（`auto_resume.workspace_lock_path()`，同一 workspace 的不同入口必须算出同一键；`workspace_root` 缺省 = cwd）。③ 新常量 `REASON_WORKSPACE_BUSY` 与 `docs/frame/agent.md` 的拒绝面枚举同批落地（跨产物守卫要求逐项相等）。"
+verify = "`pytest tests/test_auto_resume_workspace.py tests/test_auto_resume_scan.py tests/test_auto_resume_contract.py tests/test_agent_loop.py -q` 全绿（新文件）：① **时序**：前台 run 卡在 provider 时触发 sweep ⇒ 续跑公告在**该 run 结束之后**才出现（事件/日志顺序断言，不能只断言 `workspace_busy` 不出现）；② 前台 run 持锁时续跑整批跳过并留 `workspace_busy`；③ 不同 `workspace_root` 互不阻塞；④ `report` / `off` 档不挂起、不取锁（零行为变化）；注入反证：① 把投递点挪回 `init_new_run` ⇒ 时序用例红；② 锁键去掉 workspace 分量 ⇒ 用例③红"
 covers = ["R2"]
 after = [6]
 risk = "high"
@@ -123,7 +123,12 @@ parallel_group = "pr-7"
 write_set = [
   "src/heagent/agent/auto_resume.py",
   "src/heagent/agent/run_lifecycle.py",
+  "src/heagent/agent/loop.py",
+  "src/heagent/agent/stream_runtime.py",  # 宿主裁定 2026-11-29：stream_run 的取锁点与 finally 三步顺序（写集漏列的必要面）
+  "docs/frame/agent.md",
   "tests/test_auto_resume_workspace.py",
+  "tests/test_auto_resume_scan.py",  # 宿主裁定：两扫描器用例隔离新闸门，保住 already_attempted 判据
+  "tests/test_auto_resume_claim.py",  # 宿主裁定：两进程用例各自 workspace_root，保住 cross_process_claimed 判据
 ]
 
 [[entry]]
@@ -171,7 +176,7 @@ write_set = [
 id = 10
 type = "story"
 title = "E81-S10 · 真机双进程承兑（hitl）"
-description = "在真机（非容器、有 daemon 的宿主）把 `.env` 置 `RUN_AUTO_RESUME_ENABLED=true` + `RUN_AUTO_RESUME_MODE=resume` 并重启 daemon，制造一个陈旧 `running` run，随后在同一 workspace 同时启动一个 CLI（`heagent run \"ping\"`）触发第二条 sweep：确认恰好一次续跑（一条 `run_id=... resumed_from_iteration=... mode=resume` 公告）、另一方留 `cross_process_claimed` 或 `workspace_busy`、无第二次续跑；随后把 `.env` 复原为默认关。"
+description = "在真机（非容器、有 daemon 的宿主）把 `.env` 置 `RUN_AUTO_RESUME_ENABLED=true` + `RUN_AUTO_RESUME_MODE=resume` 并重启 daemon，制造一个陈旧 `running` run，随后让**另一个长生命周期入口**（daemon 的 HTTP/WS 提交，或 `heagent gui`）在同一 workspace 触发第二条 sweep —— **不要用单次 `heagent run \"ping\"` 触发**（E81-S07 形态 B：投递在 run 终结侧，单次进程会立刻收事件循环并取消刚投递的批次 ⇒ 该形态下自动续跑不生效，见 epic Notes 的 S07 收口 Decision）：确认恰好一次续跑（一条 `run_id=... resumed_from_iteration=... mode=resume` 公告）、另一方留 `cross_process_claimed` 或 `workspace_busy`、无第二次续跑；随后把 `.env` 复原为默认关。"
 verify = "可观察：`grep -ahE ' WARNING \\[heagent\\.agent\\.auto_resume\\] run_auto_resume ' logs/*.log` 中同一 `run_id` 只出现**一次**续跑公告，且另有且仅有 `cross_process_claimed` / `workspace_busy` 一条；**不得**改用字面判据 `grep -h run_auto_resume logs/*.log`（工具调用回显会让命中数随每次 grep 自增）"
 covers = ["R1", "R2"]
 after = [9]

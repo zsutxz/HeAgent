@@ -17,6 +17,8 @@ import time
 from typing import TYPE_CHECKING
 
 from heagent.agent.run_lifecycle import (
+    _deliver_pending_auto_resume,
+    _hold_workspace_lock,
     _ResumeState,
     checkpoint,
     finish_run,
@@ -68,7 +70,11 @@ async def stream_run(  # noqa: C901
     accumulated = init.accumulated
 
     response: ProviderResponse | None = None
+    # workspace 闸门与 finally 三步顺序与 `run_lifecycle.execute_run` **逐字同口径**（E81-S07 形态 B）：
+    # 取锁在 try 之内（取消落在抢锁那一刻时 `finally` 三步仍要执行），释放先于投递。
+    lock = None
     try:
+        lock = await _hold_workspace_lock(loop)
         with loop._runtime_scope(run_context):
             # ── 外层循环：follow-up 接续 ──
             while True:
@@ -240,4 +246,11 @@ async def stream_run(  # noqa: C901
         )
         raise
     finally:
-        await persist_and_cache(loop, session_id, state, accumulated, run_context)
+        # ① 落盘与事后产物 → ② 释放 workspace 锁 → ③ 投递挂起的续跑清单（顺序不可换；
+        # 理由见 `run_lifecycle.execute_run` 的同段注释）。
+        try:
+            await persist_and_cache(loop, session_id, state, accumulated, run_context)
+        finally:
+            if lock is not None:
+                await lock.aclose()
+            _deliver_pending_auto_resume(loop)

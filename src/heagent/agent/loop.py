@@ -238,6 +238,11 @@ class AgentLoop:
         # unpause() 重新设置 → 继续。仅在同一事件循环内调用（跨线程需 call_soon_threadsafe 包装）。
         self._pause_event: asyncio.Event = asyncio.Event()
         self._pause_event.set()
+        # 形态 B（E81-S07）的**挂起清单**：`init_new_run` 的 sweep 产出但等「触发它的那次 run」
+        # 收尾后才投递的 run_id（`run_lifecycle._deliver_pending_auto_resume` 取空即清）。
+        # `off` / `report` 档**不用它**：`off` 零构造、`report` 只列不跑且仍在 sweep 当场投递 ⇒
+        # 两档的行为与引入本字段前逐字一致（判据：`test_report_and_off_do_not_take_the_workspace_lock`）。
+        self._pending_auto_resume: list[str] = []
 
         self.max_iterations = max_iterations or self._runtime.max_iterations
 

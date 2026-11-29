@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -25,10 +26,12 @@ from heagent.agent.auto_resume import (
     clone_loop_for_resume,
     effective_mode,
     is_auto_resume,
+    workspace_lock_path,
 )
 from heagent.engine import RunContext, RunStatus
 from heagent.engine.hooks import SESSION_END, SESSION_START
 from heagent.events.protocol import error_kind_for
+from heagent.pub.persist import file_lock
 from heagent.pub.safe_logging import safe_log
 from heagent.pub.types import Message, ProviderResponse, Role, TokenUsage, ToolResult
 
@@ -66,7 +69,7 @@ def _schedule_auto_resume(candidates: Sequence[str], *, mode: str, loop: AgentLo
     if mode == "off" or not candidates:
         return None
     try:
-        scanner = AutoResumeScanner(loop._runtime, loop.engine, lambda: clone_loop_for_resume(loop))
+        scanner = _build_scanner(loop)
         # 档位单真源（E80 三审镜头二 F1）：分派与日志一律以 ``scanner.mode`` 为准，形参 ``mode``
         # 只服务上面那次「off 档不碰 loop 任何属性」的早退（INV-1 的判据正是「不读 loop」）。
         # 二者不一致时按配置侧执行 —— 否则调用点写错档位会让 resume 静默不执行（``submit`` 返
@@ -83,6 +86,74 @@ def _schedule_auto_resume(candidates: Sequence[str], *, mode: str, loop: AgentLo
         _AUTO_RESUME_TASKS.add(task)
         task.add_done_callback(_on_auto_resume_done)
     return task
+
+
+def _build_scanner(loop: AgentLoop) -> AutoResumeScanner:
+    """装配扫描器，并把 **workspace 根**一并交给它（与 ``_hold_workspace_lock`` 同一把锁）。
+
+    ``context_dir`` 为空时**不传**该关键字而不是传 ``None``：扫描器内部
+    （``workspace_lock_path``）与本模块 ``_hold_workspace_lock`` 都按「缺省 = cwd」推导，两侧仍
+    算到同一个文件名；同时不改变既有三参构造点（接线替身只认三个位置参数）。
+    """
+    factory = lambda: clone_loop_for_resume(loop)  # noqa: E731 —— 一处一用的极小闭包
+    root = getattr(loop, "context_dir", None)
+
+    def requeue(run_ids: list[str]) -> None:
+        """闸门忙时把候选灌回挂起清单：形态 B 的清单只在内存里，不回灌 = 永远不续（见扫描器字段注释）。"""
+        pending = loop._pending_auto_resume
+        pending.extend(r for r in run_ids if r not in pending)
+
+    if root is None:
+        return AutoResumeScanner(loop._runtime, loop.engine, factory, requeue=requeue)
+    return AutoResumeScanner(loop._runtime, loop.engine, factory, workspace_root=root, requeue=requeue)
+
+
+def _deliver_pending_auto_resume(loop: AgentLoop) -> None:
+    """投递「挂起」的续跑清单 —— **形态 B 的唯一投递点**（E81-S07，run 终结侧）。
+
+    为什么必须等 run 终结才投递：`resume` 档的 sweep 在 ``init_new_run`` 里跑，而那一刻触发它的
+    前台 run 正要开始干活 —— 当场投递就是「后台续跑与前台 run 抢同一 workspace」（A79 下半的原
+    症状）。挂起到这里，前台 run 的消息 / 工具 / 文件改动都已完成，续跑才开始。
+
+    调用点固定为 ``execute_run`` / ``stream_run`` 的 ``finally``，且**必须在释放 workspace 锁
+    之后**：投递只建 task（不 await），而批次的第一步就是抢同一把锁 —— 先投递后释放会让它立刻
+    撞上自己人的锁，整批 ``workspace_busy``，续跑在正常流程里永远不发生。
+
+    取空即清（``list`` + ``clear``）：同一批清单只投递一次，重复投递会撞
+    ``already_attempted`` / ``cross_process_claimed`` 并留下误导性的 skip 行。
+    """
+    pending = list(loop._pending_auto_resume)
+    if not pending:
+        return
+    loop._pending_auto_resume.clear()
+    _schedule_auto_resume(pending, mode=effective_mode(loop._runtime), loop=loop)
+
+
+async def _hold_workspace_lock(loop: AgentLoop) -> AsyncExitStack | None:
+    """``resume`` 档下让前台 run **非阻塞**地持有 workspace 闸门；返 ``None`` = 这次没持锁。
+
+    三条口径：
+
+    - **只有 ``resume`` 档取锁**（``report`` / ``off`` 直接返 ``None``）：闸门服务的唯一场景是
+      「后台续跑可能在跑」，其余两档零执行 ⇒ 取锁只会平白在盘上留一个锁文件。
+    - **拿不到就照常跑**（``OSError`` ⇒ 一条 debug + ``None``）：前台 run 是用户正等着的那件事，
+      绝不排队、绝不失败。代价是同 workspace 上可能有第二个前台 run 并发（既有行为，不是本闸门
+      引入的），而续跑批次会因此让行 —— 方向选对即可：宁可少续一次，不拖慢用户。
+    - **调用方必须释放**（``AsyncExitStack.aclose()``）：advisory 锁随进程退出自动释放，但同一
+      进程内的后续 run 会一直抢不到 ⇒ 泄漏的后果是「本次启动的续跑静默失效」，故释放点写死在
+      ``execute_run`` / ``stream_run`` 的 ``finally`` 第一步顺序里。
+    """
+    if effective_mode(loop._runtime) != "resume":
+        return None
+    stack = AsyncExitStack()
+    try:
+        await stack.enter_async_context(file_lock(workspace_lock_path(getattr(loop, "context_dir", None)), timeout=0))
+    except OSError as exc:
+        # 非阻塞抢锁失败 = 另一前台 run / 续跑批次正占着同一 workspace（``file_lock`` 到点即抛）。
+        logger.debug("workspace lock busy; running without it (%s)", exc)
+        await stack.aclose()
+        return None
+    return stack
 
 
 async def drain_auto_resume_tasks(timeout: float = 5.0) -> int:
@@ -308,7 +379,16 @@ async def init_new_run(
     # 本次 prune 自然跳过它，下次 prune 才回收。
     closed = await loop.engine.close_stale_runs_once()
     if closed:
-        _schedule_auto_resume(closed, mode=effective_mode(loop._runtime), loop=loop)
+        # 档位在这里才求值（与引入形态 B 之前同口径）：``off`` 档不碰 ``loop`` 的挂起清单。
+        mode = effective_mode(loop._runtime)
+        if mode == "resume":
+            # 形态 B（E81-S07）：**只挂起，不投递**。触发本次 sweep 的正是当前这个前台 run，
+            # 当场投递就会让后台续跑与它并发（A79 下半）。投递点在 run 终结侧
+            # （``_deliver_pending_auto_resume``：``persist_and_cache`` 与释放 workspace 锁之后）。
+            loop._pending_auto_resume.extend(c for c in closed if c not in loop._pending_auto_resume)
+        else:
+            # ``report`` 档仍当场投递（只列不跑、零执行 ⇒ 没有 workspace 风险）。
+            _schedule_auto_resume(closed, mode=mode, loop=loop)
     await loop.engine.prune_runs_once()  # 与 ledger 清理同去重门：run 快照/锁/产物目录按 run_retention_days 回收
     state = AgentState(max_iterations=loop.max_iterations)
     accumulated = TokenUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
@@ -373,7 +453,14 @@ async def execute_run(
     accumulated = init.accumulated
 
     response: ProviderResponse | None = None
+    # workspace 闸门（E81-S07 形态 B）：``resume`` 档下非阻塞持有，拿不到照常跑（见函数 docstring）。
+    # 取锁必须**在 try 之内**：`_hold_workspace_lock` 自己是 await（`file_lock` 经 to_thread 抢锁），
+    # 取消（Ctrl+C / GUI 停止 / WS cancel_run）恰好落在这里时，若在 try 之外就会连 `finally` 的三步
+    # 一起跳过 —— 会话不落盘、终态不写（快照留 RUNNING）、挂起清单不投递。它只可能抛
+    # `CancelledError`（`OSError` 已被收成 ``None``），故放进 try 不会把「闸门忙」误判成 run 失败。
+    lock: AsyncExitStack | None = None
     try:
+        lock = await _hold_workspace_lock(loop)
         with loop._runtime_scope(run_context):
             # ── 外层循环：follow-up 接续 ──
             while True:
@@ -426,7 +513,17 @@ async def execute_run(
         )
         raise
     finally:
-        await persist_and_cache(loop, session_id, state, accumulated, run_context)
+        # 三步**固定顺序**（E81-S07 形态 B），换序就是功能性破坏：
+        # ① 落盘与事后产物 → ② 释放 workspace 锁 → ③ 投递挂起的续跑清单。
+        # ②③ 不能互换：投递只建 task，而批次第一步就是抢同一把锁 —— 先投递后释放会让它撞上
+        # 自己人、整批 ``workspace_busy``，续跑在正常流程里永远不发生（判据
+        # ``test_resume_starts_only_after_the_triggering_run_finishes``）。
+        try:
+            await persist_and_cache(loop, session_id, state, accumulated, run_context)
+        finally:
+            if lock is not None:
+                await lock.aclose()
+            _deliver_pending_auto_resume(loop)
 
 
 # ── 终结（run / run_stream 共享） ──

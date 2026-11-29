@@ -189,8 +189,10 @@ async def test_two_scanners_only_one_executes(tmp_path: Any) -> None:
     calls: list[str] = []
     factory = lambda: _StubLoop(calls)  # noqa: E731 —— 一处一用的极小替身
 
-    first = ar.AutoResumeScanner(_config(mode="resume"), engine, factory)
-    second = ar.AutoResumeScanner(_config(mode="resume"), engine, factory)
+    # 两个扫描器给**不同** workspace_root：本用例验的是进程内「已占位」集合（``already_attempted``），
+    # workspace 闸门（E81-S07）另有判据；同 root 会让败者先撞上闸门、把这条判据变成 ``workspace_busy``。
+    first = ar.AutoResumeScanner(_config(mode="resume"), engine, factory, workspace_root=str(tmp_path / "ws-a"))
+    second = ar.AutoResumeScanner(_config(mode="resume"), engine, factory, workspace_root=str(tmp_path / "ws-b"))
     task_a = first.submit(closed)
     task_b = second.submit(closed)
     assert task_a is not None
@@ -371,9 +373,11 @@ async def test_enabled_config_actually_reaches_the_scanner(tmp_path: Any, monkey
     seen: list[str] = []
     real = run_lifecycle.AutoResumeScanner
 
-    def _spy(config: object, container: object, factory: object) -> Any:
+    def _spy(config: object, container: object, factory: object, **kwargs: object) -> Any:
+        # ``**_kwargs``：装配点会带 ``workspace_root`` / ``requeue``（E81-S07 形态 B），
+        # 替身按原样透传即可，别把新关键字当成「接线断了」。
         seen.append(ar.effective_mode(config))
-        return real(config, container, factory)  # type: ignore[arg-type]
+        return real(config, container, factory, **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(run_lifecycle, "AutoResumeScanner", _spy)

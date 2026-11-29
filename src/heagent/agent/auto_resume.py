@@ -21,7 +21,9 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
 import logging
+from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -87,6 +89,12 @@ REASON_CANCELLED_BY_SHUTDOWN = "cancelled_by_shutdown"
 #: 占位，R7）刻意分开：前者是跨进程文件锁抢不到，后者是进程内集合命中，两者的处置与排查方向
 #: 不同（前者要问「另一个进程是谁」，后者只关乎本进程的 ``AUTO_RESUME_MAX_PER_PROCESS``）。
 REASON_CROSS_PROCESS_CLAIMED = "cross_process_claimed"
+#: 整批被 **workspace 闸门**挡下（E81-S07 / A79 下半，形态 B）：同一 workspace 上已有前台 run
+#: 在跑，续跑批次拿不到 ``.heagent/workspace-<hash>.lock`` ⇒ 整批跳过、一条都不执行。与两个
+#: 同族值刻意分开，三者排查方向不同：``cross_process_claimed`` 是**按 run** 的跨进程占位、
+#: ``already_attempted`` 是**本进程**已占位，而本值是**整批**级的前台/后台互斥（前台 run 一结束，
+#: 下一批投递就能拿到锁，故它是异常路径而非常态）。
+REASON_WORKSPACE_BUSY = "workspace_busy"
 
 # ── 可见性标记（AD-80-7：只走 details / metadata / 日志三条**既有**通道） ──
 #
@@ -322,6 +330,29 @@ def _claim_lock_path(run_id: str) -> Path:
     return AUTO_RESUME_LOCK_DIR / f"auto_resume-{run_id}.lock"
 
 
+def workspace_lock_path(workspace_root: str | Path | None = None) -> Path:
+    """workspace 闸门锁文件：**唯一推导点** ``.heagent/workspace-<sha256(root)[:16]>.lock``。
+
+    这是 A79 下半（E81-S07，形态 B）的锁键：前台 run（``run_lifecycle._hold_workspace_lock``）与
+    续跑批次（``AutoResumeScanner._resume_all``）**必须**算出同一个文件名，否则闸门形同不存在 ——
+    故推导只此一处，两边都经本函数取路径，别在调用点各写一份 ``sha256``。摘要而非路径本体进
+    文件名：Windows 路径含 ``:`` / 空格、整条路径还会撑爆文件名长度上限。
+
+    边界与 ``_claim_lock_path`` 同口径（**cwd 锚定**，见 ``AUTO_RESUME_LOCK_DIR``）：锁根不看
+    runs 目录。``workspace_root`` 缺省 = 当前进程 cwd —— 与「workspace = 进程 cwd」这条既有
+    约定一致，也保证 ``context_dir`` 未设的 loop 两侧仍算到同一把锁。
+
+    两条边界，读之前先认：① 同一 workspace 上**跨机器**的两个进程（NFS 等）不共享此锁（advisory 锁靠
+    本地文件系统语义），与跨进程 claim 锁同界；② 锁**文件**住 cwd 相对的 `AUTO_RESUME_LOCK_DIR`，
+    故**同机不同 cwd** 的两个入口（一个从仓库根起、一个 `cd` 到别处起）虽然键相同却是两把文件 ⇒
+    闸门对它们不生效。这条边界来自「workspace = 进程 cwd」的既有约定（`AUTO_RESUME_LOCK_DIR` 与
+    `goal/mutex.py` 同口径），改它要连带改锁根策略，不在 E81-S07 内做。
+    """
+    root = Path(workspace_root).resolve() if workspace_root else Path.cwd().resolve()
+    digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:16]
+    return AUTO_RESUME_LOCK_DIR / f"workspace-{digest}.lock"
+
+
 # ── 扫描器 ──
 
 
@@ -338,12 +369,27 @@ class AutoResumeScanner:
         config: Settings,
         container: EngineContainer,
         loop_factory: Callable[[], AgentLoop],
+        *,
+        workspace_root: str | None = None,
+        requeue: Callable[[list[str]], None] | None = None,
     ) -> None:
         """``config`` 只用来求生效档位；``container`` 提供 run_store；``loop_factory`` 延迟到
-        真要续跑时才被调用（``report`` 档恒定零构造）。"""
+        真要续跑时才被调用（``report`` 档恒定零构造）。
+
+        ``workspace_root`` 是 workspace 闸门的键（见 ``workspace_lock_path``）：缺省（老构造点）
+        与 ``run_lifecycle._hold_workspace_lock`` 同法回落 cwd ⇒ 两侧仍算到同一把锁。
+        ``requeue`` 是闸门忙时的**回灌**回调（见字段注释）：不给就只记 skip、候选不再重试。
+        """
         self._config = config
         self._container = container
         self._loop_factory = loop_factory
+        self._workspace_root = workspace_root
+        #: 闸门忙时把候选**回灌**给调用方（生产装配 = ``loop._pending_auto_resume.extend``）。
+        #: 这一点是「宁可少续一次」与「永远不续」的分界：形态 B 的清单是纯内存挂起，投递一次失败
+        #: 若不回灌，本进程的 sweep 单闸（``_runs_stale_closed``）不会再来一次、快照也已是 FAILED
+        #: （下一进程的 sweep 只收 RUNNING）⇒ 候选彻底没有消费者。缺省 ``None`` = 不回灌（单元
+        #: 用例与临时构造点用，代价由调用方自担）。
+        self._requeue = requeue
         self.mode = effective_mode(config)
         #: 最近一次扫描/投递的产出；未跑过为 ``None``。
         self.last_report: AutoResumeReport | None = None
@@ -565,8 +611,82 @@ class AutoResumeScanner:
         ``skipped``（它既不在 ``executed``、也没有既有 skip 原因）。同时用 ``asyncio.shield``
         摘掉已落盘的 ``auto_resume`` 标记 —— 取消不是失败，故**不**走
         ``_record_failed_before_start``（不加 error 前缀、不改状态）。
+
+        **workspace 闸门**（E81-S07 / A79 下半，形态 B）：临界区最外层先非阻塞抢
+        ``workspace_lock_path()`` 那把**整批**锁，抢不到就整批落 ``workspace_busy`` 并返回
+        （``_record_workspace_busy``）；拿得到才进 ``_resume_candidates`` 的按 run 循环。
+        嵌套次序固定为 **workspace 锁在外 / 按 run 的 claim 锁在内** —— 反过来会让一条慢续跑
+        把整批挡在闸门外，也让「前台 run 在跑」这一件事只能逐 run 重复发现。
         """
         report = AutoResumeReport(candidate_ids=list(candidate_ids))
+        # workspace 闸门（形态 B，E81-S07）：**整批一把**、非阻塞、包在按 run 的 claim 锁**外面**。
+        # 它只管一件事 —— 「同一 workspace 上有前台 run 正在跑吗」；前台侧
+        # （``run_lifecycle._hold_workspace_lock``）同样非阻塞、拿不到就照常跑，故这里拿不到只说明
+        # 有人正在同一 workspace 上干活，整批让行即可。刻意用 AsyncExitStack 而不是 ``async with``：
+        # 只有**取锁**失败才落 ``workspace_busy``，临界区里万一逃出 OSError 属 per-run 失败面
+        # （``_resume_candidates`` 已逐条兜住），不能被误记成「闸门忙」。
+        stack = AsyncExitStack()
+        try:
+            await stack.enter_async_context(file_lock(workspace_lock_path(self._workspace_root), timeout=0))
+        except OSError as exc:
+            await stack.aclose()
+            return self._record_workspace_busy(report, exc)
+        try:
+            await self._resume_candidates(report, candidate_ids)
+        finally:
+            await stack.aclose()
+        # 与 ``scan_once`` 同序：先落 ``last_report`` 再记日志（判据读日志，不读内存；两处顺序一致
+        # 才不会有「内存里已有报告、日志却还没打」的窗口）。
+        self.last_report = report
+        if report.candidate_ids:
+            # ``resume`` 档的清单出口：与 ``scan_once`` 那条同形（``executed`` 替代 ``resumable``，
+            # 因为该档的可续条目早已被逐条公告过，这里要报的是「最终到底续了哪几条」）。
+            # ``self.mode`` 恒为 ``resume``：``submit()`` 是唯一入口（``mode != "resume"`` 早退）。
+            logger.warning(
+                "run_auto_resume mode=%s candidates=%d executed=[%s] skipped=[%s]",
+                self.mode,
+                len(report.candidate_ids),
+                " ".join(_executed_entries(report)),
+                " ".join(f"{c.run_id}:{c.reason}" for c in report.skipped),
+            )
+        return report
+
+    def _record_workspace_busy(self, report: AutoResumeReport, exc: OSError) -> AutoResumeReport:
+        """整批被 workspace 闸门挡下：逐条记 ``workspace_busy`` + **一条**与收尾同形的汇总行。
+
+        为什么逐条记而不是只记一条：``report.skipped`` 是「这批候选最终归属」的唯一表
+        （``AutoResumeReport`` 的结构如此），少记会让「扫到 N 条、只报了 1 条」在内存里对不上账；
+        日志面则收敛成一条 —— 闸门忙是**整批**的同一个事实，按 run 逐行打只会把 ``logs/`` 淹掉。
+        占位（``_ATTEMPTED_RUN_IDS``）与按 run 的 claim 锁**都没碰**：闸门在它们外面，被挡下的一批
+        不烧本进程的续跑额度（``AUTO_RESUME_MAX_PROCESS``），也**不在 runs 快照与占位集合上留痕**
+        （锁文件本身按 ``file_lock`` 的既有口径刻意保留，不算痕迹）。
+
+        **回灌**（``requeue``）：闸门忙是**可重试**的（前台 run 一结束锁就释放），而形态 B 的挂起清单
+        是纯内存的、本进程的 sweep 又有单闸 ⇒ 不回灌就等于「永远不续」。故这里把整批候选交回调灌进
+        ``loop._pending_auto_resume``，由下一次 run 的终结侧再投一次；回调缺省（单测构造点）时只记 skip。
+        """
+        logger.debug("run_auto_resume workspace gate busy error=%s", _exc_brief(exc))
+        for run_id in report.candidate_ids:
+            report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_WORKSPACE_BUSY))
+        self.last_report = report
+        if report.candidate_ids:
+            logger.warning(
+                "run_auto_resume mode=%s candidates=%d executed=[] skipped=[%s]",
+                self.mode,
+                len(report.candidate_ids),
+                " ".join(f"{c.run_id}:{c.reason}" for c in report.skipped),
+            )
+        if self._requeue is not None and report.candidate_ids:
+            # 整批回灌：占位与标记都没动过 ⇒ 下一次投递会重走「判定 → 占位 → 标记 → resume」全程。
+            self._requeue(list(report.candidate_ids))
+        return report
+
+    async def _resume_candidates(self, report: AutoResumeReport, candidate_ids: list[str]) -> None:
+        """``_resume_all`` 的临界区主体：逐条 判定 → 占位 → 跨进程占位 → 标记 → ``resume()``。
+
+        逐条失败只记进 ``report``、绝不外抛（单条坏档不得让整批掉线）；唯一例外是
+        ``CancelledError``（关停 / 用户取消）—— 那条路径补发汇总、摘标记后原样上传。
+        """
         for run_id in candidate_ids:
             verdict = await self._judge_into(report, run_id)
             if verdict is None or not verdict.resumable:
@@ -656,28 +776,15 @@ class AutoResumeScanner:
                 await self._record_resume_failure(report, run_id, exc)
                 continue
             report.executed.append(run_id)
-        # 与 ``scan_once`` 同序：先落 ``last_report`` 再记日志（判据读日志，不读内存；两处顺序一致
-        # 才不会有「内存里已有报告、日志却还没打」的窗口）。
-        self.last_report = report
-        if report.candidate_ids:
-            # ``resume`` 档的清单出口：与 ``scan_once`` 那条同形（``executed`` 替代 ``resumable``，
-            # 因为该档的可续条目早已被逐条公告过，这里要报的是「最终到底续了哪几条」）。
-            # ``self.mode`` 恒为 ``resume``：``submit()`` 是唯一入口（``mode != "resume"`` 早退）。
-            logger.warning(
-                "run_auto_resume mode=%s candidates=%d executed=[%s] skipped=[%s]",
-                self.mode,
-                len(report.candidate_ids),
-                " ".join(_executed_entries(report)),
-                " ".join(f"{c.run_id}:{c.reason}" for c in report.skipped),
-            )
-        return report
 
 
 def clone_loop_for_resume(loop: AgentLoop) -> AgentLoop:
     """为一次续跑装配一个**独立**的 ``AgentLoop``（复用 provider / 记忆；engine 走浅投影）。
 
-    为什么必须新建：投递点落在 ``init_new_run``（当前新 run 正在同一个 loop 上跑），在同一个
-    loop 上再 ``resume()`` 会让 messages / active_tool / 暂停态互相踩。为什么延迟导入：
+    为什么必须新建：续跑要在一个**已被本次 sweep 触发**的进程里执行，而模板 loop 可能正跑着前台
+    run —— 在同一个 loop 上再 ``resume()`` 会让 messages / active_tool / 暂停态互相踩。投递点
+    本身在 run 终结侧（E81-S07 形态 B：``_deliver_pending_auto_resume``），所以「模板 loop 空闲」
+    不是前提，独立实例仍必须。为什么延迟导入：
     ``loop.py`` 运行期导入 ``run_lifecycle``、后者运行期导入本模块，模块级反向导入即成环。
 
     上下文管理策略（``compressor`` / ``window_reset`` 二选一）随迁：续跑跑得比主 run 更久时
@@ -738,10 +845,12 @@ __all__ = [
     "REASON_CANCELLED_BY_SHUTDOWN",
     "REASON_CROSS_PROCESS_CLAIMED",
     "REASON_NOT_CLOSED",
+    "REASON_WORKSPACE_BUSY",
     "attempted_run_ids",
     "clone_loop_for_resume",
     "effective_mode",
     "judge_auto_resume",
     "judge_closed_auto_resume",
     "reset_auto_resume_state",
+    "workspace_lock_path",
 ]

@@ -156,3 +156,26 @@ crash 不留死锁），运行级唯一执行者复用 `ExecutionLedger` 既有�
   （`_pending_submit`）**都不进** `_AUTO_RESUME_TASKS`，退出时不被 drain —— 它不属 R4 字面（R4 只覆盖后台续跑任务），
   且「GUI 退出是否应等前台 run 收尾」是设计裁决（`bridge.cancel()` 已取消前台 task，只是不 await；不 await 的后果
   与崩溃同形，由下一进程 sweep + 跨进程 claim 兜底）⇒ 交用户裁决，81.9 在台账开新 A 号（取全局最大号 + 1）承接。
+- `Decision: 2026-11-29`（**用户裁决，原话「1 b」**）81.7 取**形态 B（真正 run 串行）**：`mode=resume` 时
+  `init_new_run` 的 sweep 结果只挂起（`loop._pending_auto_resume`），投递点移到 run 终结侧
+  （`execute_run` / `stream_run` 的 `finally`，`persist_and_cache` 与释放 workspace 锁之后）；workspace 粒度
+  互斥用 `.heagent/workspace-<sha256(workspace_root)[:16]>.lock`，**前台 run 非阻塞持有**（拿不到照常跑，
+  绝不排队）、**续跑整批非阻塞尝试**（拿不到记 `workspace_busy` 跳过）。`report` 仍即时扫、`off` 档不挂起
+  不取锁 ⇒ 两档零行为变化。票面 `description` / `verify` / `write_set` 已按 B 重写（`write_set` 增
+  `loop.py` 与 `docs/frame/agent.md`），属 Step 06 重切 + 用户重新审批；判据必须含**时序断言**（续跑公告在
+  触发 run 结束之后才出现），不能只断言 `workspace_busy` 不出现。
+- `Decision: 2026-11-29`（**用户裁决「其他按你」**，宿主裁定 GUI 前台/手动续跑缺口）**不扩 drain 面**：
+  `gui/screens/runs.py::_pending_resume` 与 `gui/screens/chat.py::_pending_submit` 不进 `_AUTO_RESUME_TASKS`
+  是**设计如此**（`bridge.cancel()` 只取消不 await ⇒ 退出与崩溃同形，由下一进程 sweep + S06 跨进程 claim
+  兜底；把前台 run 纳入退出等待会让 ctrl+q 最长等一个 run 的时长）。台账口径 = 81.9 开新 A 号登记为**已知缺口**
+  （非活动缺陷），不新开 entry / epic。
+- `Decision: 2026-11-29`（E81-S07 收口审查升降层）① **闸门忙必须回灌**（H1）：`AutoResumeScanner` 增
+  `requeue` 回调，`_build_scanner` 装配成 `loop._pending_auto_resume.extend`；不回灌 = 候选永久丢失
+  （本进程 sweep 有单闸、快照已 FAILED ⇒ 下一进程也收不到）。② **取锁移进 `try`**（H2）：取消落在抢锁
+  await 上时 `finally` 三步仍须执行（会话落盘 / 终态写入 / 投递）。③ **流式入口补判据**（M1）：交互 CLI 与
+  GUI 走 `run_stream`，且它按名 import ⇒ 只在 `run_lifecycle` 打桩覆盖不到，新增
+  `test_stream_run_delivers_after_release_too`。④ **短命入口缺口登记**（H1 残余）：一次 `heagent run` 进程
+  收尾会取消刚投递的批次 ⇒ 自动续跑在单次入口**不生效**，长生命周期进程不受影响；81.9 记为已知缺口
+  （补救 = 只读重算入口 `heagent runs auto-resume`），E81-S10 的真机承兑**不得依赖单次 `heagent run` 触发**，
+  要用 daemon 侧 sweep。⑤ 锁根 cwd 锚定的边界（同机不同 cwd 两把文件）已写进 `workspace_lock_path` docstring
+  与 `docs/frame/agent.md`；互斥**单向**（批次不撞前台、前台可闯批次）同处成文。

@@ -3,7 +3,7 @@
 - 目标：崩溃后续跑：run 自动恢复（引擎评估自研补齐项）
 - Initiative：Goal-5（goal 目录本身即 initiative 根，Step 04 写定）
 - 状态：in-progress（2026-11-29 E80 已 Step 08 放行并 10 条 entry 全 `done`；同日新开 E81 承接 `open-items` 的 A79 / A80 / A82 / A83 / A84）
-- 当前步骤：**Step 07 停在真门**（E81 `counts {total: 11, review: 8, in-progress: 1(blocked 81.7), planned: 2}`；已 `built` = 81.1–81.6 + 81.8 + 81.11；`ready_to_start` **空**；**81.7 置 `blocked` 等形态裁决（A / B）**，81.9（waiting_on 7）/ 81.10（waiting_on 9）随其后）
+- 当前步骤：**Step 07 续跑（形态 B 已落，81.7 built）**（E81 `counts {total: 11, review: 9, planned: 2}`；已 `built` = 81.1–81.8 + 81.11；`ready_to_start = [81.9]`、`blocked = [81.10(waiting_on 9)]`）
 
 ## 步骤状态
 
@@ -21,7 +21,7 @@
 ## Epic 与 entry（Step 06 后维护，状态抄自 `tickets.py status`）
 
 - E80 `epic-80-crash-auto-resume`：`counts {total: 10, done: 10}`；epic 容器 `done`、`refined: true`、`next_id: 11`
-- E81 `epic-81-auto-resume-hardening`：`counts {total: 11, built: 8, blocked: 1, planned: 2}`（`status` 口径 `review: 8`）；epic 容器 `in-progress`、`refined: true`、`next_id: 12`；批次 `pr-1` 81.1、`pr-2` 81.2、`pr-3` 81.3、`pr-4` 81.4、`pr-5` 81.5、`pr-6` 81.6、`pr-7` 81.7（blocked）、`pr-8` 81.8、`pr-9` 81.9、`pr-10` 81.10（`hitl: true`，不进 `auto` 自动放行）、`pr-11` 81.11
+- E81 `epic-81-auto-resume-hardening`：`counts {total: 11, built: 9, planned: 2}`（`status` 口径 `review: 9`）；epic 容器 `in-progress`、`refined: true`、`next_id: 12`；批次 `pr-1` 81.1 … `pr-11` 81.11（逐条 `built`，仅 81.9 文档·台账闭合与 81.10 `hitl` 真机承兑未做）
 - `unpinned_after` / `undeclared_after` / `order_conflict` 全空，`problems` 无
 - 批次：`pr-1` 80.1+80.2、`pr-2` 80.3、`pr-3` 80.4、`pr-4` 80.5、`pr-5` 80.6、`pr-6` 80.8、`pr-7` 80.9（**均已完成**）→ 剩 **80.7**（`hitl: true`，**需人操作**，不进批、不在 `auto` 自动放行之列）
 
@@ -130,16 +130,17 @@ AST 导入守卫展开 `from heagent import agent`、`AUTO_RESUME_MODES` ↔ `Se
 - 2026-11-29 **Step 07 收口（81.11 · GUI 退出 drain）**：`gui/app.py` 新增模块级 `_drain_auto_resume_tasks`（与 `cli/http.py` 同形的延迟导入 + fail-safe，刻意重复不提取）+ `action_quit()`（`super()` 之前）与 `on_unmount()` 两处钩子；`on_unmount` 在 Textual 1.0 被 **await**（`textual/app.py:3416` 的 `await self._dispatch_message(events.Unmount())`）已由探针实测四条退出路径确认。判据 `tests/test_gui_auto_resume_drain.py` 4 例（drain 到终态含 GC 双断言 / 无任务静默幂等 / `App.exit()` 由 `on_unmount` 兜住且 spy `calls == ["drain"]` / drain 抛错不阻断退出）；宿主收口轮 `pytest` **61 passed**、`ruff`/`format`/`mypy` 全绿。三条注入反证全红后逐字节复原（删 `action_quit` 的 drain ⇒ 2 failed；`except Exception: raise` ⇒ 1 failed；`on_unmount` 改名 ⇒ 1 failed）。entry 级收口审查 C0/H0/M3/L4/Info2：M1 落 plan 未覆盖面、**M2（A82 口径只能写「不留 pending + 不二次执行」，快照仍 RUNNING）与 M3（81.9 点名三个 drain 入口）升层**，均已写进 81.9 的 `after=[4,6,7,8,11]` 与 description；L1–L4/I2 记 plan 未覆盖面，未闭合 0。
 - 2026-11-29 **新缺口交用户裁决（M1 升层）**：GUI 的手动续跑 `gui/screens/runs.py:140`（`_pending_resume`）与前台 `gui/screens/chat.py:188/244`（`_pending_submit`）都不进 `_AUTO_RESUME_TASKS` ⇒ 退出时不被 drain（R4 字面只覆盖后台续跑任务）。`bridge.cancel()` 已取消前台 task 但不 await，后果与崩溃同形、由下一进程 sweep + 跨进程 claim 兜底 ⇒ 「GUI 退出是否应等前台 run 收尾」属设计裁决，81.9 在台账开新 A 号（全局最大号 + 1）承接，**待用户表态**。
 
+- 2026-11-29 **用户裁决（原话「1 b. 其他按你」）** ⇒ ① 81.7 取**形态 B（真正 run 串行）**；② GUI 前台/手动续跑缺口由宿主裁定：**不扩 drain 面**（`bridge.cancel()` 只取消不 await，退出与崩溃同形，靠下一进程 sweep + 跨进程 claim 兜底），台账由 81.9 开新 A 号登记为已知缺口。
+- 2026-11-29 **Step 07 收口（81.7 · 形态 B）**：`mode=resume` 下 `init_new_run` 的 sweep 只挂起（`loop._pending_auto_resume`），投递点移到 `execute_run` / `stream_run` 的 `finally`（**落盘 → 释放 workspace 锁 → 投递** 固定顺序）；workspace 闸门 = `auto_resume.workspace_lock_path()`（`.heagent/workspace-<sha256(root)[:16]>.lock`，唯一推导点），前台非阻塞持有、续跑整批非阻塞尝试（`workspace_busy`，并**回灌**候选到挂起清单）。新常量 `REASON_WORKSPACE_BUSY` + `docs/frame/agent.md` 枚举/新段同批。判据 `tests/test_auto_resume_workspace.py` **6 例**（时序 / 整批 workspace_busy + 回灌 / 不同 root 互不阻塞 / report·off 零行为 / 投递晚于释放锁 / 流式同口径）；宿主实测 `pytest -k "auto_resume or agent_loop or session_resume or hooks or run_store or story_loop"` = **268 passed / 2 skipped**、`ruff`/`format`/`mypy` 全绿、`mkdocs build --strict` exit 0 / 0 WARNING。注入反证四条全红后复原（投递点挪回 init_new_run / 锁键去掉 workspace 分量 / 释放与投递调序 / 删流式入口投递）；其中「调序」首轮**假绿**（投递只 `create_task`，任务跑到时锁已放），补确定性判据（记录型替身量「投递那一刻锁是否已关」）后才红。
+- 2026-11-29 **81.7 entry 级收口审查** C0/H2/M4/L2/Info1（H2 均当轮落改）：H1 闸门忙候选永久丢失 ⇒ 增 `requeue` 回灌；H2 取锁在 `try` 之外（取消落在抢锁 await 上会跳过 finally 三步）⇒ 取锁移进 `try`；M1 流式入口零判据 ⇒ 补 `test_stream_run_delivers_after_release_too`；M2 锁根 cwd 锚定边界与 M4 互斥**单向**已写成文；M3 测试 settings 单例 ⇒ 加 `clean_settings`；L1/L2 措辞与空操作注释订正；Info-2 已闭合项（不自投递 / 不重复投递 / flock 同进程互斥 / clone 不共享挂起清单）。**残余缺口（升层 81.9）**：单次 `heagent run` 进程收尾会取消刚投递的批次 ⇒ 自动续跑在单次入口不生效（长生命周期进程不受影响），登记为已知缺口，且 **81.10 的真机承兑不得用单次 `heagent run` 触发**（票面已改）。
+- 2026-11-29 **实现子会话超限**：81.7 的实现子会话在写出源码后超 60 次迭代无最终回报 ⇒ 宿主接手补齐测试（6 例）、文档、plan 与全部门禁；这也是「调序注入首轮假绿」被发现的原因（子会话未跑到判据校对）。
+
 ## 交接块（下一轮入口）
 
-- 下一条：**none（真门：81.7 形态待用户裁决 A / B）**。可开工项已清零：`ready_to_start` = `[]`；81.9（waiting_on 7）/ 81.10（waiting_on 9）不可达
-- 票树实测（2026-11-29，`tickets.py status|next docs/Goal-5`）：E81 `{total: 11, review: 8, in-progress: 1, planned: 2}`；`blocked` = 81.7（真门）/ 81.9（waiting_on 7）/ 81.10（waiting_on 9）；`problems` 无、三项依赖检查全空
-- 必读：`docs/Goal-5/tickets/epic-81-auto-resume-hardening/tickets/story-e81-s07-run-workspace-a79-plan.md`（A/B 两形态的代价与各自 `write_set`/判据要求）· epic 文件 `## Notes` 末尾 4 条 Decision（S07 blocked / S08 两条 / S11 两条）· `story-e81-s11-gui-drain-a822-plan.md` 的「收口审查」表
-- 未关闭的门：**81.7 形态裁决（用户：A / B，见下方两句）** · **GUI 退出是否等前台 run 收尾**（新缺口，类别 = 待用户裁决，81.9 开新 A 号）· **81.10**（`hitl` 真机双进程承兑，须等 81.9）
-- 本轮结论：① 81.8（A80 形态②：入口屏蔽 `session_id`，续跑不写会话）+ 81.11（GUI 退出 drain：`action_quit` + `on_unmount`，与 CLI 同形包装）两条均 `built` + 各自提交；② 81.9 的依赖与文档面已补（`after=[4,6,7,8,11]`、点名三个 drain 入口、A82 口径不得写「不留 RUNNING」）；③ 从 `HEAD` 起 2 次提交装的是「一条 entry + 配套产物」，未跨 entry 混装
-- 宿主上下文水位：**高**（① 本会话已收口 2 条 entry + 2 轮注入反证；② 未发生上下文压缩但已跑 10+ 轮门禁；③ 两个实现子会话迭代 44 / 52 次，逼近工具上限）⇒ **建议 `/clear` 或另开会话**后再发 `/loop next`；本会话继续也可
-
-### 81.7 的两个形态（等一句话裁决，选 A 或 B）
-
-- **A（小改）**：`_schedule_auto_resume` 记 `owner_task = asyncio.current_task()`，workspace 闸门**豁免触发本次 sweep 的那个 run**；其它前台 run 与跨进程 workspace 锁照旧 ⇒ 代价 = **违背 R2 字面**（触发者与续跑仍并发改同一 workspace，A79 下半描述的最危险那一对还在）。
-- **B（真串行）**：`init_new_run` 只 sweep、把清单挂起，续跑在 run 的**终结点**（`finish_run` / `on_run_failed` / 取消路径）才投递 ⇒ 真正满足 R2，但 `write_set` 要扩到 `run_lifecycle.py` 的三处终结（可能含 `loop.py`），且**可用性代价**：进程此后不再跑任何 run 时，续跑要等到下一次启动；判据必须补**时序断言**（续跑在触发 run 结束之后才开始）。
+- 下一条：**81.9**（文档同步与五条台账闭合，`pr-9`，`ready_to_start` 现只剩它）；它完成后剩 **81.10**（`hitl` 真机承兑，须人操作）
+- 票树实测（2026-11-29，`tickets.py status|next docs/Goal-5`）：E81 `{total: 11, review: 9, planned: 2}`；`ready_to_start = [81.9]`；`blocked = [81.10(waiting_on 9)]`；`problems` 无、三项依赖检查全空
+- 必读：`docs/Goal-5/tickets/epic-81-auto-resume-hardening/tickets/story-e81-s07-run-workspace-a79-plan.md`（形态 B 设计 + 收口审查表 + 未覆盖面）· epic 文件 `## Notes` 末尾 4 条 Decision（S07 两条 / S11 两条）· `_bmad-output/open-items.md` 活动表（81.9 要闭合 A79/A80/A82/A83/A84 + 新开 GUI 前台缺口 A 号）
+- 未关闭的门：**81.10**（`hitl`，真机双进程承兑；**不得用单次 `heagent run` 触发**，要用 daemon/gui 侧 sweep）· 无其它
+- 本轮结论：① 81.7 形态 B 落地（延后投递 + workspace 闸门 + `workspace_busy` 回灌），判据 6 例、注入 4 条；② 81.8 / 81.11 上一轮已提交（`443ee351` / `d4b5d025`），另一车道另有 `bd4b8e69`（drain 注释精简，非本会话）；③ 81.9 需要同步的口径已写进它的 description（A80 形态②、A82 只能写「不留 pending + 不二次执行」、三个 drain 入口、A79 已闭合、单次 CLI 缺口）
+- 宿主上下文水位：**高**（① 本会话已收口 3 条 entry；② 已跑 10+ 轮门禁与 6 次注入反证；③ 实现子会话 60 次超限后由宿主接手）
+  建议 `/clear` 或另开会话后发 `/loop next`（下一轮直接进 81.9）

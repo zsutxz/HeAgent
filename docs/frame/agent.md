@@ -136,15 +136,29 @@ fail-closed 判定即拒），其工具 id 随 `skipped` 栏的 `reason`（`in_f
 `already_attempted`（本进程已占位，R7 单一执行者）/ `max_per_process` / `snapshot_missing` / `judge_error` /
 `resume_failed` / `cancelled_by_shutdown`（批次被取消或关停打断时「当前那一条」的 skip 原因，E81-S03）/
 `cross_process_claimed`（另一进程正占着这条 run 的续跑锁，E81-S06）/
+`workspace_busy`（**整批**被 workspace 闸门挡下：同 workspace 上已有前台 run 在跑，E81-S07 形态 B）/
 `not_closed`（快照仍 RUNNING，sweep 尚未收尾）/ `already_resumed`（盘上留着自动续跑标记或重放起点）——
-后两项只由 judge_closed_auto_resume（已收尾快照重算，E81-S04）产出。**本枚举有跨产物判据**（`tests/test_auto_resume_contract.py` 的
+后两项只由 judge_closed_auto_resume（已收尾快照重算，E81-S04）产出，`workspace_busy` 只由
+`AutoResumeScanner._resume_all` 产出（不经判定器）。**本枚举有跨产物判据**（`tests/test_auto_resume_contract.py` 的
 `test_documented_reject_reasons_match_the_code`：本清单与 `REASON_*` 常量逐项相等）——改代码常量或改这张清单
 必须同批改另一处，否则守卫转红。取消态口径是**真值即拒、缺失/假值即放行**（`metadata["cancelled"]` 只读不写；反着读会让「有在途证据」
 与「用户已取消」两类判据恒不触发）。续跑自身失败写 FAILED 且 `error` 前缀 `auto-resume attempted:`
 （唯一落点 `run_lifecycle.py:473`，**默认关时逐字不变**），同进程不重试。
 
+**投递点与 workspace 闸门**（E81-S07 形态 B，A79 下半）：`mode=resume` 时 `init_new_run` 的 sweep 结果
+**只挂起**（`loop._pending_auto_resume`），投递点在 run 终结侧 —— `execute_run` / `stream_run` 的 `finally`，
+顺序固定 **落盘 → 释放 workspace 锁 → 投递**（换序会让批次撞上自己人的锁 ⇒ 永远 `workspace_busy`）。
+workspace 闸门 = 一把按 workspace 推导的锁 `auto_resume.workspace_lock_path()`（`.heagent/workspace-<sha256(root)[:16]>.lock`，
+唯一推导点、缺省 workspace = cwd）：前台 run **非阻塞**持有（拿不到照常跑，绝不排队），续跑批次
+**非阻塞**尝试（拿不到整批记 `workspace_busy` 并跳过，**并把候选回灌**到挂起清单等下一次 run 终结再投 ——
+不回灌就等于「永远不续」）。**互斥是单向的**：批次不会撞进正在跑的前台 run，但前台 run 可以在批次
+持锁时照常开跑（用户不被拖慢是规格明文），二者并发改同一 workspace 的那一半由「延后投递」缩小、
+不消除。`report` 档仍在 sweep 当场扫（只列不跑、不取锁），`off` 档不挂起不取锁 ⇒ 两档零行为变化。
+锁根按 cwd 锚定 ⇒ **同机不同 cwd** 的两个入口算出两把文件（闸门对它们不生效），该边界见 `workspace_lock_path` 的 docstring。
+
 **已知缺口**（不在本模块修，登记在 `_bmad-output/open-items.md`）：跨进程双跑无 claim、同进程与前台 run 共用
-workspace 无互斥（A79）；`resume` 与 `session_id` 并存时会整份覆盖会话（A80 —— E81-S08 已在入口屏蔽该组合，
+workspace 无互斥（A79 —— E81-S06 的按 run 跨进程 claim + E81-S07 形态 B 的延后投递与 workspace 闸门已闭合，
+台账改写归 E81-S09）；`resume` 与 `session_id` 并存时会整份覆盖会话（A80 —— E81-S08 已在入口屏蔽该组合，
 覆盖在续跑路径结构上不可达，续跑不写会话、内容见快照 + 事件流；台账改写归 E81-S09）；两个旁路标记
 `superseded_by` 与 `cancelled` 都只有读侧没有写侧
 （A81）；取消/退出路径的标记残留与无 shutdown 取消（A82）；`resume` 档跳过原因零日志、`report` 档清单不可

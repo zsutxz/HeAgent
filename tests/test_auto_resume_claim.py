@@ -186,7 +186,7 @@ import heagent.agent.auto_resume as ar
 from heagent.engine.container import EngineContainer
 from heagent.engine.store import RunStore
 
-runs_dir, run_id, exec_log, gate, release, out = sys.argv[1:7]
+runs_dir, run_id, exec_log, gate, release, out, ws_root = sys.argv[1:8]
 
 # 子进程里才有意义的两项：超时压到 1s（败者快速失败）+ 锁根 = 共享的 cwd。
 ar.AUTO_RESUME_LOCK_TIMEOUT = 1.0
@@ -208,7 +208,9 @@ async def main() -> None:
     store = RunStore(base_dir=runs_dir)
     engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
     config = SimpleNamespace(run_auto_resume_enabled=True, run_auto_resume_mode="resume")
-    scanner = ar.AutoResumeScanner(config, engine, _GatedLoop)
+    # workspace 闸门（E81-S07）另有判据：本用例只验**按 run** 的跨进程 claim 锁 ⇒
+    # 各进程给**不同** workspace_root，把 workspace 闸门隔离开。
+    scanner = ar.AutoResumeScanner(config, engine, _GatedLoop, workspace_root=ws_root)
 
     Path(gate + ".ready").write_text("ready", encoding="utf-8")
     while not Path(gate).exists():
@@ -256,6 +258,7 @@ async def test_two_processes_resume_the_run_exactly_once(tmp_path: Any, monkeypa
                 str(gate),
                 str(release),
                 str(out),
+                str(tmp_path / f"ws-{out.stem}"),  # 每个进程各自一个 workspace ⇒ 闸门不参与
             ],
             cwd=str(lock_root),  # 锁根 = cwd（两进程共享 ⇒ 看得见同一把锁）
             env=env,
