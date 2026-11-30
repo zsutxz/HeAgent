@@ -73,7 +73,9 @@ class _StubEmbeddedHttp:
     async def start(self) -> None:
         self.started = True
 
-    async def close(self) -> None:
+    async def close(self, *, drain_auto_resume: bool = True) -> None:
+        """与生产面同签名；替身无后台续跑任务，``drain_auto_resume`` 无事可做。"""
+        del drain_auto_resume
         self.closed = True
 
     async def __aenter__(self) -> _StubEmbeddedHttp:

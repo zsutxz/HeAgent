@@ -449,6 +449,33 @@ async def test_drain_runs_even_when_a_listener_close_raises() -> None:
     assert not run_lifecycle._AUTO_RESUME_TASKS
 
 
+async def test_service_close_can_skip_the_resume_drain_step() -> None:
+    """close(drain_auto_resume=False) 跳过收尾 drain：后台任务不被取消、留在集合里。
+
+    单次入口用这口气：先关 listener 再 settle（等批次自然跑完）——在这里 drain（=取消）会把
+    settle 正要等的批次原封作废。False 把收尾责任显式移交给调用方。
+    """
+    from heagent.agent import run_lifecycle
+    from heagent.cli.http import EmbeddedHttpService
+
+    task = _register_background_resume()
+    service = EmbeddedHttpService(None, ())
+
+    await service.close(drain_auto_resume=False)
+
+    assert not task.done()  # 没被取消，也没被 await 到终态
+    assert task in run_lifecycle._AUTO_RESUME_TASKS
+
+    # 责任移交后的手工收尾：取消 + 等到终态（与 settle 同款语义）。
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    await asyncio.sleep(0)  # 让 done callback 摘掉引用
+    assert not run_lifecycle._AUTO_RESUME_TASKS
+
+
 @pytest.mark.embedded_http_service
 async def test_one_listener_dying_is_surfaced_while_the_others_keep_serving() -> None:
     """A49：**真实**双 listener 故障注入 —— 一条 serve 循环真死，``failure`` 拿到首个异常，其余仍活。

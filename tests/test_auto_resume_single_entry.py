@@ -1,20 +1,25 @@
-"""单次入口（``heagent run <prompt>``）不得把刚投递的续跑批次一起带走（A86）。
+"""单次入口（``heagent run <prompt>``）不得把刚投递的续跑批次一起带走。
 
 形态 B 把续跑清单的投递点放在 run 终结的 ``finally``，而**单次**入口那一轮结束就退出进程：
-没有收尾那一步，刚 ``create_task`` 的批次会被进程收尾取消 ⇒ 续跑在单次入口永远不生效。
+没有收尾那一步，刚 ``create_task`` 的批次会被进程收尾取消 ⇒ 续跑在单次入口继续不生效。
 
-判据三条：
+判据四条：
 
 1. **等到了**：``_run_single`` 返回时，假批次已跑进循环体并走完（不是「发个信号就返回」）；
 2. **没取消**：任务 ``cancelled() is False``（走 ``drain`` 会全部 cancelled，与这里反义）；
 3. **失败路径同样等**：``loop.run`` 抛错时收尾仍在 ``finally`` 里跑到，且没有批次时是纯 no-op。
+4. **先关服务再等**：先关闭内嵌 HTTP/WS listener（settle 可达分钟级，listener 多开一分钟就多
+   一分钟「提交进来 → 退出时被连坐杀掉」的窗口），再 settle 等批次；且 close 的 drain 步骤在
+   此关闭（False）——drain=取消、settle=等待，互斥，收尾责任归 settle。
 
-注入反证：删掉 ``_run_single`` 里那行 ``await settle_auto_resume_tasks()`` ⇒ 前两例转红。
+注入反证：删掉 ``_run_single`` 里那行 ``await settle_auto_resume_tasks()`` ⇒ 前两例转红；
+提前 close 挪回 with 退出（或 ``drain_auto_resume`` 传 True）⇒ 第 4 例转红。
 """
 
 from __future__ import annotations
 
 import asyncio
+import types
 from typing import Any
 
 import pytest
@@ -139,6 +144,65 @@ async def test_single_entry_is_unchanged_when_nothing_was_delivered(monkeypatch:
         await _run_single(loop)
 
         assert set(asyncio.all_tasks()) == before
+        assert not run_lifecycle._AUTO_RESUME_TASKS
+    finally:
+        await _cleanup(loop)
+
+
+# ── 判据 4：先关服务再 settle（settle 窗口不再受理新 run / WS） ──
+
+
+class _RecordingCM:
+    """替身 async CM：记录 open / close(drain 旗标) / exit 次序（判据 4 的观察点）。"""
+
+    def __init__(self, calls: list[str]) -> None:
+        self._calls = calls
+
+    async def __aenter__(self) -> Any:
+        self._calls.append("open")
+
+        async def _close(*, drain_auto_resume: bool = True) -> None:
+            self._calls.append(f"close:drain={drain_auto_resume}")
+
+        return types.SimpleNamespace(close=_close, cli_hub=None)
+
+    async def __aexit__(self, *_exc: object) -> None:
+        self._calls.append("exit")
+
+
+def _recording_http_service(calls: list[str]) -> Any:
+    """替身 ``build_http_service``：返回 :class:`_RecordingCM`（open/close/exit 次序可见）。"""
+
+    def _build(*_a: object, **_kw: object) -> _RecordingCM:
+        return _RecordingCM(calls)
+
+    return _build
+
+
+async def test_single_entry_closes_the_service_before_settling(monkeypatch: pytest.MonkeyPatch) -> None:
+    """先关内嵌服务（不再受理新 run / WS），再 settle 等批次自然跑完；close 的 drain 关闭。
+
+    两半缺一即红：提前 close 挪回 with 退出 ⇒ 顺序变成 settle 在前、settle 窗口仍在收新提交；
+    ``drain_auto_resume`` 传 True（或漏传 False）⇒ 批次在 close 里被 drain 取消，``finished``
+    变空、``cancelled()`` 翻真。
+    """
+    loop = _FakeLoop()
+    _patch_seams(monkeypatch, loop)
+    calls: list[str] = []
+    real_settle = run_lifecycle.settle_auto_resume_tasks
+
+    async def _spy_settle() -> int:
+        calls.append("settle")
+        return await real_settle()
+
+    monkeypatch.setattr(run_lifecycle, "settle_auto_resume_tasks", _spy_settle)
+    monkeypatch.setattr("heagent.cli.http.build_http_service", _recording_http_service(calls))
+    try:
+        await _run_single(loop)
+
+        assert calls == ["open", "close:drain=False", "settle", "exit"], calls
+        assert loop.finished == ["resumed"]  # 批次照样等到了
+        assert [task.cancelled() for task in loop.tasks] == [False]
         assert not run_lifecycle._AUTO_RESUME_TASKS
     finally:
         await _cleanup(loop)

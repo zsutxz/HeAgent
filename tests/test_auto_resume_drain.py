@@ -1,9 +1,17 @@
-"""退出前有界 drain 后台续跑任务的三条判据：
+"""后台续跑批次收尾的两面判据：``drain``（退出前取消，有界）与 ``settle``（单次入口等自然跑完，不取消）。
+
+drain 三条：
 
 1. 全部取消并收尾：``cancel()`` 只是请求取消，必须断言到任务真结束、集合真空，GC 才不会再产
    ``Task was destroyed but it is pending`` / ``never awaited`` 告警。
 2. 有界：忽略取消的假任务至多等 ``timeout`` 秒，返回未完成数并留 WARNING。
 3. 无任务时纯 no-op 幂等：返回 0、不建 task、不产日志。
+
+settle 三条（与 drain 反义）：
+
+4. 等到自然完成：任务真跑到结尾（不是「发个信号就返回」）、一个没被取消、集合回空。
+5. 已结束任务不计数；集合空时纯 no-op 幂等。
+6. 批次失败只由 done callback 记账，settle 照常返回，不打断退出。
 
 任务登记走生产口径两步（进 ``_AUTO_RESUME_TASKS`` + 挂 ``_on_auto_resume_done``），不塞裸 set。
 """
@@ -121,14 +129,14 @@ async def test_drain_without_tasks_creates_nothing_and_logs_nothing(caplog: pyte
     assert [record.getMessage() for record in caplog.records if record.name == LOGGER] == []
 
 
-# ── 判据 4：settle 等自然完成、**不取消**（单次入口，A86） ──
+# ── 判据 4–6：settle 等自然完成、**不取消**（单次入口） ──
 
 
 async def test_settle_waits_for_tasks_without_cancelling_them() -> None:
     """两个会自然结束的假任务 ⇒ ``settle`` 返回 2：都跑到了结尾、一个都没被取消、集合回空。
 
     这条对 ``drain`` 是**反义判据**：同一批任务走 ``drain`` 会全部 ``cancelled`` ⇒ 单次入口的续跑
-    全作废（A86）。故断言里既查「等到了」也查「没取消」。
+    全作废。故断言里既查「等到了」也查「没取消」。
     """
     finished: list[str] = []
 

@@ -332,14 +332,19 @@ class EmbeddedHttpService:
             self._failure = error
         safe_log(logger, logging.ERROR, "%s stopped unexpectedly: %s", task.get_name(), error)
 
-    async def close(self) -> None:
+    async def close(self, *, drain_auto_resume: bool = True) -> None:
         """停止所有 listener 并回收 serve 任务，最后 drain 后台自动续跑任务（幂等、有界；HTTP 先 WS 后）。
 
         drain 放最后且包在 ``finally`` 里：被取消的续跑会先 shield 清理盘上 ``auto_resume`` 标记，
         这里统一 cancel + 有界 await；关停链上**任何一步**抛错（listener 关停失败、任务等待期间
-        的取消）都不得把 drain 一起跳过，否则进程退出时后台续跑被硬杀、盘上留半截标记（E81 三审
-        A-1）。``_closed`` 早退分支不再 drain：首调已在 ``finally`` 里收干净，服务关闭后也不会
-        再派生新的续跑任务，二次 close 保持纯 no-op。
+        的取消）都不得把 drain 一起跳过，否则进程退出时后台续跑被硬杀、盘上留半截标记。
+        ``_closed`` 早退分支不再 drain：首调已在 ``finally`` 里收干净，服务关闭后也不会再派生
+        新的续跑任务，二次 close 保持纯 no-op。
+
+        ``drain_auto_resume=False`` 只给单次入口（``heagent run``）：它先关本服务再 ``settle``
+        （等批次自然跑完），而 drain=取消、settle=等待，互斥 —— 在这里 drain 会把 settle 正要
+        等的批次原封作废。False 把收尾责任显式移交给调用方，调用方必须紧随其后自己收
+        （单次入口的 ``settle_auto_resume_tasks()`` 正是干这个的）。
         """
         if self._closed:
             return
@@ -373,9 +378,10 @@ class EmbeddedHttpService:
                     # 已在 done callback 记过 ERROR：此处既不重抛（会掩盖退出原因），也不静默（已记录）。
                     safe_log(logger, logging.WARNING, "%s ended while closing: %s", task.get_name(), exc)
         finally:
-            # 退出路径上没有第二个钩子能收后台续跑任务：放在 finally 里保证它不被前面任一步的
-            # 异常跳过（``CancelledError`` 仍按取消语义向上传播）。
-            await _drain_auto_resume_tasks()
+            if drain_auto_resume:
+                # 退出路径上没有第二个钩子能收后台续跑任务：放在 finally 里保证不被前面任一步的
+                # 异常跳过（``CancelledError`` 仍按取消语义向上传播）；False = 责任移交 settle。
+                await _drain_auto_resume_tasks()
 
     async def __aenter__(self) -> EmbeddedHttpService:
         await self.start()
