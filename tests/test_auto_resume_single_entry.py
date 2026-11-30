@@ -1,9 +1,9 @@
 """单次入口（``heagent run <prompt>``）不得把刚投递的续跑批次一起带走。
 
 形态 B 把续跑清单的投递点放在 run 终结的 ``finally``，而**单次**入口那一轮结束就退出进程：
-没有收尾那一步，刚 ``create_task`` 的批次会被进程收尾取消 ⇒ 续跑在单次入口继续不生效。
+没有收尾那一步，刚 ``create_task`` 的批次会被进程收尾取消 ⇒ 续跑在单次入口永远不生效。
 
-判据四条：
+判据九条：
 
 1. **等到了**：``_run_single`` 返回时，假批次已跑进循环体并走完（不是「发个信号就返回」）；
 2. **没取消**：任务 ``cancelled() is False``（走 ``drain`` 会全部 cancelled，与这里反义）；
@@ -11,17 +11,23 @@
 4. **先关服务再等**：先关闭内嵌 HTTP/WS listener（settle 可达分钟级，listener 多开一分钟就多
    一分钟「提交进来 → 退出时被连坐杀掉」的窗口），再 settle 等批次；且 close 的 drain 步骤在
    此关闭（False）——drain=取消、settle=等待，互斥，收尾责任归 settle。
-5. **close 抛错仍 settle**：两条收尾是 ``try/finally``，关服务那一步抛错也不许把 settle 跳过
-   （否则刚投递的批次留成 pending），且原异常照常向上传播。
+5. **close 抛错仍 settle**：关服务那一步抛错也不许把 settle 跳过（否则刚投递的批次留成
+   pending），且原异常照常向上传播。
+6. **settle 被打断有兜底**：settle 被取消（二次 Ctrl+C 形态）时先走有界 drain 收走批次再原样
+   上抛——批次不能裸奔到进程退出（那里是无界 teardown）。
+7. **双抛不丢因**：close 与 settle 双抛时 settle 的异常上抛，close 的原错误落日志（显性失败）。
+8. **报告面不拦收尾**：活动回顾/旁路发布抛错只记 WARNING，close+settle 照跑。
+9. **在途有提示**：批次在途时 settle 前向 stderr 打一行，无批次不打。
 
-注入反证：删掉 ``_run_single`` 里那行 ``await settle_auto_resume_tasks()`` ⇒ 前两例转红；
-提前 close 挪回 with 退出（或 ``drain_auto_resume`` 传 True）⇒ 第 4 例转红；把
-``try/finally`` 拆成顺序两步 ⇒ 第 5 例转红。
+注入反证：删掉 ``_run_single`` 里的收尾 ⇒ 前两例转红；提前 close 挪回 with 退出（或
+``drain_auto_resume`` 传 True）⇒ 第 4 例转红；把 try/finally 拆成顺序两步 ⇒ 第 5 例转红；
+删掉兜底 ``except`` ⇒ 第 6 例转红。
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import types
 from typing import Any
 
@@ -52,7 +58,7 @@ class _FakeEngine:
 class _FakeLoop:
     """最小 loop 替身：``run`` 里按 ``_schedule_auto_resume`` 的形状登记一条「续跑批次」。"""
 
-    def __init__(self, *, fail: bool = False, deliver: bool = True) -> None:
+    def __init__(self, *, fail: bool = False, deliver: bool = True, delay: float = 0.01) -> None:
         self.engine = _FakeEngine()
         self.last_usage = None
         self.provider = _FakeProvider()
@@ -60,6 +66,7 @@ class _FakeLoop:
         self.tasks: list[asyncio.Task[Any]] = []
         self._fail = fail
         self._deliver = deliver
+        self._delay = delay
 
     async def run(self, prompt: str, *, system: str | None = None) -> str:
         del prompt, system
@@ -73,7 +80,7 @@ class _FakeLoop:
         """生产口径两步：进容器级集合 + 挂收尾 callback（与 ``_schedule_auto_resume`` 同形）。"""
 
         async def _batch() -> None:
-            await asyncio.sleep(0.01)
+            await asyncio.sleep(self._delay)
             self.finished.append("resumed")
 
         task = asyncio.create_task(_batch())
@@ -252,3 +259,109 @@ async def test_single_entry_settles_even_when_closing_the_service_raises(
         assert not run_lifecycle._AUTO_RESUME_TASKS
     finally:
         await _cleanup(loop)
+
+
+# ── 判据 6：settle 被打断 ⇒ 兜底有界 drain ──
+
+
+async def test_a_cancelled_settle_falls_back_to_the_bounded_drain(monkeypatch: pytest.MonkeyPatch) -> None:
+    """settle 被取消（二次 Ctrl+C 形态）⇒ 原异常上抛、批次被兜底 drain 取消并收走。"""
+    loop = _FakeLoop(delay=3600.0)
+    _patch_seams(monkeypatch, loop)
+
+    async def _interrupted_settle() -> int:
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(run_lifecycle, "settle_auto_resume_tasks", _interrupted_settle)
+    with pytest.raises(asyncio.CancelledError):
+        await _run_single(loop)
+
+    assert [task.cancelled() for task in loop.tasks] == [True]  # 兜底 drain 真的取消并收走了
+    assert not run_lifecycle._AUTO_RESUME_TASKS
+    await _cleanup(loop)
+
+
+# ── 判据 7：close 与 settle 双抛不丢因 ──
+
+
+async def test_both_failures_surface_when_close_and_settle_both_raise(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """双抛：settle 的异常上抛，close 的原错误落 ERROR 日志（显性失败，不许静默替换）。"""
+    caplog.set_level(logging.ERROR, logger="heagent.agent.run_lifecycle")
+    loop = _FakeLoop(delay=3600.0)
+    _patch_seams(monkeypatch, loop)
+    calls: list[str] = []
+
+    class _RaisingCloseCM(_RecordingCM):
+        """close 抛 ``OSError``，其余与判据 4 的替身同形。"""
+
+        async def __aenter__(self) -> Any:
+            self._calls.append("open")
+
+            async def _close(*, drain_auto_resume: bool = True) -> None:
+                self._calls.append(f"close:drain={drain_auto_resume}")
+                raise OSError("listener teardown failed")
+
+            return types.SimpleNamespace(close=_close, cli_hub=None)
+
+    async def _interrupted_settle() -> int:
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(run_lifecycle, "settle_auto_resume_tasks", _interrupted_settle)
+    monkeypatch.setattr("heagent.cli.http.build_http_service", lambda *_a, **_kw: _RaisingCloseCM(calls))
+    with pytest.raises(asyncio.CancelledError):
+        await _run_single(loop)
+
+    assert any("listener teardown failed" in record.getMessage() for record in caplog.records)
+    assert [task.cancelled() for task in loop.tasks] == [True]  # 兜底 drain 仍收走批次
+    assert not run_lifecycle._AUTO_RESUME_TASKS
+    await _cleanup(loop)
+
+
+# ── 判据 8：报告面失败不拦收尾 ──
+
+
+async def test_a_failing_report_does_not_skip_the_exit_ritual(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """活动回顾抛错 ⇒ 只记 WARNING，close+settle 照跑，批次等到、``_run_single`` 正常返回。"""
+    caplog.set_level(logging.WARNING, logger="heagent.cli.interactive")
+    loop = _FakeLoop()
+    _patch_seams(monkeypatch, loop)
+
+    def _boom(_loop: object) -> None:
+        raise RuntimeError("activity rendering exploded")
+
+    monkeypatch.setattr(interactive, "show_tool_activity", _boom)
+    try:
+        await _run_single(loop)
+
+        assert loop.finished == ["resumed"]
+        assert [task.cancelled() for task in loop.tasks] == [False]
+        assert any("run tail reporting failed" in record.getMessage() for record in caplog.records)
+    finally:
+        await _cleanup(loop)
+
+
+# ── 判据 9：批次在途时 stderr 有提示 ──
+
+
+async def test_the_exit_announces_pending_resume_tasks(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """批次在途 ⇒ settle 前向 stderr 打一行提示；无批次 ⇒ 不打。"""
+    loop = _FakeLoop(delay=0.5)
+    _patch_seams(monkeypatch, loop)
+    try:
+        await _run_single(loop)
+
+        assert "[auto-resume] waiting for 1 background resume task" in capsys.readouterr().err
+    finally:
+        await _cleanup(loop)
+
+    empty = _FakeLoop(deliver=False)
+    _patch_seams(monkeypatch, empty)
+    await _run_single(empty)
+
+    assert "[auto-resume]" not in capsys.readouterr().err

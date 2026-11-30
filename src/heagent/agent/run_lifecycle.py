@@ -37,7 +37,7 @@ from heagent.pub.safe_logging import safe_log
 from heagent.pub.types import Message, ProviderResponse, Role, TokenUsage, ToolResult
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Awaitable, Callable, Sequence
 
     from heagent.agent.loop import AgentLoop
 
@@ -184,6 +184,35 @@ async def settle_auto_resume_tasks() -> int:
     await asyncio.wait(tasks)
     _AUTO_RESUME_TASKS.difference_update(tasks)
     return len(tasks)
+
+
+def count_pending_auto_resume_tasks() -> int:
+    """在途后台续跑任务数（快照口径；退出路径给用户一行提示用）。"""
+    return sum(1 for task in _AUTO_RESUME_TASKS if not task.done())
+
+
+async def settle_after_close(close: Callable[[], Awaitable[None]]) -> None:
+    """单次入口收尾序：先 ``close`` 入口服务（不再收新提交），再等批次自然跑完。
+
+    close 的 drain 已由调用方关闭（False），后台续跑的收尾责任在本函数：settle 被打断（如二次
+    Ctrl+C）时兜底走有界 drain 再原样上抛——批次不能裸奔到进程退出（那里是无界 teardown）。
+    close 抛错也得先跑 settle（批次收尾优先）：只有 settle 成功时才上抛 close 的原异常；
+    双抛时先落一条 ERROR 再上抛 settle 的（显性失败，不许静默替换）。
+    """
+    close_error: BaseException | None = None
+    try:
+        await close()
+    except BaseException as exc:
+        close_error = exc
+    try:
+        await settle_auto_resume_tasks()
+    except BaseException:
+        if close_error is not None:
+            safe_log(logger, logging.ERROR, "earlier close failure (%s: %s)", type(close_error).__name__, close_error)
+        await drain_auto_resume_tasks()
+        raise
+    if close_error is not None:
+        raise close_error
 
 
 async def drain_auto_resume_tasks(timeout: float = 5.0) -> int:

@@ -314,20 +314,22 @@ async def _run_single(
             click.echo(f"[error] {exc.message}", err=True)
             _hub_call(hub, "publish_error", exc.message)
         finally:
-            # 活动回顾放 finally：出错/超预算时「它到底动了什么」往往才是最需要看的。
-            show_tool_activity(loop)
-            _hub_call(hub, "end_run")
-            # 先关内嵌服务再等批次：settle 可达分钟级，listener 多开一分钟就多一分钟「提交进来
-            # → 退出时被连坐杀掉」的窗口。close 的 drain 在此关闭（False）：drain=取消、
-            # settle=等待，互斥，收尾责任归紧随其后的 settle。close 自己抛错也得跑到 settle
-            # （try/finally）：两条收尾少一条就会把刚投递的批次留成 pending。（函数内导入与上面
-            # ``_build_loop`` 同一条缝纪律：测试 patch ``run_lifecycle`` 即可打中。）
-            from heagent.agent.run_lifecycle import settle_auto_resume_tasks  # noqa: PLC0415
+            # 批次收尾优先于报告面：报告失败只记 WARNING；close→提示→settle→兜底序在 settle_after_close。
+            from heagent.agent.run_lifecycle import (  # noqa: PLC0415
+                count_pending_auto_resume_tasks,
+                settle_after_close,
+            )
 
             try:
-                await http.close(drain_auto_resume=False)
-            finally:
-                await settle_auto_resume_tasks()
+                show_tool_activity(loop)
+                _hub_call(hub, "end_run")
+            except Exception as exc:
+                # 报告面挂了不许拦批次收尾：落一条 WARNING，close+settle 照跑。
+                safe_log(logger, logging.WARNING, "run tail reporting failed (%s: %s)", type(exc).__name__, exc)
+            pending = count_pending_auto_resume_tasks()
+            if pending:
+                click.echo(f"[auto-resume] waiting for {pending} background resume task(s)…", err=True)
+            await settle_after_close(lambda: http.close(drain_auto_resume=False))
 
 
 def _setup_readline() -> None:
