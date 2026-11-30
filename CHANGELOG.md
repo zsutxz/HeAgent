@@ -14,6 +14,14 @@
 
 > 下一个版本的改动先写这里；发布时整体落成 `## [x.y.z] - YYYY-MM-DD` 节（版本两处真源同步 bump）。
 
+### Changed
+
+- **ADR-004 默认交付形态由「构建期内置 pin」改为「构建期内置 CA」**：内置 CA 的客户端在身份密钥轮换后不再需要
+  重发安装包；同批勘误客户端口径——主机名不豁免（平台默认校验实际生效），拨号地址须在叶证书 SAN 内。
+  `docs/errors.md` 第四节、`docs/frame/network.md`、`docs/framework.md` 安全口径与 `README.md`、`AGENTS.md` 同步。
+- **`heagent tls rotate-key` 与 `doctor` 的指纹提示区分两类客户端**：认 pin 的客户端走双 pin 过渡并重发安装包，
+  内置 CA 的客户端不受影响；提示语不再一律写「需要重发安装包」。
+
 ## [0.2.1] - 2026-11-30
 
 ### Fixed

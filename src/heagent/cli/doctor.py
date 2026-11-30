@@ -397,10 +397,13 @@ def _check_ws_tls_identity(settings: Settings, *, now: datetime | None = None) -
             severity=Severity.INFO,
             message=(
                 f"WS TLS leaf certificate short fingerprint {info.short_fingerprint} "
-                f"(pin sha256/{spki_sha256_base64(cert)}); clients trust this value, so re-signing the leaf "
-                "does not change it."
+                f"(pin sha256/{spki_sha256_base64(cert)}); clients that pin the SPKI trust this value, so "
+                "re-signing the leaf does not change it."
             ),
-            fix="install this pin in the client app; only `heagent tls rotate-key` changes it (double-pin rollout)",
+            fix=(
+                "install `ca.pem` in the client app (ADR-004 form B); clients that pin the SPKI "
+                "need a double-pin rollout on `heagent tls rotate-key`"
+            ),
         )
     ]
     expires = format_not_after(info.not_after)

@@ -230,7 +230,7 @@ heagent http-server --ws-host 0.0.0.0 --ws-port 9201
 #   ~/.heagent/setting.md:  WS_AUTH_TOKEN: <随机长串>
 #   TLS 材料经 heagent tls 签发：heagent tls init → issue --san <绑定地址>
 #   .env: WS_TLS_CERT_FILE / WS_TLS_KEY_FILE（PEM）配齐即走 wss（须同时配 token）
-#   客户端信任锚 = SPKI-SHA256 pin（heagent tls fingerprint 查看；重签叶证书不改 pin，rotate-key 才改）
+#   客户端默认内置 ca.pem（ADR-004 形态 B）；SPKI-SHA256 pin 为备选（heagent tls fingerprint 查看；重签叶证书不改 pin）
 ```
 
 > 安全口径（三层非边界 / OS 级沙箱兜底 / 本地与对外两种模式 / 端点可见性）见 [docs/framework.md](docs/framework.md) 的「安全口径（canonical）」（§4.18）；本文件不重复论证。

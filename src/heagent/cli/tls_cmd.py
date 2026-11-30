@@ -560,7 +560,9 @@ def issue_leaf_cmd(session: _Session, days: int, san_items: tuple[str, ...], no_
 
 
 @tls_cmd.command("rotate-key")
-@click.option("--yes", is_flag=True, help="确认轮换（会改变客户端 pin，需要重发安装包）")
+@click.option(
+    "--yes", is_flag=True, help="确认轮换（会改变客户端 pin：认 pin 的客户端要重发安装包，内置 CA 的客户端不受影响）"
+)
 @click.option("--days", default=DEFAULT_LEAF_DAYS, type=int, show_default=True, help="新叶证书有效期（天）")
 @click.option("--no-lan", is_flag=True, help="不自动探测本机局域网 IP")
 @click.pass_obj
@@ -578,7 +580,7 @@ def rotate_key(session: _Session, yes: bool, days: int, no_lan: bool) -> None:
         if not yes:
             if not sys.stdin.isatty():
                 raise TlsCommandError("轮换身份密钥会改变客户端 pin，需要显式确认：加 --yes 后重试")
-            click.confirm("轮换身份密钥会改变客户端 pin（需要重发安装包），继续？", abort=True)
+            click.confirm("轮换身份密钥会改变客户端 pin（认 pin 的客户端需要重发安装包），继续？", abort=True)
         saved = _backup(session)
         if saved is not None:
             click.echo(f"旧材料已备份到 {saved}")
@@ -597,8 +599,9 @@ def rotate_key(session: _Session, yes: bool, days: int, no_lan: bool) -> None:
     click.echo(f"新 pin   : sha256/{_b64(new_pin)}   ({new_short})")
     click.echo(f"新证书   : 到期 {info.not_after.isoformat().replace('+00:00', 'Z')}")
     click.echo("")
-    click.echo("双 pin 过渡：客户端下一版内置**旧 + 新**两个 pin，全部设备升级后再发一版移除旧 pin。")
-    click.echo("过渡完成前，仍用旧 pin 的客户端握手会被拒（pin_mismatch）；轮换后需要重发安装包。")
+    click.echo("认 pin 的客户端——双 pin 过渡：下一版内置**旧 + 新**两个 pin，全部设备升级后再发一版移除旧 pin。")
+    click.echo("过渡完成前，仍用旧 pin 的客户端握手会被拒（pin_mismatch），轮换后需要重发安装包。")
+    click.echo("内置 CA 的客户端不受影响：CA 未变，无需重发安装包。")
 
 
 def _b64(hex_digest: str) -> str:

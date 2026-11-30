@@ -430,8 +430,9 @@ WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、
    - **`external`（默认档，未开 `WS_LAN_NO_AUTH`）**：**强制** `Authorization: Bearer <token>`，缺 token
      **拒绝启动**（fail-closed，绝不降级成无认证对外）；`WS_TLS_CERT_FILE` + `WS_TLS_KEY_FILE` 配齐即
      `wss`（Epic 73 第二步），此时「加密 + token」才是完整生产形态。认证**不是绝对边界**（token 可泄露），
-     加密也不是（客户端信任锚是服务端身份公钥的 **SPKI-SHA256 pin**，由 `heagent tls fingerprint` 给出；
-     重签叶证书复用身份密钥 ⇒ pin 不变，`heagent tls rotate-key` 是**唯一**改变 pin 的动作）；
+     加密也不是（客户端不导入叶子证书：默认**内置 CA**（ADR-004 形态 B，`ca.pem`），备选为服务端身份公钥的
+     **SPKI-SHA256 pin**（`heagent tls fingerprint` 给出）；两者都不随叶证书重签变化，`ca.key` 或
+     `identity.key` 任一泄露即可冒充服务端）；
      浏览器 WebSocket API 无法自定义请求头 ⇒ 该档**不适用**于浏览器页面。
    - **`lan`（内网调试入口，须显式 `WS_LAN_NO_AUTH=true`）**：**无认证、无 TLS**，只接受**私有地址
      字面量**（通配 `0.0.0.0` / 公网地址 / 主机名一律拒绝启动），身份是同一局域网内的调试入口——同网段

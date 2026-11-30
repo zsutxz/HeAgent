@@ -82,7 +82,7 @@ REST / 健康检查一律 404），默认 `127.0.0.1:9201`，配置面为 `WS_HO
 
 ### TLS 与 pin（信任锚分层；Epic 73 / ADR-004）
 
-客户端信任锚是**服务端身份公钥的 SPKI-SHA256**，不是整张证书。由此得出一条反直觉但刻意的结论：
+客户端不导入整张证书，信任锚是**不随叶证书重签变化的东西**：默认形态为本地 CA（`ca.pem`，ADR-004 形态 B），备选形态为**服务端身份公钥的 SPKI-SHA256**。由此得出一条反直觉但刻意的结论：
 **改 SAN、改有效期、重新签发 ⇒ pin 不变**；只有轮换身份密钥才会改 pin。
 
 | 层次 | 具体字段 | 重签叶证书会变吗 | 由谁决定 |
@@ -101,8 +101,8 @@ REST / 健康检查一律 404），默认 `127.0.0.1:9201`，配置面为 `WS_HO
 - 机器守卫：`issue_leaf_cmd()`（`cli/tls_cmd.py:534`）重签前记 `pin_before`，重签后
   `info.spki_sha256 != pin_before` 直接抛 `TlsCommandError`（「身份密钥未被复用」）⇒ 有人把 `issue`
   改成顺手换密钥时，失败形态是命令非零退出，而不是静默让所有客户端 `pin_mismatch`。
-- `heagent tls rotate-key --yes` 是**唯一**改 pin 的动作（重新 `genrsa`），输出新旧两枚 pin 与双 pin
-  过渡提示；未带 `--yes` 且非 TTY 时拒绝执行。
+- `heagent tls rotate-key --yes` 是**唯一**改 pin 的动作（重新 `genrsa`，CA 不动），输出新旧两枚 pin，
+  并说明影响面：内置 CA 的客户端无需动作，认 pin 的客户端走双 pin 过渡；未带 `--yes` 且非 TTY 时拒绝执行。
 
 **实测对照**（同一把 `identity.key`、同一 CA，只差天数与 SAN；材料在 `.heagent/tmp/pinlab2/` 可复现）
 
@@ -119,18 +119,19 @@ REST / 健康检查一律 404），默认 `127.0.0.1:9201`，配置面为 `WS_HO
 
 **客户端口径（与 SAN 的关系）**
 
-- 客户端校验三条：SPKI 命中 pin（最多 old + new 两个）、证书未过期、**不校主机名**。身份由 pin 承担
-  ⇒ 内网地址漂移、cpolar 域名变更都**不需要重签、不需要重发安装包**。
-- 因此启动期的 `ws event=tls_identity`（SAN 不含绑定地址）对**只认 pin 的客户端并不致命**
-  （`cli/http_config.py:218`）；它针对的是会校主机名的标准校验路径（`curl`、
-  `openssl s_client -verify_hostname`、默认开启主机名校验的第三方库）。该告警只喊不停。
+- 客户端校验三条：身份命中（默认形态为叶证书验到内置 CA；pin 形态为 SPKI 命中 pin，最多 old + new 两个）、
+  证书未过期、**主机名不豁免**（沿用客户端平台默认校验）⇒ 拨号地址必须在 SAN 内。
+- 因此内网地址漂移、cpolar 域名变更后要 `heagent tls issue --san <新地址>` 重签，但**不需要重发安装包**
+  （信任锚不随重签变化）。启动期的 `ws event=tls_identity`（SAN 不含绑定地址，`cli/http_config.py:218`）
+  对会校主机名的客户端就是失联前兆；`curl`、`openssl s_client -verify_hostname` 等标准校验路径同理。
+  该告警只喊不停。
 - 三个客户端本地错误码（`pin_mismatch` / `cert_expired` / `cert_unreadable`）服务端**不产生**，
   定义与 UI 要点见 `docs/errors.md` 第四节。
 
 **三个常见误区**
 
 - 用**整张证书**的哈希当 pin ⇒ 30 天到期就得换 pin、每台设备重装一次（ADR-004 要消灭的正是这个）。
-- 以为「改了 SAN 要重发安装包」⇒ 不需要；需要重发安装包的只有 `rotate-key`。
+- 以为「改了 SAN 要重发安装包」⇒ 不需要；默认形态（内置 CA）下 `rotate-key` 也不需要，需要重发安装包的只有重建 CA（`heagent tls init --force`）；pin 形态下 `rotate-key` 仍要双 pin 过渡。
 - 把**整证书 DER** 传给 `spki_sha256_of_der()` / `short_fingerprint_of_der()` ⇒ **不报错，但算的是另一个
   哈希**（会误判「服务端换了身份密钥」）。手里只有证书时用 `spki_sha256()` / `spki_sha256_base64()`；
   手里只有私钥时用 `key_spki_der()` 再喂 `*_of_der()`。

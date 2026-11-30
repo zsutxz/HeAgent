@@ -3,7 +3,7 @@
 判据的重点不是「命令跑通」，而是**安装期信任的契约**：
 
 - ``issue`` 复用身份密钥 ⇒ pin 不变（客户端不因 30 天轮换重装）；
-- ``rotate-key`` 是唯一改变 pin 的动作，且必须显式 ``--yes``；
+- ``rotate-key`` 是唯一改变 pin 的动作，必须显式 ``--yes``，并分别说明对认 pin 与内置 CA 两类客户端的影响；
 - ``fingerprint`` 三种格式的哈希逐字一致；
 - ``verify`` 逐条列出失败项，不抛 traceback。
 """
@@ -156,6 +156,7 @@ class TestRotateKey:
         assert "旧 pin" in result.output and "新 pin" in result.output
         assert "双 pin 过渡" in result.output
         assert "重发安装包" in result.output
+        assert "内置 CA 的客户端不受影响" in result.output
         assert cert_key_matches(materials / "cert.pem", materials / "identity.key") is True
 
     def test_without_yes_it_refuses_and_changes_nothing(self, materials: Path) -> None:
