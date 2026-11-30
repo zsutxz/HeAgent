@@ -3,7 +3,7 @@
 形态 B 把续跑清单的投递点放在 run 终结的 ``finally``，而**单次**入口那一轮结束就退出进程：
 没有收尾那一步，刚 ``create_task`` 的批次会被进程收尾取消 ⇒ 续跑在单次入口永远不生效。
 
-判据十二条：
+判据十四条（第 12 条的判据测试落在 ``tests/test_cli_http_lifecycle.py``）：
 
 1. **等到了**：``_run_single`` 返回时，假批次已跑进循环体并走完（不是「发个信号就返回」）；
 2. **没取消**：任务 ``cancelled() is False``（走 ``drain`` 会全部 cancelled，与这里反义）；
@@ -21,6 +21,8 @@
 10. **报告面两步各自兜**：活动回顾抛错不拖累 end_run（hub 不留死 run）。
 11. **裸中断立即退出**：close 里的 KeyboardInterrupt/SystemExit 走有界 drain 后立即上抛，不陪 settle。
 12. **二次 close 补收残滞**：首调 drain=False 后集合仍有任务时，二次 close 的早退分支补收（安全网）。
+13. **提示失败不拦收尾**：announce 抛错（如 stderr 管道已关）只记 WARNING，settle 照跑。
+14. **在途不换主因**：run 自身失败待传播时 close 失败只落日志，主因归属不动。
 
 注入反证：删掉 ``_run_single`` 里的收尾 ⇒ 前两例转红；提前 close 挪回 with 退出（或
 ``drain_auto_resume`` 传 True）⇒ 第 4 例转红；把 try/finally 拆成顺序两步 ⇒ 第 5 例转红；
@@ -34,6 +36,7 @@ import logging
 import types
 from typing import Any
 
+import click
 import pytest
 
 from heagent.agent import run_lifecycle
@@ -359,7 +362,7 @@ async def test_the_exit_announces_pending_resume_tasks(
     try:
         await _run_single(loop)
 
-        assert "[auto-resume] waiting for 1 background resume task" in capsys.readouterr().err
+        assert "[auto-resume] waiting for 1 background task" in capsys.readouterr().err
     finally:
         await _cleanup(loop)
 
@@ -442,4 +445,65 @@ async def test_a_raw_interrupt_during_close_exits_immediately_with_a_bounded_dra
     assert settle_calls == []  # 不陪分钟级 settle（延迟 Exception 的才推迟）
     assert [task.cancelled() for task in loop.tasks] == [True]  # 兜底 drain 收走批次
     assert not run_lifecycle._AUTO_RESUME_TASKS
+    await _cleanup(loop)
+
+
+# ── 判据 13：提示失败不拦收尾 ──
+
+
+async def test_a_failing_announce_does_not_skip_the_settle(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """announce 抛错（stderr 管道已关形态）⇒ 只记 WARNING，settle 照跑，批次等到、未取消。"""
+    caplog.set_level(logging.WARNING, logger="heagent.agent.run_lifecycle")
+    loop = _FakeLoop(delay=0.3)
+    _patch_seams(monkeypatch, loop)
+    real_echo = click.echo
+
+    def _echo(message: object = "", **_kw: object) -> None:
+        if isinstance(message, str) and message.startswith("[auto-resume]"):
+            raise BrokenPipeError("stderr pipe closed")
+        real_echo(message, **_kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(click, "echo", _echo)
+    try:
+        await _run_single(loop)
+
+        assert any("exit announce failed" in record.getMessage() for record in caplog.records)
+        assert loop.finished == ["resumed"]
+        assert [task.cancelled() for task in loop.tasks] == [False]
+        assert not run_lifecycle._AUTO_RESUME_TASKS
+    finally:
+        await _cleanup(loop)
+
+
+# ── 判据 14：在途不换主因 ──
+
+
+async def test_the_run_failure_stays_primary_when_close_also_fails(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """run 抛非 ERROR_FAMILIES 异常且 close 也抛错 ⇒ 主异常仍是 run 的，close 错误只落日志。"""
+    caplog.set_level(logging.ERROR, logger="heagent.agent.run_lifecycle")
+    loop = _FakeLoop(fail=True)
+    _patch_seams(monkeypatch, loop)
+
+    class _RaisingCloseCM(_RecordingCM):
+        """close 抛 ``OSError``，其余与判据 4 的替身同形。"""
+
+        async def __aenter__(self) -> Any:
+            self._calls.append("open")
+
+            async def _close(*, drain_auto_resume: bool = True) -> None:
+                self._calls.append(f"close:drain={drain_auto_resume}")
+                raise OSError("listener teardown failed")
+
+            return types.SimpleNamespace(close=_close, cli_hub=None)
+
+    monkeypatch.setattr("heagent.cli.http.build_http_service", lambda *_a, **_kw: _RaisingCloseCM([]))
+    with pytest.raises(RuntimeError, match="provider down"):
+        await _run_single(loop)
+
+    assert any("listener teardown failed" in record.getMessage() for record in caplog.records)
+    assert loop.finished == ["resumed"]  # settle 照常等完批次
     await _cleanup(loop)

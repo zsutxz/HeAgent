@@ -320,14 +320,15 @@ async def _run_single(
             try:
                 show_tool_activity(loop)
             except Exception as exc:
-                safe_log(logger, logging.WARNING, "run tail reporting failed (%s: %s)", type(exc).__name__, exc)
+                safe_log(logger, logging.WARNING, "run tail reporting failed (%s: %s)", type(exc).__name__, str(exc)[:200])
             try:
                 _hub_call(hub, "end_run")
             except Exception as exc:
-                safe_log(logger, logging.WARNING, "hub end_run failed (%s: %s)", type(exc).__name__, exc)
+                safe_log(logger, logging.WARNING, "hub end_run failed (%s: %s)", type(exc).__name__, str(exc)[:200])
 
             def _announce(pending: int) -> None:
-                click.echo(f"[auto-resume] waiting for {pending} background resume task(s)…", err=True)
+                # 中性措辞：report 档等的是扫描清单落盘，resume 档才是真续跑，这里不区分档位。
+                click.echo(f"[auto-resume] waiting for {pending} background task(s) to finish…", err=True)
 
             await settle_after_close(lambda: http.close(drain_auto_resume=False), announce=_announce)
 

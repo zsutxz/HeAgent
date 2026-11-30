@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 import time
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
@@ -205,7 +206,8 @@ async def settle_after_close(
     - settle 被打断（如二次 Ctrl+C）：批次失去唯一收尾者，兜底走有界 drain 再原样上抛——批次
       不能裸奔到进程退出（那里是无界 teardown）。
     - ``announce``（可选）在 close 之后、settle 之前调用：计数取自 close 之后的真实快照，
-      **为 0 时不调用**（无批次不打扰）；UI 文案留在入口层。
+      **为 0 时不调用**（无批次不打扰）；announce 自身抛错只记 WARNING，不许拦收尾；UI 文案
+      留在入口层。
     """
     close_error: Exception | None = None
     try:
@@ -218,16 +220,30 @@ async def settle_after_close(
     if announce is not None:
         pending = count_pending_auto_resume_tasks()
         if pending:
-            announce(pending)
+            try:
+                announce(pending)
+            except Exception as exc:
+                # 提示只是知会面：stderr 写不出（如管道已关）也必须把批次等完。
+                safe_log(logger, logging.WARNING, "exit announce failed (%s: %s)", type(exc).__name__, _exc_brief(exc))
     try:
         await settle_auto_resume_tasks()
     except BaseException:
         if close_error is not None:
-            safe_log(logger, logging.ERROR, "earlier close failure (%s: %s)", type(close_error).__name__, close_error)
+            safe_log(logger, logging.ERROR, "earlier close failure (%s: %s)", type(close_error).__name__, _exc_brief(close_error))
         await drain_auto_resume_tasks()
         raise
     if close_error is not None:
-        raise close_error
+        if sys.exc_info()[1] is not None:
+            # 已有异常在途（如 run 自身失败正待传播）：主因归属不动，close 失败只落 ERROR。
+            safe_log(
+                logger,
+                logging.ERROR,
+                "close failure during error propagation (%s: %s)",
+                type(close_error).__name__,
+                _exc_brief(close_error),
+            )
+        else:
+            raise close_error
 
 
 async def drain_auto_resume_tasks(timeout: float = 5.0) -> int:
