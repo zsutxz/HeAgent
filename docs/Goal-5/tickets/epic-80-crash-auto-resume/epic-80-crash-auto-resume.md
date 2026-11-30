@@ -4,7 +4,7 @@ code: E80
 parent: brief
 slug: epic-80-crash-auto-resume
 covers: ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"]
-sources: ["docs/Goal-5/prd-crash-auto-resume/prd-crash-auto-resume.md", "docs/Goal-5/architecture-crash-auto-resume/architecture-crash-auto-resume.md", "docs/Goal-5/step-03-analyze-requirements/report.md", "todo/solutions/引擎切换评估.md"]
+sources: ["docs/Goal-5/prd-crash-auto-resume/prd-crash-auto-resume.md", "docs/Goal-5/architecture-crash-auto-resume/architecture-crash-auto-resume.md", "docs/Goal-5/step-03-analyze-requirements/report.md", "todo/solutions/T-20261130-7_引擎切换评估.md"]
 after: []
 risk: medium
 refined: true
