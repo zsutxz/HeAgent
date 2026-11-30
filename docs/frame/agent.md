@@ -241,17 +241,19 @@ run 的 `finally` —— 走上面的 `drain`（先 `cancel()`）等于把刚起
   杀掉」的窗口。
 - **drain 与 settle 互斥**：`drain` = 取消、`settle` = 等待。所以 `close()` 这一步必须传 `drain_auto_resume=False`（该形参
   默认 `True`，只有单次入口传 `False`），把后台续跑收尾责任**显式移交**给紧随其后的 `settle`；在这里照默认 drain 会把
-  settle 正要等的批次原封作废。`close()` 之后再被 `async with` 收尾调一次时走 `_closed` 早退，仅当集合仍有残滞（首调 `False` 且兜底又被打断）时补收，否则纯 no-op。
+  settle 正要等的批次原封作废。`close()` 之后再被 `async with` 收尾调一次时走 `_closed` 早退，仅当本次调用仍要求 drain（默认）且集合有残滞（首调 `False`
+且兜底又被打断）时补收；传 `False` 尊重责任契约不补收，否则纯 no-op。
 
 close 抛 `Exception` 记账后照常 `settle`（settle 成功才上抛原异常；双抛先落 ERROR 再上抛 settle 的）；裸 `KeyboardInterrupt` /
-`SystemExit` 兜底有界 drain 后立即上抛；`settle` 被打断（如二次 Ctrl+C）也兜底有界 drain 再上抛；announce 抛错只记 WARNING；
+`SystemExit` 兜底有界 drain 后立即上抛；`settle` 被打断（如二次 Ctrl+C）也兜底有界 drain 再上抛；settle 逐轮追新——等待期间
+再投递的批次同样等到，不作废；announce 抛错只记 WARNING；
 run 自身失败待传播时 close 失败只落 ERROR（主因归属不动）。
 **为什么不设预算**：单次入口前台、有人值守，等多久与它自己那次 run 同一量级。
 **不改长生命周期入口**：daemon / GUI / `http-server` 的 drain 语义不变（见上表）—— 它们的批次可能已跑了很久，「进程要走」
 时取消是对的选择。判据 `tests/test_auto_resume_drain.py`（drain 三例 + settle 三例）+
-`tests/test_auto_resume_single_entry.py`（判据十四条，第 12 条「二次 close 补收残滞」在 `tests/test_cli_http_lifecycle.py`：
+`tests/test_auto_resume_single_entry.py`（判据十五条，第 12 条「二次 close 补收残滞」在 `tests/test_cli_http_lifecycle.py`：
 等到 / 没取消 / 失败路径也等 / 先 close 再 settle / close 抛错仍 settle / settle 打断兜底 drain / 双抛不丢因 / 报告面不拦收尾 /
-在途提示 / 报告面两步各自兜 / 裸中断立即退出 / 二次 close 补收残滞 / 提示失败不拦收尾 / 在途不换主因）。
+在途提示 / 报告面两步各自兜 / 裸中断立即退出 / 二次 close 补收残滞 / 提示失败不拦收尾 / 在途不换主因 / settle 追新）。
 
 **已知缺口**（登记在 `_bmad-output/open-items.md`；E81 把其中四条推到闭合，A86 由 2026-11-29 的 settle 轮补上第五条，口径以此处为准）：
 

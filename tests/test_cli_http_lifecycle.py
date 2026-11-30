@@ -363,7 +363,7 @@ async def test_service_lifecycle_is_idempotent_and_reports_no_failure(
         assert service.failure is None
     finally:
         await service.close()
-        await service.close()  # 幂等：第二次是 no-op
+        await service.close()  # 幂等：集合已空时第二次是 no-op
 
     assert service.failure is None
     _assert_port_free(port)
@@ -489,6 +489,27 @@ async def test_a_second_close_still_collects_tasks_left_by_the_first() -> None:
 
     await service.close()  # 安全网：早退分支补收残滞
     assert task.cancelled() is True
+    assert not run_lifecycle._AUTO_RESUME_TASKS
+
+
+async def test_a_second_close_with_drain_false_respects_the_callers_ownership() -> None:
+    """连续两次 close(False)：早退分支不补收（责任契约），任务不被取消；手工收尾后集合回空。"""
+    from heagent.agent import run_lifecycle
+    from heagent.cli.http import EmbeddedHttpService
+
+    task = _register_background_resume()
+    service = EmbeddedHttpService(None, ())
+
+    await service.close(drain_auto_resume=False)
+    await service.close(drain_auto_resume=False)
+
+    assert not task.done()  # 第二次的 False 被尊重，没被安全网推翻
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    await asyncio.sleep(0)
     assert not run_lifecycle._AUTO_RESUME_TASKS
 
 

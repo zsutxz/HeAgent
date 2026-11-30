@@ -3,7 +3,7 @@
 形态 B 把续跑清单的投递点放在 run 终结的 ``finally``，而**单次**入口那一轮结束就退出进程：
 没有收尾那一步，刚 ``create_task`` 的批次会被进程收尾取消 ⇒ 续跑在单次入口永远不生效。
 
-判据十四条（第 12 条的判据测试落在 ``tests/test_cli_http_lifecycle.py``）：
+判据十五条（第 12 条的判据测试落在 ``tests/test_cli_http_lifecycle.py``）：
 
 1. **等到了**：``_run_single`` 返回时，假批次已跑进循环体并走完（不是「发个信号就返回」）；
 2. **没取消**：任务 ``cancelled() is False``（走 ``drain`` 会全部 cancelled，与这里反义）；
@@ -23,6 +23,7 @@
 12. **二次 close 补收残滞**：首调 drain=False 后集合仍有任务时，二次 close 的早退分支补收（安全网）。
 13. **提示失败不拦收尾**：announce 抛错（如 stderr 管道已关）只记 WARNING，settle 照跑。
 14. **在途不换主因**：run 自身失败待传播时 close 失败只落日志，主因归属不动。
+15. **settle 追新**：等待期间批次自身再投递的新续跑（快照之后派生）也被等到，不作废。
 
 注入反证：删掉 ``_run_single`` 里的收尾 ⇒ 前两例转红；提前 close 挪回 with 退出（或
 ``drain_auto_resume`` 传 True）⇒ 第 4 例转红；把 try/finally 拆成顺序两步 ⇒ 第 5 例转红；
@@ -32,6 +33,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import types
 from typing import Any
@@ -507,3 +509,44 @@ async def test_the_run_failure_stays_primary_when_close_also_fails(
     assert any("listener teardown failed" in record.getMessage() for record in caplog.records)
     assert loop.finished == ["resumed"]  # settle 照常等完批次
     await _cleanup(loop)
+
+
+# ── 判据 15：settle 追新（快照之后派生的批次不作废） ──
+
+
+async def test_settle_waits_for_batches_spawned_during_the_wait() -> None:
+    """批次 A 收尾时再投递 B ⇒ settle 等到 B 也跑完才返回（快照后派生的不作废）。
+
+    注入反证：settle 改回单轮快照 ⇒ 返回 1、B 留在集合里（退出路径会取消它，正是要防的作废形态）。
+    """
+    finished: list[str] = []
+    spawned: list[asyncio.Task[Any]] = []
+
+    async def _batch(name: str) -> None:
+        await asyncio.sleep(0.02)
+        finished.append(name)
+
+    async def _spawner() -> None:
+        await asyncio.sleep(0.01)
+        task_b = asyncio.create_task(_batch("b"))
+        run_lifecycle._AUTO_RESUME_TASKS.add(task_b)
+        task_b.add_done_callback(run_lifecycle._on_auto_resume_done)
+        spawned.append(task_b)
+
+    task_a = asyncio.create_task(_spawner())
+    run_lifecycle._AUTO_RESUME_TASKS.add(task_a)
+    task_a.add_done_callback(run_lifecycle._on_auto_resume_done)
+    try:
+        waited = await run_lifecycle.settle_auto_resume_tasks()
+
+        assert waited == 2  # 快照一代 + 追到的新一代
+        assert finished == ["b"]
+        assert spawned and spawned[0].cancelled() is False
+        assert not run_lifecycle._AUTO_RESUME_TASKS
+    finally:
+        for task in spawned:
+            if not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+        await asyncio.sleep(0)

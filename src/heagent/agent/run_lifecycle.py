@@ -177,19 +177,29 @@ async def settle_auto_resume_tasks() -> int:
     因此这里**不取消、不设超时**：单次入口是前台、有人值守的，等多久与「它自己那次 run 要跑多久」
     同一量级，Ctrl+C 由取消链路（E81-S03 的 shield 摘标记）兜底。只等未完成的任务，集合为空时返回 0
     （幂等；``off`` / ``report`` 档的批次在投递时就不产生长任务）。
+
+    追新：每轮 ``asyncio.wait`` 之后重取快照——批次自身在等待期间派生的新续跑（续跑 run 终结侧
+    ``_deliver_pending_auto_resume`` 再投递）也会被等到；不追的话它们会被退出路径取消（作废形态）。
+    stale 池有限、链必收敛，循环无活锁面。
     """
+    waited = 0
     tasks = [task for task in _AUTO_RESUME_TASKS if not task.done() and task is not asyncio.current_task()]
-    if not tasks:
-        return 0
-    # 不传 timeout ⇒ ``asyncio.wait`` 永不取消被等对象；异常已由 done callback 记账，这里不取回。
-    await asyncio.wait(tasks)
-    _AUTO_RESUME_TASKS.difference_update(tasks)
-    return len(tasks)
+    while tasks:
+        waited += len(tasks)
+        # 不传 timeout ⇒ ``asyncio.wait`` 永不取消被等对象；异常已由 done callback 记账，这里不取回。
+        await asyncio.wait(tasks)
+        _AUTO_RESUME_TASKS.difference_update(tasks)
+        tasks = [task for task in _AUTO_RESUME_TASKS if not task.done() and task is not asyncio.current_task()]
+    return waited
 
 
 def count_pending_auto_resume_tasks() -> int:
-    """在途后台续跑任务数（快照口径；退出路径给用户一行提示用）。"""
-    return sum(1 for task in _AUTO_RESUME_TASKS if not task.done())
+    """在途后台续跑任务数（快照口径；退出路径给用户一行提示用）。
+
+    与 settle/drain 同口径排除 ``asyncio.current_task()``：嵌套收尾时调用者自己不计。
+    """
+    current = asyncio.current_task()
+    return sum(1 for task in _AUTO_RESUME_TASKS if not task.done() and task is not current)
 
 
 async def settle_after_close(

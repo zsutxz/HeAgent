@@ -321,10 +321,7 @@ async def _run_single(
                 show_tool_activity(loop)
             except Exception as exc:
                 safe_log(logger, logging.WARNING, "run tail reporting failed (%s: %s)", type(exc).__name__, str(exc)[:200])
-            try:
-                _hub_call(hub, "end_run")
-            except Exception as exc:
-                safe_log(logger, logging.WARNING, "hub end_run failed (%s: %s)", type(exc).__name__, str(exc)[:200])
+            _hub_call(hub, "end_run")  # 自契约吞异常（见其 docstring「降级为一条 warning」），无需外层守卫
 
             def _announce(pending: int) -> None:
                 # 中性措辞：report 档等的是扫描清单落盘，resume 档才是真续跑，这里不区分档位。
