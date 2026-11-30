@@ -314,22 +314,22 @@ async def _run_single(
             click.echo(f"[error] {exc.message}", err=True)
             _hub_call(hub, "publish_error", exc.message)
         finally:
-            # 批次收尾优先于报告面：报告失败只记 WARNING；close→提示→settle→兜底序在 settle_after_close。
-            from heagent.agent.run_lifecycle import (  # noqa: PLC0415
-                count_pending_auto_resume_tasks,
-                settle_after_close,
-            )
+            # 批次收尾优先于报告面：报告面两步各自兜（一步炸不拖累另一步）；close→提示→settle→兜底序在 settle_after_close。
+            from heagent.agent.run_lifecycle import settle_after_close  # noqa: PLC0415
 
             try:
                 show_tool_activity(loop)
+            except Exception as exc:
+                safe_log(logger, logging.WARNING, "run tail reporting failed (%s: %s)", type(exc).__name__, exc)
+            try:
                 _hub_call(hub, "end_run")
             except Exception as exc:
-                # 报告面挂了不许拦批次收尾：落一条 WARNING，close+settle 照跑。
-                safe_log(logger, logging.WARNING, "run tail reporting failed (%s: %s)", type(exc).__name__, exc)
-            pending = count_pending_auto_resume_tasks()
-            if pending:
+                safe_log(logger, logging.WARNING, "hub end_run failed (%s: %s)", type(exc).__name__, exc)
+
+            def _announce(pending: int) -> None:
                 click.echo(f"[auto-resume] waiting for {pending} background resume task(s)…", err=True)
-            await settle_after_close(lambda: http.close(drain_auto_resume=False))
+
+            await settle_after_close(lambda: http.close(drain_auto_resume=False), announce=_announce)
 
 
 def _setup_readline() -> None:

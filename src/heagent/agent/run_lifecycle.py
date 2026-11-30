@@ -191,19 +191,34 @@ def count_pending_auto_resume_tasks() -> int:
     return sum(1 for task in _AUTO_RESUME_TASKS if not task.done())
 
 
-async def settle_after_close(close: Callable[[], Awaitable[None]]) -> None:
+async def settle_after_close(
+    close: Callable[[], Awaitable[None]], *, announce: Callable[[int], None] | None = None
+) -> None:
     """单次入口收尾序：先 ``close`` 入口服务（不再收新提交），再等批次自然跑完。
 
-    close 的 drain 已由调用方关闭（False），后台续跑的收尾责任在本函数：settle 被打断（如二次
-    Ctrl+C）时兜底走有界 drain 再原样上抛——批次不能裸奔到进程退出（那里是无界 teardown）。
-    close 抛错也得先跑 settle（批次收尾优先）：只有 settle 成功时才上抛 close 的原异常；
-    双抛时先落一条 ERROR 再上抛 settle 的（显性失败，不许静默替换）。
+    close 的 drain 已由调用方关闭（False），后台续跑的收尾责任在本函数：
+
+    - close 抛 ``Exception``：记账后照常 settle（批次收尾优先），settle 成功才上抛 close 的原
+      异常；双抛时先落一条 ERROR 再上抛 settle 的（显性失败，不许静默替换）。
+    - close 抛裸 ``KeyboardInterrupt`` / ``SystemExit``：进程正在被打断，不陪分钟级 settle——
+      兜底有界 drain 后原样上抛。
+    - settle 被打断（如二次 Ctrl+C）：批次失去唯一收尾者，兜底走有界 drain 再原样上抛——批次
+      不能裸奔到进程退出（那里是无界 teardown）。
+    - ``announce``（可选）在 close 之后、settle 之前调用：计数取自 close 之后的真实快照，
+      **为 0 时不调用**（无批次不打扰）；UI 文案留在入口层。
     """
-    close_error: BaseException | None = None
+    close_error: Exception | None = None
     try:
         await close()
-    except BaseException as exc:
+    except Exception as exc:
         close_error = exc
+    except BaseException:
+        await drain_auto_resume_tasks()
+        raise
+    if announce is not None:
+        pending = count_pending_auto_resume_tasks()
+        if pending:
+            announce(pending)
     try:
         await settle_auto_resume_tasks()
     except BaseException:

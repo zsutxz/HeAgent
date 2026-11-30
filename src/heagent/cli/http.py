@@ -187,7 +187,7 @@ class EmbeddedHttpService:
 
     - ``start()``：先 HTTP 后逐个 WS 绑定 + 就绪门禁（任一 WS 失败回滚已启动的全部）+ 后台 serve 任务 + stderr 公告；
     - ``close()``：幂等、全程有界，**HTTP 先**（排空运行到终态）**WS 后**（关订阅连接 + listener），
-      最后 drain 后台自动续跑任务（cancel + 有界 await）；
+      最后 drain 后台自动续跑任务（cancel + 有界 await；早退分支仅补收残滞）；
     - ``failure``：任一 serve 循环**意外**结束时的首个异常。交互模式每轮检查它——任一 listener
       挂掉而 CLI 还在正常聊天，等于「页面/订阅打不开但看着一切正常」，正是 AD-5 要消除的假可用状态。
     """
@@ -338,8 +338,9 @@ class EmbeddedHttpService:
         drain 放最后且包在 ``finally`` 里：被取消的续跑会先 shield 清理盘上 ``auto_resume`` 标记，
         这里统一 cancel + 有界 await；关停链上**任何一步**抛错（listener 关停失败、任务等待期间
         的取消）都不得把 drain 一起跳过，否则进程退出时后台续跑被硬杀、盘上留半截标记。
-        ``_closed`` 早退分支不再 drain：首调已在 ``finally`` 里收干净，服务关闭后也不会再派生
-        新的续跑任务，二次 close 保持纯 no-op。
+        ``_closed`` 早退分支不再走完整关停链，但会补收残滞：首调已在 ``finally`` 里收干净（或走
+        ``False`` 把责任移交给调用方），二次 close 正常是事实 no-op；仅当集合仍有任务（首调
+        ``False`` 且调用方的兜底又被打断）时早退分支补一次有界 drain。
 
         ``drain_auto_resume=False`` 只给单次入口（``heagent run``）：它先关本服务再 ``settle``
         （等批次自然跑完），而 drain=取消、settle=等待，互斥 —— 在这里 drain 会把 settle 正要
@@ -347,6 +348,9 @@ class EmbeddedHttpService:
         （单次入口的 ``settle_auto_resume_tasks()`` 正是干这个的）。
         """
         if self._closed:
+            # 安全网：首调走 drain=False（单次入口）且其兜底又被打断时，残滞任务在这里补收；
+            # 集合已空时 drain 立即返 0，二次 close 仍是事实上的纯 no-op（幂等语义不变）。
+            await _drain_auto_resume_tasks()
             return
         self._closed = True
         try:

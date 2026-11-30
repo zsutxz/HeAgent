@@ -3,7 +3,7 @@
 形态 B 把续跑清单的投递点放在 run 终结的 ``finally``，而**单次**入口那一轮结束就退出进程：
 没有收尾那一步，刚 ``create_task`` 的批次会被进程收尾取消 ⇒ 续跑在单次入口永远不生效。
 
-判据九条：
+判据十二条：
 
 1. **等到了**：``_run_single`` 返回时，假批次已跑进循环体并走完（不是「发个信号就返回」）；
 2. **没取消**：任务 ``cancelled() is False``（走 ``drain`` 会全部 cancelled，与这里反义）；
@@ -17,7 +17,10 @@
    上抛——批次不能裸奔到进程退出（那里是无界 teardown）。
 7. **双抛不丢因**：close 与 settle 双抛时 settle 的异常上抛，close 的原错误落日志（显性失败）。
 8. **报告面不拦收尾**：活动回顾/旁路发布抛错只记 WARNING，close+settle 照跑。
-9. **在途有提示**：批次在途时 settle 前向 stderr 打一行，无批次不打。
+9. **在途有提示**：批次在途时 settle 前向 stderr 打一行（计数取 close 之后的真实快照），无批次不打。
+10. **报告面两步各自兜**：活动回顾抛错不拖累 end_run（hub 不留死 run）。
+11. **裸中断立即退出**：close 里的 KeyboardInterrupt/SystemExit 走有界 drain 后立即上抛，不陪 settle。
+12. **二次 close 补收残滞**：首调 drain=False 后集合仍有任务时，二次 close 的早退分支补收（安全网）。
 
 注入反证：删掉 ``_run_single`` 里的收尾 ⇒ 前两例转红；提前 close 挪回 with 退出（或
 ``drain_auto_resume`` 传 True）⇒ 第 4 例转红；把 try/finally 拆成顺序两步 ⇒ 第 5 例转红；
@@ -365,3 +368,78 @@ async def test_the_exit_announces_pending_resume_tasks(
     await _run_single(empty)
 
     assert "[auto-resume]" not in capsys.readouterr().err
+
+
+# ── 判据 10：报告面两步各自兜，end_run 不被拖累 ──
+
+
+async def test_end_run_still_fires_when_the_report_step_raises(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """活动回顾抛错 ⇒ end_run 仍发射（hub 不留死 run），第一步的 WARNING 照落。"""
+    caplog.set_level(logging.WARNING, logger="heagent.cli.interactive")
+    loop = _FakeLoop()
+    _patch_seams(monkeypatch, loop)
+    hub_calls: list[str] = []
+
+    class _HubStubCM(_RecordingCM):
+        """替身服务带可观测中枢：``end_run`` 记进 ``hub_calls``。"""
+
+        async def __aenter__(self) -> Any:
+            service = await super().__aenter__()
+            service.cli_hub = types.SimpleNamespace(end_run=lambda: hub_calls.append("end_run"))
+            return service
+
+    def _boom(_loop: object) -> None:
+        raise RuntimeError("activity rendering exploded")
+
+    monkeypatch.setattr(interactive, "show_tool_activity", _boom)
+    monkeypatch.setattr("heagent.cli.http.build_http_service", lambda *_a, **_kw: _HubStubCM([]))
+    try:
+        await _run_single(loop)
+
+        assert hub_calls == ["end_run"]  # 第一步炸了，第二步照跑
+        assert any("run tail reporting failed" in record.getMessage() for record in caplog.records)
+        assert loop.finished == ["resumed"]
+    finally:
+        await _cleanup(loop)
+
+
+# ── 判据 11：close 里的裸中断立即退出，不陪 settle ──
+
+
+async def test_a_raw_interrupt_during_close_exits_immediately_with_a_bounded_drain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """close 抛裸 ``KeyboardInterrupt`` ⇒ 兜底有界 drain 收走批次后原样上抛，settle 不跑。"""
+    loop = _FakeLoop()
+    _patch_seams(monkeypatch, loop)
+    settle_calls: list[str] = []
+    real_settle = run_lifecycle.settle_auto_resume_tasks
+
+    async def _spy_settle() -> int:
+        settle_calls.append("settle")
+        return await real_settle()
+
+    monkeypatch.setattr(run_lifecycle, "settle_auto_resume_tasks", _spy_settle)
+
+    class _KICloseCM(_RecordingCM):
+        """close 抛 ``KeyboardInterrupt``，其余与判据 4 的替身同形。"""
+
+        async def __aenter__(self) -> Any:
+            self._calls.append("open")
+
+            async def _close(*, drain_auto_resume: bool = True) -> None:
+                self._calls.append(f"close:drain={drain_auto_resume}")
+                raise KeyboardInterrupt
+
+            return types.SimpleNamespace(close=_close, cli_hub=None)
+
+    monkeypatch.setattr("heagent.cli.http.build_http_service", lambda *_a, **_kw: _KICloseCM([]))
+    with pytest.raises(KeyboardInterrupt):
+        await _run_single(loop)
+
+    assert settle_calls == []  # 不陪分钟级 settle（延迟 Exception 的才推迟）
+    assert [task.cancelled() for task in loop.tasks] == [True]  # 兜底 drain 收走批次
+    assert not run_lifecycle._AUTO_RESUME_TASKS
+    await _cleanup(loop)

@@ -233,21 +233,23 @@ run 的 `finally` —— 走上面的 `drain`（先 `cancel()`）等于把刚起
 `run_lifecycle.settle_auto_resume_tasks()`：**不取消、不设超时**，只 `asyncio.wait` 到批次自然跑完并把引用从容器级集合
 摘掉（异常一律由 task 的 done callback 记，不向调用方抛）。
 
-调用点 = `cli/interactive.py::_run_single` 的 `finally`，**顺序是先关服务、再 settle**（2026-11-30 订正：原先 settle 在
-`close()` 之前）：`show_tool_activity` / `end_run` 之后先 `await http.close(drain_auto_resume=False)`，再
-`await settle_auto_resume_tasks()`。两个理由都写在代码注释里：
+调用点 = `cli/interactive.py::_run_single` 的 `finally`，收尾序在 `run_lifecycle.settle_after_close`：报告面两步各自兜
+（WARNING）之后，`close(drain_auto_resume=False)` → 在途提示（`announce` 回调，为 0 不打）→ `settle` → 打断兜底。
+**顺序是先关服务、再 settle**。两个理由都写在代码注释里：
 
 - **settle 窗口不再受理新 run / WS**：settle 可达分钟级，listener 多开一分钟就多一分钟「提交进来 → 进程退出时被连坐
   杀掉」的窗口。
 - **drain 与 settle 互斥**：`drain` = 取消、`settle` = 等待。所以 `close()` 这一步必须传 `drain_auto_resume=False`（该形参
   默认 `True`，只有单次入口传 `False`），把后台续跑收尾责任**显式移交**给紧随其后的 `settle`；在这里照默认 drain 会把
-  settle 正要等的批次原封作废。`close()` 之后再被 `async with` 收尾调一次时走 `_closed` 早退、不 drain（纯 no-op）。
+  settle 正要等的批次原封作废。`close()` 之后再被 `async with` 收尾调一次时走 `_closed` 早退，仅当集合仍有残滞（首调 `False` 且兜底又被打断）时补收，否则纯 no-op。
 
-两条收尾是 `try/finally`：`close()` 抛错也照样跑到 `settle`（少这一条会把刚投递的批次留成 pending），原异常照常向上传播。
-**为什么不设预算**：单次入口前台、有人值守，等多久与它自己那次 run 同一量级；Ctrl+C 由取消链路（shield 摘标记）兜底。
+close 抛 `Exception` 记账后照常 `settle`（settle 成功才上抛原异常；双抛先落 ERROR 再上抛 settle 的）；裸 `KeyboardInterrupt` /
+`SystemExit` 兜底有界 drain 后立即上抛；`settle` 被打断（如二次 Ctrl+C）也兜底有界 drain 再上抛。
+**为什么不设预算**：单次入口前台、有人值守，等多久与它自己那次 run 同一量级。
 **不改长生命周期入口**：daemon / GUI / `http-server` 的 drain 语义不变（见上表）—— 它们的批次可能已跑了很久，「进程要走」
 时取消是对的选择。判据 `tests/test_auto_resume_drain.py`（drain 三例 + settle 三例）+
-`tests/test_auto_resume_single_entry.py`（五例：等到 / 失败路径也等到 / 无批次 no-op / 先 close 再 settle / close 抛错仍 settle）。
+`tests/test_auto_resume_single_entry.py`（十二条：等到 / 没取消 / 失败路径也等 / 先 close 再 settle / close 抛错仍 settle /
+settle 打断兜底 drain / 双抛不丢因 / 报告面不拦收尾 / 在途提示 / 报告面两步各自兜 / 裸中断立即退出 / 二次 close 补收残滞）。
 
 **已知缺口**（登记在 `_bmad-output/open-items.md`；E81 把其中四条推到闭合，A86 由 2026-11-29 的 settle 轮补上第五条，口径以此处为准）：
 

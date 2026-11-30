@@ -476,6 +476,22 @@ async def test_service_close_can_skip_the_resume_drain_step() -> None:
     assert not run_lifecycle._AUTO_RESUME_TASKS
 
 
+async def test_a_second_close_still_collects_tasks_left_by_the_first() -> None:
+    """首调 drain=False 后集合仍有残滞 ⇒ 二次 close 的早退分支补收（安全网）；集合空时仍瞬时。"""
+    from heagent.agent import run_lifecycle
+    from heagent.cli.http import EmbeddedHttpService
+
+    task = _register_background_resume()
+    service = EmbeddedHttpService(None, ())
+
+    await service.close(drain_auto_resume=False)
+    assert not task.done()  # 首调没收（责任在调用方）
+
+    await service.close()  # 安全网：早退分支补收残滞
+    assert task.cancelled() is True
+    assert not run_lifecycle._AUTO_RESUME_TASKS
+
+
 @pytest.mark.embedded_http_service
 async def test_one_listener_dying_is_surfaced_while_the_others_keep_serving() -> None:
     """A49：**真实**双 listener 故障注入 —— 一条 serve 循环真死，``failure`` 拿到首个异常，其余仍活。
