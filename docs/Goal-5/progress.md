@@ -3,7 +3,7 @@
 - 目标：崩溃后续跑：run 自动恢复（引擎评估自研补齐项）
 - Initiative：Goal-5（goal 目录本身即 initiative 根，Step 04 写定）
 - 状态：done（2026-11-29 E80 与 E81 两轮 Step 08 均已放行；E81 11 条 entry 全 `done`、epic 容器 `done`）
-- 当前步骤：**Step 08 已完成并放行（E81 轮，2026-11-29）**；票树 `counts {total: 21, done: 21}`、两个 epic 容器均 `done`、`problems` 无；延期项 1 条（外部前置，真机双入口承兑）
+- 当前步骤：**Step 08 已完成并放行（E81 轮，2026-11-29）**；票树 `counts {total: 21, done: 21}`、两个 epic 容器均 `done`、`problems` 无；延期项 1 条（外部前置，真机双入口承兑）。此后只有只读 `/loop review` 轮与重切动作：2026-11-29 review（M1 + L1–L5）落改并放行 Step 04 / Step 06 两处重切；**2026-11-30 第二轮 review 的 M1 / L1 / L2 / L3 落改中（L4 即本行订正）**
 
 ## 步骤状态
 
@@ -251,6 +251,25 @@ goal 状态置 `done`；放行前复核三项：① `-review.md` 每条发现带
   epic-81 Notes 的 Decision）均置 approved；同时授权按呈报的提交信息与 9 文件清单入库。放行前复核：文档/台账守卫
   96 passed / 1 skipped、`mkdocs --strict` rc=0 / 0 WARNING、票树 `counts {total: 21, done: 21}` / `problems` 无。
 
+- 2026-11-30 **第二轮只读 `/loop review`（HEAD `3d8a62c9`）**：发现 M1（代码提交 `3d8a62c9` 把单次入口改成「先 `close` 再
+  `settle`」并给 `close()` 加 `drain_auto_resume` 开关，但 `docs/frame/agent.md` 两处、`retrospective` A86 条与上一条 A86 记录仍写
+  「内嵌服务关闭之前 ⇒ close 的 drain 再见到时集合已空」，且新形参在文档面零命中）+ L1（`settle` 不在 `close()` 的异常兜底内，
+  无判据）+ L2（信封 `R12` 写「CLI/HTTP/GUI 退出均有界 drain」，与单次入口的 settle 语义冲突）+ L3（`epic-overview.md` 还有
+  `:16` / `:123` 两处指向不存在的 `docs/frame.md`）+ L4（本文件头部未反映 review 轮）。
+- 2026-11-30 **用户裁决（原话「1 3」）** ⇒ ① 修 M1 + L3 + L4（纯文档面）；③ 修 M1 + L1（含一例新判据）。**L2 未纳入本轮**，仍开着。
+- 2026-11-30 **落改（M1 + L1 + L3 + L4）**：`cli/interactive.py::_run_single` 的两条收尾改 `try/finally`（`close()` 抛错也跑到
+  `settle`，原异常照常传播）；`tests/test_auto_resume_single_entry.py` 新增判据 5「close 抛错仍 settle」（文件头判据表与注入
+  反证段同批补）；`docs/frame/agent.md` 的 drain 入口表 `close()` 行补 `drain_auto_resume` 说明、短命入口段按**先 close 再
+  settle** 重写（两个理由 + 二次 close 早退 + try/finally）；`retrospective-all-cycles.md` 的 A86 条补 2026-11-30 订正句与判据
+  五例；`epic-overview.md` 两处 `docs/frame.md` 订正；本文件头部（L4）与本条日志。**订正上一条 A86 记录**：其「内嵌服务关闭
+  之前」与「close 的 drain 再见到时集合已空」自 `3d8a62c9` 起作废（现由 close 的 `drain_auto_resume=False` 显式移交 settle），
+  按「决策日志只增不改」在此留痕、不改写原文。门禁：单文件 **5 passed**、三文件 **39 passed**、注入反证（拆掉 try/finally）
+  ⇒ 新例 **1 failed**、复原后 5 passed；`ruff` / `mypy` 与八守卫 + `mkdocs --strict` 见提交前实测。
+- 2026-11-30 **用户裁决（原话「2」）** ⇒ 先修 L2（信封 `R12` 措辞：把「CLI/HTTP/GUI 退出均有界 drain」拆成
+  「daemon / GUI / `http-server` 走有界 drain；单次 `heagent run` 走 settle」，来源补 A86），并与本轮改动一起提交。
+  L2 只改措辞、口径未变，E81 的 `R4` 原文与 `tickets.toml` 逐字未动；`Decision: 2026-11-30` 已写进 `brief.md` 的 Notes。
+  至此第二轮 review 的 M1 / L1 / L2 / L3 / L4 **全部闭合**。
+
 ## 交接块（下一轮入口）
 
 - 下一条：**none**（E80 10/10 + E81 11/11 已 `done`；Step 04 信封重切与 Step 06 票面回写均已放行并入库）
@@ -258,10 +277,12 @@ goal 状态置 `done`；放行前复核三项：① `-review.md` 每条发现带
   `problems` 无、`unpinned_after`/`undeclared_after`/`order_conflict` 全空
 - 必读（若要继续本 goal 外的活）：`_bmad-output/open-items.md`（5 条活动项：A55 / A67 `active`，A65 / A81 / A85 `frozen`）·
   `docs/Goal-5/brief.md`「延期项」（1 条，外部前置）
-- 未关闭的门：**无**（两道重切门已由用户回「1」放行；goal 状态仍 `done`）
-- 本轮结论（只读 review 轮 + 两处重切）：① review 判定通过（C0/H0/M1/L5）；② M1 处置 = 信封重切（`R9–R14` 映射 E81 局内
-  R1–R6，entry `covers` 逐字未动）；③ L2–L5 已落改、L1 经 Step 06 重切回写票面（`test_http_embed` 命中归零）；
-  ④ 门禁：票面 verify 实跑 33 passed、六守卫 + api 文档页 96 passed / 1 skipped、`mkdocs --strict` rc=0 / 0 WARNING
-- 宿主上下文水位：**高**（本会话：只读 `/loop review` 通读 21 份 plan + 2 个 epic + 8 份步骤报告 + 台账四件套，
-  实跑判据 39 / 91 / 96 passed 三批；落改 9 文件 / +104 −20，含 Step 04 信封重切、Boundaries 重写、Step 06 票面回写，
-  且已多次压缩）⇒ 下一轮换个会话；开工先读本交接块 + `tickets.py status docs/Goal-5`，再按「未关闭的门」逐道放行
+- 未关闭的门：**无**（两道重切门已由用户回「1」放行；2026-11-30 第二轮 review 的 M1/L1–L4 已全部落改）
+- 本轮结论（第二轮 review 轮，2026-11-30）：① HEAD 已前进到 `3d8a62c9`（单次入口改「先 close 再 settle」+ `close()` 加
+  `drain_auto_resume` 开关，文档未同步）⇒ 发现 M1 + L1–L4；② 用户回「1 3」再「2」⇒ 全部落改：代码 `try/finally` +
+  新判据「close 抛错仍 settle」、文档四处置同步、信封 `R12` 措辞订正；③ 门禁：`pytest -k "auto_resume or cli_http or
+  http_lifecycle or interactive"` **208 passed**、八守卫 **138 passed / 1 skipped**、`ruff`/`format`/`mypy` 全绿、
+  `mkdocs --strict` rc=0 / 0 WARNING、票树 `counts {total: 21, done: 21}` / `problems` 无
+- 宿主上下文水位：**高**（本会话：两轮只读 `/loop review`（第二轮起手发现 HEAD 已前进到 `3d8a62c9`）+ Step 04 信封重切 /
+  Boundaries 重写 / Step 06 票面回写 + 第二轮 M1/L1–L4 落改（含 1 例新判据与注入反证），累计 15 文件、判据 208 / 138 passed；
+  已多次压缩）⇒ 下一轮换个会话；开工先读本交接块 + `tickets.py status docs/Goal-5`

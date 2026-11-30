@@ -213,7 +213,7 @@ workspace 闸门 = 一把按 workspace 推导的锁 `auto_resume.workspace_lock_
 | 入口 | 位置 | 覆盖的退出方式 |
 |------|------|----------------|
 | `_serve_web` 的 `finally` | `cli/http.py` | `http-server` 前台服务的 Ctrl+C 关停 |
-| `EmbeddedHttpService.close()` | `cli/http.py` | CLI 内嵌网页入口的生命周期收尾（幂等、全程有界） |
+| `EmbeddedHttpService.close()` | `cli/http.py` | CLI 内嵌网页入口的生命周期收尾（幂等、全程有界）；默认 drain，单次入口传 `drain_auto_resume=False` 把收尾显式交给 `settle`（见下） |
 | `action_quit` + `on_unmount` | `gui/app.py` | `ctrl+q` 主路径 + 不走 `action_quit` 的退出（`app.exit()`、`run_test()` 收尾） |
 
 前两个入口共用 `cli/http.py::_drain_auto_resume_tasks`；GUI 那份同形包装是**刻意重复**（抽公共要么让 `gui` 与
@@ -231,11 +231,23 @@ workspace 闸门 = 一把按 workspace 推导的锁 `auto_resume.workspace_lock_
 **短命入口的 settle**（A86，2026-11-29 闭合）：单次 `heagent run` 是**会退出**的进程，而形态 B 的投递点就在它自己那次
 run 的 `finally` —— 走上面的 `drain`（先 `cancel()`）等于把刚起步的批次整批作废。因此另有一条
 `run_lifecycle.settle_auto_resume_tasks()`：**不取消、不设超时**，只 `asyncio.wait` 到批次自然跑完并把引用从容器级集合
-摘掉（异常一律由 task 的 done callback 记，不向调用方抛）。调用点是 `cli/interactive.py::_run_single` 的 `finally`
-（`show_tool_activity` / `end_run` 之后、内嵌服务关闭之前）⇒ 后面 `EmbeddedHttpService.close()` 的 drain 再见到时集合
-已空。**为什么不设预算**：单次入口前台、有人值守，等多久与它自己那次 run 同一量级；Ctrl+C 由取消链路（shield 摘标记）
-兜底。**不改长生命周期入口**：daemon / GUI / `http-server` 的 drain 语义不变（见上表）—— 它们的批次可能已跑了很久，
-「进程要走」时取消是对的选择。判据 `tests/test_auto_resume_drain.py` + `tests/test_auto_resume_single_entry.py`。
+摘掉（异常一律由 task 的 done callback 记，不向调用方抛）。
+
+调用点 = `cli/interactive.py::_run_single` 的 `finally`，**顺序是先关服务、再 settle**（2026-11-30 订正：原先 settle 在
+`close()` 之前）：`show_tool_activity` / `end_run` 之后先 `await http.close(drain_auto_resume=False)`，再
+`await settle_auto_resume_tasks()`。两个理由都写在代码注释里：
+
+- **settle 窗口不再受理新 run / WS**：settle 可达分钟级，listener 多开一分钟就多一分钟「提交进来 → 进程退出时被连坐
+  杀掉」的窗口。
+- **drain 与 settle 互斥**：`drain` = 取消、`settle` = 等待。所以 `close()` 这一步必须传 `drain_auto_resume=False`（该形参
+  默认 `True`，只有单次入口传 `False`），把后台续跑收尾责任**显式移交**给紧随其后的 `settle`；在这里照默认 drain 会把
+  settle 正要等的批次原封作废。`close()` 之后再被 `async with` 收尾调一次时走 `_closed` 早退、不 drain（纯 no-op）。
+
+两条收尾是 `try/finally`：`close()` 抛错也照样跑到 `settle`（少这一条会把刚投递的批次留成 pending），原异常照常向上传播。
+**为什么不设预算**：单次入口前台、有人值守，等多久与它自己那次 run 同一量级；Ctrl+C 由取消链路（shield 摘标记）兜底。
+**不改长生命周期入口**：daemon / GUI / `http-server` 的 drain 语义不变（见上表）—— 它们的批次可能已跑了很久，「进程要走」
+时取消是对的选择。判据 `tests/test_auto_resume_drain.py`（drain 三例 + settle 三例）+
+`tests/test_auto_resume_single_entry.py`（五例：等到 / 失败路径也等到 / 无批次 no-op / 先 close 再 settle / close 抛错仍 settle）。
 
 **已知缺口**（登记在 `_bmad-output/open-items.md`；E81 把其中四条推到闭合，A86 由 2026-11-29 的 settle 轮补上第五条，口径以此处为准）：
 

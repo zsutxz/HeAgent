@@ -13,7 +13,7 @@
 - **2026-10-27~11-15 交付批（125 提交）**：Epic 58/59/60 交付、A51 发布缺口部分闭合（CHANGELOG 载体 + 版本真源守卫 `0.8.4→0.9.0` + mkdocs strict CI 门）、斜杠命令 `/provider`/`/model` 改名、`config/catalog.py` 拆 9 子模块、全库审查 P2-P4 修复、A54 网络族单源化、台账重组收口（本文件拆分定名）。明细逐条见 git log 与各周期产物。
 - **测试基线**：全量 `pytest` **5645 passed / 17 skipped / 1 xfailed / 0 failed**（2026-11-21 实测，带 node 前端探针；同 HEAD）、覆盖率 **93%**（2026-11-19 实测，Epic 73 门禁；gate 87）；`scripts/quality_gate.py` **六门**（goal smoke / 回归+覆盖率 / ruff check / ruff format / mypy / **bandit `-ll`**，与 CI lint job 同参数）；deselect = integration + benchmark；代码量 `src/` 59,520 行（236 个 `.py`）+ `tests/` 80,253 行（2026-11-21 实测）。
 
-### 1.2 已知缺口（详见 frame.md 第五章）
+### 1.2 已知缺口（详见 `docs/framework.md` §五）
 
 - `SafetyGuard` / `path_safety` / engine sandbox 均非真正安全边界——须 OS 级沙箱兜底。
 - `ToolExecutor.execute_in_sandbox()` 默认 Passthrough 透传；`FirejailBackend`（Linux，仅 shell 子进程）/ `WinJobBackend`（Windows，Job Objects）可注入但均非完美边界；file/memory 等宿主进程内 I/O 工具不受覆盖。
@@ -120,7 +120,7 @@ A79 / A80 / A82 / A83 / A84；E81 把这五条推到闭合（A81 裁定 `frozen`
 
 | 路径 | 用途 |
 |------|------|
-| `docs/frame.md` | **架构权威**（活文档，随代码更新） |
+| `docs/framework.md` | **架构权威**（活文档，随代码更新；逐模块机制分册在 `docs/frame/`） |
 | `docs/design.md` | 产品愿景与理念 |
 | `docs/iteration.md` | 迭代历程与流程（2026-11-19 自 `docs/logs/` 迁回顶层，避免与运行时 `logs/` 撞名） |
 | `_bmad-output/epics/epic-25-28-GUI界面周期/gui-plan.md` | GUI 实现计划 |

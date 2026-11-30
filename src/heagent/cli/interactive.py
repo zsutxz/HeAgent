@@ -319,12 +319,15 @@ async def _run_single(
             _hub_call(hub, "end_run")
             # 先关内嵌服务再等批次：settle 可达分钟级，listener 多开一分钟就多一分钟「提交进来
             # → 退出时被连坐杀掉」的窗口。close 的 drain 在此关闭（False）：drain=取消、
-            # settle=等待，互斥，收尾责任归紧随其后的 settle。（函数内导入与上面 ``_build_loop``
-            # 同一条缝纪律：测试 patch ``run_lifecycle`` 即可打中。）
-            await http.close(drain_auto_resume=False)
+            # settle=等待，互斥，收尾责任归紧随其后的 settle。close 自己抛错也得跑到 settle
+            # （try/finally）：两条收尾少一条就会把刚投递的批次留成 pending。（函数内导入与上面
+            # ``_build_loop`` 同一条缝纪律：测试 patch ``run_lifecycle`` 即可打中。）
             from heagent.agent.run_lifecycle import settle_auto_resume_tasks  # noqa: PLC0415
 
-            await settle_auto_resume_tasks()
+            try:
+                await http.close(drain_auto_resume=False)
+            finally:
+                await settle_auto_resume_tasks()
 
 
 def _setup_readline() -> None:

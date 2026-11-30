@@ -11,9 +11,12 @@
 4. **先关服务再等**：先关闭内嵌 HTTP/WS listener（settle 可达分钟级，listener 多开一分钟就多
    一分钟「提交进来 → 退出时被连坐杀掉」的窗口），再 settle 等批次；且 close 的 drain 步骤在
    此关闭（False）——drain=取消、settle=等待，互斥，收尾责任归 settle。
+5. **close 抛错仍 settle**：两条收尾是 ``try/finally``，关服务那一步抛错也不许把 settle 跳过
+   （否则刚投递的批次留成 pending），且原异常照常向上传播。
 
 注入反证：删掉 ``_run_single`` 里那行 ``await settle_auto_resume_tasks()`` ⇒ 前两例转红；
-提前 close 挪回 with 退出（或 ``drain_auto_resume`` 传 True）⇒ 第 4 例转红。
+提前 close 挪回 with 退出（或 ``drain_auto_resume`` 传 True）⇒ 第 4 例转红；把
+``try/finally`` 拆成顺序两步 ⇒ 第 5 例转红。
 """
 
 from __future__ import annotations
@@ -202,6 +205,49 @@ async def test_single_entry_closes_the_service_before_settling(monkeypatch: pyte
 
         assert calls == ["open", "close:drain=False", "settle", "exit"], calls
         assert loop.finished == ["resumed"]  # 批次照样等到了
+        assert [task.cancelled() for task in loop.tasks] == [False]
+        assert not run_lifecycle._AUTO_RESUME_TASKS
+    finally:
+        await _cleanup(loop)
+
+
+# ── 判据 5：close 抛错时 settle 仍要跑（try/finally，不留 pending 批次） ──
+
+
+async def test_single_entry_settles_even_when_closing_the_service_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """close 抛错 ⇒ settle 仍在 ``finally`` 里跑到，且原异常如实向上传播。
+
+    注入反证：把 ``try/finally`` 拆成顺序两步（直接 ``await http.close(...)`` 再 settle）⇒ 本例
+    转红 —— close 的异常直接冲出 ``finally``，``finished`` 变空、``_AUTO_RESUME_TASKS`` 留残留。
+    """
+    loop = _FakeLoop()
+    _patch_seams(monkeypatch, loop)
+    calls: list[str] = []
+
+    class _RaisingCloseCM(_RecordingCM):
+        """close 抛 ``OSError``（模拟 listener 收尾失败），其余与判据 4 的替身同形。"""
+
+        async def __aenter__(self) -> Any:
+            self._calls.append("open")
+
+            async def _close(*, drain_auto_resume: bool = True) -> None:
+                self._calls.append(f"close:drain={drain_auto_resume}")
+                raise OSError("listener teardown failed")
+
+            return types.SimpleNamespace(close=_close, cli_hub=None)
+
+    def _build(*_a: object, **_kw: object) -> _RaisingCloseCM:
+        return _RaisingCloseCM(calls)
+
+    monkeypatch.setattr("heagent.cli.http.build_http_service", _build)
+    try:
+        with pytest.raises(OSError, match="listener teardown failed"):
+            await _run_single(loop)
+
+        assert calls == ["open", "close:drain=False", "exit"], calls
+        assert loop.finished == ["resumed"]  # 收尾没被 close 的异常跳过
         assert [task.cancelled() for task in loop.tasks] == [False]
         assert not run_lifecycle._AUTO_RESUME_TASKS
     finally:

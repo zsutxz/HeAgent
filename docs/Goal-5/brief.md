@@ -74,7 +74,7 @@
 - `R9 ≡ E81-R1` 同一 run 在**任意进程**下最多一个执行者：CLI 与 GUI/daemon 同时启动时只被续跑一次，被挡下的一方留可检索 `reason`（来源：台账 A79 上半）
 - `R10 ≡ E81-R2` 续跑与前台 run 真正串行：前台 run 执行期间不并发进入续跑，被挡候选回灌待下次投递（来源：台账 A79 下半，用户裁决「形态 B」）
 - `R11 ≡ E81-R3` 续跑**不拥有会话文件**：入口屏蔽 `session_id` 并存，快照续跑不得整份覆写既有会话（来源：台账 A80）
-- `R12 ≡ E81-R4` 取消与退出不留悬空任务：`_resume_all` 被取消时 `shield` 摘标记并留汇总行；CLI/HTTP/GUI 退出均有界 drain 后台续跑任务（来源：台账 A82）
+- `R12 ≡ E81-R4` 取消与退出不留悬空任务：`_resume_all` 被取消时 `shield` 摘标记并留汇总行；daemon / GUI / `http-server` 退出走**有界 drain**（逐个 `cancel()` + 有界等待），单次 `heagent run` 走 **settle**（不取消、不设超时，等批次自然跑完再退出）（来源：台账 A82 / A86）
 - `R13 ≡ E81-R5` 可见性与可重算：`resume` 档收尾一条汇总 WARNING；`report` 档清单可由只读入口 `heagent runs auto-resume` 重出同一份（来源：台账 A83）
 - `R14 ≡ E81-R6` 顺序依赖消除：`close_stale_runs_once()` 先于 `prune_runs_once()` 求值，陈旧且超保留期的 running 快照仍进清单（来源：台账 A84）
 
@@ -131,6 +131,11 @@
   「3 4」第二轮）：81.5 的 `verify` 路径 `tests/cli/test_http_embed.py` → `tests/test_cli_http_lifecycle.py`（该文件即
   真实覆盖 `EmbeddedHttpService` 生命周期的那份，已在 `write_set` 里），语义与三条编号判据逐字不变，属**路径笔误订正**
   而非放宽判据；`Decision` 同步记进 E81 epic 的 Notes。
+
+- `Decision: 2026-11-30`（**用户裁决「2」**）**信封 `R12` 措辞订正**：原文「CLI/HTTP/GUI 退出均有界 drain」把两类收尾混成
+  一句，而单次 `heagent run` 走的是 `settle`（不取消、不设超时，A86）⇒ 改为「daemon / GUI / `http-server` 走有界 drain；
+  单次 `heagent run` 走 settle」，来源补 A86。**口径未变**（R12 的目标一直是「退出不留悬空任务」），E81 epic 的 `R4` 原文与
+  `tickets.toml` 逐字未动。
 
 ## 延期项（只收出 goal 三类：外部前置 / 待用户裁决 / 真实联调与证据缺口）
 
