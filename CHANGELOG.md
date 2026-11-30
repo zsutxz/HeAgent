@@ -14,7 +14,23 @@
 
 > 下一个版本的改动先写这里；发布时整体落成 `## [x.y.z] - YYYY-MM-DD` 节（版本两处真源同步 bump）。
 
+## [0.2.1] - 2026-11-30
+
 ### Fixed
+
+- **单次入口（`heagent run`）退出前等自动续跑批次自然跑完**（`agent/run_lifecycle.py::settle_after_close` +
+  `cli/interactive.py` 收尾序）：先关内嵌 HTTP/WS listener 再 settle（等待窗口不再收新提交）；settle 逐轮追新，
+  等待期间再投递的批次同样等到；settle 被打断（如二次 Ctrl+C）兜底走有界 drain，批次不再被连坐作废；
+  close 与 settle 双抛不丢因（close 原错误落日志、run 失败在途时主因归属不动）；等待前向 stderr 打一行提示。
+- **`EmbeddedHttpService.close()` 增 `drain_auto_resume` 开关**（默认 `True` 不变，仅单次入口传 `False`）：
+  把后台续跑收尾责任显式移交给调用方；`_closed` 早退分支按旗标补收残滞。
+- **长工具在途的 run 不再被别的进程误判成死 run**（`engine/store.py` + `engine/ledger.py` +
+  `agent/tool_execution.py`）：`RunStore.heartbeat()` 写 `<run_id>.alive` 心跳，工具在途续租
+  （40s 一次）顺带刷新它；`close_stale_running()` 的判据从「快照 `updated_at` 超
+  `RUN_STALE_IDLE_HOURS`」升级为「**且**心跳不新鲜」。收尾时清心跳，终态 `checkpoint` /
+  `delete` / `prune` 一并回收。残留：单轮 provider 调用或用户 `pause()` 超过阈值仍可能被短暂
+  误标（下一次 `checkpoint` 覆写回 `running` / `completed`，进程不受影响），见
+  `docs/frame/engine.md` 4.12。
 
 - **长工具在途的 run 不再被别的进程误判成死 run**（`engine/store.py` + `engine/ledger.py` +
   `agent/tool_execution.py`）：`RunStore.heartbeat()` 写 `<run_id>.alive` 心跳，工具在途续租
