@@ -17,11 +17,14 @@
 from __future__ import annotations
 
 import json
+import types
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from heagent.cli.http_console import HttpAgentHandler
+from heagent.cli.run_history import load_run_history
 from heagent.config import Settings
+from heagent.network.http_protocol import RunEventKind
 from heagent.providers.base import ProviderMetadata
 from heagent.pub.types import Message, ProviderResponse, TokenUsage
 
@@ -106,3 +109,39 @@ async def test_web_handler_writes_rollout_under_project_root(monkeypatch: pytest
     assert "run_started" in kinds, kinds  # 是本轮 run 的事件，不是别的来源
     assert kinds[-1] == "run_completed", kinds  # 一轮真正跑完（不是半截 rollout）
     assert _rollout_files(cwd) == []  # 按项目根落盘，不是进程 cwd
+
+
+async def test_web_run_success_supplements_the_rollout_with_the_final_answer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """修复点：web run 成功收尾时补发 assistant_message 终态行——rollout 末条经回放即真实 DONE。"""
+    cwd, project = _layout(tmp_path)
+    monkeypatch.chdir(cwd)
+    handler = HttpAgentHandler(
+        _StubProvider(),
+        Settings(_env_file=None, events_rollout_enabled=True),
+        workspace_root=project,
+    )
+    publisher = types.SimpleNamespace(
+        run_id="run-web-1",
+        text=lambda *_a, **_k: None,
+        tool_call=lambda *_a, **_k: None,
+        tool_result=lambda *_a, **_k: None,
+    )
+
+    outcome = await handler("hi", publisher)
+
+    assert outcome.answer == "stub answer"
+    files = _rollout_files(project)
+    assert len(files) == 1, files  # supplement 追加进同 run 分片，不另开文件
+    payloads = [json.loads(line) for line in files[0].read_text(encoding="utf-8").strip().splitlines()]
+    kinds = [payload["kind"] for payload in payloads]
+    assert "run_completed" in kinds, kinds  # 引擎终态仍在
+    last = payloads[-1]
+    assert last["kind"] == "assistant_message", kinds
+    assert last["run_id"] == "run-web-1"
+    assert last["details"]["content"] == "stub answer"
+
+    history = load_run_history(project, "run-web-1")
+    assert history[-1].kind is RunEventKind.DONE  # 回放闭合：末条是真实 DONE
+    assert history[-1].text == "stub answer"

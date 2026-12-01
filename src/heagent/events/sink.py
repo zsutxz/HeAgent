@@ -86,16 +86,18 @@ class JsonlSink:
             self._last_run_id = event.run_id
         self._write(from_engine_event(event, seq=self._next_seq()))
 
-    def assistant_message(self, content: str) -> RunEvent:
+    def assistant_message(self, content: str, *, run_id: str | None = None) -> RunEvent:
         """写出最终答案（本传输层补充的**唯一**事件；引擎侧无对应事件）。
 
         在 ``run_completed`` / ``run_failed`` 之后调用，使 ``--json`` 流与 rollout 回放
-        都能看到「这一轮最后说了什么」。
+        都能看到「这一轮最后说了什么」。``run_id`` 显式钉落点：并发 run 共用一个 sink 时，
+        ``_last_run_id`` 可能已被**别的** run 的引擎事件改写，补发必须自带归属；缺省仍落
+        ``_last_run_id``（既有调用方零改动）。
         """
         event = make_event(
             ASSISTANT_MESSAGE_KIND,
             seq=self._next_seq(),
-            run_id=self._last_run_id,
+            run_id=self._last_run_id if run_id is None else run_id,
             details={"content": content, "content_length": len(content)},
         )
         self._write(event)

@@ -163,8 +163,8 @@ def load_run_history(root: Path, run_id: str) -> list[RunEventPayload] | None:
         payloads.append(mapped.model_copy(update={"seq": len(payloads) + 1}))
     if not payloads:
         return None
-    # 终态判定看**全量** payload 的尾部反向扫描（findings #1/#3 同根）：保头截断会吃掉超长 run 的
-    # 真实终态行，只看截断后的末条会把已完成的 run 谎报成 cancelled。截断时把真实终态**钉在尾部**
+    # 终态判定看**全量** payload 的尾部反向扫描：保头截断会吃掉超长 run 的真实终态行，
+    # 只看截断后的末条会把已完成的 run 谎报成 cancelled。截断时把真实终态**钉在尾部**
     # （seq 重编号到最终位置）；全量确无终态（真崩溃）才补合成 CANCELLED。
     terminal_index = _last_terminal_index(payloads)
     terminal = payloads[terminal_index] if terminal_index >= 0 else None
@@ -260,7 +260,7 @@ def load_run_detail(root: Path, run_id: str) -> RunDetailResponse | None:
     payloads = load_run_history(root, run_id)
     if not payloads:
         return None
-    # 不吃「截断重放的末条」：反向扫描最后一条真实终态（findings #1/#3 同根——长 run 回退不再谎报 cancelled）。
+    # 不吃「截断重放的末条」：反向扫描最后一条真实终态——超长已完成 run 的回退不再谎报 cancelled。
     last = payloads[_last_terminal_index(payloads)]
     terminal = _ROLLOUT_TERMINAL.get(last.kind)
     if terminal is None:
@@ -280,9 +280,9 @@ def run_detail_source(
 ) -> RunDetailSource:
     """把项目根绑定成注入用的详情来源（``build_http_app(detail=...)`` 的形状）。
 
-    ``extra_roots`` 是第二层查找域（findings #2：项目级 run 落在**注册项目自己的根**下，服务启动
-    工作区根查询不到）：主根未命中时按序尝试 ``extra_roots()``，先命中先赢。callable 在**查询时**
-    才调用——注册表增删项目即读即生效。``None`` ⇒ 单根行为保持。
+    ``extra_roots`` 是第二层查找域（项目级 run 落在**注册项目自己的根**下，服务启动工作区根查询
+    不到）：主根未命中时按序尝试 ``extra_roots()``，先命中先赢。callable 在**查询时**才调用——
+    注册表增删项目即读即生效。``None`` ⇒ 单根行为保持。
     """
 
     def load(run_id: str) -> RunDetailResponse | None:

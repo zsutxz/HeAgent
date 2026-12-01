@@ -498,3 +498,30 @@ class TestRenderEventTiming:
         rendered = render_event(make_event("run_started", seq=1))
         assert "[0ms]" not in rendered
         assert "error_kind=" not in rendered
+
+
+class TestAssistantMessageRunIdScoping:
+    """assistant_message 的 ``run_id`` 落点：web run 收尾补发终态行时不得串到别的 run。"""
+
+    def test_explicit_run_id_lands_in_that_runs_rollout_after_another_run_was_recorded(self, tmp_path: Path) -> None:
+        """显式 ``run_id`` 钉落点：即便 sink 刚记录过**别的** run 的引擎事件，supplement 仍落指定 run 的 rollout（并发 run 不串位）。"""
+        sink = JsonlSink(rollout_dir=tmp_path)
+        sink.handle(_engine_event("tool_call_started", run_id="other-run", tool_name="shell", target="ls"))
+        sink.assistant_message("scoped answer", run_id="scoped-run")
+
+        payload = json.loads(
+            (tmp_path / "scoped-run" / "rollout.jsonl").read_text(encoding="utf-8").strip().splitlines()[-1]
+        )
+        assert payload["kind"] == "assistant_message"
+        assert payload["run_id"] == "scoped-run"
+        assert payload["details"]["content"] == "scoped answer"
+
+    def test_default_run_id_still_uses_the_last_recorded_run(self, tmp_path: Path) -> None:
+        """缺省语义钉死：不传 ``run_id`` 时仍落 ``_last_run_id`` 对应的 rollout（既有调用方零改动）。"""
+        sink = JsonlSink(rollout_dir=tmp_path)
+        sink.handle(_engine_event("run_started", run_id="r1"))
+        sink.assistant_message("legacy")
+
+        payload = json.loads((tmp_path / "r1" / "rollout.jsonl").read_text(encoding="utf-8").strip().splitlines()[-1])
+        assert payload["kind"] == "assistant_message"
+        assert payload["run_id"] == "r1"

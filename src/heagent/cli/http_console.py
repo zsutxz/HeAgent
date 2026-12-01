@@ -249,6 +249,9 @@ class HttpAgentHandler:
         sink = _build_event_sink(self.settings, json_output=False, root=paths.root)
         if sink is not None:
             self.engine.events.subscribe(sink)
+        # 保留引用：run 成功收尾时补发 assistant_message 终态行（与 CLI --json 同款 supplement）。
+        # sink 为 None（rollout 关闭）⇒ 不订阅也不补发，行为不变。
+        self._sink = sink
 
     def for_workspace(self, paths: WorkspacePaths, session_store: SessionStore) -> HttpAgentHandler:
         """派生一个绑定到**另一个项目根**的同款运行时（控制台的 per-project 工厂，Story 50-3）。
@@ -338,6 +341,7 @@ class HttpAgentHandler:
         """
         loop = self.new_loop(run_id=publisher.run_id)
         answer = ""
+        completed = False
         async for event in loop.run_stream(prompt, system=self.system, session_id=session_id):
             if event.type == "text":
                 publisher.text(event.text)
@@ -347,6 +351,12 @@ class HttpAgentHandler:
                 publisher.tool_result(event.tool_name, _web_tool_output(event), is_error=event.tool_error)
             elif event.type == "done":
                 answer = event.final_answer
+                completed = True
+        if self._sink is not None and completed:
+            # 成功收尾才补发（与 CLI 同款；失败路径的 run_failed 已是回放终态）：此前 web rollout
+            # 尾行是 run_completed——回放映射丢弃它，快照清掉后回放 / 详情回退只能补合成 cancelled
+            # 谎报终态。显式带 run_id：并发 run 共用 sink，_last_run_id 不可信。
+            self._sink.assistant_message(answer, run_id=publisher.run_id)
         return RunOutcome(
             answer=answer,
             model=_resolve_model(loop),
