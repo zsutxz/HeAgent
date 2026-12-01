@@ -132,5 +132,6 @@ status: done
 > **后续加固（2026-12-01）**：单次入口的收尾链已由 `run_lifecycle.settle_after_close()` 统一
 > （`close(drain_auto_resume=False)` → `announce` → `settle_auto_resume_tasks()` → 打断兜底）；
 > 其中 `settle_auto_resume_tasks()` 自 `0b084d63` 起每轮 `asyncio.wait` 后重取快照，续跑自身派生的
-> 新批次也会被等到。四个 `fix(e81)` 提交（`b5f0066a` / `b214d2ab` / `fc6ac862` / `0b084d63`）的逐条
-> 记账见 `docs/Goal-5/progress.md` 的 2026-12-01 记录。本指针不改写原文任何既有结论、判据数字与 verdict。
+> 新批次也会被等到。四个 `fix(e81)` 提交（`b5f0066a` / `b214d2ab` / `fc6ac862` / `0b084d63`）的逐条记账
+> 见 `docs/Goal-5/progress.md` 的 **2026-12-01 记录 · 83.1**（同日另有 8 条 2026-12-01 记录，按 `83.1` 认这一条）。
+> **原文不删不改**：本 plan 里的判据数字属放行时的快照，现行计数以该记录为准。

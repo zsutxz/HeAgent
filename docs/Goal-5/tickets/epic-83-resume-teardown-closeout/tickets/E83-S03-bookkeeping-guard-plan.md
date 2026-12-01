@@ -36,7 +36,7 @@ status: built
 
 | 落点 | 作用 | 规模 |
 | --- | --- | --- |
-| `tests/test_goal5_bookkeeping_contract.py` | 新建：记账面交叉引用 + 收尾序单点守卫 | +84 / −0（新建） |
+| `tests/test_goal5_bookkeeping_contract.py` | 新建：记账面交叉引用 + 收尾序单点守卫 | +88 / −0（新建，`ruff format` 重排后实测） |
 
 ## Verification
 

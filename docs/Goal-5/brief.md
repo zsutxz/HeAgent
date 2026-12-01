@@ -94,7 +94,7 @@
 - `R18 ≡ E82-R4` 契约与文档同批：三份契约基线（`route_count` 28→29）、`test_endpoint_security` 的
   `_HTTP_CASES` 与 `DELETE` boundary 探针、api-console PRESETS 21→22 与计数、README / `docs/frame/network.md` /
   `docs/frame/call-chains.md` / `docs/framework.md` §五 A35 行 / `docs/errors.md` 的 `unknown_run` 行（来源：本轮工作树 diff + 158 passed / 5 skipped）
-- `R19 ≡ E83-R1` 单次入口收尾序只有一处真源 `run_lifecycle.settle_after_close`（close(drain=False) → announce →
+- `R19 ≡ E83-R1` 单次入口收尾序只有一处真源 `run_lifecycle.settle_after_close`（`close(drain_auto_resume=False)` → announce →
   settle → 打断兜底），入口层不再有两步 `try/finally`（来源：`agent/run_lifecycle.py`、`cli/interactive.py`、提交 `b5f0066a` / `b214d2ab`）
 - `R20 ≡ E83-R2` 四条失败路径显性化：close 抛错仍 settle（settle 成功才上抛 close 原异常）、announce 抛错只记
   WARNING 不拦收尾、裸 `KeyboardInterrupt` / `SystemExit` 与 settle 被打断各自兜底有界 drain 后原样上抛、
@@ -198,6 +198,11 @@
   收敛成 `settle_after_close`），重开 E81 会推翻其已闭合的 entry、把「已 `done` 的 epic 再打开」写进票树；
   而记账缺口（`progress.md` 仍是旧形态、四份规划产物无记载）必须有一个可追踪的落点 ⇒ 用新 epic 记「补记 +
   判据重整」，Boundaries 明确生产代码零改动。
+
+- `Decision: 2026-12-01`（E83 三审落改，`auto` 模式自动放行 Step 04 重切）**信封 `R19` 的参数名由缩写
+  `close(drain=False)` 订正为真实形参 `close(drain_auto_resume=False)`**：口径未变（同一形参、同一语义），
+  依据 = `src/heagent/cli/interactive.py:330` 的调用点与 `src/heagent/cli/http.py` 的签名；缩写会让照抄信封的
+  实现者写错关键字参数。同批不重切 `R20`–`R22`（逐条核对无事实偏差）。
 
 
 ## 延期项（只收出 goal 三类：外部前置 / 待用户裁决 / 真实联调与证据缺口）

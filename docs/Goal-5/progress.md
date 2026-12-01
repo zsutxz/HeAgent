@@ -341,16 +341,54 @@ goal 状态置 `done`；放行前复核三项：① `-review.md` 每条发现带
   只增不改」原文保留、不作订正，它描述的形态自 `b5f0066a` 起已被 `settle_after_close` 取代（读本文件复述收尾链时以本
   条为准）。判据面实测：`tests/test_auto_resume_single_entry.py` **14 例**；连同 `tests/test_cli_http_lifecycle.py`、
   `tests/test_auto_resume_drain.py` 三文件 = **50 passed**（9.62s）。
+  - **记账披露**：本条提交 `33d6da50` 对 `progress.md` 的 numstat 是 **+43 / −13** —— 13 行删除**全部**是
+    「交接块整段覆盖写」（本契约要求每轮覆盖、不留历史），决策日志与既有记录**零删除**；本条记录正文 +16 行。
+  - **指针锚点（反向可达）**：四份已放行产物（`E81-S05-drain-a822-plan.md` / `E81-S10-plan.md` /
+    `epic-81-auto-resume-hardening-review.md` / `step-08-system-integration-test/report.md`）各有一条指针写作
+    `2026-12-01 记录 · 83.1`，指的就是本条（`2026-12-01` 同日另有 8 条记录，按 `83.1` 认）。
+
+- 2026-12-01 **Step 07 收口（83.3 · E83-S03 记账面交叉引用与收尾序单点守卫）**：三审镜头二 H1 / 镜头三 M2 实测
+  「记账存在」零自动化守卫（把本文件 83.1 记录整条删掉后 `single_entry` 14 passed / `docs_links` 5 passed 全绿、
+  四份指针静默悬空；`grep -rn settle_after_close tests/` 当时 **0 命中**）⇒ 走 Step 04（epic Boundaries 追加一项）+
+  Step 06（`[[entry]] id = 3`）重切，新增 `tests/test_goal5_bookkeeping_contract.py` **7 例**：四份指针各带锚点
+  `2026-12-01 记录 · 83.1`、锚点不悬空（记录头 + 段内锚点）、记录带四短 sha 与唯一真源、`settle_after_close` 可导入
+  且 `cli/interactive.py` 调用点恰一处。注入反证两条真跑（脚本 `.heagent/tmp/Goal-5/83.3/inject.py`）：A 删 83.1 记录段 ⇒
+  **2 failed**（锚点悬空 + 记录内容缺失）；B 追加第二个 `settle_after_close(...)` 调用点 ⇒ **1 failed**；两次
+  `restored_identical=True` 且复原后各跑一次 7 passed。门禁：本条 + `docs_links` 12 passed、五文件 62 passed、
+  `ruff` / `format` 全绿（首版 `POINTERS` 折行被 format 判需重排，已落改）、`mkdocs --strict` 0 WARNING。
+
+- 2026-12-01 **E83 epic 收口三审（三镜头并行 → 宿主串行核验 → 统一落改）**：报告
+  `tickets/epic-83-resume-teardown-closeout/epic-83-resume-teardown-closeout-review.md`，回顾
+  `…-retrospective.md`（含 `## 三审记录`，**未闭合 0**）。合并后计数 = Critical **0** / High **5** / Medium **5** /
+  Low **6** / Info **3**。五条 High：① 记账零守卫（→ 追加 **83.3**）；② 票树已 `built` 而交接块刷新停在工作树；
+  ③ `33d6da50` 对 `progress.md` 的 13 行删除（交接块覆盖写）未披露；④ `E83-S01` plan 的 Code Map 数字（+16/−0）
+  与 numstat（43/13）不符；⑤ `E81-S05` 指针夹带结论级订正却自称「不改写原文任何既有结论」（同文件两套结论）。
+  **落改 9 处**：① 追加 83.3；② 记录补「记账披露」（+43/−13 拆分，13 行删除全在交接块段内，实测 `grep '^-'` 全命中）；
+  ③ plan 数字按 numstat 订正；④ `E81-S05` 指针重写（原文不删不改 + 现行口径以记录为准）；⑤ 指针锚点统一为
+  `2026-12-01 记录 · 83.1`（同日 9 条记录不再歧义，5 处命中）；⑥ 票面 `E83-S01` 的 `try/finally` 判据按实测收窄
+  （Step 06 重切，期望 4 处并点名行号，其余判据逐字未动）；⑦ 两份指针加「判据数字属放行时快照，现行计数以记录为准」
+  （冻结 plan 的 3 例 vs 现 6 例不再被当现行）；⑧ 记录新增「指针锚点（反向可达）」条；⑨ 信封 `R19` 的
+  `close(drain=False)` 订正为 `drain_auto_resume=False`（Step 04 重切，Notes 记 Decision）。**不采纳 2 条**（四份产物
+  承载形式不统一 / frame「判据十五条」措辞）—— 均给理由，见报告「落改清单」。**code_review 技能不可用**（`skill_list`
+  无此项）⇒ 镜头三按同形手工执行并在报告里记 gap，不伪造结论。收口门禁实测：文档/台账/守卫四文件 **28 passed**、
+  `mkdocs --strict` 0 WARNING、票树 `counts {total: 28}` / `problems` 无 / 三项依赖检查全空。
 
 ## 交接块（下一轮入口）
 
-- 下一条：**83.1 + 83.2**（`pr-e83` 成批并行，写集不相交：`progress.md` vs 四份规划产物）；此后 82.2 → 82.3 → 82.4 串行
-- 票树实测（2026-12-01 本块刷新前现测）：`tickets.py status docs/Goal-5` ⇒ `counts {total: 27, done: 21, review: 1, planned: 5}`；
+- 下一条：**82.2**（E82 内部 1→2→3→4 串行）；E83 三条 `built` + 三审报告/回顾已落盘 ⇒ E83 收口（待 Step 08 放行置 `done`）
+- 票树实测（2026-12-01，E83 收口后）：`tickets.py status docs/Goal-5` ⇒ `counts {total: 28, done: 21, review: 4, planned: 3}`；
   4 个 epic（E80 / E81 `done`，E82 / E83 `in-progress` + `refined: true`）；`problems` 无、
   `unpinned_after` / `undeclared_after` / `order_conflict` 全空
-- 未关闭的门：**无**（Step 04 / Step 06 已放行；下一步 = Step 07 续跑）
-- 必读：`docs/Goal-5/tickets/epic-82-run-detail-recovery/tickets/E82-S01-get-api-runs-run-id-plan.md`（判据与注入反证形态）·
+- 未关闭的门：**无**；E83 三审报告与回顾已落盘（见上「必读」），E83 的 `done` 留到 Step 08 放行
+- 必读：`docs/Goal-5/tickets/epic-83-resume-teardown-closeout/epic-83-resume-teardown-closeout-review.md`（三审与落改清单）·
+  `docs/Goal-5/tickets/epic-83-resume-teardown-closeout/tickets/E83-S03-bookkeeping-guard-plan.md`（新守卫的判据形态）·
+  `docs/Goal-5/tickets/epic-82-run-detail-recovery/tickets/E82-S01-get-api-runs-run-id-plan.md`（判据与注入形态）·
   `docs/Goal-5/brief.md` 的 `Requirements · E82–E83 增量（R15–R22）` 与「延期项」（1 条，外部前置）
-- 本轮结论（82.1，2026-12-01）：E82 的代码全在 `eb18418b` 里，四条 entry 的交付 = 逐个切片对账 + 实跑 + plan；
-  82.1 的「只读」约束已有牙（订阅集合不变 / running 的 `answer` 必空两条用例，注入各自转红不串红）
-- 宿主上下文水位：**中**（本会话：1 条 entry 收口 + 1 轮子会话失败接手；建议下一条开工前重读本块，不必换会话）
+- 本轮结论（82.1 + 83.1 + 83.2，2026-12-01）：① E82 的代码全在 `eb18418b` 里，四条 entry 的交付 = 逐个切片对账 + 实跑 + plan；
+  ② E83 只动记账面，生产代码零改动：四份指针 +25/−0、`progress.md` +43/−13（13 行删除全是交接块覆盖写）、
+     两份 plan +267/−0（`E83-S01` 139 行 / `E83-S02` 128 行）；
+  ③ 子会话通道实测：`coder` 有执行面（能跑 pytest / 写盘）、`supervisor` **无**执行面（只吐伪块）⇒ 只读审查一律宿主直审；
+  ④ 提交按 entry 逐条：`3484ad0d`（82.1）/ `33d6da50`（83.1）/ `e1bd0ff8`（83.2），提交者身份用
+  `-c user.name=tan -c user.email=tanxz_gz@163.com` 逐条传参（容器内 `Author identity unknown`，不写全局 config）
+- 宿主上下文水位：**高**（本会话已收口 4 条 entry + 1 轮 epic 三审 + 3 轮子会话接手 + 多轮全量门禁；
+  建议 `/clear` 或另开会话后发 `/loop next`，开工先读本交接块 + `tickets.py next docs/Goal-5`）

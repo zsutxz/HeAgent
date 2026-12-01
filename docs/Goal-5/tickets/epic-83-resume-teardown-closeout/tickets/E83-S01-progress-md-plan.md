@@ -37,7 +37,9 @@ status: built
 
 | 落点 | 作用 | 规模 |
 | --- | --- | --- |
-| `docs/Goal-5/progress.md`（决策日志） | 追加一条 `2026-12-01` 记录（四提交 + 现行收尾序 + 历史留痕 + 判据数字） | +16 行 / −0 |
+| `docs/Goal-5/progress.md`（决策日志） | 追加一条 `2026-12-01` 记录（四提交 + 现行收尾序 + 历史留痕 + 判据数字） | 决策日志 +16 / −0 |
+| `docs/Goal-5/progress.md`（交接块） | 按契约**整段覆盖写**（不是本条内容，但同属本条提交 `33d6da50` 的 numstat） | +27 / −13 |
+| 合计（`git show --numstat 33d6da50 -- docs/Goal-5/progress.md`） | 上述两项相加 | **+43 / −13** |
 
 ## Verification
 
@@ -93,7 +95,10 @@ $ .heagent/tmp/py311-venv-linux/bin/python -m mkdocs build --strict 2>&1 | grep 
 
 ### 5. 写集自证
 
-本条只动 `docs/Goal-5/progress.md`（`git diff --numstat` 显示 +16 / −0 于决策日志段，交接块另行覆盖写）。
+本条只动 `docs/Goal-5/progress.md`：决策日志 **+16 / −0**，交接块按契约**整段覆盖写**（+27 / −13），
+合计 **+43 / −13**（`git show --numstat 33d6da50 -- docs/Goal-5/progress.md`）。13 行删除**不含任何决策日志正文**
+—— 三审实测 `git show 33d6da50 -- docs/Goal-5/progress.md | grep '^-' | grep -v '^---'` 的全部命中都在
+「## 交接块（下一轮入口）」段内。
 
 ## Implementation Notes
 

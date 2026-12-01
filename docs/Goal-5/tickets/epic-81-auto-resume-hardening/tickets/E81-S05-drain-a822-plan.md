@@ -226,6 +226,7 @@ $ git -c safe.directory=/workspace status --porcelain
 > **后续加固（2026-12-01）**：单次入口的收尾链已由 `run_lifecycle.settle_after_close()` 统一
 > （`close(drain_auto_resume=False)` → `announce` → `settle_auto_resume_tasks()` → 打断兜底）；
 > 其中 `EmbeddedHttpService.close()` 的 `self._closed` 早退分支自 `0b084d63` 起按 `drain_auto_resume`
-> 旗标决定是否补收 —— 原文「该早退分支不 drain」的口径仅对**首次关闭**成立。四个 `fix(e81)` 提交
-> （`b5f0066a` / `b214d2ab` / `fc6ac862` / `0b084d63`）的逐条记账见 `docs/Goal-5/progress.md` 的
-> 2026-12-01 记录。本指针不改写原文任何既有结论、判据数字与 verdict。
+> 旗标决定是否补收。四个 `fix(e81)` 提交（`b5f0066a` / `b214d2ab` / `fc6ac862` / `0b084d63`）的逐条记账见
+> `docs/Goal-5/progress.md` 的 **2026-12-01 记录 · 83.1**（同日另有 8 条 2026-12-01 记录，按 `83.1` 认这一条）。
+> **原文不删不改**：正文「该早退分支不 drain」是其放行时的事实，现行口径以该记录为准；本 plan 里的判据
+> 数字同属放行时的快照（如 `test_auto_resume_drain.py` 3 例 → 现 6 例），现行计数以该记录为准。

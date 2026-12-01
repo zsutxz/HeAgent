@@ -197,6 +197,7 @@ date: 2026-11-29
 
 > 单次入口的收尾链已由 `run_lifecycle.settle_after_close()` 统一（`close(drain_auto_resume=False)` →
 > `announce` → `settle_auto_resume_tasks()` → 打断兜底），四个 `fix(e81)` 提交（`b5f0066a` /
-> `b214d2ab` / `fc6ac862` / `0b084d63`）的逐条记账见 `docs/Goal-5/progress.md` 的 2026-12-01 记录。
+> `b214d2ab` / `fc6ac862` / `0b084d63`）的逐条记账见 `docs/Goal-5/progress.md` 的 **2026-12-01 记录 · 83.1**
+> （同日另有 8 条 2026-12-01 记录，按 `83.1` 认这一条）。
 
 本节只记指针，镜头一/二/三的结论与计数逐字未动。

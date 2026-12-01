@@ -7,7 +7,7 @@ id = 1
 type = "story"
 title = "E83-S01 · progress.md 记账补齐（四提交 + 现行收尾序）"
 description = "在 `docs/Goal-5/progress.md` 的决策日志追加**一条** `2026-12-01` 记录，三件事齐备：① 四个短 sha 与各自内容（`b5f0066a` 单次入口收尾兜底与显性失败收口 / `b214d2ab` 收尾链健壮性五项收口 / `fc6ac862` announce 兜底与 close 失败主因归属 / `0b084d63` settle 追新批次与 close 早退按旗标补收）；② **现行收尾序** = `close(drain_auto_resume=False)` → `announce` → `settle_auto_resume_tasks()` → 打断兜底，唯一真源 `agent/run_lifecycle.py::settle_after_close`，入口层不再有两步 `try/finally`；③ 明确 2026-11-30 那条「`cli/interactive.py::_run_single` 的两条收尾改 `try/finally`」是**历史留痕、不改写原文**（决策日志只增不改）。同条还须写清「这四个提交改的是 E81 已 `done` 的实现（收尾链形态已被 `settle_after_close` 取代）」与判据面实测数字（`tests/test_auto_resume_single_entry.py` 14 例；连同 `test_cli_http_lifecycle.py`、`test_auto_resume_drain.py` 三文件 50 passed）。完成时：照 `progress.md` 复述收尾链不会再复述成 `try/finally` 形态，且一条记录即可对上四个提交与判据数字。"
-verify = "`grep -n '2026-12-01' docs/Goal-5/progress.md` 里本条记录含四个短 sha（`b5f0066a` / `b214d2ab` / `fc6ac862` / `0b084d63`）、`settle_after_close`、`历史留痕` 三样；`grep -n 'try/finally' docs/Goal-5/progress.md` 的命中全部落在 2026-11-30 的旧条内（现行形态段零命中）；`pytest tests/test_auto_resume_single_entry.py tests/test_cli_http_lifecycle.py tests/test_auto_resume_drain.py -q` = 50 passed；`mkdocs build --strict` 0 warning"
+verify = "`grep -n '2026-12-01' docs/Goal-5/progress.md` 里本条记录含四个短 sha（`b5f0066a` / `b214d2ab` / `fc6ac862` / `0b084d63`）、`settle_after_close`、`历史留痕` 三样；`grep -n 'try/finally' docs/Goal-5/progress.md` 的命中不落在 83.1 的新记录内、也不落在任何现行形态陈述里（期望 4 处：`:260` / `:263` / `:266` 属 2026-11-30 旧条，`:277` 属 2026-12-01 第三轮 review 描述缺陷本身的审计行）；`pytest tests/test_auto_resume_single_entry.py tests/test_cli_http_lifecycle.py tests/test_auto_resume_drain.py -q` = 50 passed；`mkdocs build --strict` 0 warning"
 covers = ["R1", "R2", "R3", "R4"]
 after = []
 risk = "low"
@@ -33,4 +33,18 @@ write_set = [
   "docs/Goal-5/tickets/epic-81-auto-resume-hardening/tickets/E81-S10-plan.md",
   "docs/Goal-5/tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening-review.md",
   "docs/Goal-5/step-08-system-integration-test/report.md",
+]
+
+[[entry]]
+id = 3
+type = "story"
+title = "E83-S03 · 记账面交叉引用与收尾序单点守卫"
+description = "补一条**自动化**守卫，把 83.1 的记账与四份指针从「人肉 grep」变成可复跑判据：① 交叉引用双向可达 —— 四份已放行产物（`E81-S05-drain-a822-plan.md` / `E81-S10-plan.md` / `epic-81-auto-resume-hardening-review.md` / `step-08-system-integration-test/report.md`）各含锚点字面 `2026-12-01 记录 · 83.1`，且 `docs/Goal-5/progress.md` 真有一条以 `- 2026-12-01 **Step 07 收口（83.1` 开头的记录（锚点不悬空）；② 收尾序单点 —— `heagent.agent.run_lifecycle.settle_after_close` 可导入、`src/heagent/cli/interactive.py` 里对它的调用点恰一处。判据文件新建 `tests/test_goal5_bookkeeping_contract.py`（不改既有 14 例）。完成时：删掉 `progress.md` 的 83.1 记录 ⇒ 交叉引用判据红；改名或加第二个调用点 ⇒ 单点判据红。"
+verify = "`pytest tests/test_goal5_bookkeeping_contract.py -q` 全绿（≥4 例）；注入反证：① 删 `progress.md` 的 `- 2026-12-01 **Step 07 收口（83.1` 记录段 ⇒ 交叉引用例红、复原后绿；② 在 `cli/interactive.py` 复制一处 `settle_after_close(` 调用 ⇒ 单点例红、复原后绿（两次复原逐字节一致）"
+covers = ["R1", "R4"]
+after = [2]
+risk = "low"
+hitl = false
+write_set = [
+  "tests/test_goal5_bookkeeping_contract.py",
 ]
