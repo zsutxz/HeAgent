@@ -390,6 +390,13 @@ goal 状态置 `done`；放行前复核三项：① `-review.md` 每条发现带
   **如实记一次注入自身的失败**：B 首版写成 `fields.setdefault("run_id", run_id)` = 等价改写 ⇒ 假绿 19 passed，
   改成 `pass  # injected` 才转红（「注入报绿先怀疑注入」）。`ruff` / `format` / `mypy` 三文件全绿。
 
+- 2026-12-01 **Step 07 收口（82.4 · E82-S04 契约基线与文档 / 前端同步）**：改动全在 `eb18418b` ⇒ 交付 = 对账 + 实跑 + plan。
+  判据：三份文件 **159 passed / 5 skipped**、`contract_snapshot --check` 五份 `[OK]`、`route_count` 实测 **29**；
+  注入反证三条全红后逐字节复原（A 删覆盖表条目 ⇒ 双向相等例红；B boundary 探针换回 `GET` ⇒ 授权边界例红；
+  C `PRESETS` 加一条不改计数 ⇒ 前端三条判据同时红）。文档五处逐处 grep 命中（`README.md` /
+  `docs/frame/network.md:33` / `docs/frame/call-chains.md` / `docs/framework.md:469` / `docs/errors.md:87`）。
+  ⇒ **E82 四条 entry 全部 `built`**，触发该 epic 收口三审。
+
 ## 交接块（下一轮入口）
 
 - 下一条：**82.2**（E82 内部 1→2→3→4 串行）；E83 三条 `built` + 三审报告/回顾已落盘 ⇒ E83 收口（待 Step 08 放行置 `done`）
