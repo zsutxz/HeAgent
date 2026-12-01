@@ -192,3 +192,11 @@ date: 2026-11-29
 本进程的续跑额度白烧掉（R1 主场景的确定后果，修法 = 占位与额度拆成两份状态）；② 只读重算命令的「不写盘」自证
 恒真（索引落在子目录被 `glob` 滤掉）。两者都已落改并有注入反证。epic 的六条 Requirement 全部真交付，`off` /
 `report` 两档零行为变化未破。延期项只剩 `brief.md` 的一条（真机双入口承兑 = 外部前置）。
+
+## 后续加固（2026-12-01）
+
+> 单次入口的收尾链已由 `run_lifecycle.settle_after_close()` 统一（`close(drain_auto_resume=False)` →
+> `announce` → `settle_auto_resume_tasks()` → 打断兜底），四个 `fix(e81)` 提交（`b5f0066a` /
+> `b214d2ab` / `fc6ac862` / `0b084d63`）的逐条记账见 `docs/Goal-5/progress.md` 的 2026-12-01 记录。
+
+本节只记指针，镜头一/二/三的结论与计数逐字未动。

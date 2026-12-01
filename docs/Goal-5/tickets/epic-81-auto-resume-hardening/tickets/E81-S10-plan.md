@@ -128,3 +128,9 @@ status: done
   的确定性判据；本票 B 例只断言「后起进程零续跑、无争用行」，不重复覆盖它们的判据形态。
 - **`stream_run` 真链路** → 住 `test_auto_resume_workspace.py::test_stream_run_delivers_after_release_too`（替身探针）。
 - **`off` 档不构造扫描器** → 住 `test_auto_resume_scan.py`。
+
+> **后续加固（2026-12-01）**：单次入口的收尾链已由 `run_lifecycle.settle_after_close()` 统一
+> （`close(drain_auto_resume=False)` → `announce` → `settle_auto_resume_tasks()` → 打断兜底）；
+> 其中 `settle_auto_resume_tasks()` 自 `0b084d63` 起每轮 `asyncio.wait` 后重取快照，续跑自身派生的
+> 新批次也会被等到。四个 `fix(e81)` 提交（`b5f0066a` / `b214d2ab` / `fc6ac862` / `0b084d63`）的逐条
+> 记账见 `docs/Goal-5/progress.md` 的 2026-12-01 记录。本指针不改写原文任何既有结论、判据数字与 verdict。

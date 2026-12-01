@@ -223,3 +223,9 @@ $ git -c safe.directory=/workspace status --porcelain
 **结论：通过**（Critical 0 / High 0 / Medium 1 已升层为 E81-S11 / Low 2 当轮落改 / Info 1 已记录）。
 本 entry 未新增文档段落 ⇒ 完整文档同步仍归 E81-S09。
 
+> **后续加固（2026-12-01）**：单次入口的收尾链已由 `run_lifecycle.settle_after_close()` 统一
+> （`close(drain_auto_resume=False)` → `announce` → `settle_auto_resume_tasks()` → 打断兜底）；
+> 其中 `EmbeddedHttpService.close()` 的 `self._closed` 早退分支自 `0b084d63` 起按 `drain_auto_resume`
+> 旗标决定是否补收 —— 原文「该早退分支不 drain」的口径仅对**首次关闭**成立。四个 `fix(e81)` 提交
+> （`b5f0066a` / `b214d2ab` / `fc6ac862` / `0b084d63`）的逐条记账见 `docs/Goal-5/progress.md` 的
+> 2026-12-01 记录。本指针不改写原文任何既有结论、判据数字与 verdict。

@@ -105,3 +105,8 @@ verdict: 通过（放行）
 退出码 0、零写盘。
 
 **结论：E81 可放行**（逐条 `mark done` + epic 容器置 `done` + goal 保持 `done`）。
+
+**后续加固（2026-12-01）**：单次入口的收尾链已由 `run_lifecycle.settle_after_close()` 统一
+（`close(drain_auto_resume=False)` → `announce` → `settle_auto_resume_tasks()` → 打断兜底），四个 `fix(e81)` 提交
+（`b5f0066a` / `b214d2ab` / `fc6ac862` / `0b084d63`）的逐条记账见 `docs/Goal-5/progress.md` 的 2026-12-01 记录。
+本节只记指针，E80 / E81 两轮的集成结论与计数逐字未动。
