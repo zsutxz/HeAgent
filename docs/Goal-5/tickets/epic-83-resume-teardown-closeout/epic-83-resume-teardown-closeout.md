@@ -8,7 +8,7 @@ sources: ["docs/frame/agent.md", "docs/Goal-5/progress.md", "src/heagent/agent/r
 after: []
 risk: low
 refined: true
-status: in-progress
+status: done
 ---
 
 # E83 · 自动续跑收尾链记账补齐与判据重整（settle_after_close）

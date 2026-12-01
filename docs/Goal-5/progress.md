@@ -2,8 +2,8 @@
 
 - 目标：崩溃后续跑：run 自动恢复（引擎评估自研补齐项）
 - Initiative：Goal-5（goal 目录本身即 initiative 根，Step 04 写定）
-- 状态：in-progress（E80 / E81 两轮 Step 08 已放行、21 条 entry 全 `done`；2026-12-01 追加 E82 / E83 两个 epic，6 条 entry 待实现）
-- 当前步骤：**Step 08 已完成并放行（E81 轮，2026-11-29）**；当前票树 `counts {total: 27, done: 21, planned: 6}`、4 个 epic（E80 / E81 `done`，E82 / E83 `in-progress`）、`problems` 无；延期项 1 条（外部前置，真机双入口承兑）。此后只有只读 `/loop review` 轮与重切动作：2026-11-29 review（M1 + L1–L5）落改并放行 Step 04 / Step 06 两处重切；2026-11-30 第二轮 review 的 M1 / L1 / L2 / L3 / L4 **已全部闭合**；**2026-12-01 第三轮 review 发现 H1 / H2 / M1 / L1 / L2，用户裁决「并入goal5 / 新开 / 统一改」⇒ 已落 Step 04 追加 E82 / E83 与 Step 06 细化（6 条 entry），两道审批门待放行**
+- 状态：**done**（E80 / E81 / E82 / E83 四轮 Step 08 均已放行；29 条 entry 全 `done`；2026-12-01 E82 / E83 收口）
+- 当前步骤：**全部 8 步完成（2026-12-01 第三轮 Step 08 放行）**；票树 `counts {total: 29, done: 29}`、4 个 epic 全 `done`、`problems` 无、三项依赖检查全空；延期项 1 条（外部前置，真机双入口承兑）
 
 ## 步骤状态
 
@@ -16,7 +16,7 @@
 | 05 | design-architecture | completed（2026-11-29） | `architecture-crash-auto-resume/architecture-crash-auto-resume.md`（7 AD / 7 INV / 接口形状 / 5 条刻意留开）；E80 `sources:` 已采纳 |
 | 06 | refine-stories | completed（approved 2026-11-29；**2026-11-29 二次重切 = E81-S05 的 `verify` 路径回写为 `tests/test_cli_http_lifecycle.py`，approved（用户回「1」放行）**） | `step-06-refine-stories/report.md` + E80 Requirements R1–R8 + `tickets/epic-80-crash-auto-resume/tickets/tickets.toml`（6 entry）+ `tickets/epic-81-auto-resume-hardening/tickets/tickets.toml`（11 entry）+ E82（4 entry）/ E83（2 entry）；**2026-12-01 三次重切 approved（用户回「1:放行」）** |
 | 07 | implement-story | completed（E80 10 条 + E81 11 条全部 `built` → 收口审查 → 收口三审） | E80 十份 plan + E81 十一份 plan；E81 三审报告 `tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening-review.md` + 回顾 |
-| 08 | system-integration-test | completed（E80 轮 2026-11-29 放行；E81 轮同日放行） | `step-08-system-integration-test/report.md`（含第二轮 E81）+ `tickets/epic-80-…/epic-80-…-integration-report.md` + `tickets/epic-81-…/epic-81-…-integration-report.md` |
+| 08 | system-integration-test | completed（E80 轮 2026-11-29；E81 轮同日；**E82 / E83 轮 2026-12-01 放行**） | `step-08-system-integration-test/report.md`（含第二轮 E81）+ `tickets/epic-80-…/epic-80-…-integration-report.md` + `tickets/epic-81-…/epic-81-…-integration-report.md` |
 
 ## Epic 与 entry（Step 06 后维护，状态抄自 `tickets.py status`）
 
@@ -416,22 +416,36 @@ goal 状态置 `done`；放行前复核三项：① `-review.md` 每条发现带
   （19 → 21 例、159 → 161）⑥ 82.1 plan 补例数时点说明。**不采纳 1 条**：`get_run` 未兜 `to_thread` 非预期异常
   （→ 500）—— 500 比伪装 404 诚实。11 条注入反证全部「红 → 逐字节复原 → 绿」。
 
+- 2026-12-01 **Step 08 系统集成及测试（E82 / E83 轮，放行）**：`step-08-system-integration-test/report.md` 追加
+  「第三轮 · E82 / E83」三节（`## 评审发现` / `## 质量门禁` / `## 系统集成结论`）+ 两份逐 epic 集成报告
+  （`tickets/epic-82-…/epic-82-…-integration-report.md`、`tickets/epic-83-…/epic-83-…-integration-report.md`）。
+  **全量门禁实测**：`pytest -m "not integration and not benchmark" -q`（node 在 PATH）= **6195 passed / 4 failed /
+  18 skipped / 30 deselected / 1 xfailed**（468.54s）；四条红逐条分诊 —— ① `epic35` 两例 = **environmental**（容器无 DNS）；
+  ② `test_auto_resume_claim` 的双进程例 `verify_baseline` 判 **clean（两边全绿）** ⇒ 全量负载下的偶发；
+  ③ **真缺陷 X1**：`tests/test_web_api_console.py::TestApiConsoleProbe::test_presets_only_fill_the_form` 仍钉 21
+  （`eb18418b` 只同步了 `test_preset_count_is_pinned` 那条）⇒ 本步修为 22，`test_web_api_console.py` **53 passed**。
+  **X3 既有格式门禁红**：`run_lifecycle.py:242` / `interactive.py:323` 两个 `fix(e81)` 留下的长行 ⇒ format-only 修复，
+  `ruff format --check src tests scripts` = **562 files already formatted**。其余：`ruff check` 全绿、`mypy src` 仅既有
+  `winjob.py:91` 平台噪声、`bandit -r src/ -ll` **0 Medium / 0 High**、`contract_snapshot --check` 五份 `[OK]`、
+  `mkdocs --strict` 0 WARNING。
+  **跨 epic 端到端**（脚本 `.heagent/tmp/Goal-5/step-08/cross_epic.py`，真 `AgentLoop` + 真 `RunStore` +
+  真 `settle_after_close`）：钉住的 id 落快照 → 按同一 id 读盘上详情 `status=completed live=False` → 收尾链无批次时
+  只 `close`（announce 0 不调用）→ 有 1 个批次时 `settled=1` 且集合清空 ⇒ `VERDICT: cross-epic path OK`。
+  **放行**：逐条 `mark done`（82.1–82.5、83.1–83.3 共 8 条，`counts {total: 29, done: 29}`、`problems` 无、无 `blocked` /
+  `unknown`）、E82 / E83 容器置 `done`、goal 置 `done`。放行前复核三项：① 两份 `-review.md` 每条发现带层内去向且
+  **未闭合 0**；② `brief.md`「延期项」只剩 **1 条**（外部前置：真机双入口承兑）；③ 三项依赖检查全空。
+
 ## 交接块（下一轮入口）
 
-- 下一条：**82.2**（E82 内部 1→2→3→4 串行）；E83 三条 `built` + 三审报告/回顾已落盘 ⇒ E83 收口（待 Step 08 放行置 `done`）
-- 票树实测（2026-12-01，E83 收口后）：`tickets.py status docs/Goal-5` ⇒ `counts {total: 28, done: 21, review: 4, planned: 3}`；
-  4 个 epic（E80 / E81 `done`，E82 / E83 `in-progress` + `refined: true`）；`problems` 无、
-  `unpinned_after` / `undeclared_after` / `order_conflict` 全空
-- 未关闭的门：**无**；E83 三审报告与回顾已落盘（见上「必读」），E83 的 `done` 留到 Step 08 放行
-- 必读：`docs/Goal-5/tickets/epic-83-resume-teardown-closeout/epic-83-resume-teardown-closeout-review.md`（三审与落改清单）·
-  `docs/Goal-5/tickets/epic-83-resume-teardown-closeout/tickets/E83-S03-bookkeeping-guard-plan.md`（新守卫的判据形态）·
-  `docs/Goal-5/tickets/epic-82-run-detail-recovery/tickets/E82-S01-get-api-runs-run-id-plan.md`（判据与注入形态）·
-  `docs/Goal-5/brief.md` 的 `Requirements · E82–E83 增量（R15–R22）` 与「延期项」（1 条，外部前置）
-- 本轮结论（82.1 + 83.1 + 83.2，2026-12-01）：① E82 的代码全在 `eb18418b` 里，四条 entry 的交付 = 逐个切片对账 + 实跑 + plan；
-  ② E83 只动记账面，生产代码零改动：四份指针 +25/−0、`progress.md` +43/−13（13 行删除全是交接块覆盖写）、
-     两份 plan +267/−0（`E83-S01` 139 行 / `E83-S02` 128 行）；
-  ③ 子会话通道实测：`coder` 有执行面（能跑 pytest / 写盘）、`supervisor` **无**执行面（只吐伪块）⇒ 只读审查一律宿主直审；
-  ④ 提交按 entry 逐条：`3484ad0d`（82.1）/ `33d6da50`（83.1）/ `e1bd0ff8`（83.2），提交者身份用
-  `-c user.name=tan -c user.email=tanxz_gz@163.com` 逐条传参（容器内 `Author identity unknown`，不写全局 config）
-- 宿主上下文水位：**高**（本会话已收口 4 条 entry + 1 轮 epic 三审 + 3 轮子会话接手 + 多轮全量门禁；
-  建议 `/clear` 或另开会话后发 `/loop next`，开工先读本交接块 + `tickets.py next docs/Goal-5`）
+- 下一条：**none（goal 已完成，四轮 Step 08 全部放行）**
+- 票树实测（2026-12-01 放行后）：`tickets.py status docs/Goal-5` ⇒ `counts {total: 29, done: 29}`；4 个 epic 全 `done`；
+  `problems` 无、`unpinned_after` / `undeclared_after` / `order_conflict` 全空、无 `blocked` / `unknown`
+- 必读：`docs/Goal-5/step-08-system-integration-test/report.md`（三轮集成结论）·
+  `docs/Goal-5/tickets/epic-82-run-detail-recovery/epic-82-run-detail-recovery-review.md`（E82 三审）·
+  `docs/Goal-5/tickets/epic-83-resume-teardown-closeout/epic-83-resume-teardown-closeout-review.md`（E83 三审）
+- 未关闭的门：**无**；唯一「待用户裁决 / 外部前置」= `brief.md`「延期项」1 条（真机双入口承兑）
+- 本轮结论（E82 + E83，2026-12-01）：① 新增 `GET /api/runs/{run_id}` 只读详情 + run id 空间统一（实现 `eb18418b`，
+  5 条 entry 全部对账 + 实跑收口，11 条注入反证有牙）；② E83 把四个 `fix(e81)` 提交与现行收尾序补进记账面，并把
+  「记账存在」从人肉 grep 升级为判据（`tests/test_goal5_bookkeeping_contract.py` 7 例）；③ Step 08 修 2 条真缺陷
+  （前端预设计数 21→22、两个长行的 format），1 条偶发已分诊为环境；④ goal 置 `done`
+- 宿主上下文水位：**高**（本会话：8 条 entry 收口 + 2 轮 epic 三审 + 全量门禁；下一步若要动新目标，先 `/clear`）

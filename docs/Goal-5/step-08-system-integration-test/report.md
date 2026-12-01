@@ -111,3 +111,55 @@ verdict: 通过（放行）
 （`b5f0066a` / `b214d2ab` / `fc6ac862` / `0b084d63`）的逐条记账见 `docs/Goal-5/progress.md` 的
 **2026-12-01 记录 · 83.1**（同日另有 8 条 2026-12-01 记录，按 `83.1` 认这一条）。
 本节只记指针，E80 / E81 两轮的集成结论与计数逐字未动。
+
+
+## 评审发现
+
+第三轮（E82 / E83，2026-12-01）本步发现的集成缺陷与分诊：
+
+| # | 级别 | 现象 | 判据 / 根因 | 处置 |
+| --- | --- | --- | --- | --- |
+| X1 | **High（已修）** | 全量套件在 node 可用时红：`tests/test_web_api_console.py::TestApiConsoleProbe::test_presets_only_fill_the_form` 报 `assert 22 == 21` | `eb18418b` 把 `PRESETS` 21 → 22，只同步了 `test_preset_count_is_pinned`（22）**漏了同一文件里第二条钉住计数的探针用例**（`:363`）；两条用例的断言文案本就写着「改动须同步两条用例」 | 本步修复：`:363` 21 → 22；`pytest tests/test_web_api_console.py -q` ⇒ **53 passed** |
+| X2 | Low（不修，记偶发） | 全量并发下 `tests/test_auto_resume_claim.py::test_two_processes_resume_the_run_exactly_once` 偶发红 | `scripts/verify_baseline.py` 对该例判 **clean（两边全绿）**：工作树与 HEAD 副本单跑均 1 passed ⇒ 双真子进程 + 共享锁根的时序抖动，非回归 | 不改测试；记为已知偶发（全量套件负载下出现） |
+| X3 | Medium（已修） | `ruff format --check` 在 HEAD 上不过：`src/heagent/agent/run_lifecycle.py:242`、`src/heagent/cli/interactive.py:323` 为超长行 | 四个 `fix(e81)` 提交留下的长 `safe_log(...)` 调用（`git log -1 -- run_lifecycle.py` = `0b084d63`） | 本步做 **format-only** 修复（不改语义）；`ruff format --check src tests scripts` ⇒ **562 files already formatted** |
+| X4 | Info | E82 的 `Done when`「GET 不占名额」原本零用例 | E82 三审镜头一发现 ⇒ 升层追加 `E82-S05`（名额设 2 才有区分度） | 已由 82.5 交付（21 例 / 161 passed） |
+
+## 质量门禁
+
+用仓库自己的验证入口（本步实测，容器内解释器 `.heagent/tmp/py311-venv-linux/bin/python`，node 已进 PATH）：
+
+| 门 | 命令 | 结果 |
+| --- | --- | --- |
+| 全量单元测试 | `pytest -m "not integration and not benchmark" -q` | **6195 passed / 4 failed / 18 skipped / 30 deselected / 1 xfailed**（468.54s） |
+| 失败分诊 | `scripts/verify_baseline.py` 对三条逐条 | `epic35` 两例 = **environmental**（容器无 DNS）；`auto_resume_claim` = **clean**（偶发）；`web_api_console` = 真缺陷 **X1**（已修，修后 53 passed） |
+| 静态检查 | `ruff check src tests scripts` | `All checks passed!` |
+| 格式 | `ruff format --check src tests scripts` | **562 files already formatted**（修复 X3 后） |
+| 类型 | `mypy src` | 仅既有 `tools/sandbox/winjob.py:91 WinDLL` 平台噪声（244 文件） |
+| 安全 | `bandit -r src/ -ll` | **0 Medium / 0 High**（Low 2，均为既有 nosec 面） |
+| 契约基线 | `scripts/contract_snapshot.py --check` | 五份 `[OK]`（`route_count = 29`） |
+| 文档站 | `mkdocs build --strict` | exit 0 / **0 WARNING** |
+| 票树 | `tickets.py status docs/Goal-5` | `problems` 无、`unpinned_after` / `undeclared_after` / `order_conflict` 全空、无 `blocked` / `unknown` |
+
+## 系统集成结论
+
+- **逐 epic 集成场景**：E82 五个（主路径 / 盘上两级回填 / id 空间统一 / 契约与前端 / 失败与恢复），
+  E83 四个（记账面双向 / 收尾链判据 / 文档台账 / 生产代码零改动）全部通过，命令与观察结果见各自
+  `…-integration-report.md`。
+- **跨 epic 端到端（E82 × E83）**：脚本 `.heagent/tmp/Goal-5/step-08/cross_epic.py`（真 `AgentLoop` + 真
+  `RunStore` + 真 `settle_after_close`）实测四步全绿：
+
+```
+1) 钉住的 id 落盘: True -> /tmp/e82-e83-…/.heagent/runs/cross-epic-run.json
+2) 盘上详情: status=completed live=False answer='cross-epic-answer'
+3) 收尾链（无批次）: ['close']（announce 计数为 0 不调用）
+4) 收尾链（有 1 个批次）: settled=1 集合已清空=True
+VERDICT: cross-epic path OK
+```
+
+  ⇒ 「HTTP 入口按 ack 的 id 落快照（E82）」与「单次入口的收尾链只经 `settle_after_close`（E83）」在同一条
+  主路径上互不干扰：钉住的 id 能读回盘上终态，收尾链在无批次时静默、有批次时等到并清空集合。
+- **发现闭环**：E82 `-review.md` 未闭合 0（Medium 1 → 追加 `E82-S05`，Low/Info 全部落改或不采纳并给理由）；
+  E83 `-review.md` 未闭合 0（High 5 全部落改，含追加 `E83-S03`）。本步 X1 / X3 已修并复跑，X2 记偶发、X4 已闭环。
+- **延期项**：`brief.md` 只剩 **1 条**（类别 = 外部前置：真机双入口承兑），符合出 goal 三类。
+
+**结论：E82 / E83 可放行**（逐条 `mark done` + 两个 epic 容器置 `done` + goal 置 `done`）。

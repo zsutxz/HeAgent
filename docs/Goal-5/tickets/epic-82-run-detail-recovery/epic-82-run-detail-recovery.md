@@ -8,7 +8,7 @@ sources: ["README.md", "docs/frame/network.md", "docs/frame/call-chains.md", "do
 after: []
 risk: medium
 refined: true
-status: in-progress
+status: done
 ---
 
 # E82 · 单 run 只读详情端点与 run id 空间统一（断线恢复）

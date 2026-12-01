@@ -239,7 +239,13 @@ async def settle_after_close(
         await settle_auto_resume_tasks()
     except BaseException:
         if close_error is not None:
-            safe_log(logger, logging.ERROR, "earlier close failure (%s: %s)", type(close_error).__name__, _exc_brief(close_error))
+            safe_log(
+                logger,
+                logging.ERROR,
+                "earlier close failure (%s: %s)",
+                type(close_error).__name__,
+                _exc_brief(close_error),
+            )
         await drain_auto_resume_tasks()
         raise
     if close_error is not None:

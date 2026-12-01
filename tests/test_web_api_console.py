@@ -360,7 +360,7 @@ class TestApiConsoleProbe:
     def test_presets_only_fill_the_form(self, tmp_path: Path) -> None:
         preset = run_panels_probe("api-confirm", tmp_path)["preset"]
 
-        assert preset["count"] == 21, "预置清单条数与后端路由表对齐（改动须同步两条用例）"
+        assert preset["count"] == 22, "预置清单条数与后端路由表对齐（改动须同步两条用例）"
         assert preset["firstLabel"] == "GET /api/health"
         assert preset["method"] == "GET"
         assert preset["path"] == "/api/health"

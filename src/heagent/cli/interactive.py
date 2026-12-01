@@ -320,7 +320,9 @@ async def _run_single(
             try:
                 show_tool_activity(loop)
             except Exception as exc:
-                safe_log(logger, logging.WARNING, "run tail reporting failed (%s: %s)", type(exc).__name__, str(exc)[:200])
+                safe_log(
+                    logger, logging.WARNING, "run tail reporting failed (%s: %s)", type(exc).__name__, str(exc)[:200]
+                )
             _hub_call(hub, "end_run")  # 自契约吞异常（见其 docstring「降级为一条 warning」），无需外层守卫
 
             def _announce(pending: int) -> None:
