@@ -7,7 +7,7 @@ risk: low
 hitl: false
 covers: ["R1", "R2", "R3", "R4"]
 baseline_revision: 3484ad0dbed49b30936dbcd8071c3613dd0f72af
-status: built
+status: done
 ---
 
 # E83-S01 · progress.md 记账补齐（四提交 + 现行收尾序）

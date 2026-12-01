@@ -7,7 +7,7 @@ risk: low
 hitl: false
 covers: ["R1", "R2"]
 baseline_revision: 3484ad0dbed49b30936dbcd8071c3613dd0f72af
-status: built
+status: done
 ---
 
 # E82-S05 · 名额 / 路由层 running / rollout 软链三条判据补齐

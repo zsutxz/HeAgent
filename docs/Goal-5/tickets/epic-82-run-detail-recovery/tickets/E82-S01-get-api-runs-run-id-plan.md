@@ -7,7 +7,7 @@ risk: medium
 hitl: false
 covers: ["R1"]
 baseline_revision: eb18418b76367656401e4ad268a43ea348eb27d4
-status: built
+status: done
 ---
 
 # E82-S01 · GET /api/runs/{run_id} 端点与纯读投影

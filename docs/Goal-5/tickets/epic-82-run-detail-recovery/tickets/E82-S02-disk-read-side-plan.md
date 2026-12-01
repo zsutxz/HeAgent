@@ -7,7 +7,7 @@ risk: medium
 hitl: false
 covers: ["R2"]
 baseline_revision: 3484ad0dbed49b30936dbcd8071c3613dd0f72af
-status: built
+status: done
 ---
 
 # E82-S02 · 盘上回填两级读侧（live=false，不猜）

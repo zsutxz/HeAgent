@@ -7,7 +7,7 @@ risk: low
 hitl: false
 covers: ["R1", "R4"]
 baseline_revision: e1bd0ff85a5415aeae09a0d214f66b6d129be501
-status: built
+status: done
 ---
 
 # E83-S03 · 记账面交叉引用与收尾序单点守卫

@@ -7,7 +7,7 @@ risk: high
 hitl: false
 covers: ["R3"]
 baseline_revision: 3484ad0dbed49b30936dbcd8071c3613dd0f72af
-status: built
+status: done
 ---
 
 # E82-S03 · run id 空间统一（ack 的 id 即盘上文件名）
