@@ -397,6 +397,25 @@ goal 状态置 `done`；放行前复核三项：① `-review.md` 每条发现带
   `docs/frame/network.md:33` / `docs/frame/call-chains.md` / `docs/framework.md:469` / `docs/errors.md:87`）。
   ⇒ **E82 四条 entry 全部 `built`**，触发该 epic 收口三审。
 
+- 2026-12-01 **Step 07 收口（82.5 · E82-S05 名额 / 路由层 running / rollout 软链判据补齐）**：三审镜头一发现
+  `Done when` 的「GET 不占名额」**零用例**（`grep in_flight` 在判据文件 0 命中）、路由层无 `running` 三态例、
+  rollout 侧 `is_relative_to` 无独立判据 ⇒ 走 Step 06 重切追加本条（`[[entry]] id = 5`，epic Notes 记 Decision），
+  生产代码零改动。新增两例：`test_run_detail_takes_no_inflight_slot_and_reports_running_over_http`（**名额设 2**
+  才有区分度：GET 后仍能再提交一条，若 GET 吃掉一枚则 409）与 `test_a_symlinked_rollout_dir_pointing_outside_is_refused`。
+  判据：判据文件 **21 passed**、三份文件 **161 passed / 5 skipped**；注入三条全红后逐字节复原（A GET 占名额 ⇒ 名额例红、
+  B `live` 写死 `False` ⇒ 三例红、C 删 rollout 侧守卫 ⇒ 软链例红）；`ruff` / `format` 全绿。
+  **如实记一条**：首版把 `POST /api/runs` 的成功码写成 200（实为 201 Created），当场按实测订正。
+
+- 2026-12-01 **E82 epic 收口三审（三镜头 → 宿主串行核验 → 统一落改）**：报告
+  `tickets/epic-82-run-detail-recovery/epic-82-run-detail-recovery-review.md`，回顾 `…-retrospective.md`
+  （含 `## 三审记录`，**未闭合 0**）。计数 = Critical **0** / High **0** / Medium **1** / Low **5** / Info **3**。
+  **镜头一子会话成功**（R1–R4 与 Done when 逐条对账、独立复跑 21 / 161 / 29 / 22 全中），**镜头二 / 三子会话均
+  `Exceeded 25 iterations` 未回报** ⇒ 宿主手工同形执行两镜头并记 gap（`code_review` 技能不可用亦记 gap）。
+  **落改 6 处**：① 追加 **82.5**（唯一 Medium：名额条款零用例）② epic 正文两处 `158 passed` → **161** ③ 三处行号指针
+  改为按形参 / 函数名指路 ④ rollout 无终态行报 `cancelled` 的口径写进 Notes Decision ⑤ 两份旧 plan 补「时点说明」
+  （19 → 21 例、159 → 161）⑥ 82.1 plan 补例数时点说明。**不采纳 1 条**：`get_run` 未兜 `to_thread` 非预期异常
+  （→ 500）—— 500 比伪装 404 诚实。11 条注入反证全部「红 → 逐字节复原 → 绿」。
+
 ## 交接块（下一轮入口）
 
 - 下一条：**82.2**（E82 内部 1→2→3→4 串行）；E83 三条 `built` + 三审报告/回顾已落盘 ⇒ E83 收口（待 Step 08 放行置 `done`）

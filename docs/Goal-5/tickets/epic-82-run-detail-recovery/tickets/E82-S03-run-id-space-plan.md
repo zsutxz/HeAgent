@@ -12,6 +12,9 @@ status: built
 
 # E82-S03 · run id 空间统一（ack 的 id 即盘上文件名）
 
+> **时点说明（E82-S05 落改后）**：共享判据文件现为 **21 例**（本 entry 面仍 5 例），三份判据文件合计
+> **161 passed / 5 skipped**；本 plan 里的 19 例是 82.3 收口时的时点值。
+
 ## Tasks & Acceptance
 
 映射到 epic 的 **R3**（← 信封 R17）：ack 的 `run_id` 与 `.heagent/runs/<ack_id>.json` / `<ack_id>/rollout.jsonl`

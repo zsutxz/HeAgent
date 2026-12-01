@@ -30,7 +30,7 @@ Web / APK 客户端断线后只有两条回路：`GET /api/runs/{run_id}/events`
 - **端点装配**：`endpoints_run.get_run`（`src/heagent/network/http_server/endpoints_run.py:118`）先取进程内
   记录；无记录时 `asyncio.to_thread(detail, run_id)` 走入口层注入的 `RunDetailSource`（`:32`，与
   `RunHistorySource` 同形态，读盘不占事件循环），两者都没有才回 404 `unknown_run`。新接缝 =
-  `build_http_app(detail=…)` / `HttpServer(detail=…)`，装配点 `src/heagent/cli/http.py:466` 注入
+  `build_http_app(detail=…)` / `HttpServer(detail=…)`，装配点 `src/heagent/cli/http.py` 的 `detail=` 装配注入
   `run_detail_source(workspace.root)`。
 - **盘上回填**（入口层 `src/heagent/cli/run_history.py:190` `load_run_detail`）：先读
   `.heagent/runs/<run_id>.json`（走 `RunSnapshot` 校验，字段漂移在此显性失败而不是把半个 dict 透给客户端），
@@ -38,10 +38,10 @@ Web / APK 客户端断线后只有两条回路：`GET /api/runs/{run_id}/events`
   **不按 prompt / 时间戳模糊匹配**「看起来像的那条」。run_id 拼进路径前过 `_RUN_ID_PATTERN`（`:48`）+
   `is_relative_to` 守卫 ⇒ 路径穿越在两级读侧都不可达。
 - **id 空间统一**：`EngineContainer.create_run_context(run_id=…)`（`src/heagent/engine/container.py:463`）
-  可**钉住**本次 id、`_build_loop(..., run_context=…)`（`src/heagent/cli/composition.py:96`）透传给主 loop
+  可**钉住**本次 id、`_build_loop(..., run_context=…)`（`src/heagent/cli/composition.py` 的 `run_context` 形参）透传给主 loop
   （cron loop 一律不接）、`HttpAgentHandler.new_loop(run_id=publisher.run_id)`
   （`src/heagent/cli/http_console.py:339`）用传输层记录 id 造上下文（`RunEventPublisher.run_id`，
-  `network/http_server/records.py:215`）⇒ ack 的 `run_id` 与 `.heagent/runs/<ack_id>.json`、
+  `network/http_server/records.py` 的只读访问器）⇒ ack 的 `run_id` 与 `.heagent/runs/<ack_id>.json`、
   `<ack_id>/rollout.jsonl` 是同一个 id。不传 `run_id` ⇒ 仍由 `RunContext` 生成 uuid4（CLI / GUI / 子 Agent
   全走这条，行为逐字不变）。
 - **契约与文档同批**：`tests/fixtures/contract_baselines/transport_routes.json` 的 `route_count` 28→29、
@@ -57,7 +57,7 @@ Web / APK 客户端断线后只有两条回路：`GET /api/runs/{run_id}/events`
 - **R1**（← 信封 R15）新增 `GET /api/runs/{run_id}` 只读详情：一次 GET 读到 `status` + 终态 `answer` / `error` + `live` 标记（`RunDetailResponse` 五键、`extra="forbid"`）；不建订阅、不占 in-flight / WS 名额、不写快照、不改 run 状态（来源：`network/http_protocol.py`、`network/http_server/service.py::run_detail`）
 - **R2**（← 信封 R16）进程内无记录时按盘上产物回填：先 `.heagent/runs/<id>.json`（`RunSnapshot` 校验）再退 `<id>/rollout.jsonl`，标 `live=false`；两处都读不出回 404 `unknown_run`，**不按 prompt / 时间戳模糊匹配**；`run_id` 拼路径前过 `_RUN_ID_PATTERN` + `is_relative_to`（来源：`cli/run_history.py::load_run_detail`、`network/http_server/endpoints_run.py::get_run`）
 - **R3**（← 信封 R17）run id 空间统一：ack 的 `run_id` 与 `.heagent/runs/<ack_id>.json` / `<ack_id>/rollout.jsonl` 是同一个 id；不传 `run_id` 时仍生成 uuid4，CLI / GUI / 子 Agent 行为逐字不变（来源：`engine/container.py::create_run_context`、`cli/http_console.py::new_loop`、`network/http_server/records.py::run_id`）
-- **R4**（← 信封 R18）契约与文档同批：三份契约基线（`route_count` 28→29）、`test_endpoint_security` 的 `_HTTP_CASES` 与 `DELETE` boundary 探针、api-console PRESETS 21→22 与计数、README / `docs/frame/network.md` / `docs/frame/call-chains.md` / `docs/framework.md` §五 A35 行 / `docs/errors.md` 的 `unknown_run` 行（来源：工作树 diff + 158 passed / 5 skipped）
+- **R4**（← 信封 R18）契约与文档同批：三份契约基线（`route_count` 28→29）、`test_endpoint_security` 的 `_HTTP_CASES` 与 `DELETE` boundary 探针、api-console PRESETS 21→22 与计数、README / `docs/frame/network.md` / `docs/frame/call-chains.md` / `docs/framework.md` §五 A35 行 / `docs/errors.md` 的 `unknown_run` 行（来源：工作树 diff + 161 passed / 5 skipped）
 
 ## Outcome
 
@@ -89,7 +89,7 @@ Web / APK 客户端断线后只有两条回路：`GET /api/runs/{run_id}/events`
 - `GET` 不占名额：已有在途 run 时（`run_conflict` 窗口）详情端点照常 200；`live=false` 的记录不进入
   in-flight 计数。
 - `pytest tests/network/test_run_detail_endpoint.py tests/network/test_endpoint_security.py
-  tests/test_web_api_console.py -q` 全绿（实测 158 passed / 5 skipped）；`scripts/contract_snapshot.py --check`
+  tests/test_web_api_console.py -q` 全绿（实测 161 passed / 5 skipped）；`scripts/contract_snapshot.py --check`
   三份基线全 OK（`route_count` = 29）。
 
 ## Notes
@@ -101,4 +101,9 @@ Web / APK 客户端断线后只有两条回路：`GET /api/runs/{run_id}/events`
   `tests/network/test_run_detail_endpoint.py` 由 82.1 / 82.2 / 82.3 共同写入，82.2 为 `is_relative_to` 补一条软链例后
   由 18 → **19** 例（并以该例为 `is_relative_to` 的独立判据；票面原写「删守卫 ⇒ 穿越例红」实测不成立 ——
   穿越例由 `_RUN_ID_PATTERN` 守着）。四条 entry 的 `verify` 例数同批回写为「时点 + 现数」，判据语义与点名用例未变。
+- `Decision: 2026-12-01`（E82 三审落改）**rollout 无终态行时详情面报 `cancelled`，不是 404**：
+  `cli/run_history.load_run_history` 对「崩溃/中断导致 rollout 没有终态事件」会补一条合成的
+  `RunEventKind.CANCELLED`（message = `history replay: the rollout ends without a terminal event`），
+  `load_run_detail` 取最后一条即得该判定 —— 与 SSE 回放**同源同口径**（客户端在两条读侧看到一致结论），
+  文案自证「这是无终态收尾」。⇒ R2 的「只认终态事件」按此细化：合成的那条就是终态事件。
 - `Decision: 2026-12-01`（Step 06 细化）`RunDetailSource` 与 `RunHistorySource` **同形态**（`Callable[[str], Model | None]`），且只在「无进程内记录」时经 `asyncio.to_thread` 调用：盘上读不占事件循环，活记录不落盘读。

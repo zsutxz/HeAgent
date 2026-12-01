@@ -79,3 +79,17 @@ write_set = [
   "docs/framework.md",
   "docs/errors.md",
 ]
+
+[[entry]]
+id = 5
+type = "story"
+title = "E82-S05 · 名额 / 路由层 running / rollout 软链三条判据补齐"
+description = "把三审发现的**判据空白**补成可复跑用例（不改生产代码）：① epic `Done when` 的「GET 不占名额」此前**零用例**（`grep in_flight` 在判据文件 0 命中）⇒ 新增 `test_run_detail_takes_no_inflight_slot_and_reports_running_over_http`（名额设 2：第一条在途占 1，GET 详情后仍能再提交一条；若 GET 吃掉一枚则第二次提交撞 `run_conflict`），同一例同时补上「路由层 running ⇒ `live=true` + `status=running` + `answer` 为空」（此前只在 service 层有例）；② 第二级读侧（rollout）的 `is_relative_to` 无用例 ⇒ 新增 `test_a_symlinked_rollout_dir_pointing_outside_is_refused`（`runs/<id>` 目录软链到工作区外时回 `None`，平台不允许建软链则 skip）。判据文件 `tests/network/test_run_detail_endpoint.py` 由 19 → 21 例。"
+verify = "`pytest tests/network/test_run_detail_endpoint.py -q` 全绿（21 例）；注入反证三条：① 详情端点改成顺手 `start_run` 记账（占一枚名额）⇒ 名额例红；② 投影把 `live` 写死 `False` ⇒ running 例红；③ 删 rollout 读侧的 `is_relative_to` ⇒ 软链例红；三次复原逐字节一致"
+covers = ["R1", "R2"]
+after = [4]
+risk = "low"
+hitl = false
+write_set = [
+  "tests/network/test_run_detail_endpoint.py",
+]

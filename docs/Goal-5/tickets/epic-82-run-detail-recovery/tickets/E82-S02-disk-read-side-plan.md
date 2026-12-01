@@ -12,6 +12,9 @@ status: built
 
 # E82-S02 · 盘上回填两级读侧（live=false，不猜）
 
+> **时点说明（E82-S05 落改后）**：共享判据文件现为 **21 例**（82.2 后 19 → 82.5 再加 2 例：名额 / 路由层 running、
+> rollout 层软链），三份判据文件合计 **161 passed / 5 skipped**；本 plan 里的 19 例是 82.2 收口时的时点值。
+
 ## Tasks & Acceptance
 
 映射到 epic 的 **R2**（← 信封 R16）：进程内无记录时按盘上产物回填 —— 先快照、再 rollout，标 `live=false`；

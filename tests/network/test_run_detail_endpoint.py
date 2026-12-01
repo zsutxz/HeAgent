@@ -456,3 +456,54 @@ async def test_the_http_handler_pins_the_loop_to_the_record_id(monkeypatch: pyte
 
     assert seen == ["record-id-1"]
     assert outcome.answer == "ok"
+
+
+async def test_run_detail_takes_no_inflight_slot_and_reports_running_over_http() -> None:
+    """Done when 的两条合并判据：在途 run 仍在跑时详情端点照常 200（``running`` + ``live=true`` + 空答案），
+    且这条 GET **不占名额** —— 名额用满之前仍能再提交一条。
+
+    名额设 2：第一条在途占 1；若 GET 自己吃掉一枚，第二次提交就会撞 ``run_conflict``。此前该条款没有任何用例
+    （``grep in_flight`` 在本文件零命中），把详情路径改成经 ``start_run`` 记账时全仓不会转红。
+    """
+    gate = asyncio.Event()
+
+    async def executor(prompt: str, publisher: Any) -> RunOutcome:
+        await gate.wait()
+        return RunOutcome(answer="slow")
+
+    service = HttpRunService(HttpServerConfig(port=0, max_inflight_runs=2), executor)
+    first = await service.start_run("first")
+    try:
+        async with _client(service) as client:
+            detail = await client.get(f"/api/runs/{first.run_id}")
+            assert detail.status_code == 200
+            body = detail.json()
+            assert body["status"] == RunStatus.RUNNING.value
+            assert body["live"] is True
+            assert body["answer"] == ""
+
+            second = await client.post("/api/runs", json={"prompt": "second"})
+            assert second.status_code == 201, second.text  # 提交成功（若 GET 吃掉一枚名额这里会是 409）
+    finally:
+        gate.set()
+        await _settle(service, first.run_id)
+
+
+def test_a_symlinked_rollout_dir_pointing_outside_is_refused(tmp_path: Path) -> None:
+    """第二级读侧（rollout）的 ``is_relative_to`` 也有自己的判据：``runs/<id>`` 是指向工作区外的软链时回 ``None``。
+
+    与快照那条软链例同源：``_RUN_ID_PATTERN`` 挡住的是 id 本身，挡不住「目录/文件被换成软链」。
+    """
+    outside = tmp_path / "outside-rollout"
+    outside.mkdir(parents=True)
+    leak = RunEvent(kind=ASSISTANT_MESSAGE_KIND, run_id="linked-rollout", details={"content": "leaked"})
+    (outside / "rollout.jsonl").write_text(f"{leak.to_jsonl()}\n", encoding="utf-8")
+
+    runs = tmp_path / ".heagent" / "runs"
+    runs.mkdir(parents=True)
+    try:
+        (runs / "linked-rollout").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlink creation not permitted on this platform")
+
+    assert load_run_detail(tmp_path, "linked-rollout") is None
