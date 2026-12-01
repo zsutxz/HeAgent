@@ -307,20 +307,50 @@ goal 状态置 `done`；放行前复核三项：① `-review.md` 每条发现带
   顺带把该节的 `tickets.py --project-root docs/Goal-5/tickets` 订正为省略 `--project-root` 的现行用法（原文那条会报
   「读不到 BMad 配置」）。放行后下一步 = Step 07：E82 按 `82.1 → 82.4` 串行、E83 两条 `pr-e83` 并行。
 
+- 2026-12-01 **按顺序提交（用户回「确认」）**：① 规划产物 `781cfdeb docs(goal-5): 追加 E82/E83 两切片与 6 条 entry，plan 命名统一`
+  （29 文件 / +581 −30：E82 / E83 两 epic + 6 条 entry + 信封 `R15–R22` + 17 份 plan 改名 + `epic-overview` 登记 + 头部与交接块刷新）；
+  ② 产品改动 `eb18418b feat(http): 新增 GET /api/runs/{run_id} 只读详情并统一 run id 空间`（23 文件 / +719 −28：传输层端点 +
+  盘上回填 + id 空间统一 + 三份契约基线 + README / frame 文档）。提交后复跑：票树 `counts {total: 27, done: 21, planned: 6}`、
+  4 epic（E82 / E83 `in-progress` + `refined: true`）、三项依赖检查全空；判据 `test_run_detail_endpoint` + `test_endpoint_security` +
+  `test_web_api_console` + `test_auto_resume_single_entry` = **172 passed / 5 skipped**。`todo/todo.md` 与
+  `todo/solutions/T-20261130-8_…` 两处改动按裁决**不提交**（另属一题）。
+
+- 2026-12-01 **Step 07 收口（82.1 · E82-S01 端点与纯读投影）**：本条代码已随 `eb18418b` 合入 ⇒ 交付形态 = 按
+  `write_set` 逐处对账 + 实跑判据 + 落 plan（提交 `3484ad0d docs(e82-s01)`，1 文件 / +188）。判据
+  `pytest tests/network/test_run_detail_endpoint.py -q` = **18 passed**；注入反证 2 条真跑（A 让 `run_detail` 建订阅 ⇒
+  订阅例红；B 投影回写 `record.status` ⇒ running + cancelled 两例红），两次均 `restored_identical=True` 且复原后各跑一次
+  仍 18 passed（阳性控制）；相邻回归 `test_endpoint_security` + `test_architecture_contracts` = **134 passed**；
+  `ruff check` / `format --check` / `mypy` 全绿。**票面笔误如实记录不改**：`verify` 写「本 entry 面 9 例」实为 7 条点名
+  用例（18 = 端点 7 + 盘上 6 + id 空间 5）。**两条子会话通道本轮都不可用**：实现子会话 `Exceeded 25 iterations`、
+  只读审查子会话（`supervisor`）无执行面（`iterations=1` 只吐未执行的 `<shell>` 伪块）⇒ 按 E80-S07 先例改**宿主直审**
+  R1/R2（C0/H0/M0/L2 均当轮处置）。**容器 git 身份缺失**（`Author identity unknown`）⇒ 提交用
+  `-c user.name=tan -c user.email=tanxz_gz@163.com` 逐条传参，不写全局 config。
+
+- 2026-12-01 **Step 07 收口（83.1 · E83-S01 记账补齐：四个 `fix(e81)` 提交与现行收尾序）**：E81 放行之后单次入口的
+  收尾链在四个提交里被连续加固，**改的是 E81 已 `done` 的实现**，现行形态已由 `agent/run_lifecycle.py:205` 的
+  `settle_after_close()` 单点承载（入口层不再自己拼收尾步骤）。四个提交各干什么：① `b5f0066a` 单次入口收尾兜底与显性
+  失败收口 —— close 抛错仍要 settle（批次收尾优先于报告面）、settle 成功才上抛 close 的原异常、双抛时先落 ERROR；
+  ② `b214d2ab` 收尾链健壮性五项收口 —— 调用点与 `cli/http.py` 对齐，`docs/frame/agent.md` 同批，`test_cli_http_lifecycle.py`
+  追用例；③ `fc6ac862` announce 兜底与 close 失败主因归属五项收口 —— announce 只做知会面（自身抛错记 WARNING 不拦收尾、
+  计数为 0 不调用），已有异常在途时主因归属不动；④ `0b084d63` settle 追新批次、close 早退按旗标补收 ——
+  `settle_auto_resume_tasks()` 每轮 `asyncio.wait` 后重取快照（续跑自身派生的新批次也被等到），`EmbeddedHttpService.close()`
+  早退按 `drain_auto_resume` 旗标决定是否补收。
+  **现行收尾序**（唯一真源 `run_lifecycle.settle_after_close`）= `close(drain_auto_resume=False)` → `announce` →
+  `settle_auto_resume_tasks()` → 打断兜底（裸 `KeyboardInterrupt` / `SystemExit`、以及 settle 自身被打断，各走一次有界
+  drain 后原样上抛）。**2026-11-30 那条「`cli/interactive.py::_run_single` 的两条收尾」记录是历史留痕**：按「决策日志
+  只增不改」原文保留、不作订正，它描述的形态自 `b5f0066a` 起已被 `settle_after_close` 取代（读本文件复述收尾链时以本
+  条为准）。判据面实测：`tests/test_auto_resume_single_entry.py` **14 例**；连同 `tests/test_cli_http_lifecycle.py`、
+  `tests/test_auto_resume_drain.py` 三文件 = **50 passed**（9.62s）。
+
 ## 交接块（下一轮入口）
 
-- 下一条：**82.1 / 83.1 / 83.2**（三条 `ready_to_start`；E82 内部 1→2→3→4 串行，E83 两条写集不相交可并行）
-- 票树实测（2026-12-01，Step 06 落盘后）：`tickets.py status docs/Goal-5` ⇒ `counts {total: 27, done: 21, planned: 6}`；
+- 下一条：**83.1 + 83.2**（`pr-e83` 成批并行，写集不相交：`progress.md` vs 四份规划产物）；此后 82.2 → 82.3 → 82.4 串行
+- 票树实测（2026-12-01 本块刷新前现测）：`tickets.py status docs/Goal-5` ⇒ `counts {total: 27, done: 21, review: 1, planned: 5}`；
   4 个 epic（E80 / E81 `done`，E82 / E83 `in-progress` + `refined: true`）；`problems` 无、
   `unpinned_after` / `undeclared_after` / `order_conflict` 全空
-- 未关闭的门：**无**（Step 04 / Step 06 两道审批门已由用户回「1:放行」放行；下一步 = Step 07，先提交规划产物再呈报 E82 代码）
-- 必读：`docs/Goal-5/brief.md` 的 `Requirements · E82–E83 增量（R15–R22）` 与「延期项」（1 条，外部前置）·
-  `_bmad-output/open-items.md`（5 条活动项：A55 / A67 `active`，A65 / A81 / A85 `frozen`）
-- 本轮结论（第三轮 review + 两处重切片，2026-12-01）：① review 发现 H1 / H2 / M1 / L1 / L2（明细见决策日志）；
-  ② 用户裁决「并入goal5 / 新开 / 统一改」⇒ **E82**（单 run 只读详情 + run id 空间统一，4 条串行 entry）与
-  **E83**（四个 `fix(e81)` 提交的补记与判据重整，2 条并行 entry）已落 Step 04 + Step 06；③ L1 17 份 plan 改名统一、
-  M1 头部订正、L2 本块刷新；④ 判据实测：`test_run_detail_endpoint` + `test_endpoint_security` + `test_web_api_console`
-  = **158 passed / 5 skipped**、`single_entry` + `cli_http_lifecycle` + `drain` = **50 passed**、
-  `contract_snapshot --check` 五份全 `[OK]`、台账/文档/发版守卫 **33 passed / 1 skipped**、`mkdocs build --strict` rc=0
-- 宿主上下文水位：**高**（本会话：第三轮只读 review + Step 04 / Step 06 两个子会话 + 落盘与门禁；建议下一轮换会话，
-  开工先读本交接块 + `tickets.py next docs/Goal-5`）
+- 未关闭的门：**无**（Step 04 / Step 06 已放行；下一步 = Step 07 续跑）
+- 必读：`docs/Goal-5/tickets/epic-82-run-detail-recovery/tickets/E82-S01-get-api-runs-run-id-plan.md`（判据与注入反证形态）·
+  `docs/Goal-5/brief.md` 的 `Requirements · E82–E83 增量（R15–R22）` 与「延期项」（1 条，外部前置）
+- 本轮结论（82.1，2026-12-01）：E82 的代码全在 `eb18418b` 里，四条 entry 的交付 = 逐个切片对账 + 实跑 + plan；
+  82.1 的「只读」约束已有牙（订阅集合不变 / running 的 `answer` 必空两条用例，注入各自转红不串红）
+- 宿主上下文水位：**中**（本会话：1 条 entry 收口 + 1 轮子会话失败接手；建议下一条开工前重读本块，不必换会话）
