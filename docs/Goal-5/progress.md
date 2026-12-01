@@ -383,6 +383,13 @@ goal 状态置 `done`；放行前复核三项：① `-review.md` 每条发现带
   判据实测：整份 **19 passed**、`run_detail_endpoint` + `endpoint_security` **111 passed**、注入两条全红后复原、
   `ruff` / `format` 全绿、`contract_snapshot --check` 五份 `[OK]`。
 
+- 2026-12-01 **Step 07 收口（82.3 · E82-S03 run id 空间统一）**：实现已在 `eb18418b`（`engine/container.py` +25 可钉 id、
+  `cli/composition.py` +7 透传 `run_context`、`cli/http_console.py` +13 用 `publisher.run_id`）⇒ 交付 = 对账 + 实跑 + plan。
+  判据：本 entry 面 **5 passed**（`-k` 点名五例）、`tests/test_agent_loop.py` **54 passed**（主路径不回归）、
+  注入反证两条全红后逐字节复原（A `__call__` 改回无参 `new_loop()` ⇒ 入口例红；B 容器忽略钉 id ⇒ 容器两例红）。
+  **如实记一次注入自身的失败**：B 首版写成 `fields.setdefault("run_id", run_id)` = 等价改写 ⇒ 假绿 19 passed，
+  改成 `pass  # injected` 才转红（「注入报绿先怀疑注入」）。`ruff` / `format` / `mypy` 三文件全绿。
+
 ## 交接块（下一轮入口）
 
 - 下一条：**82.2**（E82 内部 1→2→3→4 串行）；E83 三条 `built` + 三审报告/回顾已落盘 ⇒ E83 收口（待 Step 08 放行置 `done`）
