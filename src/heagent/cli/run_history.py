@@ -1,4 +1,4 @@
-"""重启后的运行事件回放（活动台账 A35）：把 rollout JSONL 读成 SSE 负载序列。
+"""重启后的运行回读（活动台账 A35）：事件回放（rollout JSONL → SSE 负载）与单 run 详情。
 
 问题：网页入口的运行事件缓冲在**进程内**（``http_server.records`` 的 ring buffer）⇒ 进程重启后
 ``GET /api/runs/<id>/events`` 对旧 run 只能回 404，前端刷新即丢掉整段轨迹。会话历史本已落盘
@@ -12,7 +12,15 @@
 不含工具输出原文 ⇒ 回放里工具结果统一标注「输出未记入 rollout」；流式文本增量同样没有落盘，
 ``assistant_message`` 以一条 ``done`` 交付完整答案。
 
-分工：本模块在**入口层**（``cli/``）——它同时认识 ``events``（运行栈）与
+同一个缺口的第二面是**详情**：客户端重连后往往只想知道「这条 run 成没成、答案是什么」，
+不必为一次终态查询建一条事件流。:func:`load_run_detail` 因此先读引擎快照
+（``.heagent/runs/<run_id>.json``：状态 + ``final_answer``），快照被保留期清掉时再退到 rollout
+（只有终态事件，答案来自 ``assistant_message``）。
+
+**两处都读不出就回 ``None``**（端点回 404）——不按 prompt / 时间戳去模糊匹配「看起来像的那条」：
+猜错一次就是给用户看别人的回答。
+
+分工：本模块在**入口层**（``cli/``）——它同时认识 ``events`` / ``engine``（运行栈）与
 ``network`` 的负载模型，而 ``network/`` 自身不得导入运行栈（架构硬约束）。
 """
 
@@ -23,9 +31,11 @@ import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from heagent.engine.store import RunSnapshot
 from heagent.events.protocol import ASSISTANT_MESSAGE_KIND
 from heagent.events.sink import default_rollout_dir, read_rollout
-from heagent.network.http_protocol import RunEventKind, RunEventPayload, clip_text
+from heagent.network.http_protocol import RunDetailResponse, RunEventKind, RunEventPayload, RunStatus, clip_text
+from heagent.pub.safe_logging import safe_log
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -47,6 +57,27 @@ _TERMINAL_KINDS = frozenset({RunEventKind.DONE, RunEventKind.ERROR, RunEventKind
 _MAX_REPLAY_EVENTS = 2000
 
 RunHistorySource = Callable[[str], "list[RunEventPayload] | None"]
+
+#: 单 run 详情的盘上来源（``build_http_app(detail=...)`` 的形状）：进程内没有该 run 时回填状态与
+#: 终态答案，让客户端在服务端重启 / 记录淘汰后仍能按手里的 run_id 拿到结果。
+RunDetailSource = Callable[[str], "RunDetailResponse | None"]
+
+#: 引擎快照状态 → 传输层状态。引擎只有三档（运行 / 完成 / 失败）：取消与超时是**传输层**的终态，
+#: 引擎快照里不存在，因此映射表就这三项；将来引擎加档而这里漏加会退化成 ``failed``（宁可说「结束得
+#: 不体面」也不谎报 completed）。
+_SNAPSHOT_STATUS: dict[str, RunStatus] = {
+    "running": RunStatus.RUNNING,
+    "completed": RunStatus.COMPLETED,
+    "failed": RunStatus.FAILED,
+}
+
+#: rollout 终态事件 → 传输层状态（快照缺失时的退路：rollout 里没有状态字段，只有终态事件类型）。
+_ROLLOUT_TERMINAL: dict[RunEventKind, RunStatus] = {
+    RunEventKind.DONE: RunStatus.COMPLETED,
+    RunEventKind.ERROR: RunStatus.FAILED,
+    RunEventKind.CANCELLED: RunStatus.CANCELLED,
+    RunEventKind.TIMED_OUT: RunStatus.TIMED_OUT,
+}
 
 
 def rollout_path(root: Path, run_id: str) -> Path | None:
@@ -133,6 +164,83 @@ def load_run_history(root: Path, run_id: str) -> list[RunEventPayload] | None:
             )
         )
     return payloads
+
+
+def _snapshot_path(root: Path, run_id: str) -> Path | None:
+    """``<root>/.heagent/runs/<run_id>.json``；run_id 不安全或路径越界时返回 ``None``。
+
+    与 :func:`rollout_path` 同一道守卫（run_id 会拼进路径）：两处都从 :data:`_RUN_ID_PATTERN` 起步，
+    不给「另一条读路径忘了校验」留口子。
+    """
+    from heagent.pub.workspace import WorkspacePaths  # noqa: PLC0415 —— 只在这一处需要工作区布局
+
+    if not _RUN_ID_PATTERN.match(run_id):
+        return None
+    base = WorkspacePaths.from_root(root).runs
+    candidate = base / f"{run_id}.json"
+    try:
+        resolved = candidate.resolve()
+        if not resolved.is_relative_to(base.resolve()):
+            return None
+    except OSError:
+        return None
+    return resolved
+
+
+def load_run_detail(root: Path, run_id: str) -> RunDetailResponse | None:
+    """按盘上产物回填一次运行的详情；两处都读不出时返回 ``None``（端点回 ``unknown_run``）。
+
+    读侧两级，**先精确后粗粒度**：
+
+    1. 引擎快照 ``.heagent/runs/<run_id>.json``：有 ``status`` / ``final_answer`` / ``error``——
+       回答重启后「这条 run 到底成没成、成的话答案是什么」。
+    2. rollout ``.heagent/runs/<run_id>/rollout.jsonl``（需 ``EVENTS_ROLLOUT_ENABLED=true``）：
+       只有终态事件，答案来自 ``assistant_message`` 的 content。快照被保留期清掉、rollout 还在时
+       仍能给出答案。
+
+    两者都没有 ⇒ ``None``。**不猜**：不按 prompt / 时间戳去模糊匹配「看起来像的那条」。
+    """
+    path = _snapshot_path(root, run_id)
+    if path is not None and path.is_file():
+        try:
+            # 快照是跨进程产物：走 ``RunSnapshot`` 校验，字段漂移在这里显性失败而不是把半个 dict
+            # 透给客户端。
+            snapshot = RunSnapshot.model_validate_json(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            safe_log(logger, logging.WARNING, "run detail: unreadable snapshot %s", path, exc_info=True)
+            snapshot = None
+        if snapshot is not None:
+            status = _SNAPSHOT_STATUS.get(str(snapshot.context.status), RunStatus.FAILED)
+            return RunDetailResponse(
+                run_id=run_id,
+                status=status,
+                answer=clip_text(snapshot.final_answer or "") if status is RunStatus.COMPLETED else "",
+                error=clip_text(snapshot.error or "") if status is not RunStatus.COMPLETED else "",
+                live=False,
+            )
+    payloads = load_run_history(root, run_id)
+    if not payloads:
+        return None
+    last = payloads[-1]
+    terminal = _ROLLOUT_TERMINAL.get(last.kind)
+    if terminal is None:
+        return None
+    return RunDetailResponse(
+        run_id=run_id,
+        status=terminal,
+        answer=last.text if terminal is RunStatus.COMPLETED else "",
+        error=last.message if terminal is not RunStatus.COMPLETED else "",
+        live=False,
+    )
+
+
+def run_detail_source(root: Path) -> RunDetailSource:
+    """把项目根绑定成注入用的详情来源（``build_http_app(detail=...)`` 的形状）。"""
+
+    def load(run_id: str) -> RunDetailResponse | None:
+        return load_run_detail(root, run_id)
+
+    return load
 
 
 def run_history_source(root: Path) -> RunHistorySource:

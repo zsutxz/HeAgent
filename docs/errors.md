@@ -84,7 +84,7 @@ CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义�
 | --- | --- | --- | --- | --- |
 | `run_conflict` | 409 | 已有在途运行，或服务正在关闭 | `HTTP_MAX_INFLIGHT_RUNS` 已满（默认每项目 1）；关停中提交运行同样回这个码（`message` 为 `server is shutting down`） | 等当前运行结束（不排队）；需要并发就调大 `HTTP_MAX_INFLIGHT_RUNS` |
 | `total_inflight_limit` | 409 | 服务级在途总额已满（跨项目共享） | `HTTP_MAX_TOTAL_INFLIGHT` 不为 0 且已打满 | 等**任一**运行结束；或调大 `HTTP_MAX_TOTAL_INFLIGHT`（0 = 不限） |
-| `unknown_run` | 404 | 没有该 `run_id` | id 拼错，或该运行已被淘汰出历史窗口 | 重新提交运行；历史保留条数由 `HTTP_RUN_HISTORY_SIZE` 控制 |
+| `unknown_run` | 404 | 没有该 `run_id` | id 拼错，或该运行已被淘汰出历史窗口（`GET /api/runs/{id}` 还会再查盘上快照与 rollout，那些也没有才是未知） | 重新提交运行；历史保留条数由 `HTTP_RUN_HISTORY_SIZE` 控制 |
 | `resync_required` | 409 | SSE 断线重连的游标已越过事件窗口 | 断线太久，缓存事件已被环形缓冲覆盖 | 拉 `GET /api/session` 拿完整快照后重新同步（页面自动完成）；可调大 `HTTP_EVENT_BUFFER_SIZE` |
 
 ### 资源类

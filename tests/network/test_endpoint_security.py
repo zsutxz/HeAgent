@@ -194,8 +194,13 @@ _HTTP_CASES: dict[_RouteKey, _HttpRouteCase] = {
         boundary=_Probe("GET", "/api/runs", 405, _NOT_ALLOWED),
         malformed=_Probe("POST", "/api/runs", 400, HttpErrorCode.EMPTY_PROMPT, json={"prompt": " "}),
     ),
+    # 单 run 详情：只读（GET），写方法与取消各归其路由；未知 id 回 ``unknown_run``。
+    ("http", ("GET",), "/api/runs/{run_id}"): _HttpRouteCase(
+        boundary=_Probe("POST", "/api/runs/run-1", 405, _NOT_ALLOWED),
+        malformed=_Probe("GET", "/api/runs/unknown-run", 404, HttpErrorCode.UNKNOWN_RUN),
+    ),
     ("http", ("DELETE",), "/api/runs/{run_id}"): _HttpRouteCase(
-        boundary=_Probe("GET", "/api/runs/run-1", 405, _NOT_ALLOWED),
+        boundary=_Probe("PUT", "/api/runs/run-1", 405, _NOT_ALLOWED),
         malformed=_Probe("DELETE", "/api/runs/unknown-run", 404, HttpErrorCode.UNKNOWN_RUN),
     ),
     ("http", ("GET",), "/api/runs/{run_id}/events"): _HttpRouteCase(

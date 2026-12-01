@@ -19,7 +19,7 @@ from heagent.network.http_protocol import (
 from .pipeline import _json_error, _parse_last_event_id, _read_model, _replay_stream, _sse_stream
 
 if TYPE_CHECKING:
-    from heagent.network.http_protocol import RunEventPayload
+    from heagent.network.http_protocol import RunDetailResponse, RunEventPayload
 
     from .config import HttpServerConfig
     from .service import HttpRunService
@@ -27,14 +27,19 @@ if TYPE_CHECKING:
 
 RunHistorySource = Callable[[str], "list[RunEventPayload] | None"]
 
+#: 盘上快照 / rollout 的只读来源（入口层注入）：进程内没有该 run 时回填状态与终态答案。
+#: 同步可调用 + 端点侧 ``asyncio.to_thread``——与 ``RunHistorySource`` 同一形态，读盘不占事件循环。
+RunDetailSource = Callable[[str], "RunDetailResponse | None"]
+
 
 def _build_run_endpoints(
     responses: Any,
     config: HttpServerConfig,
     service: HttpRunService,
     history: RunHistorySource | None = None,
-) -> tuple[Any, Any, Any, Any]:
-    """构造运行 API 的四个端点（创建 / 事件流 / 取消 / 会话快照）。
+    detail: RunDetailSource | None = None,
+) -> tuple[Any, Any, Any, Any, Any]:
+    """构造运行 API 的五个端点（创建 / 事件流 / 单 run 详情 / 取消 / 会话快照）。
 
     以**具体类型**的 ``service`` 为参数（而不是让端点闭包捕获 ``Optional`` 再在体内断言）：
     「路由只在注入 service 时注册」这条前提写在签名里比写在断言里可靠，也让
@@ -110,6 +115,18 @@ def _build_run_endpoints(
             headers={"cache-control": "no-store", "x-accel-buffering": "no"},
         )
 
+    async def get_run(request: Any) -> Any:
+        """``GET /api/runs/{run_id}``：只读状态 + 终态答案（断线恢复；不建订阅、不占名额）。"""
+        run_id = str(request.path_params.get("run_id", ""))
+        found = service.run_detail(run_id)
+        if found is None and detail is not None:
+            # 进程内没有（重启 / 淘汰）：交入口层按盘上快照与 rollout 回填——读盘放线程池，
+            # 与 ``run_events`` 的回放同一口径。
+            found = await asyncio.to_thread(detail, run_id)
+        if found is None:
+            return _json_error(responses, HttpErrorCode.UNKNOWN_RUN, "no such run", status_code=404)
+        return responses.JSONResponse(found.model_dump(mode="json"))
+
     async def cancel_run(request: Any) -> Any:
         """``DELETE /api/runs/{run_id}``：协作式取消指定运行（幂等；不触碰其它运行）。"""
         run_id = str(request.path_params.get("run_id", ""))
@@ -124,4 +141,4 @@ def _build_run_endpoints(
         """``GET /api/session``：进程内单用户会话的可展示快照（刷新后恢复用）。"""
         return responses.JSONResponse(service.session_snapshot().model_dump(mode="json"))
 
-    return create_run, run_events, cancel_run, session
+    return create_run, run_events, get_run, cancel_run, session

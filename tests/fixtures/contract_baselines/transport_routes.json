@@ -43,7 +43,7 @@
   },
   "registrations": {
     "src/heagent/network/http_server/__init__.py": 0,
-    "src/heagent/network/http_server/app.py": 24,
+    "src/heagent/network/http_server/app.py": 25,
     "src/heagent/network/http_server/assets.py": 0,
     "src/heagent/network/http_server/config.py": 0,
     "src/heagent/network/http_server/endpoints_console.py": 0,
@@ -58,7 +58,7 @@
     "src/heagent/network/http_server/service.py": 0,
     "src/heagent/network/ws_host.py": 4
   },
-  "route_count": 28,
+  "route_count": 29,
   "routes": [
     {
       "listener": "http",
@@ -239,6 +239,16 @@
         "DELETE"
       ],
       "name": "cancel_run",
+      "path": "/api/runs/{run_id}",
+      "path_expr": "_RUN_DETAIL_PATH",
+      "source": "src/heagent/network/http_server/app.py"
+    },
+    {
+      "listener": "http",
+      "methods": [
+        "GET"
+      ],
+      "name": "get_run",
       "path": "/api/runs/{run_id}",
       "path_expr": "_RUN_DETAIL_PATH",
       "source": "src/heagent/network/http_server/app.py"

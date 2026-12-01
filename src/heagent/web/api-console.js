@@ -24,6 +24,7 @@
   const PRESETS = [
     { method: "GET", path: "/api/health" },
     { method: "POST", path: "/api/runs" },
+    { method: "GET", path: "/api/runs/{run_id}" },
     { method: "DELETE", path: "/api/runs/{run_id}" },
     { method: "GET", path: "/api/runs/{run_id}/events" },
     { method: "GET", path: "/api/session" },

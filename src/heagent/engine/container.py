@@ -468,6 +468,7 @@ class EngineContainer:
         metadata: dict[str, Any] | None = None,
         workspace_root: str | None = None,
         state_root: str | None = None,
+        run_id: str | None = None,
     ) -> RunContext:
         """为一次 loop 执行造一个 ``RunContext``，并把沙箱授权写进它的 metadata。
 
@@ -479,6 +480,11 @@ class EngineContainer:
         授权只在真实沙箱后端在位时写入：passthrough 下不写等于保持
         「未授权即拒绝」的既有 fail-safe，而不是制造「已在沙箱里跑」的假象。会话目录
         创建失败直接抛错、不降级为无目录继续跑。
+
+        ``run_id``（可选）让调用方**钉住**本次运行的 id，而不是由本方法生成：HTTP 入口用它把引擎
+        侧 id 与传输层 ack 的 ``run_id`` 统一成同一个，从而让 ``.heagent/runs/<id>.json`` 与
+        rollout 目录在**重启后**仍能按 ack 的 id 找回（此前是两个 id 空间，ack 的 id 查不到盘）。
+        ``None`` = 保持既有行为（``RunContext`` 自己生成 uuid4），CLI / GUI / 子 Agent 全走这条。
         """
         root: str | None = workspace_root
         if root is None:
@@ -496,13 +502,18 @@ class EngineContainer:
             product_root = self.policy.workspace_root
         if product_root is None:
             product_root = root
-        ctx = RunContext(
-            session_id=session_id,
-            parent_run_id=parent_run_id,
-            workspace_root=root,
-            state_root=product_root,
-            metadata=dict(metadata or {}),
-        )
+        fields: dict[str, Any] = {
+            "session_id": session_id,
+            "parent_run_id": parent_run_id,
+            "workspace_root": root,
+            "state_root": product_root,
+            "metadata": dict(metadata or {}),
+        }
+        if run_id is not None:
+            # 只有显式钉 id 时才覆盖：不传键 ⇒ 仍由 RunContext 的 default_factory 生成 uuid4，
+            # 与「传 None」区分开（模型字段是 str，不接受 None）。
+            fields["run_id"] = run_id
+        ctx = RunContext(**fields)
         if self.sandbox_decision is not None:
             # 存模型本身而非 model_dump()：跨模块数据用 Pydantic（frozen），落盘时由
             # RunSnapshot.model_dump(mode="json") 统一降级成 dict，读回侧经模型校验取值。

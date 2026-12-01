@@ -136,6 +136,8 @@ python -m heagent http-server [--host H] [--port P] [--ws-host H] [--ws-port P] 
               │               │             └── 事件映射：text / tool_call / tool_result（seq 单调、文本截断、广播给订阅者）
               │               │                  终态（首个 claim_terminal 获胜）：done（带 model/usage）/ error / cancelled / timed_out
               │               ├── GET  /api/runs/{id}/events  → SSE：按 Last-Event-ID 重放（游标越窗 ⇒ 409 resync_required）
+              │               ├── GET  /api/runs/{id}         → 只读详情：status + 终态 answer/error（不建订阅）
+              │               │                                    （进程内无记录 ⇒ 注入的盘上来源回填，live=false；都没有 ⇒ 404 unknown_run）
               │               ├── DELETE /api/runs/{id}       → 协作式取消该 run（首个终态获胜；幂等）
               │               ├── GET  /api/session           → 会话 id / 当前状态 / 已完成历史（只有 completed 投影）
               │               ├── GET  /                      → 包内 index.html；GET /{asset} → 白名单资源

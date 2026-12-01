@@ -276,8 +276,13 @@ class HttpAgentHandler:
             session_store=session_store,
         )
 
-    def new_loop(self) -> AgentLoop:
+    def new_loop(self, run_id: str | None = None) -> AgentLoop:
         """按服务级共享组件构造一个请求级 ``AgentLoop``。
+
+        ``run_id``（Web 入口专用）把**本次运行的引擎 id** 钉成传输层那条记录的 id：ack / 详情 /
+        ``.heagent/runs/<id>.json`` / rollout 目录因此共用一个 id，客户端在服务端重启后仍能按自己
+        手里的 id 找回状态与终态答案（此前是两个 id 空间，ack 的 id 查不到盘）。
+        ``None`` = 既有行为（引擎自己生成，CLI / GUI / 子 Agent 都走这条）。
 
         Story 50-3：``session=self.session_store`` 让运行把对话写进该项目的
         ``.heagent/sessions/{session_id}.json``（此前是 ``session=None``，这正是网页不落盘的根因）；
@@ -297,6 +302,9 @@ class HttpAgentHandler:
         """
         from heagent.cli.composition import _build_loop  # noqa: PLC0415 —— patch 缝落在此模块（见其 docstring）
 
+        # 预置给主 loop 的一次性运行上下文：与 ``engine`` 同源（沙箱授权 / 围栏根都由它签），
+        # 因此必须用本 handler 的 engine 造，不能另起容器。
+        run_context = self.engine.create_run_context(run_id=run_id) if run_id is not None else None
         loop, _scheduler = _build_loop(
             self.settings,
             self.provider,
@@ -310,6 +318,7 @@ class HttpAgentHandler:
             profile=self.profile,
             soul=self.soul,
             enable_cron=True,
+            run_context=run_context,
         )
         return loop
 
@@ -327,7 +336,7 @@ class HttpAgentHandler:
         ``CancelledError`` 原样传播（是取消，不是业务失败）；其它异常也原样抛出——由服务层统一
         收敛成脱敏的终态事件（``_client_error_message``）。答案与用量只从**这次运行**取。
         """
-        loop = self.new_loop()
+        loop = self.new_loop(run_id=publisher.run_id)
         answer = ""
         async for event in loop.run_stream(prompt, system=self.system, session_id=session_id):
             if event.type == "text":

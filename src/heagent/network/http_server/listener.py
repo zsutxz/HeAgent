@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from heagent.network.http_console_protocol import ConsoleHandler
 
     from .config import HttpServerConfig
-    from .endpoints_run import RunHistorySource
+    from .endpoints_run import RunDetailSource, RunHistorySource
     from .endpoints_status import StatusSource
     from .endpoints_tasks import TaskProgressSource
     from .service import HttpRunService
@@ -68,6 +68,7 @@ class HttpServer:
         console: ConsoleHandler | None = None,
         tasks: TaskProgressSource | None = None,
         history: RunHistorySource | None = None,
+        detail: RunDetailSource | None = None,
         status: StatusSource | None = None,
     ) -> None:
         self.config = config
@@ -78,6 +79,8 @@ class HttpServer:
         self.status = status
         # 历史回放来源（A35）：进程内无该 run 时用它回放 rollout；None = 维持 404。
         self.history = history
+        # 单 run 详情来源（断线恢复）：进程内无该 run 时用它从盘上快照 / rollout 回填；None = 404。
+        self.detail = detail
         self._app: ASGIApp | None = None
         self._server: Any = None
         # 生命周期锁与「已关闭」标记：``close()`` 必须**等到**收尾真正完成才返回。只用一个布尔
@@ -101,6 +104,7 @@ class HttpServer:
                 console=self.console,
                 tasks=self.tasks,
                 history=self.history,
+                detail=self.detail,
                 status=self.status,
             )
         return self._app

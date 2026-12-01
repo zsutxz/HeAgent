@@ -156,6 +156,7 @@ API 与页面**同源**（`/api` 前缀，请求错误一律 `{"error":{"code","
 | `GET /api/health` | 健康检查（服务名 / 版本 / schema 版本；不含路径与凭据） |
 | `POST /api/runs` | 提交一次运行（body 只有 `prompt`；已有在途运行时 409 `run_conflict`，不排队） |
 | `GET /api/runs/{id}/events` | SSE：`text` / `tool_call` / `tool_result` / `done` / `error` / `cancelled` / `timed_out` |
+| `GET /api/runs/{id}` | 单 run 只读详情：`status` + 终态 `answer` / `error`（重连后先判断「要不要继续等」，不必建订阅；进程重启后按盘上快照 / rollout 回填，`live=false`） |
 | `DELETE /api/runs/{id}` | 取消指定运行（协作式；不触碰其它运行） |
 | `GET /api/session` | 当前进程内会话快照（历史 + 运行状态） |
 | `GET /api/projects` | 多项目注册表列表（含 `available` / `is_default`；`POST` 登记走回环门，`DELETE` 需 `confirm=true` 且保留目录与数据） |

@@ -47,7 +47,7 @@ if TYPE_CHECKING:
     from heagent.network.http_console_protocol import ConsoleHandler
 
     from .config import HttpServerConfig
-    from .endpoints_run import RunHistorySource
+    from .endpoints_run import RunDetailSource, RunHistorySource
     from .endpoints_status import StatusSource
     from .endpoints_tasks import TaskProgressSource
     from .service import HttpRunService
@@ -152,6 +152,7 @@ def build_http_app(
     console: ConsoleHandler | None = None,
     tasks: TaskProgressSource | None = None,
     history: RunHistorySource | None = None,
+    detail: RunDetailSource | None = None,
     status: StatusSource | None = None,
 ) -> ASGIApp:
     """构造网页入口的 ASGI 应用（健康检查 + 运行 API/SSE + 包内静态页 + 安全头）。
@@ -163,6 +164,8 @@ def build_http_app(
     （那些路径回 404），生产者侧注册表由入口层持有并注入。
     ``history`` 是**注入的历史回放来源**（A35）：进程内没有该 run 的记录时（重启后），
     ``GET /api/runs/<id>/events`` 用它回放 rollout 里的事件；``None`` = 维持 404。
+    ``detail`` 是**注入的单 run 详情来源**（同族接缝，断线恢复用）：进程内没有该 run 的记录时，
+    ``GET /api/runs/<id>`` 用它从盘上快照 / rollout 回填状态与终态答案；``None`` = 该端点回 404。
     ``status`` 是**注入的状态来源**（同一族接缝）：为 ``None`` 时不注册 ``/api/status``（回 404），
     进程内运行态由入口层聚合成封闭模型后交进来。
     错误响应一律走 :func:`_json_error`，异常细节只进服务端日志。
@@ -220,13 +223,14 @@ def build_http_app(
         routing.Route("/", endpoint=index, methods=["GET"]),
     ]
     if run_service is not None:
-        create_run, run_events, cancel_run, session_endpoint = _build_run_endpoints(
-            responses, config, run_service, history
+        create_run, run_events, get_run, cancel_run, session_endpoint = _build_run_endpoints(
+            responses, config, run_service, history, detail
         )
         routes.extend(
             [
                 routing.Route(_RUNS_PATH, endpoint=create_run, methods=["POST"]),
                 routing.Route(_RUN_EVENTS_PATH, endpoint=run_events, methods=["GET"]),
+                routing.Route(_RUN_DETAIL_PATH, endpoint=get_run, methods=["GET"]),
                 routing.Route(_RUN_DETAIL_PATH, endpoint=cancel_run, methods=["DELETE"]),
                 routing.Route(_SESSION_PATH, endpoint=session_endpoint, methods=["GET"]),
             ]

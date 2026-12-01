@@ -51,6 +51,7 @@ if TYPE_CHECKING:
 
     from heagent.cli.wiring import CronNotifier
     from heagent.context.session import SessionStore
+    from heagent.engine.context import RunContext
     from heagent.providers.base import BaseProvider
 
 logger = logging.getLogger(__name__)
@@ -95,6 +96,7 @@ def _build_loop(
     soul: SoulStore | None = None,
     enable_cron: bool = True,
     cron_notifier: CronNotifier | None = None,
+    run_context: RunContext | None = None,
 ) -> tuple[AgentLoop, CronScheduler | None]:
     """Build the loop runtime and optional cron scheduler.
 
@@ -104,6 +106,10 @@ def _build_loop(
     ``enable_cron=False`` 让调用方**显式拒绝**构造 ``CronScheduler``（HTTP 入口用）：注意
     scheduler 的构造条件里含 ``session is not None``，因此「网页侧没有后台调度」在传入会话后
     再也不是 `session=None` 的副作用——必须显式关掉（Story 50-3 的 T6 / 评审 F2）。
+
+    ``run_context``（可选）由调用方**预置**给主 loop（cron loop 一律不接）：HTTP 入口用它把引擎侧
+    run id 钉成传输层 ack 的 ``run_id``（见 ``EngineContainer.create_run_context`` 的 ``run_id``）。
+    ``None`` = 既有行为，主 loop 在自己的 run 开始时新建上下文。
     2026-09-27 加固（活动台账 A11②）：`enable_cron=False` **同时**不再构造 `JobStore`——
     只拒调度器不够，绑进 loop 的 cron 工具仍能写 `<项目>/.heagent/cron/jobs.json`，
     而那些任务在本进程 IDLE 永不触发、却会在后续 CLI 会话里无人监督地执行。
@@ -158,6 +164,7 @@ def _build_loop(
 
     loop = AgentLoop(
         provider,
+        run_context=run_context,
         max_iterations=max_iterations,
         middlewares=[retry_mw],
         skills=skills,

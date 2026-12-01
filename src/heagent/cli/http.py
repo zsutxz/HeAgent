@@ -43,7 +43,7 @@ from heagent.cli.http_config import (
 from heagent.cli.http_console import HttpAgentHandler, HttpProjectConsole
 from heagent.cli.http_project import _project_channel, _project_console, _project_env_declares
 from heagent.cli.http_status import _effective_sandbox_backend, bind_status_source, build_status_source
-from heagent.cli.run_history import run_history_source
+from heagent.cli.run_history import run_detail_source, run_history_source
 from heagent.cli.wiring import _build_provider, load_startup_settings
 from heagent.config import WS_AUTH_TOKEN_KEY, Settings
 from heagent.engine.tasks import default_task_registry
@@ -464,6 +464,8 @@ def _http_listener_for(
         tasks=RegistryTaskSource(task_registry),
         # A35：重启后旧 run 的事件从项目根的 rollout.jsonl 回放（读侧只读、粗粒度）。
         history=run_history_source(workspace.root),
+        # 断线恢复的单 run 详情：进程内记录不在（重启 / 淘汰）时按盘上快照与 rollout 回填。
+        detail=run_detail_source(workspace.root),
         status=status_source,
     )
 

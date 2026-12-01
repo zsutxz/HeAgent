@@ -22,6 +22,7 @@ from heagent.network.http_protocol import (
     SSE_HEARTBEAT_SECONDS,
     HttpErrorCode,
     HttpRunConflictError,
+    RunDetailResponse,
     RunEventKind,
     RunStatus,
     RunStatusCounts,
@@ -58,6 +59,11 @@ logger = logging.getLogger("heagent.network.http_server")
 _MAX_TOTAL_WS_SUBSCRIPTIONS = 128
 
 __all__ = ["HttpRunService"]
+
+#: 终态事件类型（``run_detail`` 取终态原因的来源；与 ``_RunRecord`` 的终态转换一一对应）。
+_TERMINAL_EVENT_KINDS: frozenset[RunEventKind] = frozenset(
+    {RunEventKind.DONE, RunEventKind.ERROR, RunEventKind.CANCELLED, RunEventKind.TIMED_OUT}
+)
 
 
 def _client_error_message(exc: BaseException) -> str:
@@ -161,6 +167,38 @@ class HttpRunService:
     def run(self, run_id: str) -> _RunRecord | None:
         """按 id 取运行记录；已被淘汰或从未存在时返回 ``None``（调用方回 ``unknown_run``）。"""
         return self._runs.get(run_id)
+
+    def run_detail(self, run_id: str) -> RunDetailResponse | None:
+        """``GET /api/runs/{run_id}`` 的投影：状态 + 终态答案 + 终态原因；无记录回 ``None``。
+
+        一条**纯读**路径（不建订阅、不占名额、不改变 run 的任何状态）：客户端断线重连后先拿它
+        判断「还要不要等」——``running`` 就去订阅事件流，终态就直接渲染，省掉「建连 → 立刻收到
+        终态 → 关连」这一圈。答案与 ``done`` 事件同源同截断口径（``clip_text``）。
+
+        失败 / 取消 / 超时的原因从终态事件里取（``error_message`` 只有 `failed` 路径才写）；
+        事件也已被缓冲淘汰时不编造原因，如实留空。
+        """
+        record = self._runs.get(run_id)
+        if record is None:
+            return None
+        answer = record.outcome.answer if record.outcome is not None else ""
+        error = (record.error_message or "") if record.is_terminal else ""
+        if record.is_terminal and not error:
+            error = self._terminal_message(record)
+        return RunDetailResponse(
+            run_id=record.run_id,
+            status=record.status,
+            answer=clip_text(answer) if record.status is RunStatus.COMPLETED else "",
+            error=clip_text(error),
+            live=True,
+        )
+
+    def _terminal_message(self, record: _RunRecord) -> str:
+        """终态事件里的说明文字（``cancelled`` / ``timed_out`` 的文案只在那里）；没有则空串。"""
+        for payload in reversed(record.events):
+            if payload.kind in _TERMINAL_EVENT_KINDS and payload.message:
+                return payload.message
+        return ""
 
     def list_runs(self) -> WsRunsFrame:
         """保留窗内的 run 投影（在途 + 已终结，新→旧）；``runs`` 命令的响应面。

@@ -273,6 +273,29 @@ class RunStatusResponse(BaseModel):
     status: RunStatus
 
 
+class RunDetailResponse(BaseModel):
+    """``GET /api/runs/{run_id}`` 的只读投影：状态 + 终态答案（断线恢复用）。
+
+    与 ``/api/runs/{run_id}/events`` 的分工：事件流要**保持连接**才能拿到答案（且要求记录还在
+    进程内），本模型只要一次 GET ⇒ 客户端重连后不必先建订阅就能判断「要不要等」以及「答案是多少」。
+
+    ``live`` 是答案来源的标识：``True`` = 进程内记录（实时、可能是 ``running``）；
+    ``False`` = 入口层从盘上快照 / rollout 回填（服务端重启或记录被淘汰之后的旧 run，只会是终态）。
+    客户端据此区分「还在跑，继续等订阅」与「早就结束了，这条就是终稿」。
+
+    ``answer`` 只在 ``completed`` 时非空（与 SSE ``done`` 事件同一截断口径），失败 / 取消 / 超时把
+    原因放 ``error``——不给半截答案，也不把两种终态混成一个字段。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str = Field(min_length=1)
+    status: RunStatus
+    answer: str = ""
+    error: str = ""
+    live: bool = True
+
+
 class RunEventPayload(BaseModel):
     """一条 SSE 事件的负载（``data:`` 的内容，也是 ring buffer 里的元素）。
 
@@ -686,6 +709,7 @@ __all__ = [
     "RoutingPoolInfo",
     "NotificationKind",
     "NotificationPayload",
+    "RunDetailResponse",
     "RunEventKind",
     "RunEventPayload",
     "RunOutcome",
