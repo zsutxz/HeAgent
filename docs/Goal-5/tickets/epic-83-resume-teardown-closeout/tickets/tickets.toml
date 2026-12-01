@@ -1,0 +1,36 @@
+# E83 entry 表 —— 表序即构建序（两条可并行）
+# covers 引用「本 epic Requirements 的 R1–R4」（= 信封 R19–R22）
+# after 均空：写集不相交，指针按本 epic 固定口径写，不依赖 83.1 先落盘
+
+[[entry]]
+id = 1
+type = "story"
+title = "E83-S01 · progress.md 记账补齐（四提交 + 现行收尾序）"
+description = "在 `docs/Goal-5/progress.md` 的决策日志追加**一条** `2026-12-01` 记录，三件事齐备：① 四个短 sha 与各自内容（`b5f0066a` 单次入口收尾兜底与显性失败收口 / `b214d2ab` 收尾链健壮性五项收口 / `fc6ac862` announce 兜底与 close 失败主因归属 / `0b084d63` settle 追新批次与 close 早退按旗标补收）；② **现行收尾序** = `close(drain_auto_resume=False)` → `announce` → `settle_auto_resume_tasks()` → 打断兜底，唯一真源 `agent/run_lifecycle.py::settle_after_close`，入口层不再有两步 `try/finally`；③ 明确 2026-11-30 那条「`cli/interactive.py::_run_single` 的两条收尾改 `try/finally`」是**历史留痕、不改写原文**（决策日志只增不改）。同条还须写清「这四个提交改的是 E81 已 `done` 的实现（收尾链形态已被 `settle_after_close` 取代）」与判据面实测数字（`tests/test_auto_resume_single_entry.py` 14 例；连同 `test_cli_http_lifecycle.py`、`test_auto_resume_drain.py` 三文件 50 passed）。完成时：照 `progress.md` 复述收尾链不会再复述成 `try/finally` 形态，且一条记录即可对上四个提交与判据数字。"
+verify = "`grep -n '2026-12-01' docs/Goal-5/progress.md` 里本条记录含四个短 sha（`b5f0066a` / `b214d2ab` / `fc6ac862` / `0b084d63`）、`settle_after_close`、`历史留痕` 三样；`grep -n 'try/finally' docs/Goal-5/progress.md` 的命中全部落在 2026-11-30 的旧条内（现行形态段零命中）；`pytest tests/test_auto_resume_single_entry.py tests/test_cli_http_lifecycle.py tests/test_auto_resume_drain.py -q` = 50 passed；`mkdocs build --strict` 0 warning"
+covers = ["R1", "R2", "R3", "R4"]
+after = []
+risk = "low"
+hitl = false
+parallel_group = "pr-e83"
+write_set = [
+  "docs/Goal-5/progress.md",
+]
+
+[[entry]]
+id = 2
+type = "story"
+title = "E83-S02 · 四份规划产物的指针（只加指针、不改结论）"
+description = "在四份已放行的规划产物末尾各补一条指针，指到 `docs/Goal-5/progress.md` 的 `2026-12-01` 记录（E83-S01 定义的内容口径：四短 sha + 现行收尾序 `close(drain=False) → announce → settle → 打断兜底`）：`tickets/epic-81-auto-resume-hardening/tickets/E81-S05-drain-a822-plan.md`（收尾 / drain 形态段）、`tickets/epic-81-auto-resume-hardening/tickets/E81-S10-plan.md`（收尾形态段）、`tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening-review.md`（新增一节「后续加固」或等价）、`step-08-system-integration-test/report.md`（新增一行 / 一小节）。**只许追加指针**：四份产物的既有结论、判据数字与 verdict 逐字不动（它们已放行，改写结语等于篡改审计痕迹）；指针写成「日期 + 一句形态 + 指到 `progress.md` 的 2026-12-01 记录」，不复制正文。完成时：任一份产物都能顺着指针读到收尾链的现行形态与四个提交，且原结论未被改动。"
+verify = "`grep -rn '2026-12-01' docs/Goal-5/tickets/epic-81-auto-resume-hardening/tickets/E81-S05-drain-a822-plan.md docs/Goal-5/tickets/epic-81-auto-resume-hardening/tickets/E81-S10-plan.md docs/Goal-5/tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening-review.md docs/Goal-5/step-08-system-integration-test/report.md` 四个路径各命中 ≥1 行；`pytest tests/test_docs_links.py -q` 全绿 + `mkdocs build --strict` 0 warning；`git -c safe.directory=/workspace diff --stat` 显示四份产物只增行"
+covers = ["R4"]
+after = []
+risk = "low"
+hitl = false
+parallel_group = "pr-e83"
+write_set = [
+  "docs/Goal-5/tickets/epic-81-auto-resume-hardening/tickets/E81-S05-drain-a822-plan.md",
+  "docs/Goal-5/tickets/epic-81-auto-resume-hardening/tickets/E81-S10-plan.md",
+  "docs/Goal-5/tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening-review.md",
+  "docs/Goal-5/step-08-system-integration-test/report.md",
+]

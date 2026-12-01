@@ -78,6 +78,33 @@
 - `R13 ≡ E81-R5` 可见性与可重算：`resume` 档收尾一条汇总 WARNING；`report` 档清单可由只读入口 `heagent runs auto-resume` 重出同一份（来源：台账 A83）
 - `R14 ≡ E81-R6` 顺序依赖消除：`close_stale_runs_once()` 先于 `prune_runs_once()` 求值，陈旧且超保留期的 running 快照仍进清单（来源：台账 A84）
 
+### Requirements · E82–E83 增量（R15–R22，2026-12-01 重切）
+
+> 来源 = E82 / E83 的 epic 文件；编号映射 **信封 `R15–R18` ≡ E82 内 `R1–R4`**、**信封 `R19–R22` ≡ E83 内
+> `R1–R4`**（epic 内编号是本地别名，入口只认本段编号）。
+
+- `R15 ≡ E82-R1` 新增 `GET /api/runs/{run_id}` 只读详情：一次 GET 读到 `status` + 终态 `answer` / `error` +
+  `live` 标记；不建订阅、不占 in-flight / WS 名额、不写快照、不改 run 状态（来源：`network/http_protocol.py` 的 `RunDetailResponse`、`network/http_server/service.py` 的 `run_detail`）
+- `R16 ≡ E82-R2` 进程内无记录时按盘上产物回填：先 `.heagent/runs/<id>.json`（`RunSnapshot` 校验）再退
+  `<id>/rollout.jsonl`，标 `live=false`；两处都读不出回 404 `unknown_run`，**不按 prompt / 时间戳模糊匹配**；
+  `run_id` 拼路径前过 `_RUN_ID_PATTERN` + `is_relative_to` 双守卫（来源：`cli/run_history.py` 的 `load_run_detail`、`network/http_server/endpoints_run.py` 的 `get_run`）
+- `R17 ≡ E82-R3` run id 空间统一：ack 的 `run_id` 与 `.heagent/runs/<ack_id>.json` / `<ack_id>/rollout.jsonl`
+  是同一个 id（`create_run_context(run_id=…)` 可钉 id + `new_loop(run_id=publisher.run_id)`），不传则仍生成
+  uuid4、CLI / GUI / 子 Agent 行为逐字不变（来源：`engine/container.py`、`cli/http_console.py`、`network/http_server/records.py`）
+- `R18 ≡ E82-R4` 契约与文档同批：三份契约基线（`route_count` 28→29）、`test_endpoint_security` 的
+  `_HTTP_CASES` 与 `DELETE` boundary 探针、api-console PRESETS 21→22 与计数、README / `docs/frame/network.md` /
+  `docs/frame/call-chains.md` / `docs/framework.md` §五 A35 行 / `docs/errors.md` 的 `unknown_run` 行（来源：本轮工作树 diff + 158 passed / 5 skipped）
+- `R19 ≡ E83-R1` 单次入口收尾序只有一处真源 `run_lifecycle.settle_after_close`（close(drain=False) → announce →
+  settle → 打断兜底），入口层不再有两步 `try/finally`（来源：`agent/run_lifecycle.py`、`cli/interactive.py`、提交 `b5f0066a` / `b214d2ab`）
+- `R20 ≡ E83-R2` 四条失败路径显性化：close 抛错仍 settle（settle 成功才上抛 close 原异常）、announce 抛错只记
+  WARNING 不拦收尾、裸 `KeyboardInterrupt` / `SystemExit` 与 settle 被打断各自兜底有界 drain 后原样上抛、
+  已有异常在途时主因归属不动（来源：提交 `b5f0066a` / `fc6ac862`、`run_lifecycle.py` 的 `settle_after_close`）
+- `R21 ≡ E83-R3` `settle_auto_resume_tasks()` 追新批次（每轮 `asyncio.wait` 后重取快照，续跑自身派生的新批次
+  也被等到）；`EmbeddedHttpService.close()` 早退按 `drain_auto_resume` 旗标决定是否补收（来源：提交 `0b084d63`、`run_lifecycle.py`、`cli/http.py`）
+- `R22 ≡ E83-R4` Goal-5 侧记账补齐：`progress.md` 一条 2026-12-01 记录（四提交短 sha + 现行收尾序 + 旧条为
+  历史留痕不改写）、81.5 / 81.10 的 plan 与 E81 `-review.md`、Step 08 报告各补指针；判据面实测入账（来源：`progress.md` 原记的 `try/finally` 与代码不同形；三文件 50 passed）
+
+
 ### Constraints
 
 - 架构红线：`engine` 不得反向依赖 `agent`，跨模块数据走 `pub/types.py` 模型；判据 `tests/test_architecture_contracts.py`。
@@ -102,6 +129,21 @@
 - 只读重算与可见性：`heagent runs auto-resume` 在真实快照上零写盘重出清单；`resume` 档一次判定恰一条汇总 WARNING（判据 `tests/cli/test_runs_cmd.py` + `tests/test_auto_resume_scan.py`）。
 - 台账 A79/A80/A82/A83/A84 从活动表迁入 §三闭合历史、活动项四处计数同步（判据 `tests/test_deferred_{id_registry,ledger}.py`）。
 
+### Done when · E82–E83 增量
+
+- 详情端点三态可判（进程内 running / 进程内终态 / 盘上回填）+ 两处都无回 404，路径穿越与非法 id 各有一例
+  （判据 `tests/network/test_run_detail_endpoint.py`）。
+- 提交一条 run 后 ack 的 `run_id` 能直接读到 `.heagent/runs/<ack_id>.json`，进程重启后同一条 `GET` 仍能读到
+  终态（同一文件 + `tests/network/test_endpoint_security.py` 的路由集合严格相等）。
+- 契约基线三份 `scripts/contract_snapshot.py --check` 全 OK（`route_count` = 29），
+  `pytest tests/network/test_run_detail_endpoint.py tests/network/test_endpoint_security.py tests/test_web_api_console.py -q`
+  全绿（实测 158 passed / 5 skipped）。
+- `grep -rn 'settle_after_close' docs/` 命中的每一处都与 `agent/run_lifecycle.py` 同形；
+  `progress.md` 有一条 2026-12-01 记录点名四个短 sha 与现行收尾序，且旧 `try/finally` 条被标为历史留痕。
+- `pytest tests/test_auto_resume_single_entry.py tests/test_cli_http_lifecycle.py tests/test_auto_resume_drain.py -q`
+  = 50 passed（实测），`test_auto_resume_single_entry.py` 仍 14 例；`mkdocs build --strict` 0 warning。
+
+
 ### Boundaries
 
 - 不做无人介入的全自动恢复；不做 run 级**租约**（租约 / 续租 / 过期回收都不做），跨进程互斥只做按 run 的 flock
@@ -110,6 +152,13 @@
 - 不做工具级幂等白名单，不新增 `RunStatus.CANCELLED`，不改快照文件格式与 `SCHEMA_VERSION`。
 - 不给 `/api/runs` 增可续字段（只读重算走 CLI `heagent runs auto-resume`，`R13`）；续跑的会话语义已由 `R11`
   定稿（续跑不拥有会话文件 + 入口 fail-closed 屏蔽），不再列为待修缺陷。
+
+- E82：详情端点只读（不建订阅、不占名额、不改 run 状态）；响应不含 prompt 原文、工具输出原文与绝对路径
+  （字段封闭在 `RunDetailResponse` 五键，`extra="forbid"`）；不动 WS 帧与命令集（`WsFrameType` / `WsCommand`
+  逐字不变），详情只走 HTTP `GET`。
+- E83：不重开已放行的 E81、不改其 Requirements 与 entry 状态（81.1–81.11 全 `done` 不回退）；生产代码零改动，
+  本 epic 只补记账与判据复核，发现新缺口另立 epic / entry。
+
 
 ### Notes
 
@@ -126,7 +175,7 @@
   **E81 epic 文件内的 `R1–R6` 与 entry `covers` 逐字未动**（换编号会牵动整张票面且无收益），编号映射只写在信封本段；
   `tickets.toml` 的唯一改动是 81.5 的 `verify` 路径回写（见下方 L1 处置，属 Step 06 重切）。
 - `Decision: 2026-11-29`（**review 其余发现的处置**）L2 两份 plan 的 `baseline_revision` 补全为 40 位；L3 Step 08 报告的
-  E81 轮三节由 `###` 提为 `##` 并加轮次后缀；L4 `story-e81-s09-plan.md` 补「由 epic 三审统一覆盖」的审查口径（不补造计数）；
+  E81 轮三节由 `###` 提为 `##` 并加轮次后缀；L4 `E81-S09-plan.md` 补「由 epic 三审统一覆盖」的审查口径（不补造计数）；
   L5 `epic-overview.md` 的 `docs/frame.md` 订正为 `docs/framework.md` §五。**L1 走 Step 06 重切回写票面**（用户裁决
   「3 4」第二轮）：81.5 的 `verify` 路径 `tests/cli/test_http_embed.py` → `tests/test_cli_http_lifecycle.py`（该文件即
   真实覆盖 `EmbeddedHttpService` 生命周期的那份，已在 `write_set` 里），语义与三条编号判据逐字不变，属**路径笔误订正**
@@ -136,6 +185,20 @@
   一句，而单次 `heagent run` 走的是 `settle`（不取消、不设超时，A86）⇒ 改为「daemon / GUI / `http-server` 走有界 drain；
   单次 `heagent run` 走 settle」，来源补 A86。**口径未变**（R12 的目标一直是「退出不留悬空任务」），E81 epic 的 `R4` 原文与
   `tickets.toml` 逐字未动。
+
+- `Decision: 2026-12-01`（**用户裁决，原话「并入goal5」**）工作树里**未提交**的「单 run 只读详情端点 + run id
+  空间统一」并入 Goal-5，按 Step 04 重切追加 **E82**（`covers` = R15–R18，epic 本地 R1–R4）。理由：它补的正是
+  断线恢复这条链上 E80/E81 未覆盖的读侧面（服务端重启后按 ack 的 id 取不到盘），且改动已实测通过
+  （`pytest tests/network/test_run_detail_endpoint.py tests/network/test_endpoint_security.py
+  tests/test_web_api_console.py -q` = 158 passed / 5 skipped）；不另开 goal 是为了让「崩溃后续跑 + 断线恢复」
+  共用同一份信封与同一套验收基线。
+- `Decision: 2026-12-01`（**用户裁决，原话「新开」**）四个已提交但 goal 侧零记账的 `fix(e81)` 提交
+  （`b5f0066a` / `b214d2ab` / `fc6ac862` / `0b084d63`）**新开 epic E83** 承接补记与判据重整
+  （`covers` = R19–R22，epic 本地 R1–R4）。它们改的是 E81 已放行后发现的收尾链缺陷（形态已从 `try/finally`
+  收敛成 `settle_after_close`），重开 E81 会推翻其已闭合的 entry、把「已 `done` 的 epic 再打开」写进票树；
+  而记账缺口（`progress.md` 仍是旧形态、四份规划产物无记载）必须有一个可追踪的落点 ⇒ 用新 epic 记「补记 +
+  判据重整」，Boundaries 明确生产代码零改动。
+
 
 ## 延期项（只收出 goal 三类：外部前置 / 待用户裁决 / 真实联调与证据缺口）
 

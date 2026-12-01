@@ -120,3 +120,87 @@
 **决策记录**：epic Notes 已追加 `Decision: 2026-11-29`（含降级理由与判据面划分）；`tickets.py status docs/Goal-5`
 实测 `counts {total: 21, done: 10, review: 10, planned: 1}` 不变（81.10 仍 `planned`），`problems` 空、
 三项依赖检查全空。
+
+---
+
+## 附：E82–E83 追加细化（2026-12-01）
+
+- goal：`Goal-5`；epic：`E82`（`tickets/epic-82-run-detail-recovery/`）、`E83`（`tickets/epic-83-resume-teardown-closeout/`）
+- 触发：用户 2026-12-01 两处裁决 ——「并入goal5」（工作树里未提交的只读详情端点 + run id 空间统一 ⇒ E82）、
+  「新开」（四个已提交但 goal 侧零记账的 `fix(e81)` 提交 ⇒ E83）。信封已同批重切出 `R15–R22`（`Decision: 2026-12-01` 两条）。
+- 编号：epic = `E82` / `E83`（全仓最大 `E81` + 1 / +2）；entry 每个 epic 内从 `S01` 起两位补零，`ref` = `82.1` / `83.1`…；
+  `tickets.toml` 表名 `[[entry]]`，`after` 取兄弟整数 id。
+
+### Epic 细化（E82 / E83）
+
+- **E82 Requirements `R1–R4`**（= 信封 `R15–R18`）：R1 只读详情端点与纯读投影｜R2 盘上回填两级读侧、不猜、404 而非 500｜
+  R3 run id 空间统一｜R4 契约基线与文档 / 前端同批。
+- **E82 Outcome / Done when 回读**：`Outcome`（一次 GET 判「还要不要等 + 答案是什么」、`live=false` 明示回填、两 id 空间合并）
+  与 `Boundaries` 无需改；「已知的 Done when」5 条全部映射到 entry —— 三态可判 ⇒ 82.1 + 82.2；穿越 / 非法 id 各一例 ⇒ 82.2；
+  ack 的 id 可读 `.heagent/runs/<ack_id>.json` ⇒ 82.3；GET 不占名额 ⇒ 82.1；三文件全绿 + 三份基线 `--check` OK ⇒ 82.4。
+  无 `hitl` 面。Outcome 里「省掉建连→收终态→关连这一圈」属客户端行为，不单独立判据、不另立 entry。
+- **E83 Requirements `R1–R4`**（= 信封 `R19–R22`）：R1 收尾序唯一真源 `settle_after_close`｜R2 四条失败路径显性化｜
+  R3 settle 追新批次 + close 早退按旗标补收｜R4 Goal-5 侧记账补齐。
+- **E83 Outcome / Done when 回读**：`Outcome`（记账面与代码同形）与 `Boundaries`（生产代码零改动、不重开 E81）无需改；
+  5 条 Done when 映射为 —— `progress.md` 三件齐备 ⇒ 83.1；四份产物各补指针 ⇒ 83.2；三文件 50 passed / 14 例 ⇒ 83.1 入账；
+  两条 `grep` 可对账「现行 vs 历史」⇒ 83.1；`mkdocs --strict` 0 warning ⇒ 83.1 + 83.2。R2 / R3 在本 epic 的语义 =
+  记账成文 + 既有判据（生产代码零改动），不另立 entry。
+- **Decisions（已写进两个 epic 的 `## Notes`）**：E82 四条串行、不设 `parallel_group`（共享
+  `tests/network/test_run_detail_endpoint.py`）/ E82 代码已在工作树未提交 ⇒ 交付 = 按 `write_set` 分四次提交 + 判据实跑 /
+  boundary 探针必须换未注册方法（实装取 `PUT`）/ `RunDetailSource` 与 `RunHistorySource` 同形态且只在无进程内记录时
+  `asyncio.to_thread`；E83 两条并行（`pr-e83`、写集不相交）/ 四份既有产物只加指针不改结论 / `progress.md` 决策日志只增不改 /
+  不追加判据用例。
+
+### Story 拆分（E82 / E83）
+
+| epic | id | title | covers | after | risk | parallel_group | hitl |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| E82 | 1 | E82-S01 GET /api/runs/{run_id} 端点与纯读投影 | R1 | — | medium | （无，串行） | false |
+| E82 | 2 | E82-S02 盘上回填两级读侧（live=false，不猜） | R2 | 1 | medium | （无，串行） | false |
+| E82 | 3 | E82-S03 run id 空间统一（ack 的 id 即盘上文件名） | R3 | 2 | high | （无，串行） | false |
+| E82 | 4 | E82-S04 契约基线与文档 / 前端同批同步 | R4 | 1, 2, 3 | low | （无，串行） | false |
+| E83 | 1 | E83-S01 progress.md 记账补齐（四提交 + 现行收尾序） | R1–R4 | — | low | pr-e83 | false |
+| E83 | 2 | E83-S02 四份规划产物的指针（只加指针、不改结论） | R4 | — | low | pr-e83 | false |
+
+逐条 `verify`（全文在各自 `tickets/tickets.toml`）：
+
+- 82.1 `pytest tests/network/test_run_detail_endpoint.py -q`（18 例）中端点 / 投影面 7 例（running / completed / cancelled /
+  无源 404 / 盘上源不被活记录调用 / 不建订阅）；注入反证：`run_detail` 建订阅或回写 `record.status` ⇒ 红。
+- 82.2 同文件盘上读侧面 6 例（快照完整 / 失败带 error / running 不被美化 / rollout 回退 / 穿越 id / 双无 ⇒ unknown）；
+  注入反证：删 `is_relative_to` ⇒ 穿越例红；`None` 分支改模糊匹配 ⇒ 「双无 ⇒ unknown」红。
+- 82.3 同文件 id 空间面 5 例（引擎采用钉住 id / 不传仍生成 uuid4 / `new_loop` 传预置上下文 / `_build_loop` 透传 /
+  HTTP handler 用记录 id）+ `tests/test_agent_loop.py` 不回归；注入反证：`__call__` 改回无参 `new_loop()` ⇒ 红。
+- 82.4 `pytest tests/network/test_endpoint_security.py tests/test_web_api_console.py tests/network/test_run_detail_endpoint.py -q`
+  （实测 **158 passed / 5 skipped**）+ `scripts/contract_snapshot.py --check`（五份 `[OK]`，`route_count` = 29）；
+  注入反证：删 `_HTTP_CASES` 的 GET 条目 / boundary 换回 `GET` / PRESETS 加条不改计数 ⇒ 各自红。
+- 83.1 `grep -n '2026-12-01' docs/Goal-5/progress.md` 的记录含四短 sha + `settle_after_close` + `历史留痕`；
+  `grep -n 'try/finally' docs/Goal-5/progress.md` 命中全落在旧条内；`pytest tests/test_auto_resume_single_entry.py
+  tests/test_cli_http_lifecycle.py tests/test_auto_resume_drain.py -q` = **50 passed**；`mkdocs --strict` 0 warning。
+- 83.2 四个路径 `grep -rn '2026-12-01'` 各命中 ≥1；`pytest tests/test_docs_links.py -q` 全绿；`mkdocs --strict` 0 warning；
+  `git diff --stat` 只增行。
+- 并行声明：E82 四条**全部串行**（`tests/network/test_run_detail_endpoint.py` 是 82.1 / 82.2 / 82.3 的共享写集，且三条判据
+  都跑整份文件）⇒ 表里 `parallel_group` 一律省略，`after` 链 1 → 2 → 3 → 4；E83 两条同属 `pr-e83`、写集不相交 ⇒ 同时 ready。
+
+### 验收核对（宿主实跑）
+
+- `tickets.py status docs/Goal-5` ⇒ `counts {total: 27, done: 21, planned: 6}`；4 个 epic（E82 / E83 `in-progress` +
+  `refined: true`）；`unpinned_after` / `undeclared_after` / `order_conflict` 全空、`problems` 无。
+- `tickets.py next docs/Goal-5` ⇒ `ready_to_start = [82.1, 83.1, 83.2]`，`blocked` = 82.2 / 82.3 / 82.4（`waiting_on` 依次
+  1 / 2 / 1,2,3），`in_progress` 空。
+- `pytest tests/network/test_run_detail_endpoint.py tests/network/test_endpoint_security.py tests/test_web_api_console.py -q`
+  ⇒ **158 passed / 5 skipped**；`pytest tests/test_auto_resume_single_entry.py tests/test_cli_http_lifecycle.py
+  tests/test_auto_resume_drain.py -q` ⇒ **50 passed**。
+- `scripts/contract_snapshot.py --check` ⇒ 五份 `[OK]`（`route_count` = 29）。
+- `pytest tests/test_deferred_id_registry.py tests/test_deferred_ledger.py tests/test_docs_links.py
+  tests/test_frame_index_contract.py tests/test_release_workflow_contract.py -q` ⇒ **33 passed / 1 skipped**；
+  `mkdocs build --strict` ⇒ rc=0 / 0 WARNING。
+- 落盘踩坑（沿用 E80 / E81 两轮实测）：entry 表名是 `[[entry]]`（写 `[[ticket]]` 读回 0 条且不报错）、`after` 取兄弟整数 id、
+  epic frontmatter 的 `status` 只能取 `in-progress` / `done` / `dropped`（写 `planned` 会让整棵树加载失败）。
+
+### 待审批
+
+- 待用户放行：E82 的 `R1–R4` + 4 条串行 entry；E83 的 `R1–R4` + 2 条并行 entry；两个 epic 的 `refined: false → true`；
+  信封 `R15–R22` 与新增两条 Boundary。
+- 放行后进 Step 07：E82 按 `82.1 → 82.2 → 82.3 → 82.4` 串行（代码已在工作树，交付 = 按 `write_set` 分次提交 + 判据收口）；
+  E83 两条同批（`83.1` + `83.2`）。
+- 未纳入本轮（待裁决）：是否给 `_bmad-output/epic-overview.md` 补 E82 / E83 两行登记。

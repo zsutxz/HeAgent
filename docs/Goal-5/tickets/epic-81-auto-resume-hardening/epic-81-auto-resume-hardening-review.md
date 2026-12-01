@@ -111,7 +111,7 @@ date: 2026-11-29
 | 3 | drain 在 `finally` 里 | `close()` 的 `finally` 改 `pass`、drain 提到 `try/finally` 之后 | `test_drain_runs_even_when_a_listener_close_raises` **1 failed**（任务未 cancelled） | 复原后 4 passed |
 | 4 | 每份快照只 `stat` 一次 | 排序键改回 `entry[2].stat().st_mtime` | `test_each_snapshot_is_stated_exactly_once` **1 failed**（`counts == 2`） | 复原后 12 passed |
 | 5 | 只读自证有牙（双跑对照） | `_snapshot_paths` 里对每份快照 `touch()`（改 mtime） | 新 `rglob` 指纹 ⇒ `test_second_run_is_byte_identical_and_writes_nothing` **1 failed**；旧 `glob` 指纹 ⇒ **1 passed**（证明旧守卫恒真） | 复原后 12 passed |
-| 6 | 生产 `requeue` 闭包（81.7 既有） | 见 `story-e81-s10-plan.md` 的注入表（本轮未重跑，报告里已记）| — | — |
+| 6 | 生产 `requeue` 闭包（81.7 既有） | 见 `E81-S10-plan.md` 的注入表（本轮未重跑，报告里已记）| — | — |
 
 ---
 

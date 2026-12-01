@@ -32,7 +32,7 @@ status: done
 **Always**
 
 - 只写 3 个路径（write_set 两文件 + 本 plan）：`docs/framework.md`、`tests/test_fixtures_contract.py`、
-  `docs/Goal-5/tickets/epic-80-crash-auto-resume/tickets/story-e80-s08-plan.md`。
+  `docs/Goal-5/tickets/epic-80-crash-auto-resume/tickets/E80-S08-plan.md`。
 - `docs/framework.md` 只改第七节 frame 索引表的 `frame/agent.md` **一行摘要**，改完用
   `grep -n "frame/agent.md" docs/framework.md` 复核只动索引表那一行（另一处是 §4.2 末尾的
   细节指针行 `:176`，必须逐字不动）。

@@ -32,7 +32,7 @@ status: done
 **Always**
 
 - 只写 3 个路径（write_set 两文件 + 本 plan）：`docs/decisions/adr-0002-test-data-single-home.md`、
-  `docs/decisions/README.md`、`docs/Goal-5/tickets/epic-80-crash-auto-resume/tickets/story-e80-s09-adr-002-plan.md`。
+  `docs/decisions/README.md`、`docs/Goal-5/tickets/epic-80-crash-auto-resume/tickets/E80-S09-adr-002-plan.md`。
 - 增量只进文末 Amendment：Context 段、Why 段、状态行（仍是 `accepted`）、来源行（plan / commit `b75075a`）、
   治理面行全部逐字不动；Decision 段只替换「守卫是 … 三条可执行判据：…」这一句的口径。
 - 遵守 `docs/decisions/README.md` 文首体例：一条一文件、一段式 Context / Decision / Why、点名 plan 与 commit、

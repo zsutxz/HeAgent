@@ -35,3 +35,44 @@
 
 - 待用户放行：PRD + 信封 R1–R8 + 单个 epic（E80）。
 - 放行后由宿主先呈报提交信息与文件清单，再提交票树（`docs/Goal-5/` 全量 + `docs/current`）。
+
+## 附：E82–E83 追加切片（2026-12-01）
+
+只读 `/loop review` 发现两批改动未进票树，用户裁决后按 Step 04 重切：**裁决「并入goal5」⇒ 追加 E82**、
+**裁决「新开」⇒ 追加 E83**。本轮只做切片，不动既有 E80 / E81 的任何字段与 entry 状态。
+
+### epic 切片
+
+- **E82**（`id = 82`、`code = "E82"`、`slug = epic-82-run-detail-recovery`、`covers = R1–R4`、`after = []`、
+  `risk = medium`）：单 run 只读详情端点 `GET /api/runs/{run_id}` + 盘上回填 + run id 空间统一 + 同批契约/文档同步。
+- **E83**（`id = 83`、`code = "E83"`、`slug = epic-83-resume-teardown-closeout`、`covers = R1–R4`、`after = []`、
+  `risk = low`）：四个 `fix(e81)` 提交（`b5f0066a` / `b214d2ab` / `fc6ac862` / `0b084d63`）的 goal 侧补记与判据重整，
+  生产代码零改动。
+- 信封增量：`Requirements · E82–E83 增量（R15–R22）`（8 条，首行写编号映射 `R15–R18 ≡ E82 R1–R4`、
+  `R19–R22 ≡ E83 R1–R4`）+ `Done when · E82–E83 增量`（5 条）+ `Boundaries` 两条 + `Notes` 两条 `Decision: 2026-12-01`。
+- 两 epic 的 `refined: false`、epic 文件**不写 Requirements**（留 Step 06 写）；entry 编号留到 Step 06（`S01` 起）。
+- 编排实测：`tickets.py status docs/Goal-5` 读出 4 个 epic（E80 / E81 `done`，E82 / E83 `in-progress` / `refined: false`），
+  `counts {total: 21, done: 21}` 不变、`unpinned_after` / `undeclared_after` / `order_conflict` 全空、`problems` 无。
+
+### 切片决定
+
+- `Decision: 2026-12-01` 不把未提交改动塞进 E81：E81 是 `done` 容器，追加 entry 会让「已闭合」与「可改」同时成立，
+  且 E81 的 `covers` 已锁定 R9–R14（信封编号）⇒ 新需求面单开 epic 才能给出独立验收基线。
+- `Decision: 2026-12-01` E82 与 E83 **互不依赖**（`after = []` 双向空）：E82 动传输层 / 入口层，E83 只动
+  `docs/Goal-5/` 规划产物，`write_set` 不相交，可并行推进。
+- `Decision: 2026-12-01` E83 判 `risk: low`：生产代码已合入主线，本 epic 的交付是记账 + 判据复核，
+  没有新行为面；失败模式只是「文档仍与代码不同形」，不影响运行。
+- `Decision: 2026-12-01` E82 判 `risk: medium`：新增一条对外的 HTTP 路由 ⇒ 牵动契约基线三份、端点安全覆盖表、
+  前端预置与五处文档；路由集合守卫与「双向严格相等」的覆盖表是硬失败面。
+- `Decision: 2026-12-01` 两 epic 的 `covers` 都写 **epic 本地 R 编号**（R1–R4），与 E81 的先例一致；
+  与信封 `R15–R22` 是两套编号空间，映射只写在信封那一段的首行。
+- `Decision: 2026-12-01` epic frontmatter 的 `status` 写 `in-progress` 而非 `planned`：脚本的
+  `CONTAINER_STATUSES = ("in-progress", "done", "dropped")`（`tickets.py:58`、`:263`）不含 `planned`，
+  写 `planned` 会让整棵票树 `load_container` 失败（不是单条报错）⇒ 沿用本 goal Step 04 的既有先例。
+
+### 待审批
+
+- 待用户放行：E82 / E83 两个 epic 切片与其 epic 文件（Step 06 细化在放行后落盘）。
+- 待用户裁决一项：E82 的代码改动仍在工作树**未提交** ⇒ 放行顺序建议「先放行切片并提交票树，再由宿主呈报 E82
+  代码提交」，或「代码与票树同批提交」，需明确。
+- 放行后由宿主先呈报提交信息与文件清单，再提交（`docs/Goal-5/` 票树与信封）。

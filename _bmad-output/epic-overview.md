@@ -99,20 +99,29 @@
 | sandbox profile 参数合法性校验 | 无校验入口（`SANDBOX_PROFILES` 直接透传 firejail 参数） |
 | `skill_update` 遇富正文技能拒绝改写 | `SkillStore.update()` 对含自定章节的技能抛 `SkillRewriteError`（元数据可改，`pattern`/`steps` 须手工编辑，改前先备份） |
 
-### 1.5 Goal-5 epic 登记（E80 / E81）
+### 1.5 Goal-5 epic 登记（E80–E83）
 
 > 新 epic 一律在 `docs/<goal-id>/tickets/` 票树里带自己的 `tickets.toml`（表序即构建序），本节只做**跨文档索引**：
-> 编号 / slug / 条目数 / 状态 / goal 树。状态真源永远是票树（`tickets.py --project-root docs/Goal-5/tickets status <epic>`）。
+> 编号 / slug / 条目数 / 状态 / goal 树。状态真源永远是票树（`tickets.py status docs/Goal-5/tickets`，省略 `--project-root`
+> 让脚本从 cwd 上溯找 `_bmad/`；指到 `docs/Goal-5/tickets` 会报读不到 BMad 配置）。
 
 | Epic | slug | 条目数 | 状态 | goal 树 |
 | --- | --- | --- | --- | --- |
 | E80 | `epic-80-crash-auto-resume` | 10 | `done`（10/10） | `docs/Goal-5/tickets/epic-80-crash-auto-resume/` |
 | E81 | `epic-81-auto-resume-hardening` | 11 | `done`（11/11；收口三审未闭合 0，Step 08 已放行） | `docs/Goal-5/tickets/epic-81-auto-resume-hardening/` |
+| E82 | `epic-82-run-detail-recovery` | 4 | `in-progress`（0/4；Step 06 已放行，Step 07 待跑） | `docs/Goal-5/tickets/epic-82-run-detail-recovery/` |
+| E83 | `epic-83-resume-teardown-closeout` | 2 | `in-progress`（0/2；Step 06 已放行，Step 07 待跑） | `docs/Goal-5/tickets/epic-83-resume-teardown-closeout/` |
 
 E80 交付「默认关、首期 `report`」的崩溃后自动续跑，并把**不修**的两条风险与三审新发现的三条缺口登记为活动台账
 A79 / A80 / A82 / A83 / A84；E81 把这五条推到闭合（A81 裁定 `frozen`，不属其范围），收口形态与判据见
 [`retrospective-all-cycles.md`](retrospective-all-cycles.md) §三「本轮闭合」的 2026-11-29 五行，机制成文见
 `docs/frame/agent.md` 4.2 与 `docs/frame/engine.md` 4.12。
+
+E82 / E83 是 2026-12-01 第三轮只读 `/loop review` 的处置（用户裁决「并入goal5」/「新开」）：**E82** 把断线恢复的读侧面补齐
+（只读端点 `GET /api/runs/{run_id}` + 盘上回填 + ack 的 `run_id` 与 `.heagent/runs/<id>` 统一成同一 id），**E83** 把四个已合入主线
+但 Goal-5 侧零记账的 `fix(e81)` 提交（`b5f0066a` / `b214d2ab` / `fc6ac862` / `0b084d63`，单次入口收尾链收敛成
+`run_lifecycle.settle_after_close`）补回票树并重整判据。需求侧口径见
+`docs/Goal-5/brief.md` 的 `Requirements · E82–E83 增量（R15–R22）`。
 
 ---
 

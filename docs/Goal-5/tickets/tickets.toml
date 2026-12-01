@@ -19,3 +19,22 @@ title = "E81 · 自动续跑残余风险闭合（跨进程 claim / 取消与退�
 description = "把 E80 收口时登记的三条 gap（A79 跨进程双跑与 workspace 无互斥 / A80 续跑会话落盘 / A82 取消与退出面）与三审追加的两条（A83 续跑档可见性与 report 清单不可重算 / A84 sweep 与 prune 顺序依赖）从登记推到闭合：两进程并发启动只产生一次续跑、续跑不与前台 run 并发改同一 workspace；取消后快照无残留 auto_resume 标记、退出前后台任务被 cancel 并有界 await；resume 档被拒候选在 logs 可读、已 FAILED 快照可随时只读重出清单；既陈旧又超保留期的 running 快照仍进清单并在收尾后由下次 prune 回收；A81（superseded_by / cancelled 写入侧）保持 frozen 不碰；事件/状态契约与默认关等价性保持不变"
 covers = ["R1", "R2", "R3", "R4", "R5", "R6"]
 after = []
+
+
+[[epic]]
+id = 82
+slug = "epic-82-run-detail-recovery"
+code = "E82"
+title = "E82 · 单 run 只读详情端点与 run id 空间统一（断线恢复）"
+description = "给断线恢复补一条一次 GET 就能判断「还要不要等、答案是什么」的只读面，并把 ack 的 run_id 与盘上产物统一成同一个 id：新增 GET /api/runs/{run_id}，RunDetailResponse（run_id/status/answer/error/live，extra=forbid）住 network/http_protocol.py；HttpRunService.run_detail() 是纯读投影——不建订阅、不占 in-flight/WS 名额、不写快照、不改 run 状态，answer 与 SSE done 同源同截断口径，失败/取消/超时的原因从终态事件取；进程内无记录时 endpoints_run.get_run 用 asyncio.to_thread 走注入的 RunDetailSource（新接缝 build_http_app(detail=…) / HttpServer(detail=…)），入口层 load_run_detail 先读 .heagent/runs/<id>.json（RunSnapshot 校验）再退 <id>/rollout.jsonl，标 live=false，两处都无回 404 unknown_run，绝不按 prompt/时间戳模糊匹配，run_id 拼路径前过 _RUN_ID_PATTERN + is_relative_to 双守卫；create_run_context(run_id=…) 可钉 id、_build_loop(run_context=…) 透传、new_loop(run_id=publisher.run_id) 用传输层 id 造上下文 ⇒ ack 的 run_id 与 .heagent/runs/<ack_id>.json、<ack_id>/rollout.jsonl 同一 id（不传则仍生成 uuid4，CLI/GUI/子 Agent 行为不变）；同批同步三份契约基线（route_count 28→29）、test_endpoint_security 的 _HTTP_CASES 与 DELETE boundary 探针、api-console PRESETS 21→22 与计数、README/docs/frame/network.md/call-chains.md/framework.md §五/errors.md 文档行；边界：端点只读、响应不含 prompt/工具输出原文/绝对路径、不动 WS 帧与命令集、不改快照格式与 SCHEMA_VERSION"
+covers = ["R1", "R2", "R3", "R4"]
+after = []
+
+[[epic]]
+id = 83
+slug = "epic-83-resume-teardown-closeout"
+code = "E83"
+title = "E83 · 自动续跑收尾链记账补齐与判据重整（settle_after_close）"
+description = "把四个已合入主线、却在 Goal-5 侧零记账的 fix(e81) 提交补回票树并重整判据：b5f0066a（单次入口收尾兜底与显性失败收口）/ b214d2ab（收尾链健壮性五项收口）/ fc6ac862（announce 兜底与 close 失败主因归属）/ 0b084d63（settle 追新批次、close 早退按旗标补收）已把单次入口收尾序从入口层两步 try/finally 收敛成 run_lifecycle.settle_after_close 唯一真源（close(drain=False) → announce → settle → 打断兜底），docs/frame/agent.md 与 tests/test_auto_resume_single_entry.py（14 例）同批到位；但 docs/Goal-5/progress.md 的决策日志仍把落改记成 try/finally 形态（与现行代码不同形），81.5 / 81.10 的 plan、epic-81 的 -review.md、Step 08 报告均无记载 ⇒ 交付物无出处、后续复述必错。本 epic 只补记账与判据复核：progress.md 留一条 2026-12-01 记录（四提交短 sha + 现行收尾序 + 旧条为历史留痕不改写），四份规划产物各补指针，判据面实测入账（三文件 50 passed）；生产代码零改动、不重开已放行的 E81、不回退其 entry 状态、不新开 A 号"
+covers = ["R1", "R2", "R3", "R4"]
+after = []
