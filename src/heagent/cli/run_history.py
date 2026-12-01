@@ -133,6 +133,18 @@ def _to_payload(event: RunEvent) -> RunEventPayload | None:
     return None
 
 
+def _last_terminal_index(payloads: list[RunEventPayload]) -> int:
+    """反向扫描最后一条终态事件的下标；无终态返回 ``-1``。
+
+    终态判定必须看**全量**序列的尾部反向扫描，不能看「截断后的末条」：保头截断会把超长 run 的
+    真实终态行丢掉，只看末条会把已完成的 run 误判成「无终态」。
+    """
+    for index in range(len(payloads) - 1, -1, -1):
+        if payloads[index].kind in _TERMINAL_KINDS:
+            return index
+    return -1
+
+
 def load_run_history(root: Path, run_id: str) -> list[RunEventPayload] | None:
     """读回一次运行的历史事件；文件不存在 / 读不出任何可回放事件时返回 ``None``。"""
     path = rollout_path(root, run_id)
@@ -151,10 +163,17 @@ def load_run_history(root: Path, run_id: str) -> list[RunEventPayload] | None:
         payloads.append(mapped.model_copy(update={"seq": len(payloads) + 1}))
     if not payloads:
         return None
+    # 终态判定看**全量** payload 的尾部反向扫描（findings #1/#3 同根）：保头截断会吃掉超长 run 的
+    # 真实终态行，只看截断后的末条会把已完成的 run 谎报成 cancelled。截断时把真实终态**钉在尾部**
+    # （seq 重编号到最终位置）；全量确无终态（真崩溃）才补合成 CANCELLED。
+    terminal_index = _last_terminal_index(payloads)
+    terminal = payloads[terminal_index] if terminal_index >= 0 else None
     if len(payloads) > _MAX_REPLAY_EVENTS:
         logger.warning("run history replay: %s has %d events, truncated to %d", path, len(payloads), _MAX_REPLAY_EVENTS)
         payloads = payloads[:_MAX_REPLAY_EVENTS]
-    if payloads[-1].kind not in _TERMINAL_KINDS:
+        if terminal is not None and terminal_index >= _MAX_REPLAY_EVENTS:
+            payloads[-1] = terminal.model_copy(update={"seq": _MAX_REPLAY_EVENTS})
+    if terminal is None:
         # 崩溃/中断的 run 在 rollout 里没有终态行：补一条显式说明，别让客户端等一条永不结束的流。
         payloads.append(
             RunEventPayload(
@@ -164,6 +183,21 @@ def load_run_history(root: Path, run_id: str) -> list[RunEventPayload] | None:
             )
         )
     return payloads
+
+
+def _rollout_error(root: Path, run_id: str) -> str:
+    """失败快照缺 ``error`` 时的原因回退：rollout 反向扫描最后一条 ERROR 事件的 ``message``。
+
+    只认 ERROR（``run_failed`` 的映射）——合成 CANCELLED 的「无终态」说明是回放基础设施的话术，
+    不是 run 的失败原因，不冒充。rollout 缺失 / 无 ERROR ⇒ 空串（不编造原因）。
+    """
+    payloads = load_run_history(root, run_id)
+    if not payloads:
+        return ""
+    for index in range(len(payloads) - 1, -1, -1):
+        if payloads[index].kind is RunEventKind.ERROR:
+            return payloads[index].message
+    return ""
 
 
 def _snapshot_path(root: Path, run_id: str) -> Path | None:
@@ -211,17 +245,23 @@ def load_run_detail(root: Path, run_id: str) -> RunDetailResponse | None:
             snapshot = None
         if snapshot is not None:
             status = _SNAPSHOT_STATUS.get(str(snapshot.context.status), RunStatus.FAILED)
+            error = clip_text(snapshot.error or "") if status is not RunStatus.COMPLETED else ""
+            if status is RunStatus.FAILED and not error:
+                # 快照把 error 写空（如 ``None``）而盘上 rollout 有真实原因时回退补齐；rollout 也
+                # 读不出 ⇒ 保持空串——宁可诚实留空也不给假原因（不编造）。
+                error = _rollout_error(root, run_id)
             return RunDetailResponse(
                 run_id=run_id,
                 status=status,
                 answer=clip_text(snapshot.final_answer or "") if status is RunStatus.COMPLETED else "",
-                error=clip_text(snapshot.error or "") if status is not RunStatus.COMPLETED else "",
+                error=error,
                 live=False,
             )
     payloads = load_run_history(root, run_id)
     if not payloads:
         return None
-    last = payloads[-1]
+    # 不吃「截断重放的末条」：反向扫描最后一条真实终态（findings #1/#3 同根——长 run 回退不再谎报 cancelled）。
+    last = payloads[_last_terminal_index(payloads)]
     terminal = _ROLLOUT_TERMINAL.get(last.kind)
     if terminal is None:
         return None
@@ -234,11 +274,28 @@ def load_run_detail(root: Path, run_id: str) -> RunDetailResponse | None:
     )
 
 
-def run_detail_source(root: Path) -> RunDetailSource:
-    """把项目根绑定成注入用的详情来源（``build_http_app(detail=...)`` 的形状）。"""
+def run_detail_source(
+    root: Path,
+    extra_roots: Callable[[], list[Path]] | None = None,
+) -> RunDetailSource:
+    """把项目根绑定成注入用的详情来源（``build_http_app(detail=...)`` 的形状）。
+
+    ``extra_roots`` 是第二层查找域（findings #2：项目级 run 落在**注册项目自己的根**下，服务启动
+    工作区根查询不到）：主根未命中时按序尝试 ``extra_roots()``，先命中先赢。callable 在**查询时**
+    才调用——注册表增删项目即读即生效。``None`` ⇒ 单根行为保持。
+    """
 
     def load(run_id: str) -> RunDetailResponse | None:
-        return load_run_detail(root, run_id)
+        hit = load_run_detail(root, run_id)
+        if hit is not None:
+            return hit
+        if extra_roots is None:
+            return None
+        for extra_root in extra_roots():
+            hit = load_run_detail(extra_root, run_id)
+            if hit is not None:
+                return hit
+        return None
 
     return load
 

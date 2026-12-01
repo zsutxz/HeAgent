@@ -945,3 +945,21 @@ async def test_serve_web_listening_line_carries_the_host_clause(capsys: Any) -> 
     assert "[ws] listening on ws://192.168.2.226:9201" in err
     assert "sandbox=passthrough: remote runs execute on the HOST" in err
     assert listener.closed  # 服务循环返回后必须走 close
+
+
+def test_registered_project_roots_skip_the_default_and_keep_order(tmp_path: Any) -> None:
+    """``_registered_project_roots``：返回 callable，跳过 default 条目、保持注册表列举顺序。"""
+    import types
+    from pathlib import Path
+
+    from heagent.cli.http import _registered_project_roots
+
+    entry_default = types.SimpleNamespace(is_default=True, path=str(tmp_path / "default-root"))
+    entry_p1 = types.SimpleNamespace(is_default=False, path=str(tmp_path / "p1"))
+    entry_p2 = types.SimpleNamespace(is_default=False, path=str(tmp_path / "p2"))
+    console = types.SimpleNamespace(registry=types.SimpleNamespace(list=lambda: [entry_default, entry_p1, entry_p2]))
+
+    roots = _registered_project_roots(console)
+
+    assert callable(roots)
+    assert roots() == [Path(str(tmp_path / "p1")), Path(str(tmp_path / "p2"))]

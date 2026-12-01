@@ -226,3 +226,32 @@ async def test_history_source_returning_none_stays_404() -> None:
         response = await client.get("/api/runs/ghost/events")
 
     assert response.status_code == 404
+
+
+def test_truncation_keeps_the_real_terminal_event(tmp_path: Path) -> None:
+    """超长但已完成的 run：截断到 2000 条后末条仍是真实终态（DONE），seq 重编号到最终位置——
+    不能让截断吃掉终态行后又补一条合成 cancelled 谎报「被取消」。"""
+    events = [_event("tool_call_started", tool="shell", target=f"step-{i}") for i in range(1, 2001)]
+    events.append(_event("assistant_message", details={"content": "tail-answer"}))
+    _write_rollout(tmp_path, "run-1", events)
+
+    payloads = load_run_history(tmp_path, "run-1")
+
+    assert payloads is not None
+    assert len(payloads) == 2000
+    assert payloads[-1].kind is RunEventKind.DONE
+    assert payloads[-1].text == "tail-answer"
+    assert [p.seq for p in payloads] == list(range(1, 2001))
+
+
+def test_truncated_crashed_run_still_appends_the_synthetic_cancelled(tmp_path: Path) -> None:
+    """行为钉（当前已绿）：超长 rollout 且真无终态（崩溃）⇒ 合成 cancelled 照补，总数 = 截断 2000 + 补 1。"""
+    events = [_event("tool_call_started", tool="shell", target=f"step-{i}") for i in range(1, 2002)]
+    _write_rollout(tmp_path, "run-1", events)
+
+    payloads = load_run_history(tmp_path, "run-1")
+
+    assert payloads is not None
+    assert len(payloads) == 2001
+    assert payloads[-1].kind is RunEventKind.CANCELLED
+    assert "without a terminal event" in payloads[-1].message

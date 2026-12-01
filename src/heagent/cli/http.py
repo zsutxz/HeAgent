@@ -24,7 +24,8 @@ import asyncio
 import contextlib
 import logging
 import os
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import click
 
@@ -58,6 +59,9 @@ from heagent.network.http_server import (
 from heagent.network.ws_host import CLI_WS_PATH, WsConfigError, WsServer, WsServerConfig, WsStartupError
 from heagent.pub.safe_logging import safe_log
 from heagent.pub.workspace import WorkspacePaths
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
@@ -425,6 +429,19 @@ def _status_source_for(
     )
 
 
+def _registered_project_roots(console: HttpProjectConsole) -> Callable[[], list[Path]]:
+    """详情源的**第二层查找域**（findings #2）：已注册项目的根目录列表（default 除外）。
+
+    default 项目即服务启动工作区（已是主根），跳过避免重复查询；顺序沿用 ``registry.list()``。
+    返回 callable 在**查询时**才调用——注册表增删项目即读即生效（读路径本身 fail-soft，不炸端点）。
+    """
+
+    def roots() -> list[Path]:
+        return [Path(entry.path) for entry in console.registry.list() if not entry.is_default]
+
+    return roots
+
+
 def _http_listener_for(
     *,
     config: Any,
@@ -464,8 +481,9 @@ def _http_listener_for(
         tasks=RegistryTaskSource(task_registry),
         # A35：重启后旧 run 的事件从项目根的 rollout.jsonl 回放（读侧只读、粗粒度）。
         history=run_history_source(workspace.root),
-        # 断线恢复的单 run 详情：进程内记录不在（重启 / 淘汰）时按盘上快照与 rollout 回填。
-        detail=run_detail_source(workspace.root),
+        # 断线恢复的单 run 详情：进程内记录不在（重启 / 淘汰）时按盘上快照与 rollout 回填；
+        # 项目级 run 落在注册项目自己的根下，主根未命中再查注册表项目根（findings #2）。
+        detail=run_detail_source(workspace.root, extra_roots=_registered_project_roots(console)),
         status=status_source,
     )
 

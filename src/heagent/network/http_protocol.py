@@ -283,8 +283,8 @@ class RunDetailResponse(BaseModel):
     ``False`` = 入口层从盘上快照 / rollout 回填（服务端重启或记录被淘汰之后的旧 run，只会是终态）。
     客户端据此区分「还在跑，继续等订阅」与「早就结束了，这条就是终稿」。
 
-    ``answer`` 只在 ``completed`` 时非空（与 SSE ``done`` 事件同一截断口径），失败 / 取消 / 超时把
-    原因放 ``error``——不给半截答案，也不把两种终态混成一个字段。
+    ``answer`` 只在 ``completed`` 时非空（与 SSE ``done`` 事件同一截断口径）；失败 / 取消 / 超时把
+    原因放 ``error``，盘上读不出原因就诚实留空（不编造）——不给半截答案，也不把两种终态混成一个字段。
     """
 
     model_config = ConfigDict(extra="forbid")

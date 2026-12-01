@@ -507,3 +507,91 @@ def test_a_symlinked_rollout_dir_pointing_outside_is_refused(tmp_path: Path) -> 
         pytest.skip("symlink creation not permitted on this platform")
 
     assert load_run_detail(tmp_path, "linked-rollout") is None
+
+
+def test_a_long_completed_rollout_falls_back_without_a_snapshot(tmp_path: Path) -> None:
+    """快照缺失且 rollout 超长：详情回退仍应拿到真实终态答案——不能因截断吃掉终态行就谎报 cancelled。"""
+    events = [
+        RunEvent(kind="tool_call_started", run_id="run-long", tool="shell", target=f"step-{i}")
+        for i in range(1, 2001)
+    ]
+    events.append(RunEvent(kind=ASSISTANT_MESSAGE_KIND, run_id="run-long", details={"content": "tail-answer"}))
+    _write_rollout(tmp_path, "run-long", events)
+
+    detail = load_run_detail(tmp_path, "run-long")
+
+    assert detail is not None
+    assert detail.status is RunStatus.COMPLETED
+    assert detail.answer == "tail-answer"
+    assert detail.live is False
+
+
+def test_a_failed_snapshot_with_no_error_falls_back_to_the_rollout(tmp_path: Path) -> None:
+    """失败快照缺 ``error`` 字段：回退到 rollout 的终态事件补原因，而不是把空串当结果交出去。"""
+    _write_snapshot(tmp_path, "run-e", status="failed", error=None)
+    _write_rollout(
+        tmp_path, "run-e", [RunEvent(kind="run_failed", run_id="run-e", details={"error": "gate refused"})]
+    )
+
+    detail = load_run_detail(tmp_path, "run-e")
+
+    assert detail is not None
+    assert detail.status is RunStatus.FAILED
+    assert "gate refused" in detail.error
+
+
+def test_a_completed_snapshot_wins_over_a_present_rollout(tmp_path: Path) -> None:
+    """行为钉（当前已绿）：快照与 rollout 并存 ⇒ 快照优先——completed 快照的答案不被 rollout 篡改。"""
+    _write_snapshot(tmp_path, "run-f", status="completed", answer="snapshot answer")
+    _write_rollout(
+        tmp_path, "run-f", [RunEvent(kind="run_failed", run_id="run-f", details={"error": "later failure"})]
+    )
+
+    detail = load_run_detail(tmp_path, "run-f")
+
+    assert detail is not None
+    assert detail.status is RunStatus.COMPLETED
+    assert detail.answer == "snapshot answer"
+    assert detail.error == ""
+
+
+def test_a_failed_snapshot_without_error_or_rollout_leaves_error_empty(tmp_path: Path) -> None:
+    """行为钉（当前已绿）：失败快照缺 ``error`` 且 rollout 也不在 ⇒ ``error`` 留空，不编造原因。"""
+    _write_snapshot(tmp_path, "run-g", status="failed", error=None)
+
+    detail = load_run_detail(tmp_path, "run-g")
+
+    assert detail is not None
+    assert detail.status is RunStatus.FAILED
+    assert detail.error == ""
+
+
+def test_run_detail_source_searches_extra_roots_after_the_main_root(tmp_path: Path) -> None:
+    """多根详情源：主根未命中才依次试 ``extra_roots``（先命中先赢）；主根永远先赢；单根与空表行为保持。"""
+    from heagent.cli.run_history import run_detail_source
+
+    other = tmp_path / "other-workspace"
+    other.mkdir()
+    _write_snapshot(other, "only-other", status="completed", answer="other answer")
+    _write_snapshot(tmp_path, "only-main", status="completed", answer="main answer")
+    _write_snapshot(tmp_path, "both-roots", status="completed", answer="main wins")
+    _write_snapshot(other, "both-roots", status="completed", answer="other loses")
+
+    source = run_detail_source(tmp_path, extra_roots=lambda: [other])
+
+    main_hit = source("only-main")
+    assert main_hit is not None and main_hit.answer == "main answer"
+    extra_hit = source("only-other")
+    assert extra_hit is not None and extra_hit.answer == "other answer"
+    both_hit = source("both-roots")
+    assert both_hit is not None and both_hit.answer == "main wins"
+    assert source("../escape") is None  # 不安全 id：extra roots 在场也回 None
+    assert source("never-existed") is None
+
+    plain = run_detail_source(tmp_path, extra_roots=None)
+    plain_hit = plain("only-main")
+    assert plain_hit is not None and plain_hit.answer == "main answer"
+    assert plain("only-other") is None  # 无 extra roots ⇒ 跨根不可见（单根行为保持）
+
+    empty = run_detail_source(tmp_path, extra_roots=lambda: [])
+    assert empty("only-other") is None
