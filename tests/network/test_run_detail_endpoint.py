@@ -285,6 +285,35 @@ def test_neither_snapshot_nor_rollout_means_unknown(tmp_path: Path) -> None:
     assert load_run_detail(tmp_path, "never-existed") is None
 
 
+def test_a_symlinked_snapshot_pointing_outside_is_refused(tmp_path: Path) -> None:
+    """``is_relative_to`` 守卫的独立判据：``_RUN_ID_PATTERN`` 挡不住「runs/ 里放一条指向外部真文件的软链」。
+
+    没有这一例时，删掉 ``is_relative_to`` 仍全绿（实测：注入删除后 18 passed）—— 因为非法 id 早在正则那步
+    就被拒了，守卫本身没有牙。软链把「id 合法但解析后越界」这条路径造出来：真读到外部文件就会返回
+    ``status=completed``，而不是 ``None``。
+    """
+    outside = tmp_path / "outside-runs" / "linked.json"
+    outside.parent.mkdir(parents=True)
+    outside.write_text(
+        json.dumps(
+            {
+                "context": {"run_id": "linked", "status": "completed"},
+                "prompt": "from outside",
+                "final_answer": "leaked",
+            }
+        ),
+        encoding="utf-8",
+    )
+    runs = tmp_path / ".heagent" / "runs"
+    runs.mkdir(parents=True)
+    try:
+        (runs / "linked.json").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlink creation not permitted on this platform")
+
+    assert load_run_detail(tmp_path, "linked") is None
+
+
 # ── id 空间：HTTP 记录 id == 引擎 run id ───────────────────────────
 
 

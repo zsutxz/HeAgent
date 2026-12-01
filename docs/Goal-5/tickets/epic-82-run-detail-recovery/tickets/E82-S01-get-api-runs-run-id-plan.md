@@ -73,6 +73,8 @@ $ .heagent/tmp/py311-venv-linux/bin/python -m pytest tests/network/test_run_deta
 ```
 
 18 例的分布：端点 / 投影 7（`:72-180`）、盘上读侧 6（`:228-283`，归 82.2）、id 空间 5（`:291-402`，归 82.3）。
+**时点说明**：82.2 为 `is_relative_to` 补了一条软链例后该文件变为 **19** 例（本 entry 的 7 例未变）；
+19 例全绿的实测见 `E82-S02-disk-read-side-plan.md` 的 `## Verification`。
 本条点名的 7 例逐条核对在册：`test_a_running_record_is_reported_without_an_answer`、
 `test_a_completed_record_carries_the_final_answer`、`test_a_cancelled_record_reports_the_terminal_reason`、
 `test_an_unknown_run_is_a_404_without_a_disk_source`、`test_the_disk_source_fills_in_after_the_record_is_gone`、

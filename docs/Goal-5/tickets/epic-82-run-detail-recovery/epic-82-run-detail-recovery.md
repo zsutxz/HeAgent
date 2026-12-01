@@ -97,4 +97,8 @@ Web / APK 客户端断线后只有两条回路：`GET /api/runs/{run_id}/events`
 - `Decision: 2026-12-01`（Step 06 细化）**四条 entry 全部串行、不设 `parallel_group`**：`tests/network/test_run_detail_endpoint.py`（18 例）是 82.1 / 82.2 / 82.3 的共享写集，且三条判据都跑整份文件 ⇒ 并行必撞；`after` 链 = 1 → 2 → 3 → 4（82.4 收前三条的落点：`route_count` 与 PRESETS 计数只有端点与文档定型后才能定稿）。
 - `Decision: 2026-12-01`（Step 06 细化）**E82 的代码已存在于工作树（未提交）**：四条 entry 的交付形态是「按 `write_set` 分四次提交 + 判据实跑收口」，不是从零实现 ⇒ `write_set` 必须列全（漏列等于漏提交），`verify` 一律写成可复跑命令。
 - `Decision: 2026-12-01`（Step 06 细化）**同路径 `GET` 与 `DELETE` 的 boundary 探针必须换未注册方法**：实装取 `PUT`（`tests/network/test_endpoint_security.py`），`POST` 亦可；沿用 `GET` 会因新注册的 GET 变成 200/404 而假红。
+- `Decision: 2026-12-01`（Step 07 落改，`auto` 自动放行 Step 06 重切）**共享判据文件的例数不写死**：
+  `tests/network/test_run_detail_endpoint.py` 由 82.1 / 82.2 / 82.3 共同写入，82.2 为 `is_relative_to` 补一条软链例后
+  由 18 → **19** 例（并以该例为 `is_relative_to` 的独立判据；票面原写「删守卫 ⇒ 穿越例红」实测不成立 ——
+  穿越例由 `_RUN_ID_PATTERN` 守着）。四条 entry 的 `verify` 例数同批回写为「时点 + 现数」，判据语义与点名用例未变。
 - `Decision: 2026-12-01`（Step 06 细化）`RunDetailSource` 与 `RunHistorySource` **同形态**（`Callable[[str], Model | None]`），且只在「无进程内记录」时经 `asyncio.to_thread` 调用：盘上读不占事件循环，活记录不落盘读。

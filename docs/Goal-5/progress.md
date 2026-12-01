@@ -373,6 +373,16 @@ goal 状态置 `done`；放行前复核三项：① `-review.md` 每条发现带
   无此项）⇒ 镜头三按同形手工执行并在报告里记 gap，不伪造结论。收口门禁实测：文档/台账/守卫四文件 **28 passed**、
   `mkdocs --strict` 0 WARNING、票树 `counts {total: 28}` / `problems` 无 / 三项依赖检查全空。
 
+- 2026-12-01 **Step 07 收口（82.2 · E82-S02 盘上回填两级读侧）**：实现已在 `eb18418b`（`cli/run_history.py` +114、
+  `cli/http.py:468` 装配 `detail=run_detail_source(workspace.root)`）⇒ 交付 = 对账 + 实跑 + plan。**当轮落改一条**：
+  票面 `verify` 的注入反证 ①「删 `is_relative_to` 守卫 ⇒ 穿越例红」**实测不成立**（首跑 `GREEN (NO TEETH!)  18 passed`
+  —— 穿越型 id 早在 `_RUN_ID_PATTERN` 那步被拒，守卫根本没被触发）⇒ 新增软链例
+  `test_a_symlinked_snapshot_pointing_outside_is_refused`（`runs/<id>.json` 指向工作区外的真文件）补上独立判据，
+  注入随即转红且复原逐字节一致。连带重切：共享判据文件 18 → **19** 例，四条 E82 entry 的 `verify` 例数改为
+  「时点 + 现数」（82.4 的 158 → **159 passed / 5 skipped**），epic Notes 记 `Decision: 2026-12-01`（Step 07 落改）。
+  判据实测：整份 **19 passed**、`run_detail_endpoint` + `endpoint_security` **111 passed**、注入两条全红后复原、
+  `ruff` / `format` 全绿、`contract_snapshot --check` 五份 `[OK]`。
+
 ## 交接块（下一轮入口）
 
 - 下一条：**82.2**（E82 内部 1→2→3→4 串行）；E83 三条 `built` + 三审报告/回顾已落盘 ⇒ E83 收口（待 Step 08 放行置 `done`）
