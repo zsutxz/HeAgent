@@ -39,6 +39,21 @@ if TYPE_CHECKING:
     from heagent.skills import SkillStore
 
 
+#: 委派子任务的通用行为前置：**先验证再动手**。
+#: 依据 arXiv 2611.33893（2026-11-25）实测——并行子代理相对单 agent 只把隐藏测试通过率抬高
+#: 约 1–5 个百分点、成本最高 3.8 倍；而「先探测参考实现」这一句话就能回收大部分收益。
+#: 因此把它做成所有子 Agent 的系统提示词前置（只追加，不改调用方原文），成本是一次 prompt。
+SELF_CHECK_BEFORE_ACT = (
+    "先验证再动手：动手前先跑一遍既有判据（测试 / 命令 / 参考实现）确认起点，"
+    "交付前再自检一次改动是否真的生效；确实没有可跑的判据时，在结论里写明用什么替代证据支撑。"
+)
+
+
+def _with_self_check(base: str | None) -> str:
+    """把「先验证再动手」前置追加到系统提示词末尾；调用方原文逐字保留。"""
+    return f"{base}\n\n{SELF_CHECK_BEFORE_ACT}" if base else SELF_CHECK_BEFORE_ACT
+
+
 @dataclass
 class SubAgentResult:
     """一次委派子任务的返回结果（dataclass：轻量内部结构，无需序列化/校验）。"""
@@ -86,6 +101,8 @@ class SubAgent:
     可选的 ``role``（``RoleSpec``）会一次性收敛本次委派的「系统提示词 / 可用
     工具 / 迭代上限」；显式传入的 ``system`` / ``allowed_tools`` /
     ``blocked_tools`` / ``max_iterations`` 若非 None，则**覆盖** role 的对应字段。
+    无论走哪条分支，最终系统提示词末尾都会追加 :data:`SELF_CHECK_BEFORE_ACT`
+    （先验证再动手），调用方原文不裁剪。
     """
 
     def __init__(
@@ -141,8 +158,10 @@ class SubAgent:
         self._write_allowlist = list(write_allowlist) if write_allowlist else None
 
         # 以下四项遵循「显式参数 > role 默认 > 内置默认」的优先级解析。
-        # 1) 系统提示词：显式 system 优先，否则取 role.system。
-        self._system = system or (role.system if role is not None else None)
+        # 1) 系统提示词：显式 system 优先，否则取 role.system；
+        #    两者都为空时仍带内置的「先验证再动手」前置（见 SELF_CHECK_BEFORE_ACT），
+        #    且该前置对三者一律**追加**而非替换（调用方原文逐字保留）。
+        self._system = _with_self_check(system or (role.system if role is not None else None))
         # 2) 允许工具白名单：显式参数优先；否则继承 role.allowed_tools（为空则 None=不限制）。
         self._allowed_tools = (
             allowed_tools

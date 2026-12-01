@@ -297,6 +297,7 @@ make_retry_middleware(max_attempts, base_delay, max_delay) -> MiddlewareFn
 | 组件 | 说明 |
 |------|------|
 | `SubAgent` | 隔离的 Agent 实例，独立的 Loop + Context；经 `parent_run_id` 继承父 `engine`；可带 `role`（`RoleSpec`：system/allowed_tools/blocked_tools）/`system`/`allowed_tools` 角色化（P1） |
+| `SELF_CHECK_BEFORE_ACT` | 「先验证再动手」前置（`agent/sub.py` 模块常量）：无论走 `system` / `role.system` / 空白哪条分支，都**追加**到子 Agent 系统提示词末尾、不裁剪调用方原文；依据 arXiv 2611.33893（并行子代理仅 +1–5pp 通过率却最高 3.8x 成本，一句自检即回收大部分收益） |
 | `SubAgentResult` | 子任务结果（task, output, success, iterations, **run_id**：子 agent 自身 run_id，P5-3 供结构化结果与树形聚合） |
 | `run_parallel()` | `asyncio.gather()` 并行运行多个子 Agent |
 | `build_subagent_delegates()` | `agent/delegation.py`：为 tools 层组装单任务/并行委派回调（`DelegateOne`/`DelegateMany`），把 `SubAgentResult` 映射为工具层 `SubTaskOutcome`；`AgentLoop._runtime_scope` 每次 run 绑定、退出解绑；`depth` 入参 +1 写入子 Agent（递归深度闸门输入） |
