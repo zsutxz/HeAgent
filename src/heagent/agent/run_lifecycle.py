@@ -58,6 +58,12 @@ def _on_auto_resume_done(task: asyncio.Task[Any]) -> None:
         logger.warning("auto-resume task failed (%s)", _exc_brief(exc))
 
 
+def _pending_auto_resume_tasks() -> list[asyncio.Task[Any]]:
+    """在途的后台续跑任务；排除调用者自己（嵌套收尾时自身不计）。"""
+    current = asyncio.current_task()
+    return [task for task in _AUTO_RESUME_TASKS if not task.done() and task is not current]
+
+
 def _schedule_auto_resume(candidates: Sequence[str], *, mode: str, loop: AgentLoop) -> asyncio.Task[Any] | None:
     """把 sweep 清单后台投递出去；**本函数恒不 await、恒不抛**。
 
@@ -96,7 +102,10 @@ def _build_scanner(loop: AgentLoop) -> AutoResumeScanner:
     （``workspace_lock_path``）与本模块 ``_hold_workspace_lock`` 都按「缺省 = cwd」推导，两侧仍
     算到同一个文件名；同时不改变既有三参构造点（接线替身只认三个位置参数）。
     """
-    factory = lambda: clone_loop_for_resume(loop)  # noqa: E731 —— 一处一用的极小闭包
+
+    def factory() -> AgentLoop:
+        return clone_loop_for_resume(loop)
+
     root = getattr(loop, "context_dir", None)
 
     def requeue(run_ids: list[str]) -> None:
@@ -174,23 +183,19 @@ async def settle_auto_resume_tasks() -> int:
     stale 池有限、链必收敛，循环无活锁面。
     """
     waited = 0
-    tasks = [task for task in _AUTO_RESUME_TASKS if not task.done() and task is not asyncio.current_task()]
+    tasks = _pending_auto_resume_tasks()
     while tasks:
         waited += len(tasks)
         # 不传 timeout ⇒ ``asyncio.wait`` 永不取消被等对象；异常已由 done callback 记账，这里不取回。
         await asyncio.wait(tasks)
         _AUTO_RESUME_TASKS.difference_update(tasks)
-        tasks = [task for task in _AUTO_RESUME_TASKS if not task.done() and task is not asyncio.current_task()]
+        tasks = _pending_auto_resume_tasks()
     return waited
 
 
 def count_pending_auto_resume_tasks() -> int:
-    """在途后台续跑任务数（快照口径；退出路径给用户一行提示用）。
-
-    与 settle/drain 同口径排除 ``asyncio.current_task()``：嵌套收尾时调用者自己不计。
-    """
-    current = asyncio.current_task()
-    return sum(1 for task in _AUTO_RESUME_TASKS if not task.done() and task is not current)
+    """在途后台续跑任务数（快照口径；退出路径给用户一行提示用）。"""
+    return len(_pending_auto_resume_tasks())
 
 
 async def settle_after_close(
@@ -262,7 +267,7 @@ async def drain_auto_resume_tasks(timeout: float = 5.0) -> int:
     （幂等；``off`` 档从不构造任务，零行为变化）。忽略取消的任务至多等 ``timeout`` 秒：超时记
     一条 WARNING，引用留给它自己的 done callback 在真正结束时摘。
     """
-    tasks = [task for task in _AUTO_RESUME_TASKS if not task.done() and task is not asyncio.current_task()]
+    tasks = _pending_auto_resume_tasks()
     if not tasks:
         return 0
     for task in tasks:

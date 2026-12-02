@@ -189,6 +189,35 @@ def _in_flight_tool_id(messages: Sequence[Message]) -> str | None:
     return next(iter(pending), None)
 
 
+def _rejection(
+    snapshot: RunSnapshot,
+    messages: Sequence[Message],
+    *,
+    superseded_by: str | None,
+) -> AutoResumeVerdict | None:
+    """两个判定器共用的前四项否决（风险最高的排最前）；都未命中返回 ``None``。"""
+    iteration = snapshot.context.iteration
+    in_flight = _in_flight_tool_id(messages)
+    if in_flight is not None:
+        return AutoResumeVerdict(
+            resumable=False,
+            reason=f"{REASON_IN_FLIGHT_TOOL}:{in_flight}",
+            resumed_from_iteration=iteration,
+            in_flight_tool=True,
+        )
+    if bool((snapshot.context.metadata or {}).get("cancelled")):
+        return AutoResumeVerdict(resumable=False, reason=REASON_CANCELLED, resumed_from_iteration=iteration)
+    if superseded_by:
+        return AutoResumeVerdict(
+            resumable=False,
+            reason=f"{REASON_SUPERSEDED}:{superseded_by}",
+            resumed_from_iteration=iteration,
+        )
+    if snapshot.context.status is RunStatus.COMPLETED:
+        return AutoResumeVerdict(resumable=False, reason=REASON_COMPLETED, resumed_from_iteration=iteration)
+    return None
+
+
 def judge_auto_resume(
     snapshot: RunSnapshot,
     messages: Sequence[Message],
@@ -210,26 +239,10 @@ def judge_auto_resume(
 
     ``messages`` 由调用方给（扫描器传 ``snapshot.messages``）：判定器的可测性不依赖 store。
     """
-    iteration = snapshot.context.iteration
-    in_flight = _in_flight_tool_id(messages)
-    if in_flight is not None:
-        return AutoResumeVerdict(
-            resumable=False,
-            reason=f"{REASON_IN_FLIGHT_TOOL}:{in_flight}",
-            resumed_from_iteration=iteration,
-            in_flight_tool=True,
-        )
-    if bool(snapshot.context.metadata.get("cancelled")):
-        return AutoResumeVerdict(resumable=False, reason=REASON_CANCELLED, resumed_from_iteration=iteration)
-    if superseded_by:
-        return AutoResumeVerdict(
-            resumable=False,
-            reason=f"{REASON_SUPERSEDED}:{superseded_by}",
-            resumed_from_iteration=iteration,
-        )
-    if snapshot.context.status is RunStatus.COMPLETED:
-        return AutoResumeVerdict(resumable=False, reason=REASON_COMPLETED, resumed_from_iteration=iteration)
-    return AutoResumeVerdict(resumable=True, reason=REASON_OK, resumed_from_iteration=iteration)
+    rejected = _rejection(snapshot, messages, superseded_by=superseded_by)
+    if rejected is not None:
+        return rejected
+    return AutoResumeVerdict(resumable=True, reason=REASON_OK, resumed_from_iteration=snapshot.context.iteration)
 
 
 def judge_closed_auto_resume(
@@ -245,7 +258,7 @@ def judge_closed_auto_resume(
     快照自己证明**，故这里要求 ``status == FAILED``（已收尾）并要求盘上不留自动续跑痕迹。合成一个
     函数会把「清单缺席」误读成「三信号不满足」，也会让 sweep 路径多出「重算」分支。
 
-    否决顺序（多信号同时命中取第一个，风险最高的排最前，前四项与 ``judge_auto_resume`` 同序）：
+    否决顺序（多信号同时命中取第一个，风险最高的排最前；前四项与 ``judge_auto_resume`` 共用 ``_rejection``）：
     ``in_flight_tool`` → ``cancelled`` → ``superseded_by`` → ``already_completed`` →
     ``not_closed`` → ``already_resumed``。
 
@@ -256,29 +269,13 @@ def judge_closed_auto_resume(
     ``resumed_from_iteration`` 键**存在**（用 ``is not None`` —— 第 0 轮边界是合法重放起点，真值判据
     会把它漏成可续）。痕迹残留只会让重算少报，不会重复投递。
     """
+    rejected = _rejection(snapshot, messages, superseded_by=_superseded_by(snapshot))
+    if rejected is not None:
+        return rejected
     iteration = snapshot.context.iteration
-    in_flight = _in_flight_tool_id(messages)
-    if in_flight is not None:
-        return AutoResumeVerdict(
-            resumable=False,
-            reason=f"{REASON_IN_FLIGHT_TOOL}:{in_flight}",
-            resumed_from_iteration=iteration,
-            in_flight_tool=True,
-        )
-    metadata = snapshot.context.metadata or {}
-    if bool(metadata.get("cancelled")):
-        return AutoResumeVerdict(resumable=False, reason=REASON_CANCELLED, resumed_from_iteration=iteration)
-    superseded_by = _superseded_by(snapshot)
-    if superseded_by:
-        return AutoResumeVerdict(
-            resumable=False,
-            reason=f"{REASON_SUPERSEDED}:{superseded_by}",
-            resumed_from_iteration=iteration,
-        )
-    if snapshot.context.status is RunStatus.COMPLETED:
-        return AutoResumeVerdict(resumable=False, reason=REASON_COMPLETED, resumed_from_iteration=iteration)
     if snapshot.context.status is not RunStatus.FAILED:
         return AutoResumeVerdict(resumable=False, reason=REASON_NOT_CLOSED, resumed_from_iteration=iteration)
+    metadata = snapshot.context.metadata or {}
     if is_auto_resume(snapshot.context) or metadata.get(resumed_from_iteration_key) is not None:
         return AutoResumeVerdict(resumable=False, reason=REASON_ALREADY_RESUMED, resumed_from_iteration=iteration)
     return AutoResumeVerdict(resumable=True, reason=REASON_OK, resumed_from_iteration=iteration)
@@ -418,13 +415,7 @@ class AutoResumeScanner:
             await self._judge_into(report, run_id)
         self.last_report = report
         if report.candidate_ids:
-            logger.warning(
-                "run_auto_resume mode=%s candidates=%d resumable=[%s] skipped=[%s]",
-                self.mode,
-                len(report.candidate_ids),
-                " ".join(f"{c.run_id}@{c.resumed_from_iteration}" for c in report.resumable),
-                " ".join(f"{c.run_id}:{c.reason}" for c in report.skipped),
-            )
+            self._log_summary(report, "resumable", [f"{c.run_id}@{c.resumed_from_iteration}" for c in report.resumable])
         return report
 
     # ── resume 档唯一入口 ──
@@ -442,6 +433,21 @@ class AutoResumeScanner:
         return asyncio.create_task(self._resume_all(list(candidate_ids)))
 
     # ── 内部：判定 / 占位 / 续跑 ──
+
+    def _log_summary(
+        self, report: AutoResumeReport, column: str, entries: Sequence[str], *, cancelled: bool = False
+    ) -> None:
+        """打一条批次汇总行（各档的清单出口）；四处汇总行同形，栏名与取消标记是仅有的差异。"""
+        template = "run_auto_resume mode=%s candidates=%d " + column + "=[%s] skipped=[%s]"
+        if cancelled:
+            template += " cancelled=true"
+        logger.warning(
+            template,
+            self.mode,
+            len(report.candidate_ids),
+            " ".join(entries),
+            " ".join(f"{c.run_id}:{c.reason}" for c in report.skipped),
+        )
 
     async def _judge_into(self, report: AutoResumeReport, run_id: str) -> AutoResumeVerdict | None:
         """load + judge 一条候选并把结果落进 ``report``；拿不到快照或判定器抛错返 ``None``。
@@ -632,13 +638,7 @@ class AutoResumeScanner:
         # 与 ``scan_once`` 同序：先落 ``last_report`` 再记日志，不留「内存里已有报告、日志未打」的窗口。
         self.last_report = report
         if report.candidate_ids:
-            logger.warning(
-                "run_auto_resume mode=%s candidates=%d executed=[%s] skipped=[%s]",
-                self.mode,
-                len(report.candidate_ids),
-                " ".join(_executed_entries(report)),
-                " ".join(f"{c.run_id}:{c.reason}" for c in report.skipped),
-            )
+            self._log_summary(report, "executed", _executed_entries(report))
         return report
 
     def _record_workspace_busy(self, report: AutoResumeReport, exc: OSError) -> AutoResumeReport:
@@ -656,12 +656,7 @@ class AutoResumeScanner:
             report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_WORKSPACE_BUSY))
         self.last_report = report
         if report.candidate_ids:
-            logger.warning(
-                "run_auto_resume mode=%s candidates=%d executed=[] skipped=[%s]",
-                self.mode,
-                len(report.candidate_ids),
-                " ".join(f"{c.run_id}:{c.reason}" for c in report.skipped),
-            )
+            self._log_summary(report, "executed", [])
         if self._requeue is not None and report.candidate_ids:
             # 整批回灌：占位与标记都没动过 ⇒ 下一次投递会重走「判定 → 占位 → 标记 → resume」全程。
             self._requeue(list(report.candidate_ids))
@@ -724,13 +719,7 @@ class AutoResumeScanner:
                 # 补发汇总：``CancelledError`` 直穿会让收尾那条汇总行永不执行。同步 logger 不需要
                 # shield，放在 shield 之前，二次取消也至少留一行。
                 self.last_report = report
-                logger.warning(
-                    "run_auto_resume mode=%s candidates=%d executed=[%s] skipped=[%s] cancelled=true",
-                    self.mode,
-                    len(report.candidate_ids),
-                    " ".join(_executed_entries(report)),
-                    " ".join(f"{c.run_id}:{c.reason}" for c in report.skipped),
-                )
+                self._log_summary(report, "executed", _executed_entries(report), cancelled=True)
                 await asyncio.shield(self._clear_auto_resume_mark(run_id))
                 raise
             except OSError as exc:
