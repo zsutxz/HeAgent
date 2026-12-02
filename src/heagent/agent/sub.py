@@ -50,7 +50,7 @@ SELF_CHECK_BEFORE_ACT = (
 
 
 def _with_self_check(base: str | None) -> str:
-    """把「先验证再动手」前置追加到系统提示词末尾；调用方原文逐字保留。"""
+    """把「先验证再动手」前置追加到调用方系统提示词末尾；调用方原文逐字保留。"""
     return f"{base}\n\n{SELF_CHECK_BEFORE_ACT}" if base else SELF_CHECK_BEFORE_ACT
 
 
@@ -99,10 +99,9 @@ class SubAgent:
     因此子任务的状态、消息历史与运行记录互不污染。
 
     可选的 ``role``（``RoleSpec``）会一次性收敛本次委派的「系统提示词 / 可用
-    工具 / 迭代上限」；显式传入的 ``system`` / ``allowed_tools`` /
-    ``blocked_tools`` / ``max_iterations`` 若非 None，则**覆盖** role 的对应字段。
-    无论走哪条分支，最终系统提示词末尾都会追加 :data:`SELF_CHECK_BEFORE_ACT`
-    （先验证再动手），调用方原文不裁剪。
+    工具 / 迭代上限」；显式传入的 ``system``（非空）/ ``allowed_tools`` /
+    ``blocked_tools`` / ``max_iterations``（非 None）则**覆盖** role 的对应字段；
+    调用方系统提示词末尾一律追加 :data:`SELF_CHECK_BEFORE_ACT`，原文不裁剪。
     """
 
     def __init__(
