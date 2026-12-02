@@ -1,4 +1,4 @@
-"""Run 生命周期策略——初始化、主循环体、终结与持久化（Phase 2 自 loop.py 拆出）。
+"""Run 生命周期策略——初始化、主循环体、终结与持久化，外加自动续跑的后台投递与收尾。
 
 本模块承载 ``run()`` 的完整生命周期：状态数据类（``AgentState``/``_RunInit``/
 ``_ResumeState``）、初始化分叉（恢复 vs 全新）、非流式主循环体、成功/失败终结与
@@ -24,7 +24,7 @@ from heagent.agent.auto_resume import (
     AUTO_RESUME_METADATA_KEY,
     AUTO_RESUME_TRIGGER,
     AutoResumeScanner,
-    _exc_brief,  # 任务级日志也做异常原文有界化（E81 三审 A-5）
+    _exc_brief,  # 任务级日志也做异常原文有界化
     clone_loop_for_resume,
     effective_mode,
     is_auto_resume,
@@ -59,9 +59,9 @@ def _on_auto_resume_done(task: asyncio.Task[Any]) -> None:
 
 
 def _schedule_auto_resume(candidates: Sequence[str], *, mode: str, loop: AgentLoop) -> asyncio.Task[Any] | None:
-    """把 sweep 清单后台投递出去（AD-80-3）；**本函数恒不 await、恒不抛**。
+    """把 sweep 清单后台投递出去；**本函数恒不 await、恒不抛**。
 
-    ``mode == "off"`` 时直接返 ``None``：不构造扫描器、不打日志（INV-1 关档逐字等价），
+    ``mode == "off"`` 时直接返 ``None``：不构造扫描器、不打日志，
     也不碰 ``loop`` 的任何属性。``report`` 档跑 ``scan_once``（只列不跑），``resume`` 档跑
     ``submit``（单个后台 task 内串行 判定 → 占位 → 续跑）。
 
@@ -72,10 +72,9 @@ def _schedule_auto_resume(candidates: Sequence[str], *, mode: str, loop: AgentLo
         return None
     try:
         scanner = _build_scanner(loop)
-        # 档位单真源（E80 三审镜头二 F1）：分派与日志一律以 ``scanner.mode`` 为准，形参 ``mode``
-        # 只服务上面那次「off 档不碰 loop 任何属性」的早退（INV-1 的判据正是「不读 loop」）。
-        # 二者不一致时按配置侧执行 —— 否则调用点写错档位会让 resume 静默不执行（``submit`` 返
-        # ``None`` ⇒ 零日志零动作），而 ``scan_once`` 又可能打出与档位不符的 ``mode=`` 行。
+        # 档位单真源：分派与日志一律以 ``scanner.mode`` 为准，形参 ``mode`` 只服务上面那次早退
+        # （off 档不碰 loop 任何属性）。二者不一致时按配置侧执行，否则调用点写错档位会让 resume
+        # 静默不执行，或 ``scan_once`` 打出与档位不符的 ``mode=`` 行。
         task = (
             asyncio.create_task(scanner.scan_once(candidates))
             if scanner.mode == "report"
@@ -101,7 +100,7 @@ def _build_scanner(loop: AgentLoop) -> AutoResumeScanner:
     root = getattr(loop, "context_dir", None)
 
     def requeue(run_ids: list[str]) -> None:
-        """闸门忙时把候选灌回挂起清单：形态 B 的清单只在内存里，不回灌 = 永远不续（见扫描器字段注释）。"""
+        """闸门忙时把候选灌回挂起清单：挂起清单只在内存里，不回灌 = 永远不续（见扫描器字段注释）。"""
         pending = loop._pending_auto_resume
         pending.extend(r for r in run_ids if r not in pending)
 
@@ -111,23 +110,20 @@ def _build_scanner(loop: AgentLoop) -> AutoResumeScanner:
 
 
 def _deliver_pending_auto_resume(loop: AgentLoop) -> None:
-    """投递「挂起」的续跑清单 —— **形态 B 的唯一投递点**（E81-S07，run 终结侧）。
+    """投递「挂起」的续跑清单 —— **唯一投递点**，在 run 终结侧。
 
-    为什么必须等 run 终结才投递：`resume` 档的 sweep 在 ``init_new_run`` 里跑，而那一刻触发它的
-    前台 run 正要开始干活 —— 当场投递就是「后台续跑与前台 run 抢同一 workspace」（A79 下半的原
-    症状）。挂起到这里，前台 run 的消息 / 工具 / 文件改动都已完成，续跑才开始。
+    ``resume`` 档的 sweep 在 ``init_new_run`` 里跑，而那一刻触发它的前台 run 正要开始干活 ——
+    当场投递就是「后台续跑与前台 run 抢同一 workspace」。挂起到这里，前台 run 的消息 / 工具 /
+    文件改动都已完成，续跑才开始。
 
-    调用点固定为 ``execute_run`` / ``stream_run`` 的 ``finally``，且**必须在释放 workspace 锁
-    之后**：投递只建 task（不 await），而批次的第一步就是抢同一把锁 —— 先投递后释放会让它立刻
-    撞上自己人的锁，整批 ``workspace_busy``，续跑在正常流程里永远不发生。
+    调用点固定为 ``execute_run`` / ``stream_run`` 的 ``finally``，且**必须在释放 workspace 锁之后**：
+    批次的第一步就是抢同一把锁，先投递后释放会让它撞上自己人的锁，整批 ``workspace_busy``。
 
     取空即清（``list`` + ``clear``）：同一批清单只投递一次，重复投递会撞
     ``already_attempted`` / ``cross_process_claimed`` 并留下误导性的 skip 行。
 
-    档位在**投递这一刻**现求（``effective_mode(loop._runtime)``）：挂起期间档位若被切走 ``resume``
-    （例如用户改了配置并重建了 loop），整批按新档位处置 —— 切到 ``report`` 会变成「只列不跑」、切到
-    ``off`` 则 ``_schedule_auto_resume`` 直接返 ``None`` ⇒ 这批候选**静默丢弃**。这等于关档语义
-    （INV-1：off 档零行为），但日志里不会有痕迹，排障时先看 ``RUN_AUTO_RESUME_MODE`` 当前值。
+    档位在**投递这一刻**现求：挂起期间档位若被切走 ``resume``，整批按新档位处置 —— 切到 ``off``
+    时这批候选**静默丢弃**（日志无痕迹，排障时先看 ``RUN_AUTO_RESUME_MODE`` 当前值）。
     """
     pending = list(loop._pending_auto_resume)
     if not pending:
@@ -164,22 +160,17 @@ async def _hold_workspace_lock(loop: AgentLoop) -> AsyncExitStack | None:
 
 
 async def settle_auto_resume_tasks() -> int:
-    """等刚投递的后台续跑批次**自然跑完**，返回等到的条数（短命入口专用，A86）。
+    """等刚投递的后台续跑批次**自然跑完**，返回等到的条数（短命入口专用）。
 
-    与 :func:`drain_auto_resume_tasks` 的唯一差别是「取不取消」，而这条差别决定了跑不跑得成：
+    与 :func:`drain_auto_resume_tasks` 的差别是「取不取消」，而这条差别决定了跑不跑得成：
+    ``drain`` 服务**进程要走了**（批次留着必被硬杀，取消是最好结局 —— 被取消的 run 盘上留有
+    重放起点，其自动续跑就此关闭，可接受：下次启动也没有更好的时机）；本函数服务**刚投递完的
+    短命入口**（单次 ``heagent run``：任务此刻才起步，走 ``drain`` 等于把这一批原封不动作废）。
 
-    - ``drain`` 服务**进程要走了**（daemon 关停 / GUI 退出 / HTTP 收尾）：批次留着必被硬杀，取消是
-      最好结局；取消过的 run 已被写上前缀标记与重放起点，事后按盘面判成 ``already_resumed`` ⇒ 那条
-      run 的自动续跑就此永久关闭（可以接受，因为下次启动本来也没有更好的时机）。
-    - 本函数服务**刚投递完的短命入口**（单次 ``heagent run``，形态 B 的投递点在 run 终结的
-      ``finally``）：任务此刻才起步，进程随即退出 —— 走 ``drain`` 等于把这一批原封不动作废。
+    因此**不取消、不设超时**：单次入口是前台、有人值守的，Ctrl+C 由取消链路兜底。只等未完成的
+    任务，集合为空时返回 0（``off`` / ``report`` 档在投递时就不产生长任务）。
 
-    因此这里**不取消、不设超时**：单次入口是前台、有人值守的，等多久与「它自己那次 run 要跑多久」
-    同一量级，Ctrl+C 由取消链路（E81-S03 的 shield 摘标记）兜底。只等未完成的任务，集合为空时返回 0
-    （幂等；``off`` / ``report`` 档的批次在投递时就不产生长任务）。
-
-    追新：每轮 ``asyncio.wait`` 之后重取快照——批次自身在等待期间派生的新续跑（续跑 run 终结侧
-    ``_deliver_pending_auto_resume`` 再投递）也会被等到；不追的话它们会被退出路径取消（作废形态）。
+    每轮 ``asyncio.wait`` 之后重取快照：等待期间派生的新续跑也要等到，否则会被退出路径取消。
     stale 池有限、链必收敛，循环无活锁面。
     """
     waited = 0
@@ -298,7 +289,7 @@ class AgentState:
     max_iterations: int = 50  # 迭代硬上限，超过即抛 IterationLimitError（BudgetExceeded 子类）
     results: list[ToolResult] = field(default_factory=list)  # 本轮累计的工具执行结果
     # 本次 run 起步时**磁盘上**的会话消息（``None`` = 无会话 / 恢复路径）。落盘时作为内容基线
-    # 交给 ``SessionStore.save(base=...)``：并发写者新增的消息不再被整份覆盖（台账同名条目）。
+    # 交给 ``SessionStore.save(base=...)``：并发写者新增的消息不再被整份覆盖。
     session_base: list[Message] | None = None
 
 
@@ -332,23 +323,17 @@ class _RunInit:
 
 
 def mask_session_id_on_resume(session_id: str | None, resume: _ResumeState | None) -> str | None:
-    """续跑时**屏蔽** ``session_id``：裁定「续跑不拥有会话文件」（E81-S08 / A80 / R3 形态②）。
+    """续跑时**屏蔽** ``session_id``：续跑**不拥有**会话文件。
 
-    为什么在**入口**屏蔽，而不是只靠 ``resume()`` 自己不传：``resume()`` / ``resume_stream()``
-    今天确实不传 ``session_id``，所以默认路径本就不写会话（实测 ``SessionStore.save`` 零调用）；
-    但 ``_ResumeState`` 是 ``run()`` 的公开形参，任何调用方都能把两者**同时**给它，此时
-    ``persist_and_cache`` 的收尾就是 ``save(base=None)`` **整份覆写** —— 磁盘上同一 session 的
-    既有轮次一条不剩（``_ResumeState.state.session_base`` 在续跑路径恒 ``None``，因为
-    ``init_or_resume`` 的恢复分支不读会话，合并基线无从建立）。屏蔽点放在唯一单写入口之前，
-    覆盖风险就从「靠调用方自觉」变成「结构上不可达」：``persist_and_cache`` 在续跑路径永远
-    拿不到 ``session_id``。
+    ``resume()`` / ``resume_stream()`` 本就不传 ``session_id``，但 ``_ResumeState`` 是 ``run()`` 的
+    公开形参，任何调用方都能把两者**同时**给它 —— 此时 ``persist_and_cache`` 的收尾是
+    ``save(base=None)`` **整份覆写**（续跑路径的 ``session_base`` 恒 ``None``，合并基线无从建立），
+    同一 session 的既有轮次一条不剩。屏蔽点放在唯一单写入口之前，这种覆盖在结构上不可达。
 
-    为什么不做「让续跑写会话」：那需要一套「按 run 段追加」的落盘机件，改动落在**全 run 共享**
-    的持久化主路径上，风险与收益不匹配；续跑的内容本就有确定落点 —— run 快照（``/api/runs/<id>``）
-    + 事件流，见 ``resume_runtime`` 的模块 docstring。
+    不做「让续跑写会话」：那需要「按 run 段追加」的落盘机件，改动落在全 run 共享的持久化主路径上；
+    续跑的内容本就有确定落点 —— run 快照 + 事件流（见 ``resume_runtime``）。
 
-    默认路径零行为变化：``resume is None`` 时原样返回（手工 run 与非续跑调用逐字不受影响），
-    ``session_id is None`` 时也不会走到日志（既不判别也不出声，``off`` 档与既有稳态无新日志）。
+    ``resume is None`` 时原样返回；``session_id is None`` 时不出日志。
     """
     if resume is None or session_id is None:
         return session_id
@@ -432,8 +417,7 @@ async def init_or_resume(
     loop._run_started_perf = _started
     if _resume is not None:
         resume_details: dict[str, Any] = {"resume": True, "stream": stream}
-        # 自动续跑（E80）：details 加 ``trigger="auto"`` 而**不改事件类型**（AD-80-7）。
-        # 手工 ``resume()`` 的快照没有该 metadata 标记 ⇒ 不带此键，两者在事件流与日志里可区分。
+        # 自动续跑：details 加 ``trigger="auto"`` 而**不改事件类型**；手工 ``resume()`` 的快照不带该标记。
         if is_auto_resume(_resume.run_context):
             resume_details["trigger"] = AUTO_RESUME_TRIGGER
         resume_details.update(_delegation_details(_resume.run_context))
@@ -477,21 +461,19 @@ async def init_new_run(
     非流式带 ``session_id``），与两个入口重构前的行为逐字段一致。
     """
     await loop.engine.prune_ledger_once()  # 全新 run 启动清理一次；resume 不触发（那次 run 启动已清过）
-    # 同上去重：崩溃进程遗留的陈旧 running 快照收尾为 FAILED。清单是自动续跑的**唯一**来源
-    # （AD-80-1：收尾当场已写 FAILED 并删心跳，事后重判必假）⇒ 交给后台投递、绝不 await，
-    # 也不得阻塞或吞掉下面的 run_started。
-    # 收尾必须排在 prune_runs_once 之前（A84）：prune 只按文件 mtime 判过期，一条既陈旧
+    # 同上去重：崩溃进程遗留的陈旧 running 快照收尾为 FAILED。清单是自动续跑的**唯一**来源 ⇒
+    # 交给后台投递、绝不 await，也不得阻塞或吞掉下面的 run_started。
+    # 收尾必须排在 prune_runs_once 之前：prune 只按文件 mtime 判过期，一条既陈旧
     # （idle > run_stale_idle_hours）又超保留期（mtime 早于 run_retention_days）的 running 快照
     # 若先被 prune，就既拿不到 FAILED 也进不了续跑清单；反过来的话收尾写 FAILED 会刷新 mtime，
     # 本次 prune 自然跳过它，下次 prune 才回收。
     closed = await loop.engine.close_stale_runs_once()
     if closed:
-        # 档位在这里才求值（与引入形态 B 之前同口径）：``off`` 档不碰 ``loop`` 的挂起清单。
+        # 档位在这里才求值：``off`` 档不碰 ``loop`` 的挂起清单。
         mode = effective_mode(loop._runtime)
         if mode == "resume":
-            # 形态 B（E81-S07）：**只挂起，不投递**。触发本次 sweep 的正是当前这个前台 run，
-            # 当场投递就会让后台续跑与它并发（A79 下半）。投递点在 run 终结侧
-            # （``_deliver_pending_auto_resume``：``persist_and_cache`` 与释放 workspace 锁之后）。
+            # **只挂起，不投递**：触发本次 sweep 的正是当前这个前台 run，当场投递就会让后台续跑与
+            # 它并发。投递点在 run 终结侧（``_deliver_pending_auto_resume``）。
             loop._pending_auto_resume.extend(c for c in closed if c not in loop._pending_auto_resume)
         else:
             # ``report`` 档仍当场投递（只列不跑、零执行 ⇒ 没有 workspace 风险）。
@@ -560,11 +542,10 @@ async def execute_run(
     accumulated = init.accumulated
 
     response: ProviderResponse | None = None
-    # workspace 闸门（E81-S07 形态 B）：``resume`` 档下非阻塞持有，拿不到照常跑（见函数 docstring）。
-    # 取锁必须**在 try 之内**：`_hold_workspace_lock` 自己是 await（`file_lock` 经 to_thread 抢锁），
-    # 取消（Ctrl+C / GUI 停止 / WS cancel_run）恰好落在这里时，若在 try 之外就会连 `finally` 的三步
+    # workspace 闸门：``resume`` 档下非阻塞持有，拿不到照常跑（见 ``_hold_workspace_lock``）。
+    # 取锁必须**在 try 之内**：取消恰好落在这个 await 上时，若在 try 之外就会连 ``finally`` 的三步
     # 一起跳过 —— 会话不落盘、终态不写（快照留 RUNNING）、挂起清单不投递。它只可能抛
-    # `CancelledError`（`OSError` 已被收成 ``None``），故放进 try 不会把「闸门忙」误判成 run 失败。
+    # ``CancelledError``（``OSError`` 已被收成 ``None``），放进 try 不会把「闸门忙」误判成 run 失败。
     lock: AsyncExitStack | None = None
     try:
         lock = await _hold_workspace_lock(loop)
@@ -620,11 +601,10 @@ async def execute_run(
         )
         raise
     finally:
-        # 三步**固定顺序**（E81-S07 形态 B），换序就是功能性破坏：
+        # 三步**固定顺序**，换序就是功能性破坏：
         # ① 落盘与事后产物 → ② 释放 workspace 锁 → ③ 投递挂起的续跑清单。
         # ②③ 不能互换：投递只建 task，而批次第一步就是抢同一把锁 —— 先投递后释放会让它撞上
-        # 自己人、整批 ``workspace_busy``，续跑在正常流程里永远不发生（判据
-        # ``test_resume_starts_only_after_the_triggering_run_finishes``）。
+        # 自己人、整批 ``workspace_busy``（判据 ``test_resume_starts_only_after_the_triggering_run_finishes``）。
         try:
             await persist_and_cache(loop, session_id, state, accumulated, run_context)
         finally:
@@ -691,7 +671,7 @@ async def persist_and_cache(
     if loop.session and session_id:
         try:
             # ``base`` = 本 run 起步时的磁盘内容：别的写者若在我们之后追加了消息，存盘时会
-            # 保守合并（两段都保留）而不是整份覆盖（台账同名条目）。
+            # 保守合并（两段都保留）而不是整份覆盖。
             await asyncio.to_thread(loop.session.save, session_id, state.messages, base=state.session_base)
             logger.debug("Saved %d messages to session '%s'", len(state.messages), session_id)
         except RuntimeError as exc:
@@ -740,8 +720,8 @@ async def on_run_failed(
     if duration_ms is None:
         duration_ms = run_elapsed_ms(loop)
     error = str(exc)
-    # 自动续跑自身失败要能被一眼认出（R6）：前缀只在这一处加，手工 run / 手工 resume 的
-    # error 逐字不变（默认关档 INV-1）。判定依据是快照 metadata 上的自动续跑标记（随
+    # 自动续跑自身失败要能被一眼认出：前缀只在这一处加，手工 run / 手工 resume 的
+    # error 逐字不变。判定依据是快照 metadata 上的自动续跑标记（随
     # ``_ResumeState`` 从盘上进来），不看此刻的配置档位 —— 续跑与配置可能在时间上错开。
     if is_auto_resume(run_context):
         error = f"{AUTO_RESUME_ERROR_PREFIX} {error}"
