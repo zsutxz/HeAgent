@@ -29,6 +29,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 提交前跑相关测试 + `ruff check` + `mypy`。
 - **monkeypatch 缝是搬移红线**：搬代码前先 `grep` patch 用的字符串路径（如 `heagent.cli.console._run_prompt`）。
 - 信任「读到的」而不是「记得的」：动包边界、新增 `cli/*.py` 子模块、改台账之前，先读对应契约测试（`tests/test_architecture_contracts.py`、`tests/test_deferred_*.py`）的头部注释与 §1 表里的落点。
+- **精简注释和文档；代码逻辑简洁、体现设计意图**。
 
 ## 3. 本机环境注意（非项目事实）
 
