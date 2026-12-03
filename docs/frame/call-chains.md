@@ -1,6 +1,6 @@
 # 完整调用链
 
-> 状态：实现细节参考，自 [`framework.md`](../framework.md) **七 ** 迁出（2026-11-24 整理；编号不变，
+> 状态：实现细节参考，自 [`framework.md`](../framework.md) **七 ** 迁出（编号不变，
 > 其它文档里「七、完整调用链」的引用即指本页）。架构视角（项目定位 / 数据流 / 模块 DAG / 各模块职责与边界）见
 > [`framework.md`](../framework.md)，安全立场（canonical）见 [§4.18](../framework.md#418-安全口径canonical)，
 > 扩展页总索引见 [`frame/README.md`](README.md)。
@@ -11,7 +11,7 @@
 python -m heagent "your prompt"
   │
   ▼
-__main__.py → heagent.cli.console:main()（`heagent.cli` 包的命令组；原 `cli.py`）
+__main__.py → heagent.cli.console:main()（`heagent.cli` 包的命令组）
   │
   ├── import heagent.tools.builtins → @tool 注册到 ToolRegistry（29 个工具）
   ├── get_settings() → 读取 DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY（+ OLLAMA_ENABLED 本地条目）
@@ -102,7 +102,7 @@ python -m heagent
   └── 一次性 Cron 任务成功后自动从 JobStore 删除
 ```
 
-**HTTP + WS 双入口流程（Epic 49 HTTP / Epic 54–56 WS；Epic 56 D1 起同进程双 server，期二可加一条对外 WS listener）：**
+**HTTP + WS 双入口流程（同进程双 server，裁定 D1）：**
 
 默认 CLI（`heagent` / `heagent "prompt"` / `heagent run ...`）会**内嵌**启动同一套服务——生命周期
 包在 `cli.interactive._embedded_http_service`（`cli.http.EmbeddedHttpService`）里，与 CLI 共享一个
@@ -148,7 +148,7 @@ python -m heagent http-server [--host H] [--port P] [--ws-host H] [--ws-port P] 
                     │                                    （名额判定/记录/任务生成复用 HttpRunService.start_run；
                     │                                      错误帧 run_conflict / total_inflight_limit / shutting_down /
                     │                                      empty_prompt / invalid_request，不断连）
-                    │                                    （Epic 75：帧带 project_id ⇒ 提交到该项目；projects ⇒ WsProjectsFrame）
+                    │                                    （帧带 project_id ⇒ 提交到该项目；projects ⇒ WsProjectsFrame）
                     ├── WS /api/runs/{run_id}/ws      → 重放 ring buffer（?last_event_id=N）→ 跟随实时事件
                     │                                    + {cancel, cancel_run, ping}（cancel 与 DELETE 同语义、幂等；cancel_run 用帧内 run_id）
                     ├── WS /api/cli/ws                → CLI 旁路（默认关）：跨轮次只读，仅 ping；cancel/run 显式拒绝
@@ -157,9 +157,7 @@ python -m heagent http-server [--host H] [--port P] [--ws-host H] [--ws-port P] 
               # 顺序是契约：HTTP 先（排空在途 run 到终态）→ WS 后（关残余订阅/提交连接 + 停 listener）
 ```
 
-（浏览器体验、wheel 打包验收与文档收口在 Story 49-6。）
-
-**控制台流程（Epic 50，多项目；Story 50-1…50-7）：**
+**控制台流程（多项目）：**
 
 ```
 heagent http-server（同一入口；console 由入口层装配后注入 HttpServer，网络层只看到不透明 id 与协议模型）
@@ -169,7 +167,7 @@ heagent http-server（同一入口；console 由入口层装配后注入 HttpSer
   │     └── 闸门开启 → stderr + 日志双通道高亮告警；网页**无法通过任何请求**打开它自己
   ├── 每请求按项目解析运行时：项目 id → WorkspacePaths.from_root(项目根) → SessionStore / Settings / EngineContainer
   │     └── settings 显式带 `_env_file=[项目 .env]`（用户层走类级默认源；不依赖进程 cwd，坏文件回退 + WARNING）
-  └── 路由（在 49 的路由之上追加；错误一律稳定信封 + 与 49 相同的安全响应头）
+  └── 路由（在基础路由之上追加；错误一律稳定信封 + 相同的安全响应头）
         ├── GET    /api/projects                     → 注册表列表（含 available / is_default）
         ├── POST   /api/projects                     → 登记（**回环门**；路径须为已存在目录的绝对路径）
         ├── PATCH  /api/projects/{id}                → 重命名显示名（当前**无**回环门，见五）
@@ -181,15 +179,15 @@ heagent http-server（同一入口；console 由入口层装配后注入 HttpSer
         │       └── handler_factory(项目路径) → 该项目自己的 AgentLoop（构造期冻结 ResolvedRuntimeConfig）
         ├── GET    /api/projects/{id}/config         → 配置面板（四层来源 / 可写性 / 只读原因 / 凭证掩码 / 行级诊断）
         ├── PUT    /api/projects/{id}/config         → 写通道（**回环门** → 10 步流水线，见下）
-        └── POST   /api/dialogs/pick-directory       → 原生目录选择（**回环门** + 单在途；50-8）
+        └── POST   /api/dialogs/pick-directory       → 原生目录选择（**回环门** + 单在途）
               └── cli.dialogs.DirectoryPicker：**默认 none = 禁用**；显式 auto(tkinter→powershell) ⇒ 子进程弹窗
                     ├── 冻结 argv（无 shell / 无用户输入）+ 凭证剥离 env + 300s 超时 ⇒ kill + 有界回收
                     ├── 只认 stdout 的 ASCII 标记行 + `is_dir()` 复验 ⇒ 取消/超时/脏值统一 cancelled=true
                     └── 返回值不是权限：仍要 POST /api/projects 走完整套校验
 ```
 
-其余 Story 50-8 的体验约束（会话列表只渲染最近 **10** 条 / 侧栏**一列** / 对话区**占满所在列**（R7，撤销 48rem
-限宽阅读列，2026-09-24） / 会话规模与展开控件置于面板最上面（R8） / 设置面板瘦身 / 网页侧读取结果收敛）
+其余体验约束（会话列表只渲染最近 **10** 条 / 侧栏**一列** / 对话区**占满所在列**（R7）
+ / 会话规模与展开控件置于面板最上面（R8） / 设置面板瘦身 / 网页侧读取结果收敛）
 见 [frame/network.md](network.md) 4.17 表格末三行与 4.17 的安全声明段——它们**不新增路由**，只改前端渲染与网页桥的收敛判据。
 
 写通道（`config/write.apply_config_write`，**10 步 + 1 项生效语义**；任一步失败即拒绝且文件不变）：

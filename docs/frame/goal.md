@@ -1,6 +1,6 @@
 # Goal 驱动工作流（`/goal`）
 
-> 状态：实现细节参考，自 [`framework.md`](../framework.md) **4.13 / 4.13.1** 迁出（2026-11-24 整理；编号不变，
+> 状态：实现细节参考，自 [`framework.md`](../framework.md) **4.13 / 4.13.1** 迁出（编号不变，
 > 其它文档里「4.13」的引用即指本页）。架构视角（项目定位 / 数据流 / 模块 DAG / 各模块职责与边界）见
 > [`framework.md`](../framework.md)，安全立场（canonical）见 [§4.18](../framework.md#418-安全口径canonical)，
 > 扩展页总索引见 [`frame/README.md`](README.md)。
@@ -12,16 +12,16 @@
 声明的确定性装载在 `goal/workflow_loader.py`（`read_workflow(package)`：frontmatter 策略、内嵌步骤、
 `required_resources` 模板必需性），产出 `engine/workflow_resource.py` 的 `WorkflowResource` 供
 `WorkflowRunner` 消费——装载与执行分离，模板文案零代码副本。
-**确定性内核与渲染分离（2026-09-21 Phase 3）**：workflow 校验、gate/prompt 装配、story 选择、
+**确定性内核与渲染分离**：workflow 校验、gate/prompt 装配、story 选择、
 checkpoint 恢复（`restore_runner`，恢复顺序与显性失败语义见其 docstring）与推进 use-case
 （`advance`/`pause_resume`，用户可见文案以结构化 outcome.messages 携带）收敛在
 `goal/application.py`，声明面（包加载/校验、绑定冻结、门禁与 open-question 策略、prompt 装配）
-在 `goal/workflow_support.py`（2026-11-17 Story 62.8 拆出，`application` 再导出保导入面）——
+在 `goal/workflow_support.py`（`application` 再导出保导入面）——
 两模块均 click-free（架构契约测试钉死 import 图）；`cli/goal/` 子包是渲染薄壳
 （messages 逐行 `click.echo(err=True)`）+ 缝宿主（`_goal_session`/`_goal_declarative_prepare`/
 `_goal_declarative_advance`/`_goal_runner` 等测试缝原位）+ settings 注入边界。CLI/GUI
-两入口仍收敛同一 use-case（GUI 经 `_goal_runner`），无复制推进逻辑；`/goal auto` 的 cron 入口已于
-2026-11-27 移除，遗留 job 只做收尸（见 `cli/goal/commands.py::_goal_auto_remove`）。
+两入口仍收敛同一 use-case（GUI 经 `_goal_runner`），无复制推进逻辑；`/goal auto` 无 cron 入口，
+遗留 job 只做收尸（见 `cli/goal/commands.py::_goal_auto_remove`）。
 
 - `/goal <description>` 或 `/goal new <description>` 创建 `_he-output/goals/<goal_id>/brief.md`（只含原始需求）
   和 `current` 指针，然后执行 workflow 的第一个声明步骤；「总结的需求」由 step 01 初步分析后写回同一文档。
@@ -29,11 +29,11 @@ checkpoint 恢复（`restore_runner`，恢复顺序与显性失败语义见其 d
   去重为代码内确定性逻辑）；调用失败或输出非法时 stderr 显性提示并回退固定名 `project`。
   id 字符集锁定 `^[a-z][a-z-]*$`（current 指针校验、旧 auto job prompt 解析、旧 job 注销匹配三处下游依赖）。
 - `/goal next` 执行一个声明步骤，`story_loop`（当前为 `epics.md`）步骤默认每次只执行一条 Story；
-  声明门控并行（Epic 52）授权时一批并发执行（见下「声明门控并行与写集围栏」）。每条 Story（串行）
+  声明门控并行授权时一批并发执行（见下「声明门控并行与写集围栏」）。每条 Story（串行）
   或每批（并行，批 = 单 checkpoint 单元）完成后持久化 checkpoint / evidence；`/goal run` 可连续推进，遇到检查点、
   阻塞或失败即停止。
 - `/goal status` 只读回显运行状态和目标产物；`/goal reset` 只清除 current 指针并保留目标目录。
-- `/goal verify [run]`（Story 51-4）：按步骤 `validation:` 的结构化子句求值——`goal/quality_gates.py`
+- `/goal verify [run]`：按步骤 `validation:` 的结构化子句求值——`goal/quality_gates.py`
   的通用求值器把声明子句比对到证据（`goal/evidence.py` 的 `<goal_dir>/evidence/`）、产物文件与只读 Git
   （`goal/git_port.py`），产出结构化通过/失败报告（经 `_echo` 漏斗）。`verify run` 先把声明命令经治理链
   （PolicyEngine → ToolExecutor → SafetyGuard → shell handler）受控重跑并落证据；绝不重跑实现步骤、
@@ -41,9 +41,9 @@ checkpoint 恢复（`restore_runner`，恢复顺序与显性失败语义见其 d
   求值，未通过经 `WorkflowRunner` 的 `GATE_FAILED` 事件进 `BLOCKED`。`gate:` 名字由宿主注册表
   （`QUALITY_GATES`，名字 → 语义 + 求值函数分派表）提供，加载期由 `workflow_loader` 校验（未注册或
   声明条件不满足均 fail-loud）。
-- `/goal resume [回复]` 记录用户回复并恢复等待中的步骤；`/goal auto` 已移除（要定时跑用 `heagent cron add`），
-  旧版本注册的 goal-advance job 在开新 goal 与 cron 执行时被清理。
-- **步骤级审批与决策记录（Story 51-5）**：步骤 frontmatter 可声明 `approval: required`（可带一句
+- `/goal resume [回复]` 记录用户回复并恢复等待中的步骤；`/goal auto` 不存在（要定时跑用 `heagent cron add`），
+  遗留 goal-advance job 在开新 goal 与 cron 执行时被清理。
+- **步骤级审批与决策记录**：步骤 frontmatter 可声明 `approval: required`（可带一句
   说明）——该步做完工作后挂起 `WAITING_USER`，完成簿记延后，只有人工决策能推进；未声明的步骤
   零行为变化。「第几步需要审批」只存在于该步声明里，`src/` 无任何按步骤名/序号的审批判断（AD-13）。
   四个事件语义独立（AD-3）：`/goal approve` 接受并落定完成（唯一把该步标记完成的路径；末步批准
@@ -56,7 +56,7 @@ checkpoint 恢复（`restore_runner`，恢复顺序与显性失败语义见其 d
   独占创建、重跑不覆盖历史（`goal/decisions.py`）；`/goal decisions` 只读回显（goal 域锁内读，
   防撕裂读）。审批门挂起状态（`awaiting_approval` + 挂起产物 + 单调审批轮次——轮次进 checkpoint
   幂等键，reject/amend 重跑再挂门不撞 conflict）随 checkpoint 持久化与恢复，跨进程可决策。
-- **跨进程互斥（2026-09；2026-10-07 A32② 下沉）**：goal 域互斥本体在 `goal/mutex.goal_mutex()`
+- **跨进程互斥（A32②）**：goal 域互斥本体在 `goal/mutex.goal_mutex()`
   ——进程内 `asyncio.Lock`（快速路径）+ `.heagent/goal.lock` 跨进程文件锁
   （`persist.file_lock`，5s 超时显性失败：手动方收到「另一进程正在推进」提示，cron 下一 tick 自动重试），
   同一 task 内可重入。**变更内核自持**：`goal/application` 的 `advance` / `pause_resume` /
@@ -71,7 +71,7 @@ checkpoint 恢复（`restore_runner`，恢复顺序与显性失败语义见其 d
 
 > 状态迁移与中断语义矩阵（S-3）留在 [`framework.md`](../framework.md#4132-状态迁移与中断语义矩阵s-3) 4.13.2——它同时是 `WorkflowEvent` 词表判据的锚点。
 
-**声明门控并行与写集围栏（Epic 52，AD-16..20）**。`max_parallel_stories > 1` 只是授权门的上限，
+**声明门控并行与写集围栏（AD-16..20）**。`max_parallel_stories > 1` 只是授权门的上限，
 不等于并发度：每次推进由 `WorkflowRunner._parallel_batch` 从声明（`parallel_group` / `write_set` /
 `depends_on` / 上限）与持久态（completed_stories、单向撤销闩 `story_parallel_revoked`）确定性重推导
 批成员——批次是推导不是状态，不持久化。授权充要条件为七项全满足（上限 >1、闩未置位、宿主回调实现
@@ -81,7 +81,7 @@ checkpoint 恢复（`restore_runner`，恢复顺序与显性失败语义见其 d
 `_validate_write_allowlist`：`file_write` / `file_edit` 目标越集 → BLOCKED，走
 `PolicyEngine.evaluate() → ToolExecutor → SafetyGuard → handler` 既有治理链，零旁路）。**定位与
 path_safety / 工作区围栏同构：纵深防御**（边界地位见 §4.18；shell 路径可绕过，故另有宿主
-Git 审计事后检测（`goal/write_audit.py` 的 `_audit_story_writes`，`cli/goal/` 子包负责编排与呈现；2026-11-07 自 `cli/goal.py` 迁入该模块）：per-story 会话前后只读 Git 增量基线，
+Git 审计事后检测（`goal/write_audit.py` 的 `_audit_story_writes`，`cli/goal/` 子包负责编排与呈现）：per-story 会话前后只读 Git 增量基线，
 tracked 增量越出「本 Story 写集 ∪ 兄弟写集 ∪ 宿主自写产物」→ FAILED + `write_violation` → 撤销闩
 单向置位（随 checkpoint 持久化，重启后该 Goal 仍串行）；untracked 增量只发警告事件不判负）。
 产物豁免同时按**两种参照系**登记：`git diff --name-only` 报**仓库根**相对路径、`git ls-files
@@ -98,7 +98,7 @@ tracked 增量越出「本 Story 写集 ∪ 兄弟写集 ∪ 宿主自写产物�
 （写集并集对批内每个成员同形 ⇒ 越集写同样会被写者自己的审计判负），故消息与事件如实标注
 `shared_workspace` / 「a sibling may be the author」而不是默认归因（A41）。
 批内并发走 `gather(return_exceptions=True)`（单成员失败不连坐；步骤级取消取消整批落 PENDING）；
-manual 模式 checkpoint 确认每批一次。Story 物理隔离已落地（AD-20 / A41，2026-11-21）：授权并行时该
+manual 模式 checkpoint 确认每批一次。Story 物理隔离（AD-20 / A41）：授权并行时该
 Story 在确定性路径 `<repo>/.heagent/worktrees/<goal>/<story>` 的 detached worktree 里跑
 （`context_dir` 透传 ⇒ 围栏根与写集审计基线都钉 worktree），完成后经临时引用 + cherry-pick 回收提交
 （冲突 abort 后显性 FAILED；引用**只在 pick 成功时删**，失败保留作 gc 锚点，放弃该 story 时用
@@ -112,12 +112,12 @@ Story 在确定性路径 `<repo>/.heagent/worktrees/<goal>/<story>` 的 detached
 checkpoint id 同时是幂等键（`WorkflowCheckpointStore.save` 对「同 id 不同内容」fail-safe 报错），因此必须是「位置」的
 完全函数：`story_loop` 步骤的激活 Story 参与 id —— `<goal>-<run>-step-<N>-story-<index>[-<S-n>]-active-<step>-<status>`。
 同一 `(step, story_index)` 槽位确实存在两种快照（「尚未进入首个 Story」与「Story S-1 待执行」），不区分会让 resume
-重写被误判为 checkpoint conflict（2026-09-10 修复）。
+重写被误判为 checkpoint conflict。
 
 Goal SubAgent run snapshot 的 `context.metadata` 包含 `goal_id`、`goal_kind`（planning/story）
 与框架权威的 `kind=subagent`。metadata 仅用于观测，不能覆盖 PolicyEngine 的授权字段；
-无人值守 cron（`heagent cron add` 注册的 job；`/goal auto` 与 v7 `/loop auto` 的自动推进入口
-均已于 2026-11-27 移除，见 [`docs/faq.md`](../faq.md) 的 `/loop` 段）不提升权限，审批与 sandbox 策略仍由 engine 处理；该层的边界地位见 §4.18。
+无人值守 cron（`heagent cron add` 注册的 job；`/goal auto` 与 `/loop auto` 的自动推进入口
+不存在，见 [`docs/faq.md`](../faq.md) 的 `/loop` 段）不提升权限，审批与 sandbox 策略仍由 engine 处理；该层的边界地位见 §4.18。
 
 `workflow.md` 是自包含的声明式入口。其 `on_create` 声明创建规范化 `GoalArtifact` 和 `current` 指针；
 每个 inline `## Step NN:` 区块声明 prompt、输入输出和 checkpoint。CLI 只映射已支持的
@@ -125,9 +125,9 @@ Goal SubAgent run snapshot 的 `context.metadata` 包含 `goal_id`、`goal_kind`
 `step-XX-<step-name>.md`，Story 输出保存到对应的 Story 子目录——`parse_story_list` 从 story list 的
 `## E<N> — <标题>` 段落（或 Story 块内的 `父 Epic` 字段，后者优先）解析出 `StorySpec.epic`，产物按
 `step-NN-<slug>/epic-<eN>/s-<n>/report.md` 分组（`E1` → `epic-e1`；无 Epic 分组时退化为
-`step-NN-<slug>/s-<n>/report.md`）。旧的 imperative goal board 路径不再作为回退。
+`step-NN-<slug>/s-<n>/report.md`）。imperative goal board 路径不作为回退。
 
-## 4.13.1 受控 GoalScript（Story 51-7）
+## 4.13.1 受控 GoalScript
 
 步骤 frontmatter 可声明 `executor_mode: script`（缺省 `subagent` = 现状）与
 `script_resource: <scripts/ 下的包内相对路径>`；脚本是**包内资源**，经
@@ -138,7 +138,7 @@ Goal SubAgent run snapshot 的 `context.metadata` 包含 `goal_id`、`goal_kind`
 **⚠️ 边界地位见 §4.18（AD-9 / AD-12）**：脚本在**宿主解释器**内执行，理论上拥有 Python 进程
 权限。可用的约束只是「形态 + 资源 + 请求面」，用于约束**可信本地包**的误用，不用于承载
 不可信输入；第三方 workflow 包必须先有 OS 级隔离（容器 / VM / firejail）与隔离 worker，
-该 worker 不在本 Story 范围。
+该 worker 不在本节范围。
 
 - **入口单一真源**：`goal/script_loader.py` 的 `SCRIPT_ENTRYPOINT = "build_workflow"`，
   脚本须定义 `async def build_workflow(goal)`；加载期与运行时读同一常量。
@@ -158,7 +158,7 @@ Goal SubAgent run snapshot 的 `context.metadata` 包含 `goal_id`、`goal_kind`
   `workflow.json` / `current`，也不直接改 Runner 状态；执行结果以
   `WorkflowStepResult` 回落到既有推进链，产物仍写 `_goal_output/...` 的声明路径。
 - **不绕过质量门、失败有界**：脚本产物落盘后与 subagent 步骤走**同一条**结构化完成门
-  （`_goal_structured_gate`，Story 51-4），`validation:` 未过落 `BLOCKED`；脚本抛出的任何
+  （`_goal_structured_gate`），`validation:` 未过落 `BLOCKED`；脚本抛出的任何
   异常由 `ScriptRuntime` 收敛为有界 `FAILED`（宿主映射为步骤失败），**不打崩 `/goal run`**。
 
 **两阶段提交（A 语义）**：脚本执行期只**声明**，宿主在脚本返回后按声明顺序**提交**。
@@ -169,7 +169,7 @@ Goal SubAgent run snapshot 的 `context.metadata` 包含 `goal_id`、`goal_kind`
   脚本不会跑完才发现声明无效。
 - 阶段二（脚本返回后）：宿主按序提交（`_submit_script_requests`）。`checkpoint` / `decision`
   落本步证据（随 `WorkflowStepResult.evidence` 进 `runner.state.acceptance_evidence`，由
-  Runner 持久化）；`validate` 复用 Story 51-4 的求值器跑该命名门，未过 → 该步 `BLOCKED`；
+  Runner 持久化）；`validate` 复用同一通用求值器跑该命名门，未过 → 该步 `BLOCKED`；
   `step` / `parallel` 收集为**声明的后续步骤计划**（`WorkflowStepResult.requested_steps`）。
 - **A1：`WorkflowRunner.run_declared_step(name)`** —— 跑**指名**的已声明步骤（`run_step` 只跑
   `state.active_step`）。状态机仍完全归 Runner：名字必须已声明；**已完成的步骤幂等跳过**

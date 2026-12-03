@@ -1,6 +1,6 @@
 # Provider 层（`providers/`）
 
-> 状态：实现细节参考，自 [`framework.md`](../framework.md) **4.3** 迁出（2026-11-24 整理；编号不变，
+> 状态：实现细节参考，自 [`framework.md`](../framework.md) **4.3** 迁出（编号不变，
 > 其它文档里「4.3」的引用即指本页）。架构视角（项目定位 / 数据流 / 模块 DAG / 各模块职责与边界）见
 > [`framework.md`](../framework.md)，安全立场（canonical）见 [§4.18](../framework.md#418-安全口径canonical)，
 > 扩展页总索引见 [`frame/README.md`](README.md)。
@@ -18,9 +18,9 @@ class BaseProvider(Protocol):
 
 使用 `typing.Protocol`（结构化子类型），无需继承。
 
-### composition.py — 装配规则真身（批次 9 卡 B 迁入）
+### composition.py — 装配规则真身
 
-- 从 `Settings` 读配置 → 造 provider 栈（6 条目 × 单模型/声明式路由池、named 插入序契约、Ollama 准入）——原 `cli/wiring.py` 组合根，2026-11-07 迁入 providers 层
+- 从 `Settings` 读配置 → 造 provider 栈（6 条目 × 单模型/声明式路由池、named 插入序契约、Ollama 准入）
 - 致命配置错误抛 `ProviderConfigError`；终端呈现（`click.echo(err=True)` + `SystemExit(1)`）由 `cli/wiring.py` 呈现薄壳完成——搬规则不搬呈现
 - `settings` 参数注入；`Settings` 仅 TYPE_CHECKING 引用，运行期零 config 依赖
 
@@ -97,7 +97,7 @@ AgentLoop
 `SwitchableProvider` 持有 `{名称: provider}` 池（每个命名 provider 独立 key/base_url/model），实现 `BaseProvider` 协议、对 `AgentLoop` 透明。与 `ProviderChain` 的全自动按序回退不同，它以**用户当前选择**为默认起点，自动回退仅作「当前选择不可用时的应急接管」：
 
 - **手动切换**：`switch(name)` 经交互模式 `/provider` 命令触发（cli.py）。
-- **自动回退**：当前 provider 抛 `RATE_LIMITED`/`TRANSIENT`（429/5xx/超时）或 404 model 不可用（`is_pool_fallback_error`，2026-11-12 起）时自动切到池中下一个；`AUTH_FAILED`/其余 `NON_TRANSIENT` 不回退（与 chain 同精度）。
+- **自动回退**：当前 provider 抛 `RATE_LIMITED`/`TRANSIENT`（429/5xx/超时）或 404 model 不可用（`is_pool_fallback_error`）时自动切到池中下一个；`AUTH_FAILED`/其余 `NON_TRANSIENT` 不回退（与 chain 同精度）。
 - **粘性停留**：成功回退后 `_active` 更新为新 provider，后续不再重试已限流的旧 provider。
 - **流式约束**：`stream()` 已下发 chunk 则不回退，防重复前缀。
 
