@@ -1,8 +1,7 @@
-"""控制台端点装配：项目 / 会话 / 配置 / 原生目录选择（Story 62.1 自 ``network/http_server.py`` 拆出）。
+"""控制台端点装配：项目 / 会话 / 配置 / 原生目录选择。
 
-网络层在这里只做三件事：**校验会话 id 形态**（非法即 ``invalid_session_id``）、把不透明 id 交给
-注入的 console、把稳定错误码映射为状态码；分组、来源求解、白名单、保真写、备份与审计一律留在
-入口层（脊柱 I1：网络层不认识项目与配置）。
+网络层仅校验会话 id 形态、把不透明 id 转发给注入的 console 并将错误码映射为 HTTP 状态码；
+项目路径解析、配置求解与写入流水线均留在入口层与配置层。
 """
 
 from __future__ import annotations
@@ -35,14 +34,9 @@ def _project_source(request: Any) -> str:
 
 
 def _loopback_error(responses: Any, request: Any) -> Any | None:
-    """**写类**操作要求本机回环来源；非回环 → 403 ``loopback_required``（脊柱 §9）。
+    """写类操作要求本机回环来源（defense-in-depth，非认证）；非回环返回 403 ``loopback_required``。
 
-    判定复用 ``network.exposure.is_loopback_host``（含 IPv4 映射形式 ``::ffff:127.0.0.1``）。
-    这是 defense-in-depth 而**不是认证**：能连上回环端口的本机进程可以伪造请求头。
-
-    适用面：项目登记 / 移除（Story 50-2）与**配置写入**（Story 50-5 流水线第 2 步——那一步
-    留在传输层，因为网络层不认识 ``Settings``，见 ``heagent.config.write`` 的模块 docstring）。
-    **重命名无回环门**——framework.md「已知缺口」有裁定维持现状，勿据旧文补门。
+    适用于项目登记/移除、配置写入与原生目录选择；重命名刻意不设回环门。
     """
     client = getattr(request, "client", None)
     host = getattr(client, "host", "") if client is not None else ""
@@ -57,11 +51,7 @@ def _loopback_error(responses: Any, request: Any) -> Any | None:
 
 
 def _confirm_required(responses: Any, request: Any, *, action: str) -> Any | None:
-    """危险操作的服务端确认闸门（缺 ``?confirm=true`` → 400 ``confirm_required``）。
-
-    确认放在**服务端**而不只靠 UI：项目移除与会话删除都走这里，缺一即拒（story 50-2 AC6 /
-    50-3 AC6 同一口径）。
-    """
+    """危险操作服务端确认闸门（缺 ``?confirm=true`` 返回 400 ``confirm_required``）。"""
     if request.query_params.get("confirm") == "true":
         return None
     return _json_error(
@@ -75,7 +65,7 @@ def _confirm_required(responses: Any, request: Any, *, action: str) -> Any | Non
 def _build_project_endpoints(  # noqa: C901 - 四个端点闭包共享同一套分支
     responses: Any, console: ConsoleHandler, config: HttpServerConfig
 ) -> tuple[Any, ...]:
-    """项目注册表的四条路由（Story 50-2），全部围绕注入的入口层 handler 构造。"""
+    """构造项目注册表的四条路由。"""
 
     async def list_projects(request: Any) -> Any:  # noqa: ARG001
         try:
@@ -117,8 +107,6 @@ def _build_project_endpoints(  # noqa: C901 - 四个端点闭包共享同一套�
             if denied is not None:
                 return denied
         try:
-            # 在途检查与移除合并为单一 console 方法（D8：检查与移除跨 await 的 TOCTOU）；
-            # PROJECT_BUSY 由 _console_error_response 按 _CONSOLE_ERROR_STATUS 映射为 409。
             await console.remove_project_checked(project_id)
         except Exception as exc:
             return _console_error_response(responses, exc, event="project_remove_failed")
@@ -130,19 +118,10 @@ def _build_project_endpoints(  # noqa: C901 - 四个端点闭包共享同一套�
 def _build_session_endpoints(  # noqa: C901 - 六个端点闭包共享同一套分支
     responses: Any, console: ConsoleHandler, config: HttpServerConfig
 ) -> tuple[Any, ...]:
-    """会话 API 与项目内运行入口（Story 50-3）：五条会话路由 + 一条运行入口。
-
-    网络层在这里只做三件事：**校验会话 id 形态**（非法即回 ``invalid_session_id``，不触碰文件
-    系统）、把不透明 id 交给注入的 console、把稳定码映射为状态码。会话 JSON 的解析、标题派生、
-    在途判定与项目路径解析一律在入口层（脊柱 I1 的「网络层不认识项目」）。
-    """
+    """构造五条会话路由、项目内运行入口及畸形会话路径兜底路由。"""
 
     def session_source(request: Any) -> tuple[str, Any | None]:
-        """路径里的会话 id（已过形态校验；错误路径回 ``("", error)``，调用方必须先短路 error）。
-
-        形态校验放在**网络层**（非法即 ``invalid_session_id``，且**不触碰文件系统**）；入口层还有第二道
-        同样的守卫（``cli.http._guarded_session_id``），两点各自 fail-closed。
-        """
+        """校验路径中的会话 id 形态；非法返回 ``("", error_response)`` 且不触碰文件系统。"""
         session_id = str(request.path_params.get("session_id", ""))
         if not is_valid_session_id(session_id):
             return "", _json_error(
@@ -225,13 +204,7 @@ def _build_session_endpoints(  # noqa: C901 - 六个端点闭包共享同一套�
         return responses.JSONResponse(result.model_dump(mode="json"), status_code=201)
 
     async def session_malformed(request: Any) -> Any:  # noqa: ARG001 - 端点的固定签名
-        """会话路径下多出来的段 ⇒ 会话 id 必然非法（AC7：拒绝且不触碰 console / 文件系统）。
-
-        必须存在这条兜底路由：``%2F`` 会在**路由之前**被解码成 ``/``，于是 ``sessions/..%2Fescape``
-        落成 5 段路径——不兜底就回 404 ``not_found``，与 AC7 承诺的稳定码 ``invalid_session_id`` 不符
-        （且把「路由存不存在」的差异暴露给客户端）。注册顺序在具体会话路由**之后**，因此绝不会遮蔽
-        正常的单段 id。
-        """
+        """捕获解码 ``%2F`` 后多段的畸形会话路径，统一返回 400 ``invalid_session_id``。"""
         return _json_error(responses, HttpErrorCode.INVALID_SESSION_ID, "session id is invalid", status_code=400)
 
     return (
@@ -246,14 +219,7 @@ def _build_session_endpoints(  # noqa: C901 - 六个端点闭包共享同一套�
 
 
 def _build_config_endpoint(responses: Any, console: ConsoleHandler, config: HttpServerConfig) -> tuple[Any, Any]:
-    """配置面板的两条路由（``GET`` 只读 / ``PUT`` 写入；Story 50-4 + 50-5）。
-
-    网络层只把不透明的项目 id 与协议模型交给注入的 console，并把稳定错误码映射为状态码；分组、
-    来源求解、白名单、保真写、备份与审计一律留在入口层与顶层模块（脊柱 I1：网络层不认识配置）。
-
-    ``PUT`` 另外要求本机回环来源（流水线第 2 步；非回环时**不触碰** console ⇒ 文件 / 备份 / 审计
-    三者都不会变，AC10）。
-    """
+    """构造项目配置读写路由（``PUT`` 要求回环来源）。"""
 
     async def get_project_config(request: Any) -> Any:
         try:
@@ -280,18 +246,7 @@ def _build_config_endpoint(responses: Any, console: ConsoleHandler, config: Http
 
 
 def _build_dialog_endpoint(responses: Any, console: ConsoleHandler) -> Any:
-    """``POST /api/dialogs/pick-directory``：在**服务端所在机器**弹出原生目录选择窗口（Story 50-8）。
-
-    三条边界（都不是安全边界）：
-
-    - **回环来源**：非回环 → 403 ``loopback_required``（复用 :func:`_loopback_error`）。远程客户端不该让
-      服务机弹窗——那是窗口注入 / 骚扰面，而且弹在别人机器上的窗口对调用者毫无用处；
-    - **只回用户明确选中的那一个目录**：取消 / 超时 / 后端脏值一律 ``cancelled=true``，**不回传任何
-      目录列表**（这里没有目录浏览能力）；
-    - **单在途**由入口层持有（原生窗口不能叠着开），并发 → 409 ``dialog_busy``。
-
-    用 ``POST`` 而不是 ``GET``：避免被 ``<img>`` / 链接意外触发（与写类端点同一姿态）。
-    """
+    """``POST /api/dialogs/pick-directory``：回环来源的原生目录选择弹窗（POST 防误触发）。"""
 
     async def pick_directory(request: Any) -> Any:
         denied = _loopback_error(responses, request)

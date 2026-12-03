@@ -1,16 +1,7 @@
-"""单次 / 交互模式执行：REPL 循环、斜杠命令族、内嵌 HTTP 服务的挂载点。
+"""单次 / 交互模式执行：REPL 循环、斜杠命令族与内嵌 HTTP 服务挂载点。
 
-**为什么单独成模块**（`heagent/cli/` 包内拆分，2026-09-26）：这两条执行路径（``_run_single`` /
-``_run_chat``）与它们在交互期的挂件（暂停/恢复、流式消费、斜杠命令注册表、会话 id 解析）合计约
-500 行，与 Click 命令层的**注册与参数解析**是两件事。
-
-**缝纪律**：``_run_prompt`` / ``_run_single`` 被测试 patch，**调用方必须在本模块**（``_run_chat`` /
-``_build_slash_registry`` 在此）；Click 命令层要用 ``_run_single`` 时走**函数内导入**（见 console.py）。
-
-**不反向依赖 console.py**：本模块只依赖 composition（装配）与 ``cli/http.py``（内嵌服务，函数内导入），
-否则与 console 的命令注册形成模块级环。
-
-分层：本模块属**入口层**，不被下层反向导入。
+分层：入口层，不反向导入 ``console.py``（避免与命令注册成环）；内嵌服务走函数内导入。
+测试缝：``_run_prompt`` / ``_run_single`` 保留在本模块，供测试 patch。
 """
 
 from __future__ import annotations
@@ -99,9 +90,7 @@ def _report_mcp_discovery_failures(mcp_manager: object) -> None:
         click.echo(f"[mcp] server '{failure.server}' 连接/发现失败，已隔离：{failure.reason}", err=True)
 
 
-# 当前任务可见的 CLI 旁路中枢。用 contextvar 而不是参数传递的理由：``_run_prompt``
-# 被 3 处测试 patch，**签名是契约**；而 hub 只在「本次 CLI 运行 + 本次内嵌服务」范围内有效，
-# 进程级全局会让 gui / http-server 之类的同进程实例看到不该看到的东西。
+# 用 contextvar 传递 CLI 旁路中枢：_run_prompt 签名被测试 patch 锁住，且作用域限于本次运行。
 _CLI_HUB: ContextVar[CliEventHub | None] = ContextVar("heagent_cli_event_hub", default=None)
 
 logger = logging.getLogger(__name__)
@@ -109,11 +98,7 @@ logger = logging.getLogger(__name__)
 
 @contextlib.asynccontextmanager
 async def _cli_hub_scope(http: Any) -> AsyncIterator[Any]:
-    """把内嵌 HTTP 服务上的旁路中枢挂到当前任务的 contextvar 上。
-
-    服务未开启旁路（`WS_CLI_BYPASS_ENABLED` 关）或测试替身没有该属性时，作用域里是 ``None`` ——
-    所有发布点因此天然是空操作，不需要在调用处再判一次「功能开没开」。
-    """
+    """把内嵌 HTTP 服务的旁路中枢绑定到当前任务的 contextvar；未开启时为 ``None``。"""
     hub = getattr(http, "cli_hub", None)
     token = _CLI_HUB.set(hub) if hub is not None else None
     try:
@@ -124,11 +109,7 @@ async def _cli_hub_scope(http: Any) -> AsyncIterator[Any]:
 
 
 def _hub_call(hub: CliEventHub | None, method: str, *args: Any, **kwargs: Any) -> None:
-    """调用旁路中枢的一个方法；**任何异常都降级为一条 warning**。
-
-    旁路是可观测面：它坏了最坏只是「外部看不到这一轮」，绝不能影响终端那份输出、退出码或
-    主循环状态。中枢自身已对扇出异常兜底，这里的垫片是入口层的第二道（测试替身 / 未来实现）。
-    """
+    """调用旁路中枢方法；任何异常降级为 WARNING，不干扰终端输出与主循环。"""
     if hub is None:
         return
     try:
@@ -138,23 +119,14 @@ def _hub_call(hub: CliEventHub | None, method: str, *args: Any, **kwargs: Any) -
 
 
 def _build_cron_notifier(service: Any, config: ResolvedRuntimeConfig) -> CronNotifier | None:
-    """按两个**独立**开关构造 cron 结果投递回调（Epic 58 D4/D5/D6）。
+    """按 ``cron_push_enabled`` 与 ``cron_echo_to_terminal`` 两个独立开关构造 cron 投递回调。
 
-    - ``cron_push_enabled``：往 ``service.notification_hub`` 发布（中枢缺席 = 本进程没有 WS listener
-      或 push 未开 ⇒ 该支路空操作）；
-    - ``cron_echo_to_terminal``：终端 stderr 回显一行（与网络侧完全独立）。
-
-    两个支路都关 ⇒ 返回 ``None``：runner 侧零开销，也不会产生任何输出（默认口径，不改变现行为）。
-    开关取值读的是 ``engine.runtime_config`` 的解析快照（与 ``composition`` 的 Phase 1 同一口径），
-    不在这里二次 ``get_settings()``。
-
-    回调本身**不**捕获异常：单次调用的隔离在 ``wiring._notify`` 里（一处兜底，cron 结果不受影响）。
+    两者均关时返回 ``None``；单次调用的异常隔离由 ``wiring._notify`` 负责。
     """
     hub = getattr(service, "notification_hub", None)
     push = bool(config.cron_push_enabled) and hub is not None
     echo = bool(config.cron_echo_to_terminal)
     if bool(config.cron_push_enabled) and hub is None:
-        # 开了推送却没有中枢（WS_ENABLED=false / --no-ws / 装配未注入）：不能让用户以为「推着」。
         safe_log(
             logger,
             logging.WARNING,
@@ -174,11 +146,7 @@ def _build_cron_notifier(service: Any, config: ResolvedRuntimeConfig) -> CronNot
 
 
 def _listener_overrides(no_http: bool, no_ws: bool) -> dict[str, bool | None]:
-    """``--no-http`` / ``--no-ws`` → 装配覆盖参数（``None`` = 照配置装配）。
-
-    单一换算点：``_run_single`` / ``_run_chat`` 都经它，避免两处各写一遍三态表达式。
-    返回 dict 以便直接 ``**`` 展开给 :func:`_embedded_http_service` 的关键字参数。
-    """
+    """把 ``--no-http`` / ``--no-ws`` 换算为装配覆盖字典（``None`` 表示沿用配置）。"""
     return {"http_enabled": False if no_http else None, "ws_enabled": False if no_ws else None}
 
 
@@ -190,24 +158,10 @@ async def _embedded_http_service(
     http_enabled: bool | None = None,
     ws_enabled: bool | None = None,
 ) -> AsyncIterator[Any]:
-    """默认 CLI 的内嵌 HTTP 服务（Epic 49 Story 49-2/49-3）。
+    """默认 CLI 的内嵌 HTTP/WS 服务作用域（同进程共享 asyncio 生命周期）。
 
-    交互模式与 REPL 共存、单次模式与那次 run 并存；两种模式都在**同一个 asyncio 生命周期**内启动
-    与收尾（AD-5：``cli/http`` 是唯一生命周期所有者）。`heagent gui` / `http-server` /
-    `init` / `replay` 都不经过本函数，因此**不会**派生第二个 HTTP 实例。
-
-    运行入口是入口层的 ``HttpAgentHandler``（每运行新建独立 ``AgentLoop``、自建 engine 不装审批、
-    不连 MCP）；它只共享 ``provider`` 与 CLI 进程，不共享 CLI 终端的引擎与会话。
-
-    启动失败（端口被占 / 缺 ``heagent[http]``）直接抛出——由 :func:`_run_with_embedded_http` 转成
-    命令级错误并退出，绝不进入「聊天看着正常、网页入口其实没起来」的半启动状态。
-
-    ``build_http_service`` / ``HttpAgentHandler`` 在**函数内**导入：``cli/http`` 在模块尾部 import 本
-    模块注册命令，模块级互相导入会成环。测试缝因此落在 ``heagent.cli.http.build_http_service``
-    （**不要**在本模块顶部绑定该名字，否则缝会漂到 cli 上、既有 patch 目标失效）。
-
-    ``http_enabled`` / ``ws_enabled`` 是 ``--no-http`` / ``--no-ws`` 的**进程内**覆盖（``None`` =
-    照配置）：只改本次装配，不动配置文件与 Settings 单例。
+    启动失败直接抛出，避免「终端可用但网页入口悄悄失效」。
+    函数内导入避免与 ``cli/http`` 成环，并保持 ``heagent.cli.http.build_http_service`` 的测试 patch 缝。
     """
     from heagent.cli.http import build_http_service  # noqa: PLC0415
     from heagent.cli.http_console import HttpAgentHandler  # noqa: PLC0415
@@ -222,15 +176,7 @@ async def _embedded_http_service(
 
 @contextlib.asynccontextmanager
 async def _single_run_progress(engine: EngineContainer, *, json_output: bool) -> AsyncIterator[ToolProgress | None]:
-    """单次执行的工具进度作用域：订阅引擎工具事件，退出时注销订阅并停表。
-
-    ``--json`` 时**整体不装配**（连订阅都不建）：stdout 的 JSONL 流与非 tty / 静音开关下的
-    零输出都是结构保证，不靠「写了但看不见」。非 tty 与 ``ANNOUNCE_PROGRESS=false`` 由
-    :class:`ToolProgress` 自身的默认开关判定（``enabled=None`` ⇒ 两者都关）。
-
-    大文件进度与交互模式同一条路：``file_progress`` 在当前上下文绑定 ``FileProgressBridge``，
-    工具工作线程经 ``asyncio.to_thread`` 复制上下文后读到同一个 reporter。
-    """
+    """单次模式的工具进度作用域；``--json`` 时不装配订阅，确保 stdout JSONL 流干净。"""
     if json_output:
         yield None
         return
@@ -241,7 +187,7 @@ async def _single_run_progress(engine: EngineContainer, *, json_output: bool) ->
         with file_progress(progress.file_bridge.report):
             yield progress
     finally:
-        # 注销必须先于停表：run 收尾后引擎仍可能发事件（活动回顾 / 下一轮），不能被计时。
+        # 先注销订阅再停表，防止收尾期后续事件继续触发计时。
         adapter.detach(engine.events)
         await progress.aclose()
 
@@ -261,15 +207,7 @@ async def _run_single(
     no_http: bool = False,
     no_ws: bool = False,
 ) -> None:
-    """Run a single prompt and print the result.
-
-    ``json_output=True``（``--json``）时 **stdout 只出 JSONL 事件流**：最终答案作为
-    ``assistant_message`` 事件交回，横幅 / 用量 / 活动回顾等人类可读信息本就走 stderr，
-    故管道消费方拿到的是干净的事件流。
-
-    工具进度行（``[calling … done in N.Ns]``，仅 TTY 且超过 3 秒）同样只在 stderr：由
-    :func:`_single_run_progress` 把引擎事件喂给与交互模式同一套 ``ToolProgress``。
-    """
+    """执行单次 prompt 并输出结果；``json_output=True`` 时 stdout 仅输出 JSONL 事件流。"""
     settings = get_settings()
     engine, system = _prepare_engine(
         sandbox_backend=sandbox_backend,
@@ -291,7 +229,6 @@ async def _run_single(
     ):
         _report_mcp_discovery_failures(mcp_manager)
         hub = _CLI_HUB.get()
-        # 单次模式走 ``loop.run``（非流式）：旁路只能给出一条最终答案，不假装有增量。
         _hub_call(hub, "begin_run")
         loop, _ = _build_loop(
             settings, provider, max_iterations, soul_path, engine=engine, sandbox_backend=sandbox_backend
@@ -309,12 +246,10 @@ async def _run_single(
             click.echo(f"[budget exceeded] {exc.message}", err=True)
             _hub_call(hub, "publish_error", exc.message)
         except ERROR_FAMILIES as exc:
-            # 显式列举 HeAgentError 的直接子类（`ERROR_FAMILIES`）：新增错误族必须被显式接纳，
-            # 而不是被根类静默吞成一行。需要不同出口行为的族在它之前分流（BudgetExceeded 等）。
+            # 显式列举直接子类，避免新增错误族被根类静默吞掉。
             click.echo(f"[error] {exc.message}", err=True)
             _hub_call(hub, "publish_error", exc.message)
         finally:
-            # 批次收尾优先于报告面：报告面两步各自兜（一步炸不拖累另一步）；close→提示→settle→兜底序在 settle_after_close。
             from heagent.agent.run_lifecycle import settle_after_close  # noqa: PLC0415
 
             try:
@@ -323,17 +258,16 @@ async def _run_single(
                 safe_log(
                     logger, logging.WARNING, "run tail reporting failed (%s: %s)", type(exc).__name__, str(exc)[:200]
                 )
-            _hub_call(hub, "end_run")  # 自契约吞异常（见其 docstring「降级为一条 warning」），无需外层守卫
+            _hub_call(hub, "end_run")
 
             def _announce(pending: int) -> None:
-                # 中性措辞：report 档等的是扫描清单落盘，resume 档才是真续跑，这里不区分档位。
                 click.echo(f"[auto-resume] waiting for {pending} background task(s) to finish…", err=True)
 
             await settle_after_close(lambda: http.close(drain_auto_resume=False), announce=_announce)
 
 
 def _setup_readline() -> None:
-    """配置 readline 历史（Epic 35 体验优化）；readline 不可用（如 Windows）时静默跳过。"""
+    """配置 readline 历史；不可用（如 Windows）时静默跳过。"""
     try:
         import readline  # noqa: PLC0415
     except ImportError:
@@ -341,8 +275,7 @@ def _setup_readline() -> None:
     GLOBAL_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     histfile = GLOBAL_CONFIG_DIR / "history"
     with contextlib.suppress(OSError, FileNotFoundError):
-        # unused-ignore：Windows 的 readline 存根缺这些属性（ignore 被使用），Linux 的
-        # 有（ignore 未被使用）——列上 unused-ignore 让两个平台都不报 strict 的未用告警。
+        # unused-ignore 兼顾 Windows（缺属性）与 Linux（存在属性）的 strict mypy 检查。
         readline.read_history_file(str(histfile))  # type: ignore[attr-defined, unused-ignore]
     readline.set_history_length(1000)  # type: ignore[attr-defined, unused-ignore]
     import atexit  # noqa: PLC0415
@@ -356,12 +289,7 @@ def _resolve_session_id(
     continue_session: bool = False,
     resume_session: str | None = None,
 ) -> str:
-    """决定本次交互会话的 session_id（Epic 30）。
-
-    - ``resume_session`` 指定时复用该 id；
-    - ``continue_session`` 时复用最近一次会话 id（无历史则回退新 id 并提示）；
-    - 否则新建随机 id。
-    """
+    """决定本次交互会话的 session_id：指定复用 > 最近会话 > 新建随机 id。"""
     if resume_session:
         return resume_session
     if continue_session:
@@ -399,9 +327,7 @@ async def _run_chat(
         system=system,
     )
 
-    # 交互 REPL 与单次模式同口径：rollout 落盘只由 ``EVENTS_ROLLOUT_ENABLED`` 决定（默认关闭，
-    # 落盘含工具原始输出）；sink 自己按 run_id 分片，长驻 REPL 每轮一个文件。REPL 若不订阅
-    # sink，该开关在交互模式就是死键。REPL 没有 ``--json``，stdout 流恒不启用。
+    # 交互模式同样受 EVENTS_ROLLOUT_ENABLED 控制，但不启用 stdout JSONL 流。
     sink = _build_event_sink(settings, json_output=False)
     if sink is not None:
         engine.events.subscribe(sink)
@@ -414,9 +340,8 @@ async def _run_chat(
         _report_mcp_discovery_failures(mcp_manager)
         paths = WorkspacePaths.from_root(os.getcwd())
         session = SessionStore(str(paths.sessions))
-        # 会话复用：--resume 指定 / --continue 最近 / 否则新建。
         session_id = _resolve_session_id(session, continue_session=continue_session, resume_session=resume_session)
-        # 预构建记忆存储，与 DreamScheduler 共享同一份实例（dream 回写即主 loop 可见）。
+        # 共享记忆存储实例，使 DreamScheduler 回写对主 loop 立即可见。
         skills = SkillStore(default_skill_roots(paths.root))
         facts = FactStore(str(paths.memory_file))
         profile = ProfileStore(str(paths.profile_file))
@@ -443,7 +368,6 @@ async def _run_chat(
             f"HeAgent interactive mode (session: {session_id}). Type your message (Esc to pause, Enter to resume, double Esc to interrupt, Ctrl+C to exit)."
         )
         if getattr(http, "is_dormant", False):
-            # 休眠服务：一个 listener 都没有。显式说一次，别让「以为网页入口开着」成为默认假设。
             click.echo("[web] zero listeners in this process (HTTP and WS disabled); terminal only", err=True)
 
         try:
@@ -452,9 +376,7 @@ async def _run_chat(
             if dream_scheduler:
                 await dream_scheduler.start()
             while True:
-                # 网页入口挂掉后 CLI 继续正常聊天 = 「页面打不开但看着一切正常」的假可用
-                # 状态。每轮检查一次：把 serve 循环的意外结束如实报出并退出交互。
-                # 前缀用 `[web]` 而非 `[http]`：`--no-http` / `HTTP_ENABLED=false` 时挂掉的是 WS。
+                # 每轮检查内嵌服务健康度，避免网页/WS 挂掉后终端假可用。
                 if http.failure is not None:
                     click.echo(f"[web] service stopped unexpectedly: {http.failure}", err=True)
                     break
@@ -551,15 +473,7 @@ async def _run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_
                 _echo_status("[interrupted] Run interrupted by Ctrl+C.", line_state)
     finally:
         monitor.stop()
-
-        # 流任务回收：本函数的**每条**退出路径都必须走到这里——父任务被取消（双击 Esc；以及
-        # Ctrl+C：asyncio.Runner 的 SIGINT 处理器把首次中断转成主任务 cancel）与流任务自身
-        # 携异常结束都算。不回收的后果实测两条：run_stream 在后台继续往终端打印；它携带的异常
-        # 永远不会被取回（asyncio 记 "Task exception was never retrieved"）。
-        # 这里**不**单独 catch KeyboardInterrupt：流任务里抛出的 KI 先被 CPython 的
-        # ``Task.__step`` 重抛进事件循环（asyncio/tasks.py: ``except (KeyboardInterrupt,
-        # SystemExit)``），父任务要到循环收尾时被取消才恢复执行并走到本块——取回逻辑放在这里，
-        # 「KI 逸出」与「父任务被取消」两条路径都覆盖。
+        # 无论正常、双 Esc 还是 Ctrl+C/KI 退出，都必须取消并 await run_task，防止后台继续打印或遗漏未取回异常。
         if not run_task.done():
             run_task.cancel()
         with contextlib.suppress(asyncio.CancelledError, KeyboardInterrupt):
@@ -579,12 +493,7 @@ async def _run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_
 async def _consume_stream(
     loop: AgentLoop, prompt: str, system: str | None, session_id: str, line_state: _LineState
 ) -> None:
-    """消费 ``loop.run_stream`` 并打印；业务异常在此收口（CancelledError 透传）。
-
-    同时把同一批事件镜像到 CLI 旁路（``_CLI_HUB``，未开启时为 ``None`` —— 零开销空操作）。
-    旁路窗口由本函数界定：进入即开一轮、退出（含取消 / 异常）即收一轮，因此订阅者看到的
-    ``run_id`` 恰好对应终端里的一次交互，不会把两轮混成一段。
-    """
+    """消费 ``loop.run_stream`` 并打印，同时镜像到 CLI 旁路；业务异常在此收口，``CancelledError`` 透传。"""
     hub = _CLI_HUB.get()
     _hub_call(hub, "begin_run")
     progress = ToolProgress()
@@ -605,7 +514,6 @@ async def _consume_stream(
         click.echo(f"[budget exceeded] {exc.message}", err=True)
         _hub_call(hub, "publish_error", exc.message)
     except ERROR_FAMILIES as exc:
-        # 同 `_run_single`：显式列举直接子类；CancelledError / BudgetExceeded 已在上面分流。
         click.echo(f"[error] {exc.message}", err=True)
         _hub_call(hub, "publish_error", exc.message)
     finally:
@@ -614,7 +522,7 @@ async def _consume_stream(
 
 
 def _mirror_stream_event(hub: CliEventHub | None, event: Any) -> None:
-    """把一条 ``StreamEvent`` 映射到旁路事件（与 HTTP 入口的映射同口径）。"""
+    """把 ``StreamEvent`` 镜像到旁路事件。"""
     if hub is None:
         return
     if event.type == "text":
@@ -632,7 +540,7 @@ async def _compact_session(
     session: SessionStore | None,
     session_id: str,
 ) -> None:
-    """``/compact`` 主体（独立函数：控制 ``_build_slash_registry`` 复杂度，调用面显式）。"""
+    """``/compact`` 主体：压缩或摘要当前会话并保守合并写回。"""
     if session is None or not session_id:
         click.echo("[compact] 无会话存储，无法压缩。", err=True)
         return
@@ -642,9 +550,7 @@ async def _compact_session(
         click.echo("[compact] 会话历史为空，无需压缩。", err=True)
         return
     if loop is not None and loop.compressor is not None:
-        # token_count/max_tokens 传 1/1 强制越过阈值：手动压缩不看出水线。
-        # 进度写进进程内注册表（与网页入口 `GET /api/tasks` 读同一实例；跨进程不共享）：
-        # scope 退出即收尾，异常路径落 `failed`，不会留下永远 `running` 的条目。
+        # token_count/max_tokens 传 1/1 绕过阈值，强制执行手动压缩。
         with (
             default_task_registry().scope("context_compression", message="compacting session") as task,
             compression_progress(task.report),
@@ -652,7 +558,7 @@ async def _compact_session(
             seed = await loop.compressor.compress(convo, token_count=1, max_tokens=1)
     elif loop is not None and loop.window_reset is not None:
         summary = await loop.window_reset.summarize(convo)
-        # 摘要必须落非 SYSTEM 角色：init_new_run 载入会话时会剔除旧 SYSTEM。
+        # 摘要落非 SYSTEM 角色：载入会话时会剔除旧 SYSTEM 消息。
         seed = [
             Message(role=Role.USER, content=f"[Conversation summary]\n{summary}"),
             Message(role=Role.ASSISTANT, content="已加载进度摘要，继续。"),
@@ -660,7 +566,7 @@ async def _compact_session(
     else:
         click.echo("[compact] 未配置上下文管理策略（compressor / window_reset）。", err=True)
         return
-    # base=prior 保守合并：防并发写者在读后写前追加被整份覆盖（Z-D21 同一防线）。
+    # base=prior 防止覆盖并发写者追加的消息。
     await asyncio.to_thread(session.save, session_id, seed, base=prior)
     if loop is not None:
         loop.last_context_tokens = count_tokens(seed)
@@ -677,7 +583,7 @@ def _build_slash_registry(
     cron_store: JobStore | None = None,
     skills: SkillStore | None = None,
 ) -> SlashRegistry:
-    """构造斜杠命令注册表：内置命令 + 用户自定义命令（Epic 31）。"""
+    """构造斜杠命令注册表：内置命令 + 用户自定义命令。"""
     registry = SlashRegistry()
 
     async def _provider(args: str) -> None:
