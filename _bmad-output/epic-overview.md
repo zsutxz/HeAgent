@@ -109,8 +109,8 @@
 | --- | --- | --- | --- | --- |
 | E80 | `epic-80-crash-auto-resume` | 10 | `done`（10/10） | `docs/Goal-5/tickets/epic-80-crash-auto-resume/` |
 | E81 | `epic-81-auto-resume-hardening` | 11 | `done`（11/11；收口三审未闭合 0，Step 08 已放行） | `docs/Goal-5/tickets/epic-81-auto-resume-hardening/` |
-| E82 | `epic-82-run-detail-recovery` | 4 | `in-progress`（0/4；Step 06 已放行，Step 07 待跑） | `docs/Goal-5/tickets/epic-82-run-detail-recovery/` |
-| E83 | `epic-83-resume-teardown-closeout` | 2 | `in-progress`（0/2；Step 06 已放行，Step 07 待跑） | `docs/Goal-5/tickets/epic-83-resume-teardown-closeout/` |
+| E82 | `epic-82-run-detail-recovery` | 5 | `done`（5/5；Step 08 已放行） | `docs/Goal-5/tickets/epic-82-run-detail-recovery/` |
+| E83 | `epic-83-resume-teardown-closeout` | 3 | `done`（3/3；Step 08 已放行） | `docs/Goal-5/tickets/epic-83-resume-teardown-closeout/` |
 
 E80 交付「默认关、首期 `report`」的崩溃后自动续跑，并把**不修**的两条风险与三审新发现的三条缺口登记为活动台账
 A79 / A80 / A82 / A83 / A84；E81 把这五条推到闭合（A81 裁定 `frozen`，不属其范围），收口形态与判据见
@@ -122,6 +122,8 @@ E82 / E83 是 2026-12-01 第三轮只读 `/loop review` 的处置（用户裁决
 但 Goal-5 侧零记账的 `fix(e81)` 提交（`b5f0066a` / `b214d2ab` / `fc6ac862` / `0b084d63`，单次入口收尾链收敛成
 `run_lifecycle.settle_after_close`）补回票树并重整判据。需求侧口径见
 `docs/Goal-5/brief.md` 的 `Requirements · E82–E83 增量（R15–R22）`。
+
+两 epic 于 2026-12-01 Step 08 全放行收口（E82 **5/5**、E83 **3/3**；`82.5` / `83.3` 是 Step 07 三审追加的判据票，故条目数比 Step 06 记账的 4 / 2 各多一条）。
 
 ---
 
