@@ -28,7 +28,7 @@
   - [4.14 技能资源读取 TOCTOU 评估与安全打开加固（Epic 46.1/46.2）](#414-技能资源读取-toctou-评估与安全打开加固epic-461462)
   - [4.15 事件契约 (`events/`)](#415-事件契约-events)
   - [4.16 HTTP 网页入口 (`network/http_*` + `cli/http.py` + `web/`)](#416-http-网页入口-networkhttp_--clihttppy--web)
-  - [4.16.1 WebSocket 入口（Epic 54；Epic 56 迁至独立 server）](#4161-websocket-入口epic-54epic-56-迁至独立-server)
+  - [4.16.1 WebSocket 入口](#4161-websocket-入口)
   - [4.17 网页控制台 (`pub/workspace.py` + `pub/projects.py` + `config/catalog/` + `config/write.py` + `cli/http.py` + `cli/dialogs.py` + `web/`)](#417-网页控制台-pubworkspacepy--pubprojectspy--configcatalog--configwritepy--clihttppy--clidialogspy--web)
   - [4.18 安全口径（canonical）](#418-安全口径canonical)
 - [五、已知缺口](#五已知缺口)
@@ -399,9 +399,9 @@ defense-in-depth 层——Windows 无 `dir_fd`、组件之间仍有时间差，�
 
 HTTP/SSE 入口的实现事实（协议、就绪门禁、限额与超时、状态 API 等）见 [frame/network.md](frame/network.md#416-http-网页入口-networkhttp_--clihttppy--web)。
 
-### 4.16.1 WebSocket 入口（Epic 54；Epic 56 迁至独立 server）
+### 4.16.1 WebSocket 入口
 
-WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、CLI 旁路、通知流）见 [frame/network.md](frame/network.md#4161-websocket-入口epic-54epic-56-迁至独立-server)。
+WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、CLI 旁路、通知流）见 [frame/network.md](frame/network.md#4161-websocket-入口)。
 
 ### 4.17 网页控制台 (`pub/workspace.py` + `pub/projects.py` + `config/catalog/` + `config/write.py` + `cli/http.py` + `cli/dialogs.py` + `web/`)
 
