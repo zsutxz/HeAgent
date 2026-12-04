@@ -3,9 +3,7 @@
 本文件是本仓库**唯一的代理指引**（Claude Code / Codex 等编码代理共用）：只放**去哪读**与**不可外包的纪律**；
 项目事实（架构、命令、代码规范、发版、台账布局）一律外链，不在此复述——否则同一事实会有第二份真相。
 
-> **2026-12-04 用户裁定：`CLAUDE.md` 与 `AGENTS.md` 合并，以 `CLAUDE.md` 为主。** 此前「两者并行维护、
-> 不合并不互抄」的 2026-11-12 裁定**作废**；`AGENTS.md` 现在只剩一页指针，指向本文件。
-> 安全口径的 canonical 仍是 `docs/framework.md` §4.18，本文件里的「安全声明」是它的派生副本（要素一一对应、不增不删）。
+> `AGENTS.md` 只剩一页指针，指向本文件（2026-12-04 合并裁定）。安全口径 canonical 见下方「安全声明」段（真源 `docs/framework.md` §4.18）。
 
 ## ⚠️ 安全声明
 
@@ -70,7 +68,6 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 - Provider 实现 `send` / `stream` / `get_metadata`
 - Tool 放 `tools/builtins/`：`@tool(read_only=...)`、路径经 `tools/path_safety` 校验、在 `builtins/__init__.py` 注册
 - Skill 包必须包含带 frontmatter 的 `SKILL.md`；工作流资源用 `SkillPackage` 类型化读取
-- **monkeypatch 缝是搬移红线**——搬代码前先 `grep` patch 字符串路径（如 `heagent.cli.console._run_prompt`）
 
 ## 仓库卫生
 
@@ -82,11 +79,11 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 
 - **工程纪律四条款**（fails loud at load / 常量≠配置 / 空 catch 具名 / 不解释的对称破缺暗示漏提取）：canonical 在 [`docs/framework.md`](docs/framework.md) §8.4，本文件只留指针。
 - **文档站与发版**：`mkdocs build --strict` 是 CI 文档门（按需 `pip install mkdocs "mkdocstrings[python]"`），动 `docs/` 后本地先跑；发版 = `src/heagent/__init__.py::__version__` 与 `pyproject.toml` 同步 bump（纯 semver）+ `CHANGELOG.md` 归节，判据 `tests/test_release_workflow_contract.py`。
-- **票树 = 新工作唯一入口**：`docs/<goal-id>/tickets/`（指针 `docs/current`）；对 bmad 说 build entry（如 62.1），独立 intent 走 bmad 立项；`tickets.py <goal|epic 目录> {status,next,mark …}` 用**位置参数**、不带 `--project-root`，`mark` 是唯一写路径；历史票树 `_bmad-output/Goal-3/tickets/`（Epic 70–73）、`Goal-2-v6/tickets/`（Epic 61–69）是只读归档；`_bmad/custom/config.user.toml` 的 `active_initiative` 是 gitignored 用户配置 ⇒ 换机器 / 新 clone 需重写；布局、读取范围与守卫测试见 framework §8.5。
-- **WS/TLS 排障工具链**：`heagent tls {init,issue,rotate-key,fingerprint,verify}`（唯一签发入口）→ `scripts/ws_tls_attest.py`（四段承兑：绑定面 / TLS 握手 / pin 对账 / 认证闸门，`--self-check` 可离线自证）→ `scripts/ws_manual_probe.py`（配 `tls_ws_stub.py`）→ `scripts/cleanup_orphan_containers.ps1`；细节见各脚本头注释。
-- **外网暴露（cpolar）**：`scripts\cpolar_tunnel.ps1 -Authtoken <token> -Detach` 起隧道并回读公网地址（默认 `tcp` 透传 ⇒ 客户端内置 CA / pin 照常适用；`-Protocol http` 在 cpolar 侧终结 TLS、pin 必然不匹配；付费档用 `-RemoteAddr <host:port>` 绑预留地址，缓存 `.heagent/tmp/cpolar-remote-addr.txt`）；`scripts\cpolar_selftest.ps1` 跑六项判据，`scripts\cpolar_publish.py --apply|--watch` 回填 App 的 `websocket_endpoint`（`--check-san` 提示证书覆盖，判据 `tests/test_cpolar_publish.py`）；公网地址落 `.heagent/tmp/cpolar-address.txt`（三脚本唯一共享落点），细节见脚本头注释。
+- **票树 = 新工作唯一入口**：对 bmad 说 build entry（如 62.1），独立 intent 走 bmad 立项；用法见上表「当前 goal 与票树」行；历史票树 `_bmad-output/Goal-3/tickets/`（Epic 70–73）、`Goal-2-v6/tickets/`（Epic 61–69）是只读归档；`_bmad/custom/config.user.toml` 的 `active_initiative` 是 gitignored 用户配置 ⇒ 换机器 / 新 clone 需重写；布局、读取范围与守卫测试见 framework §8.5。
+- **WS/TLS 排障工具链**：`heagent tls {init,issue,rotate-key,fingerprint,verify}`（唯一签发入口）→ `scripts/ws_tls_attest.py`（四段承兑，`--self-check` 可离线自证）→ `scripts/ws_manual_probe.py`（配 `tls_ws_stub.py`）→ `scripts/cleanup_orphan_containers.ps1`；细节见各脚本头注释。
+- **外网暴露（cpolar）**：`scripts/cpolar_tunnel.ps1`（起隧道并回读公网地址）→ `cpolar_selftest.ps1`（六项判据）→ `cpolar_publish.py --apply|--watch`（回填 App 的 `websocket_endpoint`）；默认 `tcp` 透传（客户端 CA / pin 照常适用），`-Protocol http` 在 cpolar 侧终结 TLS、pin 必然不匹配；公网地址唯一共享落点 `.heagent/tmp/cpolar-address.txt`；判据 `tests/test_cpolar_publish.py`，细节见脚本头注释。
 
 ## 本机环境注意（非项目事实）
 
 - 本地 Python 3.13 的 `pytest --cov` 有 pydantic-settings × coverage 兼容问题 ⇒ 本地验证用不带 `--cov` 的 `pytest`，覆盖率门交给 CI 与 `scripts/quality_gate.py`。
-- 必须在仓库根启动：`workspace_root` = 进程 cwd（从盘根启动会把整盘挂进容器沙箱）；Windows 用 `powershell scripts/start_heagent.ps1`，它把 cwd 钉在仓库根。
+- **venv 不激活、直接用**：跑 Python / pytest / ruff / mypy 一律走 `.venv/Scripts/` 下的解释器绝对路径（代理每次工具调用都是全新 shell，激活状态不跨调用保留，激活本身无意义）；把 `Activate.ps1` 粘进对话输入框不会执行任何命令，且 `/命令` 只有作为消息第一个词才被识别（2026-12-01/03 两起误贴靠模型补救，勿依赖）。
