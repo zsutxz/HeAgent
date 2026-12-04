@@ -1316,13 +1316,14 @@ def test_notification_stream_is_registered_on_every_listener_but_never_carries_t
 def test_ws_entry_docs_stay_in_sync() -> None:
     """用户可见的四份文档必须同时反映「单 listener + 内网免认证模式」与端点可见性不变量。
 
-    文档漂移是真实的运维风险（运维按 `deploy/README.md` 配环境；按 `AGENTS.md` 判断暴露面）。
+    文档漂移是真实的运维风险（运维按 `deploy/README.md` 配环境；按 `CLAUDE.md` 判断暴露面）。
     这条判据只钉「关键事实在场 / 退役事实不在场」，不比较文案措辞——措辞自由，事实不许缺。
     第二 listener（`WS_EXTERNAL_*`）已随 Epic 72 退役：文档里不得再把它当可用配置介绍
     （`doctor` 的退役键表与迁移说明除外）。
     """
     frame = (TARGET_ROOT / "docs/framework.md").read_text(encoding="utf-8")
-    agents = (TARGET_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    # 唯一代理指引 = CLAUDE.md（2026-12-04 与 AGENTS.md 合并）；AGENTS.md 只剩一页指针。
+    agents = (TARGET_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     deploy = (TARGET_ROOT / "deploy/README.md").read_text(encoding="utf-8")
     example = (TARGET_ROOT / ".env.example").read_text(encoding="utf-8")
 
@@ -1333,7 +1334,7 @@ def test_ws_entry_docs_stay_in_sync() -> None:
         assert "WS_EXTERNAL_HOST" not in text, name
         assert "WS_EXTERNAL_TLS_CERT_FILE" not in text, name
     # 端点可见性不变量必须在「安全声明」与「部署说明」两处都写明（只写在代码注释里等于没写）。
-    for name, text in (("AGENTS.md", agents), ("deploy/README.md", deploy), ("docs/framework.md", frame)):
+    for name, text in (("CLAUDE.md", agents), ("deploy/README.md", deploy), ("docs/framework.md", frame)):
         assert "/api/cli/ws" in text, name
     assert "WS_LAN_NO_AUTH" in agents
     assert "只挂" in deploy

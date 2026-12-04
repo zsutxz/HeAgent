@@ -2,7 +2,7 @@
 
 两组判据：
 
-- **G1 文档口径**：`docs/framework.md` 的 `### 4.18 安全口径（canonical）` 段与 `AGENTS.md` 的
+- **G1 文档口径**：`docs/framework.md` 的 `### 4.18 安全口径（canonical）` 段与 `CLAUDE.md` 的
   「⚠️ 安全声明」派生副本，逐要素做**正向包含**断言（只查「该说的话还在」，不匹配任何否定句），
   并守 canonical 段在真源里只出现一次——派生副本可以改措辞，但六个要素一个都不能少、不能软化。
 - **G2 配置默认值**：用 `Settings.model_fields` 反射收网全部安全相关字段，按谓词组逐条覆盖
@@ -26,7 +26,8 @@ from heagent.config.catalog import USER_ONLY_SETTING_KEYS
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FRAME_DOC = REPO_ROOT / "docs" / "framework.md"
-AGENTS_DOC = REPO_ROOT / "AGENTS.md"
+# 唯一代理指引 = `CLAUDE.md`（2026-12-04 与 `AGENTS.md` 合并，以 `CLAUDE.md` 为主；`AGENTS.md` 只剩指针）。
+DERIVED_DOC = REPO_ROOT / "CLAUDE.md"
 
 #: canonical 段标题（含 `### ` 前缀：避免命中目录 / 交叉引用行）。
 CANONICAL_HEADING = "### 4.18 安全口径（canonical）"
@@ -101,7 +102,7 @@ def _slice_agents_safety(text: str) -> tuple[str, int]:
         (index for index, line in enumerate(lines) if line.startswith("## ") and "安全声明" in line),
         None,
     )
-    assert start_index is not None, "AGENTS.md 未找到「## ⚠️ 安全声明」标题行"
+    assert start_index is not None, "CLAUDE.md 未找到「## ⚠️ 安全声明」标题行"
     end_index = len(lines)
     for index in range(start_index + 1, len(lines)):
         if lines[index].startswith("## "):
@@ -162,11 +163,11 @@ def test_frame_canonical_section_keeps_the_six_elements(element: int, phrases: t
     ids=[f"agents-element-{element}" for element in sorted(AGENTS_ELEMENT_PHRASES)],
 )
 def test_agents_derived_section_keeps_the_six_elements(element: int, phrases: tuple[str, ...]) -> None:
-    """守 G1-b：`AGENTS.md` 派生副本的 6 要素与真源一一对应，措辞可不同但不可缺项。"""
-    section, start_lineno = _slice_agents_safety(_read_doc(AGENTS_DOC))
+    """守 G1-b：`CLAUDE.md`（派生副本）的 6 要素与真源一一对应，措辞可不同但不可缺项。"""
+    section, start_lineno = _slice_agents_safety(_read_doc(DERIVED_DOC))
     line_numbers = _element_line_numbers(section, start_lineno)
     _assert_element_phrases(
-        "AGENTS.md",
+        "CLAUDE.md",
         section,
         element,
         phrases,

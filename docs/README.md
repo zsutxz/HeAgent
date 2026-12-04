@@ -13,7 +13,7 @@
 | 架构 | [framework.md](framework.md)：定位 / 数据流 / 模块 DAG / 各模块职责与边界 / 安全口径 / 技术规范 | 模块变更提交者同步依赖、边界与运行行为 |
 | 机制细节分册 | [frame/](frame/README.md)：按 `4.x` 编号迁出的实现事实（子模块表、参数与默认值、逐 kind 发射点、判据） | 改对应机制时同步该页；架构与安全立场仍回 framework.md |
 | 术语表 | [GLOSSARY.md](GLOSSARY.md)：项目术语的概念定义与「避免使用」的同义词，不含实现细节 | 新术语敲定时补定义；实现事实仍归 framework.md 与 frame/ |
-| 开发 | [项目协作规则](../AGENTS.md)、[上手说明](../README.md) | 工程维护者随命令、依赖和规范变更更新 |
+| 开发 | [项目协作规则](../CLAUDE.md)、[上手说明](../README.md) | 工程维护者随命令、依赖和规范变更更新 |
 | 测试 | [testing.md](testing.md)（门禁红了的怎么分诊）、[质量门禁脚本](../scripts/quality_gate.py) | 各阶段实施者验证命令、结果、限制和待办 |
 | 部署 | [部署说明](../deploy/README.md) | 部署变更提交者同步环境前提并在 4 种部署姿态里核对监听身份 |
 | 产品设计 | [design.md](design.md) | 产品需求变更提交者同步目标与非目标 |
@@ -56,7 +56,7 @@
 | 事件流 / rollout 字段含义 | [`frame/events.md`](frame/events.md) 的 4.15（字段表 / 逐 kind 发射点）；契约边界见 [`framework.md`](framework.md) 4.15 |
 | 网页入口 / 写浏览器端 / HTTP API | [README「HTTP 网页入口」](../README.md) 与 [`frame/network.md`](frame/network.md) 的 4.16（SSE 重连 / 同源防线 / 限额 / 观测） |
 | 网页控制台：多项目 / 会话 / 配置面板与写入 | [`frame/network.md`](frame/network.md) 的 4.17（工作区模型 / 项目注册表 / 会话持久化 / 四层配置来源 / 写通道 10 步 / 生效语义 / 安全立场与已知缺口） |
-| 如何新增 provider / tool / 技能包 | [项目协作规则](../AGENTS.md) 的「新增扩展点」章 |
+| 如何新增 provider / tool / 技能包 | [项目协作规则](../CLAUDE.md) 的「扩展点」章 |
 | GUI 如何连接 AgentLoop | [GUI 集成方案](../_bmad-output/epics/epic-25-28-GUI界面周期/gui-plan.md) 与 `src/heagent/gui/` |
 | 历史为什么这样演进 | [`iteration/cycles.md`](iteration/cycles.md) 与 [`_bmad-output/`](../_bmad-output/README.md) |
 
