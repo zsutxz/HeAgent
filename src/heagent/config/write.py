@@ -1,4 +1,4 @@
-"""配置写入通道：脊柱 §8 的 **10 步执行 + 1 项生效语义**（Story 50-5）。
+"""配置写入通道：脊柱 §8 的 **10 步执行 + 1 项生效语义**。
 
 本模块是**顶层**模块——只依赖标准库、Pydantic、:mod:`heagent.config`、:mod:`heagent.config.catalog`、
 :mod:`heagent.config.envfile` 与 :mod:`heagent.pub.persist`；不得依赖 ``network`` / ``engine`` / ``agent`` /

@@ -10,7 +10,7 @@ O_NOFOLLOW + fstat），渲染/就地改写委托 :mod:`.skill_rewrite`，解析
 .heagent/skills/{name}/meta.yaml（包元数据 + 运行时计数）。record_usage 只回写
 meta.yaml，SKILL.md 运行时只读。
 
-双根（2026-10-10）：构造接受多根目录，序即优先级（全局 ~/.heagent/skills 先、项目
+双根：构造接受多根目录，序即优先级（全局 ~/.heagent/skills 先、项目
 本地兜底）。读取沿根序 first-hit-wins，同名冲突全局生效 + 每名一次警告（见
 :func:`default_skill_roots` 与 :meth:`conflicts`）；写入按拥有根路由，删除/归档仅限
 authoring 根。
@@ -308,7 +308,7 @@ class SkillStore:
     def delete(self, name: str) -> bool:
         """删除指定技能目录。全局根技能显性拒绝（可逆删除只在 authoring 根做）。
 
-        删除是**敏感操作**（Story 67.3）：真删掉后落一条 ``skill.delete`` 审计，``before`` 只带
+        删除是**敏感操作**（台账 67.3）：真删掉后落一条 ``skill.delete`` 审计，``before`` 只带
         文件数与目录内容指纹（**不存**技能正文）。落点是创作根的父目录（技能库固定是
         ``<状态根>/skills``）。审计 fail-soft：写不进去只是少一条记录，不影响返回值。
         """

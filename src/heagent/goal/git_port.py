@@ -1,10 +1,10 @@
 """只读 Git 端口：base / head / 变更集与工作区冲突状态；**从不执行写操作**（AD-11）。
 
-供两个消费方共用（Story 51-3）：
+供两个消费方共用：
 
 1. **Git 证据**：:meth:`ReadOnlyGitPort.evidence` 产出
    :class:`~heagent.goal.evidence.GitEvidence`（base / head、tracked 变更、未跟踪文件）；
-2. **工作区危险状态预检**（51-1 递延项）：:meth:`ReadOnlyGitPort.conflict_state` 产出
+2. **工作区危险状态预检**：:meth:`ReadOnlyGitPort.conflict_state` 产出
    工作区冲突状态（未解决冲突 / 进行中的 merge / 领先落后 / upstream 消失），供预检判断
    「当前工作区是否处于冲突性未提交变更」。
 

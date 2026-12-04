@@ -112,7 +112,7 @@ def resolve_skill_package(skill_id: str) -> SkillPackage | None:
 
 
 class WorkflowBinding(BaseModel):
-    """一个 goal 冻结的 workflow 绑定（Story 51-6，AD-4：跨模块状态用模型不传 dict）。
+    """一个 goal 冻结的 workflow 绑定（AD-4：跨模块状态用模型不传 dict）。
 
     ``workflow_id`` 是 skill catalog 可解析的**包 id**；``revision`` 是创建时冻结的
     revision（:func:`workflow_revision` 的声明或派生值），空串 = 创建时尚无冻结值
@@ -155,7 +155,7 @@ def read_workflow_binding(goal_dir: Path, default_workflow_id: str) -> WorkflowB
 
 
 def resolve_bound_workflow(goal_dir: Path, default_workflow_id: str) -> WorkflowResource:
-    """按 goal 冻结的绑定解析 workflow；漂移 / 缺包 fail-loud（Story 51-6，AD-8）。
+    """按 goal 冻结的绑定解析 workflow；漂移 / 缺包 fail-loud（AD-8）。
 
     链路：:func:`read_workflow_binding` → ``resolve_skill_package``（缺包显性报错，文案含
     缺的包 id）→ ``read_workflow`` + :func:`validate_goal_workflow` → 绑定 revision 非空时

@@ -1,4 +1,4 @@
-"""配置目录：分组、可写白名单、只读原因、凭证掩码与**四层来源求解**（Story 50-4 / 脊柱 §7–§8）。
+"""配置目录：分组、可写白名单、只读原因、凭证掩码与**四层来源求解**（脊柱 §7–§8）。
 
 本模块是**顶层**模块——只依赖标准库、Pydantic 与 :mod:`heagent.config`；网络层不得 import 它
 （脊柱 I1），入口层负责把 :class:`ConfigReport` 映射成 ``network.http_console_protocol`` 的协议模型。
@@ -8,7 +8,7 @@
 1. **来源求解器只有一套**：分层用 ``pydantic_settings`` 的 ``DotEnvSettingsSource`` /
    ``EnvSettingsSource``，有效值取自 ``Settings`` 实例（NFR-3：禁止第二套 `.env` 解析）。
 2. **行级扫描只产诊断**：:func:`scan_env_file` 给出「重复键 / 空值行 / 行内注释 / 未知键原写法」，
-   这些只进 ``notes``，**永不参与取值**。行级**改写**归 Story 50-5 的 ``envfile.py``。
+   这些只进 ``notes``，**永不参与取值**。行级**改写**归 ``envfile.py``。
 3. **凭证零回传**：``*_API_KEY`` / ``*_API_KEYS`` 只回 ``configured`` + **定长掩码**（常量、
    零信息量、不反映真实长度、不含任何原文字符）。
 4. **BOM 容差只剥文件头**：UTF-8 BOM 会让首个键名变成 ``'\ufeffMAX_ITERATIONS'`` 而静默落回上层 /

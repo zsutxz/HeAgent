@@ -1,4 +1,4 @@
-"""ASGI 中间件与安全响应头（Story 62.1 自 ``network/http_server.py`` 拆出）。
+"""ASGI 中间件与安全响应头。
 
 同源防线（AD-6）、请求级观测（AD-9）与安全响应头（NFR6/NFR7）；包装顺序（由外到内）：
 安全头 → 请求观测 → 同源防线 → 应用路由（装配在 ``app.build_http_app``）。

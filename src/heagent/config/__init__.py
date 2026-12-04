@@ -136,7 +136,7 @@ class Settings(BaseSettings):
     # ── 多密钥池（逗号分隔存储，运行时解析为列表） ──
     anthropic_api_keys: str = ""
 
-    # ── 密钥存储与轮换（Story 67.5 / 67.4） ──
+    # ── 密钥存储与轮换（台账 67.5 / 67.4） ──
     # true = 先查系统 keyring（`keyring` 是可选依赖，缺失即告警一次后回退），未命中回退环境变量/
     # .env；默认 false 且不碰 keyring，取值与引入该开关前完全一致。解析收敛点 = config/keyring_store.py。
     keyring_enabled: bool = False
@@ -427,7 +427,7 @@ class Settings(BaseSettings):
 
     # ── Web 检索（web_search 引擎面） ──
     # 引擎名查 web_search_engine 的 registry；换引擎 = 改此声明，src 零 diff。未知名 fail-loud。
-    # 默认 duckduckgo（2026-11-27 用户裁定：免 key 零费优先；反爬拦截时显性报错，可切 tavily/zhipu）。
+    # 默认 duckduckgo（用户裁定：免 key 零费优先；反爬拦截时显性报错，可切 tavily/zhipu）。
     web_search_engine: str = Field(default="duckduckgo", min_length=1)
     # 空 = 未配置：web_search 工具常在，调用时显性报错（注册面不因缺密钥收窄）。
     web_search_api_key: str = Field(default="")
@@ -467,7 +467,7 @@ class Settings(BaseSettings):
     def user_ws_auth_token(self) -> str | None:
         """WS 对外模式的 token：**只**读用户级 ``~/.heagent/setting.md`` 的 ``WS_AUTH_TOKEN``。
 
-        刻意不做成 Settings 字段（Epic 56 D3）：字段会进入「系统环境变量 > 项目 ``.env`` >
+        刻意不做成 Settings 字段（台账 D3）：字段会进入「系统环境变量 > 项目 ``.env`` >
         用户 setting.md」的优先级链，于是**仓库作者**可以在项目 ``.env`` 里预置一个「攻击者已知」
         的 token，让对外监听器照单全收。凭证只认用户级文件 ⇒ 项目配置无法参与。
 

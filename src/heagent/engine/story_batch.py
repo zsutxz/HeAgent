@@ -1,6 +1,6 @@
 """Story 并行批执行：批派生纯函数 + 批收集 + 回调调用契约。
 
-从 workflow_runner 拆出的执行关注点：批派生是推导不是状态（AD-16，同输入同输出、
+执行关注点：批派生是推导不是状态（AD-16，同输入同输出、
 重启/重放安全）；批收集经 ``gather(return_exceptions=True)`` 双语义（AD-19）；回调
 签名探测 fail-closed（宽签名不算实现契约）。观测经注入的 ``emit`` 端口走
 ``_emit_step_event`` 隔离包装（住 observability），状态写点全在调用方 runner。
@@ -59,21 +59,21 @@ def write_set_entries_overlap(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
 
 
 def _accepts_execution(callback: Callable[..., Any]) -> bool:
-    """回调是否实现三参执行上下文契约（Epic 52 AD-17 授权条件 3）。
+    """回调是否实现三参执行上下文契约（AD-17 授权条件 3）。
 
     仿 ``_accepts_story`` 的签名探测：**显式**位置参数 ≥3 = 宿主声明了
     ``(step, story, execution)`` 形状、实现了写集围栏 + Git 审计契约，才有能力接住
-    :class:`StoryExecutionContext`。两参老回调 → fail-closed 串行；``*args`` 形状的
+    :class:`StoryExecutionContext`。两参回调 → fail-closed 串行；``*args`` 形状的
     回调**不算**实现契约（fail-closed：宽签名测试桩不得借 varargs 意外获得并发授权）。
     """
     return _positional_arity(callback, _POSITIONAL_KINDS, minimum=3)
 
 
 def _parallel_batch(state: WorkflowRunnerState, step: WorkflowStepResource, specs: list[StorySpec]) -> list[StorySpec]:
-    """批派生纯函数（Epic 52 AD-16）：批次是推导不是状态，每次推进重新计算。
+    """批派生纯函数（AD-16）：批次是推导不是状态，每次推进重新计算。
 
     从 ``story_index`` 起、遇首个不合规未完成 Story 即止；已完成成员跳过（不入批也不
-    截断——批内有洞恢复时重推导）。七条件见 Epic 52 ARCHITECTURE-SPINE §2：上限、
+    截断——批内有洞恢复时重推导）。七条件见 ARCHITECTURE-SPINE §2：上限、
     未撤销闩、三参契约三者由调用方前置检查；本函数检查同 non-empty ``parallel_group``、
     ``write_set`` 非空且批内两两不相交（路径段前缀判定：``src`` 覆盖 ``src/x.py``）、
     ``depends_on ⊆ completed_stories``（不允许依赖批内成员——依赖并发中的 Story 不可证

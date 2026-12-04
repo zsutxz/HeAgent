@@ -1,4 +1,4 @@
-"""``.env`` 的**行级保真**读写：定位键、替换/追加、指纹、备份（Story 50-5 / 脊柱 I7-I8）。
+"""``.env`` 的**行级保真**读写：定位键、替换/追加、指纹、备份（脊柱 I7-I8）。
 
 本模块是**顶层**模块——只依赖标准库、Pydantic 与 :mod:`heagent.pub.persist`；不得依赖
 ``config`` / ``config_catalog`` / ``engine`` / ``agent`` / 入口层（写入流水线

@@ -4,12 +4,12 @@
 由 ``EngineContainer.prune_*_once`` 在全新 run 启动时回收；而**日志**、**会话**
 （``.heagent/sessions/``）、**编辑快照**（``.heagent/tmp/edit-snapshots/``）、
 **沙箱会话目录**（``.heagent/sandboxes/<run_id>/``）是 CLI / 工具层直接落盘的产物，
-此前**没有任何回收方**——实测 84 天后 logs 21 MiB / 722 个文件、sessions 83 MiB / 409 个
-文件（最老 101 天）、edit-snapshots 只增不减；沙箱会话目录则由 run 正常结束的 teardown
+不设回收方时只增不减（84 天实测 logs 21 MiB / 722 个文件、sessions 83 MiB / 409 个
+文件（最老 101 天）、edit-snapshots 只增不减）；沙箱会话目录则由 run 正常结束的 teardown
 删除，**崩溃 / SIGKILL 的 run 会留下孤儿目录**（E40-D1）。它们不依赖 engine（四类目录在
 CLI 启动时即为已知），故统一在本模块回收，由 CLI/GUI 启动时调用一次。
 
-第五类（Epic 53 审查修复批）是 **``heagent-*`` 已停止容器**：容器后端每命令一次性容器带
+第五类是 **``heagent-*`` 已停止容器**：容器后端每命令一次性容器带
 ``--rm``，但 kill 兜底也失败的孤儿 / daemon 崩溃时未兑现的残骸会带着 workspace 写挂载滞留。
 只清**已停止**的（运行中的可能是活命令，不可区分，一律不碰）；docker CLI 缺席静默跳过。
 它**不依赖保留期**（无 ``*_RETENTION_DAYS`` 开关），故四类保留期全 0 时仍单独跑一次。
@@ -17,10 +17,10 @@ CLI 启动时即为已知），故统一在本模块回收，由 CLI/GUI 启动�
 全部 **best-effort**：任何失败只记日志，绝不阻断启动——清理是维护动作，不是功能；
 保留期设为 ``*_RETENTION_DAYS=0`` 即整类禁用。
 
-另有**密钥轮换提醒**（Story 67.4，``report_key_rotation``）：不回收任何东西，只在启动期比对
+另有**密钥轮换提醒**（``report_key_rotation``）：不回收任何东西，只在启动期比对
 「密钥用了多少天」；状态落 ``.heagent/key_rotation.json``（只记名与日期，永不记值）。
 
-启动期维护模块（2026-11-06 自 ``cli/`` 迁回顶层——09-26 收编时被裹挟入包）：不在运行时调用链上，下层不得反向导入（契约表与 goal 同档位）。
+启动期维护模块：不在运行时调用链上，下层不得反向导入（契约表与 goal 同档位）。
 """
 
 from __future__ import annotations
@@ -216,9 +216,9 @@ async def prune_sandbox_dirs(
 
 
 async def prune_exited_sandbox_containers() -> int:
-    """回收崩溃遗留的**已停止** ``heagent-*`` 容器（审查修复批）：返回删除数。
+    """回收崩溃遗留的**已停止** ``heagent-*`` 容器：返回删除数。
 
-    **为什么需要**：容器后端（Epic 53）的容器名前缀 ``heagent-``——kill 兜底也失败的
+    **为什么需要**：容器后端的容器名前缀 ``heagent-``——kill 兜底也失败的
     孤儿、daemon 崩溃时 ``--rm`` 未兑现的残骸，会带着 workspace 写挂载滞留。只清**已停止**
     的（运行中的可能是活命令，不可区分，一律不碰）；容器后端缺席（CLI 不在 PATH）静默跳过。
     best-effort：任何失败只记日志，不阻断启动。
@@ -366,7 +366,7 @@ def _inside_running_loop() -> bool:
 def prune_runtime_artifacts_best_effort(settings: Settings | None = None, *, workspace: Path | None = None) -> None:
     """启动时回收运行时产物（CLI/GUI 入口共用的 best-effort 包装）：失败只记 warning，绝不阻断启动。
 
-    另含**密钥轮换提醒**（Story 67.4）：只记密钥名与首次观测日、超期打 WARNING，不阻塞启动、
+    另含**密钥轮换提醒**：只记密钥名与首次观测日、超期打 WARNING，不阻塞启动、
     不失败（``KEY_ROTATION_REMIND_DAYS=0`` 时整条不运行）。
     """
     conf = settings if settings is not None else get_settings()
@@ -386,7 +386,7 @@ def report_key_rotation(
     workspace: Path | None = None,
     today: date | None = None,
 ) -> RotationReport:
-    """比对密钥使用天数并告警（Story 67.4）：只写名字与日期，**从不写值**。
+    """比对密钥使用天数并告警：只写名字与日期，**从不写值**。
 
     状态落 ``<项目状态根>/key_rotation.json``（``.heagent/``，随项目走）；首次观测即落盘、
     之后不改写。超期条目逐条 WARNING（含密钥名、天数、建议操作），提醒本身不阻断启动。

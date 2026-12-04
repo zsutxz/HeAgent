@@ -12,8 +12,8 @@ execute / dispatch / cron）混在 cli/goal.py 里——前者随 BMad 产物约
 仍可读（见 :func:`goal_document_path`，按新名在前探测），写入落在解析出的那一份上，不会分裂成两份。
 
 分层：本子包属入口层（与 cli/gui 同级，供 cli/goal 消费），不被任何下层模块导入。
-A32③（2026-10-07）：本模块被 cli/goal 消费的符号已转公共名（``goal_document*`` /
-``GOALS_DIR`` 等），入口层不再引用例层私有符号。
+本模块被 cli/goal 消费的符号已转公共名（``goal_document*`` /
+``GOALS_DIR`` 等），入口层不引用例层私有符号（台账 A32③）。
 """
 
 from __future__ import annotations
@@ -89,7 +89,7 @@ def goal_document(description: str, goal_id: str, workflow_id: str = "", workflo
     written by step 01 after its initial analysis, so it starts as an explicit
     placeholder rather than an invented summary.
 
-    ``workflow_id`` / ``workflow_revision``（Story 51-6，AD-8）：非空时以 frontmatter
+    ``workflow_id`` / ``workflow_revision``（台账 51-6，AD-8）：非空时以 frontmatter
     ``workflow:`` / ``workflow_revision:`` 两键**冻结**创建时选定的流程包与 revision；
     只在创建路径写入（调用方算好传入，本函数保持纯文本生成），缺省不落键——存量文档
     与旧调用方行为逐字不变。

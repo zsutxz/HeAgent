@@ -121,9 +121,9 @@ class RunStore:
     ) -> str:
         """持久化 run 的最新状态（A29① 写只读：直接落盘给定状态，不再 load-merge）。
 
-        旧实现每次先 ``load()`` 整份快照再做字段级合并——每轮工具往返一次
-        「读 + parse + 校验 + 深拷贝」，长历史下每 run 呈 O(N²)（2 MB 历史、
-        30 轮 ≈ 60 MB 白读）。改为写只读的前提由调用方承担：生产包装
+        每轮工具往返若都做「读 + parse + 校验 + 深拷贝」的 load-merge，长历史下每 run 呈 O(N²)
+        （2 MB 历史、30 轮 ≈ 60 MB 白读）——故本方法**写只读**：直接落盘给定状态，前提由调用方
+        承担：生产包装
         （``run_lifecycle.checkpoint``）恒传全量 messages/results/system；
         ``final_answer``/``error`` 仅终局 checkpoint（finish_run / on_run_failed）
         写入；resume 场景中途 checkpoint 会以给定 None 覆盖上次尝试的陈值

@@ -1,4 +1,4 @@
-"""HTTP 服务实例的有界配置与启动失败异常（Story 62.1 自 ``network/http_server.py`` 拆出）。
+"""HTTP 服务实例的有界配置与启动失败异常。
 
 层序最底层：只依赖 Pydantic 与 ``http_protocol`` 的请求上限常量，被包内其余全部模块依赖。
 """

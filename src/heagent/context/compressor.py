@@ -97,8 +97,7 @@ def render_message_for_summary(message: Message, *, tool_result_content: bool) -
     """把单条消息渲染成摘要请求用的文本片段（角色前缀 + tool_call + tool_result）。
 
     **摘要输入的唯一序列化点**：``ContextCompressor._summarize`` 与
-    ``WindowReset.summarize`` 曾各持一份逐字副本（2026-09-15 合并，此前仅靠注释
-    「与 … 保持一致」手工同步）。两者压缩的是同一份对话的两条路径，模型看到的格式不该因
+    ``WindowReset.summarize`` 共用本函数。两者压缩的是同一份对话的两条路径，模型看到的格式不该因
     走哪条路径而变。
 
     组装顺序有讲究（P1-1 修复）：先 ``content``（含角色前缀）、再逐条 ``tool_call``，避免
@@ -111,9 +110,6 @@ def render_message_for_summary(message: Message, *, tool_result_content: bool) -
         :func:`heagent.context.tokens.count_tokens` 对 TOOL 消息的口径对齐。
       - ``True``（window reset）—— 正文并入标识行 ``tool_result(<id>): <content>``，不再另写
         角色行。
-
-    2026-09-15 修复：``True`` 分支此前「标识行带正文 + 角色行再带一次」，工具正文被重复计入
-    摘要输入（既浪费 token，也让模型读到重复内容）。
 
     返回空列表表示该消息无可用内容，调用方应跳过它（不写入摘要）。
     """

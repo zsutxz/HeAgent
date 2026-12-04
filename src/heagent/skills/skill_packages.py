@@ -179,11 +179,11 @@ class SkillPackage(BaseModel):
     def _read_text(self, resource: str, *, entry: bool = False) -> str:
         """Open and decode one resolved resource via the shared safe-open kernel.
 
-        Phase 4 C4：「解析后安全打开」收敛到 :func:`~heagent.tools.path_safety.open_text_under_root`
+        「解析后安全打开」收敛到 :func:`~heagent.tools.path_safety.open_text_under_root`
         （围栏 + O_NOFOLLOW + fstat 普通文件校验），本方法只保留包域错误标注
         （skill_id / entry 标签与既有 reason 文案，测试钉死）。
 
-        2026-09-23 起增加**内容完整性校验**：包内若有合法的 ``manifest.json``（渲染器产物），
+        **内容完整性校验**：包内若有合法的 ``manifest.json``（渲染器产物），
         读到的**原始字节**摘要必须与该清单一致，否则显性失败（见 :meth:`_pinned_hashes`）。
         摘要取原始字节而非归一化文本，故固有 CRLF 的文件同样可校验。
         """

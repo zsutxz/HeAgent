@@ -82,8 +82,8 @@ if TYPE_CHECKING:
     from heagent.providers.base import BaseProvider
     from heagent.pub.types import StoryExecutionContext
 
-#: 旧版 `/goal auto` 写进 JobStore 的 prompt 前缀：能力已于 2026-11-27 移除，
-#: 这里只用于「收尸」——把遗留 job 认出来并删掉，绝不按普通 prompt 执行。
+#: 遗留 ``/goal auto`` job 的 prompt 前缀：``/goal auto`` 能力已移除，本常量只服务
+#: 「收尸」——把遗留 job 认出来并删掉，绝不按普通 prompt 执行。
 _GOAL_AUTO_PREFIX = "goal-advance "
 
 
@@ -94,7 +94,7 @@ async def _goal_declarative_advance(
 ) -> str:
     """推进声明式工作流：准备 → 注入端口调 use-case（goal/application.advance）→ 渲染 messages。
 
-    确定性推进循环已收敛 goal/application（Phase 3）；本函数是缝宿主（`_goal_session`
+    确定性推进循环住 goal/application；本函数是缝宿主（`_goal_session`
     缝链的调用方）与渲染边界：messages 逐行经 _echo(err=True) 原文输出。
     """
     outcome, context = await _goal_declarative_prepare(workflow)
@@ -144,7 +144,7 @@ async def _goal_declarative_new(
 ) -> None:
     """Create the minimum durable declarative-goal identity, then run step one.
 
-    ``workflow_id`` / ``workflow_revision`` 由调用方算好传入（Story 51-6，AD-8）：创建时把
+    ``workflow_id`` / ``workflow_revision`` 由调用方算好传入（AD-8）：创建时把
     选定的流程包 id 与 revision 冻结进需求文档 frontmatter；本函数只落盘，不做选择。
     """
     previous = _goal_declarative_active_dir()
@@ -167,7 +167,7 @@ async def _goal_declarative_new(
         _echo(f"[goal] failed to persist declarative goal: {exc}", err=True)
         return
     if previous is not None and cron_store is not None:
-        # 上一个 goal 名下的**旧版** auto job 一并收尸（能力已移除，见 `_goal_auto_remove`）。
+        # 上一个 goal 名下的遗留 auto job 一并收尸（能力已移除，见 `_goal_auto_remove`）。
         _goal_auto_remove(cron_store, previous.name)
     await _goal_declarative_advance(provider, engine, workflow)
 
@@ -175,7 +175,7 @@ async def _goal_declarative_new(
 async def _goal_declarative_doctor(args: str = "") -> None:
     """Run the read-only preflight and render its structured report.
 
-    预检对象（Story 51-6）：有活动 goal 时预检该 goal **冻结绑定**的包（AD-8——doctor 看
+    预检对象：有活动 goal 时预检该 goal **冻结绑定**的包（AD-8——doctor 看
     的是运行中 goal 的真实流程，不看当前配置）；无活动 goal 时支持用 ``--workflow <包id>``
     任选一个包预检（缺省预检 ``Settings.goal_workflow_skill``）。``diagnose_workflow``
     本身与包名无关，语义不变。checkpoint 目录仍从活动 goal 解析（老 goal 本地目录、新 goal
@@ -459,7 +459,7 @@ def _goal_workflow_option(args: str) -> tuple[str, str]:
 async def _goal_resolve_bound() -> tuple[Path, WorkflowResource] | None:
     """解析活动 goal 的目录与其冻结绑定的 workflow；失败渲染用户可见错误并返回 ``None``。
 
-    所有**作用于既有 goal** 的命令经此取流程（Story 51-6，AD-8）：漂移 / 缺包 / 配置非法
+    所有**作用于既有 goal** 的命令经此取流程（AD-8）：漂移 / 缺包 / 配置非法
     在此显性失败，绝不静默换流程。默认包 id 由入口注入（``Settings.goal_workflow_skill``）。
     """
     if (goal_dir := _active_goal_dir_or_hint()) is None:
@@ -579,7 +579,7 @@ async def _goal_declarative_dispatch(
 
     作用于**既有 goal** 的命令（advance/run/status/verify/pause/resume/approve/reject/
     amend/decisions/auto/doctor）一律经 :func:`_goal_bound_workflow`（→ :func:`_goal_resolve_bound`）
-    按 goal 冻结的绑定解析流程（Story 51-6，AD-8：改配置不让运行中 goal 静默换流程）；
+    按 goal 冻结的绑定解析流程（AD-8：改配置不让运行中 goal 静默换流程）；
     ``new``（含裸描述兜底）经 :func:`_goal_start_new` 在创建时冻结选定的包 id 与 revision。
     各分支的 ``_goal_mutex`` 持有面与解析落点（锁内 / 锁外）逐字保持（A33② 冻结边界）。
     """
@@ -706,7 +706,7 @@ def _goal_reset() -> None:
 
 
 def _goal_auto_remove(store: JobStore, goal_id: str) -> int:
-    """删掉该 goal 名下**旧版** auto job（能力已移除，只做收尸），返回删除条数。"""
+    """删掉该 goal 名下遗留 auto job（能力已移除，只做收尸），返回删除条数。"""
     removed = 0
     for job in store.list_jobs():
         if job.prompt == f"{_GOAL_AUTO_PREFIX}{goal_id}" and store.remove(job.id):
@@ -715,10 +715,10 @@ def _goal_auto_remove(store: JobStore, goal_id: str) -> int:
 
 
 def _goal_auto_goal_id(prompt: str) -> str | None:
-    """识别**旧版** auto job 的 prompt（``goal-advance <id>``）并取出 goal id；其它形态 ``None``。
+    """识别遗留 auto job 的 prompt（``goal-advance <id>``）并取出 goal id；其它形态 ``None``。
 
-    `/goal auto` 已于 2026-11-27 移除，这个函数现在只服务「收尸」：旧版本注册的 job 还在
-    用户的 `jobs.json` 里，认不出来就会被当成普通 prompt 跑一轮 loop。
+    ``/goal auto`` 能力已移除，本函数只服务「收尸」：早期注册的 job 还留在用户的
+    `jobs.json` 里，认不出来就会被当成普通 prompt 跑一轮 loop。
     """
     if not prompt.startswith(_GOAL_AUTO_PREFIX):
         return None

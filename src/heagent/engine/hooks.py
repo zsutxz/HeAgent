@@ -1,4 +1,4 @@
-"""用户可配置事件钩子（hooks，Epic 32）。
+"""用户可配置事件钩子（hooks）。
 
 在 :class:`~heagent.engine.observability.EventBus`（进程内、同步观察者）之上，提供**用户
 可配置的外部命令钩子**——从 ``.heagent/hooks.json`` 加载，在关键事件点执行 shell 命令。

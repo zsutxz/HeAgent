@@ -21,8 +21,7 @@ PowerShell 5.1 的 ``System.Windows.Forms.FolderBrowserDialog``）→ ``none`` �
 
 **为什么在入口层而不在顶层模块**：本模块复用 ``tools.sandbox.process`` 的凭证剥离与有界回收
 （:func:`scrub_sensitive_env` / :func:`reap_subprocess`）——顶层模块不得反向依赖 ``tools/``（依赖
-DAG），而入口层可以。这正是 Story 50-8 相对 story 文本的一处偏离，理由记录在该 story 的
-Dev Agent Record 里。
+DAG），而入口层可以。
 """
 
 from __future__ import annotations

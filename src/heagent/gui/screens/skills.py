@@ -1,6 +1,6 @@
 """SkillScreen — 技能管理面板（DataTable + 详情/创建弹窗）。
 
-Story 27-2：列出所有技能，查看详情，创建/归档/删除。
+列出所有技能，查看详情，创建/归档/删除。
 """
 
 from __future__ import annotations

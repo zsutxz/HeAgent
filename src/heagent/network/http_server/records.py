@@ -1,4 +1,4 @@
-"""单次运行的记录与事件出口（Story 62.1 自 ``network/http_server.py`` 拆出）。
+"""单次运行的记录与事件出口。
 
 ``_RunRecord`` 是 AD-3/AD-4 的唯一状态源：状态、有界事件缓冲、订阅者、终态转换；写者只有
 运行任务（经 :class:`RunEventPublisher` 追加事件）与终态转换，读者是 SSE 订阅者与会话快照。
@@ -128,8 +128,8 @@ class _RunRecord:
     def consume_deadline_reason(self) -> str | None:
         """返回看门狗写入的原因并标记**已消费**（一次性）；已消费则回 ``None``。
 
-        旧实现把 ``deadline_reason`` 当常驻标记：一旦看门狗写过，**之后**任何取消（用户的
-        ``DELETE`` 或关停）都会被归因成 ``timed_out`` 并把取消吞掉（活动台账 A9①）。
+        ``deadline_reason`` 消费一次即失效，不得当常驻标记：否则看门狗写过之后，任何取消
+        （用户的 ``DELETE`` 或关停）都会被归因成 ``timed_out`` 并把取消吞掉（活动台账 A9①）。
         ``deadline_reason`` **不清空**——终态文案 / 日志 / 测试仍要读它。
         """
         if self.deadline_consumed:
@@ -140,8 +140,8 @@ class _RunRecord:
     def try_add_subscriber(self, queue: asyncio.Queue[RunEventPayload | None], limit: int) -> bool:
         """检查限额与登记订阅者**同一步**完成（同步、无 ``await`` ⇒ 事件循环里原子）。
 
-        旧实现「先查后加」跨两处（端点数、生成器登记）⇒ 并发 ``GET .../events`` 能一起
-        穿过限额，每个订阅者还驻留一个事件队列（活动台账 A9③）。返回 ``False`` 表示已满。
+        限额与登记分处两段（端点数、生成器登记）⇒ 并发 ``GET .../events`` 能一起穿过限额，
+        每个订阅者还驻留一个事件队列（活动台账 A9③）。返回 ``False`` 表示已满。
         """
         return self._try_add_subscriber(self.subscribers, queue, limit)
 
@@ -187,7 +187,7 @@ class _RunRecord:
     def close_subscribers(self) -> None:
         """终态事件写完后通知 SSE 与 WS 订阅者「流到此结束」。
 
-        有界队列恰满时 ``put_nowait`` 会 ``QueueFull``——旧实现把哨兵 suppress 掉，该订阅者
+        有界队列恰满时 ``put_nowait`` 会 ``QueueFull``——哨兵被 suppress 掉的订阅者将
         永久阻塞，违背 AD-4「终态先于流结束」（审计 D4）。满队说明该订阅者落后了一整个窗口
         （队列与窗口同界）：丢其**最旧**一条腾位给哨兵——流缺一条最旧事件但终态标记必然
         送达、流必然正常结束；被丢那条带 seq 在事件窗口里，客户端重连可补。哨兵排在队尾，

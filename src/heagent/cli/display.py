@@ -99,7 +99,7 @@ def echo_web_entry_overrides(*, http_disabled: bool, ws_disabled: bool) -> None:
 
 
 def echo_cron_result(job_id: str, status: str, text: str) -> None:
-    """终端回显一条 cron 结果（Epic 58 D6）：stderr、单行、带 ``[cron <job_id>]`` 前缀。
+    """终端回显一条 cron 结果（台账 D6）：stderr、单行、带 ``[cron <job_id>]`` 前缀。
 
     为什么是 **stderr**：``--json``（单次模式）下 stdout 是 JSONL 契约，最终答案经
     ``assistant_message`` 事件交出；回显若走 stdout 就会污染管道消费方。交互模式虽无 ``--json``，
@@ -285,9 +285,8 @@ def tool_progress_label(event: StreamEvent) -> str | None:
 def format_tokens_k(n: int) -> str:
     """把 token 数渲染成 ``K``/``M`` 后缀短形式（CLI 状态行与 GUI 状态栏的唯一实现）。
 
-    2026-09-15：CLI ``_format_status`` 与 GUI ``ChatScreen`` 曾各持一份逐字相同的副本，
-    此处合并为唯一实现点。边界行为刻意保持不变：``999_999`` 仍渲染为 ``1000.0K``
-    （K 分支不去进位到 M）。
+    CLI ``_format_status`` 与 GUI ``ChatScreen`` 共用本唯一实现点。边界行为：``999_999``
+    仍渲染为 ``1000.0K``（K 分支不去进位到 M）。
     """
     if n < _THOUSAND:
         return str(n)
@@ -315,8 +314,7 @@ def _format_status(loop: AgentLoop) -> str:
     return f"[{' | '.join(parts)}]"
 
 
-# 项目台账的规范路径：根目录 `open-items.md`（2026-11-15 起 = 当前状态总览 + 唯一活动台账，
-# 由 consolidated-overview.md 与 implementation-artifacts/open-items.md 合并定名）。
+# 项目台账的规范路径：根目录 `open-items.md`（当前状态总览 + 唯一活动台账）。
 # 旧路径一并作为回退保留，历史仓库 / 回退态照样能读——只认新名会让 /deferred 静默漏掉整份项目台账。
 _DEFERRED_LEDGER = "open-items.md"
 _DEFERRED_LEGACY = "implementation-artifacts/open-items.md"
@@ -328,8 +326,8 @@ _DEFERRED_ROOT_LEGACY = "deferred-work.md"
 def _deferred_ledgers(root: Path) -> list[Path]:
     """返回 ``root`` 下所有 deferred-work 台账，规范路径优先。
 
-    bmad-build 只**写**这些台账，却没有任何读者读回，于是未完成项堆积无人看见
-    （到 2026-09-12 已散落三处）。本解析器就是缺失的那个读者：先是规范（根 open-items）
+    bmad-build 只**写**这些台账，却没有任何读者读回，于是未完成项堆积无人看见。
+    本解析器就是补上的那个读者：先是规范（根 open-items）
     路径、四种旧写法，然后是 initiative 作用域与 goal 内的 Epic 台账。
     """
     candidates = [

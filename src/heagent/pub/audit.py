@@ -4,7 +4,7 @@
 ``context/``（会话删除）、``skills/``（技能删除）与入口层（配置写入调用方、``heagent audit``）共用
 ——只有一份存储格式、一条链、一个读取面（:func:`read_entries` / :func:`verify_chain`）。
 
-两类记录写进**同一个**追加文件（``<状态根>/audit/tool-audit.jsonl``，文件名沿用 Story 67.2 既定默认值；
+两类记录写进**同一个**追加文件（``<状态根>/audit/tool-audit.jsonl``，文件名沿用台账 67.2 既定默认值；
 内容是审计事件流而非「只有工具行」）：
 
 - 工具执行（:func:`record_tool_execution`）：``ts`` / ``operator`` / ``tool`` / ``args``（脱敏）/

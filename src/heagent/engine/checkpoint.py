@@ -2,9 +2,6 @@
 
 ``GoalWorkflowState`` 是单个 goal 的可序列化编排元数据；``WorkflowCheckpointStore``
 负责持久化原子、可恢复的 checkpoint。现行声明式 runner 住在 ``workflow_runner.py``。
-旧版阶段机（``WorkflowOrchestrator`` / ``TokenBudgetManager`` / ``RolloverCoordinator`` /
-``RecoveryEnvelope`` / ``WorkflowRoute``）已在 2026-09 移除——与 ``cli/goal.py`` 里退役
-旧版 GOAL.md Story 流程是同一次清理。
 """
 
 from __future__ import annotations
@@ -195,8 +192,8 @@ class WorkflowCheckpointStore:
     async def load_state(self) -> GoalWorkflowState | None:
         """Load the persisted aggregate run state (progress); corruption is an explicit failure.
 
-        2026-09-20 自 ``load_workflow`` 改名：旧名与 ``goal/workflow_loader.read_workflow``
-        （装载 workflow.md 声明）撞车，易误读为「加载工作流定义」。本方法只恢复运行时进度。
+        与 ``goal/workflow_loader.read_workflow``（装载 workflow.md 声明）分工不同：
+        本方法只恢复运行时进度，别误读为「加载工作流定义」。
         """
         state = await asyncio.to_thread(load_json_model, self._workflow_path, GoalWorkflowState)
         if self._workflow_path.exists() and state is None:

@@ -1,10 +1,10 @@
-"""Docker 容器沙箱短命命令后端（``SandboxTier.CONTAINER`` 档首个实现，Epic 53 期一）。
+"""Docker 容器沙箱短命命令后端（``SandboxTier.CONTAINER`` 档首个实现）。
 
 把 ``shell`` 工具的每条命令包进一次性容器（``docker run --rm``）：workspace 读写挂载到
 容器内固定路径 ``/workspace`` 并作为命令工作目录——shell 工具的既有契约就是「在 workspace
 里改文件」，不给写挂载等于把工具做残；隔离由「workspace 之外不可见」达成（容器内只见
 挂载点与镜像在，宿主其余路径零可见）。网络默认 ``--network=none``（brief D2 冻结决策：
-工具执行不需要网；bridge 须显式配置开启——配置面在 53-2 落地，本模块只吃构造参数）。
+工具执行不需要网；bridge 须显式配置开启——配置面见台账 53-2，本模块只吃构造参数）。
 
 ⚠ 边界口径：OS 级强隔离兜底，**非绝对边界**（宿主内核 / Docker daemon 自身的逃逸风险
 仍在）。env 隔离发生在**容器边界**：``docker run`` 不传 ``--env`` ⇒ 容器内看不到宿主任何
@@ -15,7 +15,7 @@
 以非零码退出，stdout/stderr 经 ``_format_result`` 如实回传），静默退回透传会伪造「已在
 沙箱里跑」的假象。
 
-容器硬化与限额（审查修复批，2026-10-21）：``--cap-drop=ALL`` + ``no-new-privileges`` +
+容器硬化与限额：``--cap-drop=ALL`` + ``no-new-privileges`` +
 非 root ``sandbox`` 用户（Dockerfile 同名创建，防 root-in-container）；资源限额
 ``memory_limit_mb`` → ``--memory``、``nproc_limit`` → ``--pids-limit``（0=关闭，默认零
 旗标）；``cpu_seconds`` 无诚实映射（``--cpus`` 是速率上限不是 CPU 时间上限，硬映射会伪装
@@ -112,7 +112,7 @@ def _probe_daemon_reason(docker_path: str) -> str:
     逐次用递增预算 ``_HEALTH_PROBE_TIMEOUTS``：单次超时不足以区分「daemon 挂了」与
     「Docker Desktop 冷启动卡了几秒」，而误判的代价是整窗全停。
 
-    两类失败语义不同（2026-11-02 三次、四次修订的依据）：
+    两类失败语义不同：
     - **超时**（``TimeoutExpired``）= CLI 不应答但进程还在 ⇒ 慢，可能自愈 ⇒ 调用方**不**进熔断；
     - **明确报错**（非零返回 / ``OSError``，典型 ``Cannot connect to the Docker daemon``）
       = 重试也不会自愈 ⇒ 立即返回，省下后面的超时预算（真挂时 1s 内判死）。
@@ -232,7 +232,7 @@ def _is_gone(returncode: int, stderr: str | None) -> bool:
 
     只认 daemon 的「无此对象」语义：容器已消失 = 清理目标已达成。其余 rc≠0（daemon 不可达、
     权限、超时）仍按「状态不确定」处理——**不能**把两者混为一谈，否则每发超时都会白等一次
-    ``rm -f`` 并打出假 traceback（真实缺陷，2026-10-21）。
+    ``rm -f`` 并打出假 traceback。
     """
     if returncode == 0 or not stderr:
         return False
@@ -251,7 +251,7 @@ def _docker_kill(docker_path: str, name: str) -> bool:
     仍活着或状态真不确定 → WARNING + ``docker rm -f`` 兜底；兜底也失败只 warning 留痕。
 
     返回值 = 「daemon 无响应」判定（**不是**清理是否成功）：任一 docker CLI 调用撞
-    ``TimeoutExpired`` 即为真。调用方据此熔断沙箱——2026-11-02 事故里 daemon 整段挂起时
+    ``TimeoutExpired`` 即为真。调用方据此熔断沙箱——daemon 整段挂起时
     每次超时都要白等满 4×10s 清理链，且模型无从知道该重启 Docker Desktop。
     kill **与** inspect 双双超时 ⇒ 省掉必然也超时的 ``rm -f``（再省 10s）。
     """
@@ -434,7 +434,7 @@ class DockerRunner:
         """daemon 健康心跳：``_HEALTH_PROBE_TTL_SECONDS`` 内复用上次结论；``None`` = 健康。
 
         探测失败**不**改 ``_probe_cache``：那是装配期的可用性闸（False ⇒ 退 Passthrough），
-        运行期的 daemon 抖动不该触发静默透传——只用于熔断与显性诊断（2026-11-02）。
+        运行期的 daemon 抖动不该触发静默透传——只用于熔断与显性诊断。
         """
         if time.monotonic() - self._last_health_probe < _HEALTH_PROBE_TTL_SECONDS:
             return None
@@ -445,7 +445,7 @@ class DockerRunner:
         """进入熔断窗口：下次 :meth:`run` 起一跳内不再 spawn 容器。
 
         窗口长度恒为 ``_DEGRADED_COOLDOWN_SECONDS``；``reason`` 供调用方落日志（``unavailable`` /
-        ``hung``）——**慢**（探针超时）根本不进这里（2026-11-02 四次修订）。日志留在调用点，
+        ``hung``）——**慢**（探针超时）根本不进这里。日志留在调用点，
         因为那里才知道上下文（容器名 / 是否半开复探）。
         """
         logger.warning(
@@ -465,10 +465,9 @@ class DockerRunner:
 
         - 不在窗口内 ⇒ ``None``（走正常健康心跳）；
         - 窗口内且心跳新鲜 ⇒ 直接拒绝，不付探针；
-        - 窗口内但心跳过期 ⇒ **半开复探**：daemon 恢复则解除熔断并放行（2026-11-02 二次
-          修订，修复「daemon 已恢复仍被拒满 120s」）；复探只是**超时**同样放行——窗口由硬
-          失败建立，而「慢」不足以继续否决命令（四次修订，见 :meth:`run`）；仍**明确报错**
-          才顺延窗口。
+        - 窗口内但心跳过期 ⇒ **半开复探**：daemon 恢复则解除熔断并放行；复探只是**超时**
+          同样放行——窗口由硬失败建立，而「慢」不足以继续否决命令（见 :meth:`run`）；
+          仍**明确报错**才顺延窗口。
         """
         if time.monotonic() >= self._degraded_until:
             return None
@@ -517,8 +516,8 @@ class DockerRunner:
         if failure == _PROBE_TIMEOUT:
             # 慢不否决：探针 11.5s 都没应答说明 docker CLI 卡（Windows 进程
             # 创建 + WSL2 唤醒 + 9p 挂载），而**同一份卡顿也会拖慢 ``docker run``**——把命令跳过
-            # 等于替它放弃；实测该形态下命令往往能跑完（15:26 探针后的命令 519ms/781ms），而
-            # cron 作业曾被 0ms 跳过（15:00:55 / 15:18:16）。故放行本次命令，让它的 timeout 与
+            # 等于替它放弃；实测该形态下命令往往能跑完（探针后的命令 519ms/781ms），而
+            # cron 作业曾被 0ms 跳过。故放行本次命令，让它的 timeout 与
             # 清理链兜底（真挂 ⇒ 清理链整体超时 ⇒ ``_PROBE_HUNG`` 整窗）。
             logger.warning(
                 "docker daemon probe timed out (slow CLI, not necessarily dead); running this command anyway"

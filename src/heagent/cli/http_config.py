@@ -1,8 +1,8 @@
 """HTTP/WS listener 配置装配：把 ``Settings`` 与 CLI 覆盖合并成 ``HttpServerConfig`` / ``WsServerConfig``。
 
 与 :mod:`heagent.cli.http` 的分界：本模块只做**纯配置推导**（不启动服务、不写 Click 命令），
-``http`` 侧负责把配置交给服务单元与命令层。搬出原因：``cli/http.py`` 超过 NFR3 单文件
-1000 行红线（Story 62.8），派生逻辑与运行期编排同居一文件。
+``http`` 侧负责把配置交给服务单元与命令层（NFR3 单文件
+1000 行红线，派生逻辑与运行期编排分居两文件）。
 """
 
 import logging
@@ -103,7 +103,7 @@ def build_server_config(
 
     端口自动查找：当端口**不是调用方显式指定**（``port is None``）且被占用时，
     自动尝试后续端口（port+1, port+2...），默认 10 次（``http_port_auto_find_attempts``，
-    2026-10-15 起默认开启）。显式 ``--port`` 是契约：冲突时保持原端口、交由绑定失败显性报错
+    默认开启）。显式 ``--port`` 是契约：冲突时保持原端口、交由绑定失败显性报错
     ——否则「启动失败」会静默变成「服务跑在另一个端口上」，脚本与状态行都无从知晓（NFR-10 无回归）。
     """
     target_host = settings.http_host if host is None else host
@@ -147,7 +147,7 @@ def build_ws_server_config(
     HTTP listener 同一开关（``http_port_auto_find_attempts``）：两条 listener 独立顺延
     （HTTP 自 9101、WS 自 9201），实际端口以启动公告为准。
 
-    **对外模式的三件接线**（Epic 56 D3/D4/D5）：
+    **对外模式的三件接线**（台账 D3/D4/D5）：
 
     - ``auth_token`` 来自 :attr:`Settings.user_ws_auth_token`（只读用户级 ``setting.md``；项目
       ``.env`` / 系统环境变量一律不参与）；
@@ -284,31 +284,31 @@ def build_ws_servers(
 
     返回 ``(servers, hub)``：``servers[0]`` 是唯一的 listener，``hub`` 为 ``None`` 表示旁路未启用
     **或**因 listener 身份被跳过——两种情况对入口层等价（没有可发布的通道）。
-    对外第二监听器已随 Epic 72 退役：非回环入口只剩主 listener 一条，
+    非回环入口只有主 listener 一条，
     走 ``lan``（内网免认证）或 ``external``（强制 Bearer）。
 
     ``enabled`` 缺省取 ``settings.ws_enabled``；默认 CLI 的 ``--no-ws`` 传 ``False``
     （只关本次进程的 WS 监听，不改配置文件、不改 Settings 单例）。
 
     ``cli_bypass`` 缺省取 ``settings.ws_cli_bypass_enabled``；``http-server`` 命令显式传 ``False``
-    （它没有终端轮次可看，期一行为照旧）。
+    （它没有终端轮次可看，行为照旧）。
 
     D9 的边界不变且更严格：旁路只在**回环** listener 上挂载。``lan`` / ``external`` 绑定一律跳过并
     WARNING（旁路内容包含终端里从未提交过的输入）。
 
-    ``push_enabled``（Epic 58）缺省取 ``settings.cron_push_enabled``：为真时建一个
+    ``push_enabled`` 缺省取 ``settings.cron_push_enabled``：为真时建一个
     :class:`NotificationHub` 挂到 listener（``WsServer.notification_hub``），经
     ``servers[0].notification_hub`` 取出交给服务单元；``lan`` listener 上它同样可见（客户端
     「三处对账」要求 ``PUSH_CONNECTED``），代价由 ``ws_host`` 的启动 WARNING 写明。
 
-    ``project_service``（Epic 75）是 WS 项目通道的注入点，原样交给 ``WsServer`` ⇒ 同一条 listener 的
+    ``project_service`` 是 WS 项目通道的注入点，原样交给 ``WsServer`` ⇒ 同一条 listener 的
     集合级端点与单 run 端点拿到**同一个实例**；缺省 ``None`` 时行为与未注入前逐字相同（两个端点回
     ``invalid_request``，不静默按启动工作区执行）。
 
     TLS 启用时（cert 与 key 都非空）顺带跑一次身份自检（``_check_tls_identity``）：到期余量不足、
     SAN 不含绑定地址各记一条 WARNING（不阻断启动）；材料读不出来是 :class:`WsConfigError`。
 
-    ``sandbox_backend``（Epic 76）是**启动期实际生效**的沙箱档位（入口层注入；缺省回落到
+    ``sandbox_backend`` 是**启动期实际生效**的沙箱档位（入口层注入；缺省回落到
     ``settings.sandbox_backend``）：``external`` / ``lan`` 档且它不是 ``docker`` 时各记**一条**
     WARNING（:func:`_warn_remote_without_sandbox`），不改变启动成败。
     """

@@ -236,9 +236,9 @@ async def _goal_execute_step(
 ) -> WorkflowStepResult:
     """Execute one declared step through the selected trusted package executor.
 
-    ``execution``（Epic 52 AD-17/AD-18，52-3）：Runner 授权声明门控并行时经第四参传入该
+    ``execution``（AD-17/AD-18）：Runner 授权声明门控并行时经第四参传入该
     Story 的执行上下文。非空时启用两端安全面——SubAgent 会话带 ``write_allowlist``
-    （52-1 围栏，预防层）；会话 + 质量门结束后做 Git 写集审计（AD-18，检测层）：tracked
+    （围栏，预防层）；会话 + 质量门结束后做 Git 写集审计（AD-18，检测层）：tracked
     增量越集（声明写集并集 + 宿主自写产物之外）→ 显性 FAILED（``write_violation=True``，
     Runner 据此置撤销闩，该 Goal 此后串行）；untracked 增量只发 ``workflow_write_audit``
     警告（验证夹具 / 新产物常态）；仓库不可用（``GitPortError``）跳过审计并发说明事件，
@@ -246,7 +246,7 @@ async def _goal_execute_step(
 
     物理隔离（A41 / AD-20）：``execution`` 非空时该 Story 在**自己的 git worktree** 里执行
     （会话的工作区根与写审计基线都钉在 worktree），完成后**先**把 worktree 里的提交
-    cherry-pick 回主工作区（用户 2026-11-21 裁定：批内按声明顺序串行 pick，pick 前先建
+    cherry-pick 回主工作区（用户裁定：批内按声明顺序串行 pick，pick 前先建
     ``refs/heagent/stories/<story>`` 临时引用防 gc）、**再**搬产物——``--modified`` 档的未提交
     改动先落主工作区会让 pick 触同路径即被 git 拒绝（local changes would be overwritten）。合并冲突 ⇒ ``cherry-pick --abort``
     已恢复干净工作区后 FAILED 显性报出：只搬回 gitignore 面的步骤报告，其余未提交产物随 worktree 丢弃
@@ -520,7 +520,7 @@ async def _submit_script_requests(
 
     提交面全部落在既有通道上：``checkpoint`` / ``decision`` 落本步证据（随
     ``WorkflowStepResult.evidence`` 进 ``runner.state.acceptance_evidence``，由 Runner 持久化），
-    ``validate`` 复用 Story 51-4 的求值器，``step`` / ``parallel`` 收集为**声明的后续步骤**
+    ``validate`` 复用 ``heagent.goal.quality_gates`` 求值器，``step`` / ``parallel`` 收集为**声明的后续步骤**
     交给上层的 advance 循环按序提交（``WorkflowRunner.run_declared_step``）。脚本从不直接写
     checkpoint / workflow / current，也不自己推进状态（AD-1）。只读请求在此跳过（执行期已答）。
     """
@@ -581,11 +581,11 @@ async def _goal_execute_script_step(
 ) -> WorkflowStepResult:
     """Run a package-local script; the host submits its declared requests afterwards.
 
-    **两阶段（Story 51-7 的 A 语义）**：脚本执行期只**声明**动作请求（只读操作同步作答），
-    脚本返回后宿主按声明顺序**提交**——请求兑现全落在既有通道（Runner 证据 / 51-4 求值器），
+    **两阶段**：脚本执行期只**声明**动作请求（只读操作同步作答），
+    脚本返回后宿主按声明顺序**提交**——请求兑现全落在既有通道（Runner 证据 / quality_gates 求值器），
     脚本自己不碰 checkpoint、workflow、current 或治理链内部（AD-1 / AD-9）。
 
-    与 subagent 步骤**同一条完成门**（Story 51-4）：产物落盘后仍按该步 ``validation:`` 的
+    与 subagent 步骤**同一条完成门**：产物落盘后仍按该步 ``validation:`` 的
     结构化子句求值，未通过落 BLOCKED——脚本产物不得绕过质量 Gate（AD-5）。
     """
     binding = read_workflow_binding(goal_dir, get_settings().goal_workflow_skill)

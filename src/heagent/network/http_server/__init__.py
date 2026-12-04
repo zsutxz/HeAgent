@@ -1,6 +1,6 @@
-"""ASGI HTTP 传输层：静态资源、安全响应头与有界生命周期（Epic 49）。
+"""ASGI HTTP 传输层：静态资源、安全响应头与有界生命周期。
 
-2026-11-15（Story 62.1）自单文件拆为子包（config / assets / records / service / pipeline /
+子包构成（config / assets / records / service / pipeline /
 middleware / endpoints_run / endpoints_console / endpoints_tasks / endpoints_status / app / listener），公开 API 与导入面经本
 ``__init__`` 全量 ``X as X`` 再导出保持零变化；层序无环：config → assets/records → service →
 pipeline → endpoints_* → middleware → app → listener。

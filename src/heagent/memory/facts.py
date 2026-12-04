@@ -36,12 +36,11 @@ def _strip_bom(raw: str) -> str:
     以「UTF-8 with BOM」（如记事本另存）保存的 MEMORY.md 会把 ``\\ufeff`` 留在首行行首，
     使 ``_parse_facts`` 的 ``startswith("- ")`` 判定失败 ⇒ **静默丢掉首条事实**（探针实测：
     盘上 2 条 → ``load()`` 返回 1 条，且无任何告警）。读路径一律经此剥离；``add`` 写回时
-    同样剥离（2026-09-23 用户裁定「方案 B：读写口径一致优先于保留 BOM 字节」）。
+    同样剥离（用户裁定「方案 B：读写口径一致优先于保留 BOM 字节」）。
 
-    归一化**只发生在真正走 ``atomic_update_text`` 的路径**（评审更正：此前 docstring 声称
-    「即便判重也会原子写一次」，对**外层预读判重命中**的路径不成立——那条路径直接
+    归一化**只发生在真正走 ``atomic_update_text`` 的路径**：外层预读判重命中的路径直接
     ``return False``、不写盘，盘上 BOM 保留；只有锁内 ``_append_fact`` 判重命中时，才因该
-    原语无 no-op 短路而重写一次）。
+    原语无 no-op 短路而重写一次。
     """
     return raw.lstrip(_BOM)
 
@@ -85,7 +84,7 @@ class FactStore:
         return atomic_update_text(self._path, lambda current: self._append_fact(_strip_bom(current), fact))
 
     def compact(self, merges: Sequence[CompactMerge]) -> CompactStats:
-        """按「合并计划」语义压缩 MEMORY.md（Epic 59 写侧唯一入口；留底先行 + 比较后写）。
+        """按「合并计划」语义压缩 MEMORY.md（写侧唯一入口；留底先行 + 比较后写）。
 
         实现住 :mod:`heagent.memory.compact`（与 auto_archive 同款的自包含维护模块，本类保持薄）；
         开关（``memory_compact_enabled``）属工具层 fail-closed 职责，不在本方法内判定。
@@ -126,11 +125,11 @@ class FactStore:
         文件被非 UTF-8 编辑器（如 GBK）保存时**跳过本次加载**并打一条 WARNING，而不是抛出：
         本方法在 run 初始化链上（``system_prompt._memory_block`` ← ``AgentLoop._build_system``
         ← ``run_lifecycle`` 的新 run 初始化），抛出会把**整个 run** 带崩，而 MEMORY.md 是非
-        关键资产（deferred-work 条目 Z-D12，2026-09-23 用户裁定按 fail-soft 闭合）。
-        读取失败的所有形态都按同一原则降级（评审补：守卫原先只兜 ``UnicodeDecodeError``，
-        实测 ``PermissionError``（路径被目录占据等）与 ``FileNotFoundError``（``exists()`` 与
-        ``read_text()`` 之间被删/被清）仍会逃到 run 初始化 ⇒ 与「非关键资产不拖死 run」相悖，
-        故一并纳入 ``OSError``）。
+        关键资产（deferred-work 条目 Z-D12：用户裁定按 fail-soft 处理）。
+        读取失败的所有形态都按同一原则降级：守卫覆盖 ``UnicodeDecodeError`` 之外的
+        ``PermissionError``（路径被目录占据等）与 ``FileNotFoundError``（``exists()`` 与
+        ``read_text()`` 之间被删/被清）——任一逃到 run 初始化都把 run 带崩，与
+        「非关键资产不拖死 run」相悖，故一并纳入 ``OSError``。
         文件本体**一字不动**——用户以 UTF-8 重存后记忆即恢复（写路径 ``add`` 的同类失败由
         ``ToolExecutor`` 的 catch-all 兜成工具错误，不会中断循环）。
         首行若带 UTF-8 BOM 亦经 ``_strip_bom`` 剥离——否则该行不满足 ``- `` 前缀而被**静默丢弃**。

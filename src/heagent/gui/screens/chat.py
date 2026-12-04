@@ -35,7 +35,7 @@ def _render_tool_result(event: StreamEvent) -> str:
     内容与工具名经 ``markup.escape``——工具输出**不可信**，其中形如 ``[red]`` 的片段
     在 ``markup=True`` 的 RichLog（本 widget 即开启）里会被当标记解释。
     失败必须显式归因且**不得**沿用绿勾（与 CLI 的 ``[failed <tool>]`` 同一语义，
-    2026-09-14 复核发现 GUI 侧原先无论成败一律画绿勾）。
+    GUI 侧无论成败一律画绿勾是不可接受的）。
     """
     result = escape(event.tool_result_content[:300])
     if event.tool_error:

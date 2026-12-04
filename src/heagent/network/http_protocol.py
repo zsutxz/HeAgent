@@ -1,4 +1,4 @@
-"""HTTP 网页入口的协议模型与稳定错误码（Epic 49）。
+"""HTTP 网页入口的协议模型与稳定错误码。
 
 本模块是 HTTP 传输层的**协议契约**：请求/响应/错误/事件模型 + 稳定错误码 + 文案净化。
 它只依赖 Pydantic 与标准库，不导入任何 ``heagent`` 运行时模块（``tests/test_architecture_contracts.py``
@@ -90,7 +90,7 @@ class HttpErrorCode(StrEnum):
     PROJECT_LIMIT_REACHED = "project_limit_reached"
     # 注册表读不出 / 解析不了：提交径 fail-loud 回本码，绝不退化成「当成 default 项目」。
     PROJECT_REGISTRY_UNREADABLE = "project_registry_unreadable"
-    # 「这条 listener 没装配项目通道」（Epic 77）：环境/装配问题，重试无用，与「帧写错」可分辨。
+    # 「这条 listener 没装配项目通道」（台账 D2）：环境/装配问题，重试无用，与「帧写错」可分辨。
     PROJECT_CHANNEL_UNAVAILABLE = "project_channel_unavailable"
     UNKNOWN_SESSION = "unknown_session"
     INVALID_SESSION_ID = "invalid_session_id"
@@ -672,7 +672,7 @@ class HttpRunConflictError(RuntimeError):
     ``code`` 是给客户端的稳定码：项目级冲突与服务关闭都是 ``run_conflict``，服务级总额（跨项目
     共享的 ``max_total_inflight``）是 ``total_inflight_limit``——两者「等谁结束」的语义不同。
 
-    **住在协议层**（Epic 56 Story 56-3 自 ``http_server`` 迁入）：经 WS 提交 run 与
+    **住在协议层**：经 WS 提交 run 与
     ``POST /api/runs`` 走同一个 ``HttpRunService.start_run``，两条传输层都要把同一个冲突映射成
     错误信封。放在协议模块 ⇒ ``ws_server`` 不必导入 ``http_server``（传输层之间的反向依赖）。
     ``http_server`` 保留 re-export，既有导入点不受影响。

@@ -1,8 +1,7 @@
 """入口层装配：provider / engine / AgentLoop / 记忆存储 / plan mode / dream 调度。
 
-**为什么单独成模块**（`heagent/cli/` 包内拆分，2026-09-26）：console.py 曾把「读配置造 runtime」
-与「跑 CLI 流程」混在 1252 行里——前者随 provider 接入、路由池、沙箱档位、记忆存储形态变，
-后者随交互体验变。
+**为什么单独成模块**：把「读配置造 runtime」与「跑 CLI 流程」分开——前者随 provider 接入、路由池、
+沙箱档位、记忆存储形态变，后者随交互体验变。
 
 **缝（monkeypatch 模块路径）纪律**：``_build_loop`` 是测试缝，patch 目标随**调用方**分模块——
 
@@ -105,12 +104,12 @@ def _build_loop(
 
     ``enable_cron=False`` 让调用方**显式拒绝**构造 ``CronScheduler``（HTTP 入口用）：注意
     scheduler 的构造条件里含 ``session is not None``，因此「网页侧没有后台调度」在传入会话后
-    再也不是 `session=None` 的副作用——必须显式关掉（Story 50-3 的 T6 / 评审 F2）。
+    再也不是 `session=None` 的副作用——必须显式关掉（台账 50-3 的 T6 / 裁定 F2）。
 
     ``run_context``（可选）由调用方**预置**给主 loop（cron loop 一律不接）：HTTP 入口用它把引擎侧
     run id 钉成传输层 ack 的 ``run_id``（见 ``EngineContainer.create_run_context`` 的 ``run_id``）。
     ``None`` = 既有行为，主 loop 在自己的 run 开始时新建上下文。
-    2026-09-27 加固（活动台账 A11②）：`enable_cron=False` **同时**不再构造 `JobStore`——
+    活动台账 A11②：`enable_cron=False` **同时**不再构造 `JobStore`——
     只拒调度器不够，绑进 loop 的 cron 工具仍能写 `<项目>/.heagent/cron/jobs.json`，
     而那些任务在本进程 IDLE 永不触发、却会在后续 CLI 会话里无人监督地执行。
     """
@@ -184,7 +183,7 @@ def _build_loop(
 
 
 def _apply_plan_mode(engine: EngineContainer, *, plan_mode: bool) -> str | None:
-    """Plan Mode（Epic 33）：收敛 PolicyEngine 白名单为只读工具集，返回 plan 提示拼入 system。
+    """Plan Mode：收敛 PolicyEngine 白名单为只读工具集，返回 plan 提示拼入 system。
 
     只读工具集 = 所有 ``readOnlyHint=True`` 的**内置**工具（排除 MCP 工具——其
     ``readOnlyHint`` 由 server 自声明、不可信，见 CLAUDE.md 安全声明；plan mode 下

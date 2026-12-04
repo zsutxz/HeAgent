@@ -1,6 +1,6 @@
 """CronScreen — Cron 任务管理面板（DataTable + 添加/删除）。
 
-Story 27-3：列出定时任务，添加新任务，删除任务。
+列出定时任务，添加新任务，删除任务。
 """
 
 from __future__ import annotations

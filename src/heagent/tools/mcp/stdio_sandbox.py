@@ -1,4 +1,4 @@
-"""MCP stdio server 进容器（Epic 53 期二 D53-1 / Story 53-5）。
+"""MCP stdio server 进容器（台账 D53-1 / 53-5）。
 
 **形状**：不新增 runner，也**不复用** ``CommandRunner``（那是 ``sh -c`` 短命命令捕获，
 承载不了长命双向 JSON-RPC 管道）。做法是把 SDK 的 stdio 子进程**换成 docker CLI**：
@@ -12,7 +12,7 @@ docker CLI 转发信号停容器 + ``--rm`` 清理）。
 - **不传宿主 env**：只对本 server 在 ``.mcp.json`` 里**显式声明**的 env 名发 ``-e KEY``
   （不带值 ⇒ docker 从 CLI 进程 env 取值）。宿主其它变量一律不进容器，与 DockerRunner
   「不传 ``--env``」同口径。
-- **显性降级（用户 2026-11-03 裁定）**：容器后端不可用（CLI 缺席 / daemon 不应答 / 探测抛错）
+- **显性降级（用户裁定）**：容器后端不可用（CLI 缺席 / daemon 不应答 / 探测抛错）
   ⇒ 仍按原样在**宿主**拉起 server，但**每次**连接都打 WARNING 留痕，绝不静默假装已隔离。
 - **硬化旗标与 DockerRunner 同源**：``--cap-drop=ALL`` / ``no-new-privileges`` / 非 root
   ``user`` / ``--pull=never``；镜像缺席显性失败而非隐式拉取。

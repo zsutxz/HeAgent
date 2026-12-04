@@ -11,10 +11,10 @@
 2. **黑名单**（``blocked_tools``）—— 命中 → ``BLOCKED``；
 3. **MCP 门控**（``block_mcp_tools``）—— 命中 MCP 工具 → ``BLOCKED``；
 4. **工作区路径围栏**（:meth:`_validate_paths`）—— file/git 工具路径越界 → ``BLOCKED``；
-4'. **写集围栏**（:meth:`_validate_write_allowlist`，Epic 52 AD-17）—— 本 run 声明了
+4'. **写集围栏**（:meth:`_validate_write_allowlist`，AD-17）—— 本 run 声明了
    ``write_allowlist`` 时，file_write / file_edit 目标路径越集 → ``BLOCKED``；
 5. **审批**（``approval_tools``）—— 需审批且当前 run 未授权 → ``APPROVAL_REQUIRED``；
-   **例外（期二 D53-2，FR-2）**：调用真在**容器档且后端可用**时放松审批
+   **例外（D53-2，FR-2）**：调用真在**容器档且后端可用**时放松审批
    （``PolicyVerdict.approval_relaxed=True`` + WARNING 留痕；弱后端与宿主执行面不放松，
    见 :meth:`PolicyEngine._container_relaxes_approval`）；
    对 MCP 工具，如果传入了 ``schema``（含 ``annotations``），则：
@@ -340,7 +340,7 @@ class PolicyEngine:
         return ""
 
     def _validate_write_allowlist(self, call: ToolCall, *, context: RunContext | None) -> str:
-        """对写工具做 per-run 写集围栏校验（Epic 52 AD-17，声明门控并行的预防层）。
+        """对写工具做 per-run 写集围栏校验（AD-17，声明门控并行的预防层）。
 
         ``context.metadata["write_allowlist"]`` 为非空列表时，:data:`_WRITE_ALLOW_TOOLS`
         中工具的目标路径经 :func:`resolve_under_root` 解析后必须命中白名单——条目同样
@@ -390,7 +390,7 @@ class PolicyEngine:
         return Path(root).resolve()
 
     def _container_relaxes_approval(self, call: ToolCall) -> bool:
-        """容器档**实际生效**时是否可放松审批（期二 D53-2，FR-2 的接入点）。
+        """容器档**实际生效**时是否可放松审批（D53-2，FR-2 的接入点）。
 
         四个条件全部成立才放松（任一不成立即维持原审批要求）：
 

@@ -1,4 +1,4 @@
-"""HeAgent 内置网页资源包（Epic 49）。
+"""HeAgent 内置网页资源包。
 
 本包**只有静态资源**，没有运行时代码：``index.html`` / ``app.js`` / ``styles.css`` 随
 ``wheel`` 分发，由 :mod:`heagent.network.http_server` 经

@@ -233,7 +233,7 @@ def _check_routing_pools(settings: Settings) -> list[Finding]:
     return findings
 
 
-#: Epic 72 退役的 ``WS_EXTERNAL_*`` 键（老 ``.env`` 里残留时只提示、不阻断——``Settings`` 的
+#: 已退役的 ``WS_EXTERNAL_*`` 键（老 ``.env`` 里残留时只提示、不阻断——``Settings`` 的
 #: ``extra="ignore"`` 保证它们不会炸启动，但「配了却不生效」必须可见）。
 _RETIRED_WS_EXTERNAL_KEYS: frozenset[str] = frozenset(
     {

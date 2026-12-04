@@ -40,8 +40,8 @@ def fallback_encoding() -> str:
 
     Windows 上返回 ``"oem"``（= `GetOEMCP`，zh-CN 机器即 **cp936/GBK**）：``cmd`` 的**内建命令**
     （``dir`` / ``type`` / ``findstr`` …）与部分控制台程序按**控制台输出代码页**写字节，而不是
-    UTF-8——本内核原先一律 ``decode("utf-8", errors="replace")``，于是这类输出里的中文全变成
-    ``�``（2026-09-28 修）。``oem`` 编解码器只在 Windows 的 CPython 里注册；其它平台回落到
+    UTF-8——若一律 ``decode("utf-8", errors="replace")``，这类输出里的中文会全变成
+    ``�``。``oem`` 编解码器只在 Windows 的 CPython 里注册；其它平台回落到
     ``locale.getpreferredencoding(False)``（Linux 上通常就是 UTF-8，等价于不启用兜底）。
     """
     if sys.platform == "win32":
@@ -254,7 +254,7 @@ async def _supervise_subprocess(proc: asyncio.subprocess.Process, *, timeout: in
     """有界等待子进程收尾：超时/取消都先杀进程树，再给出格式化结果。
 
     超时与取消**两条清理路径必须一致**（否则「被取消」会留下孤儿进程树）——这正是本函数存在的
-    理由：shell 与 exec 两条路径曾各持一份逐字副本，2026-09-15 修复收尾不一致时要改两处。
+    理由：shell 与 exec 两条路径共用这一处收尾实现，不会出现两处口径漂移。
     """
     try:
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)

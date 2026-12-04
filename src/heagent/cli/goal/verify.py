@@ -140,7 +140,7 @@ async def _goal_verify_report(
     的实时查询（仓库不可用返回空证据：变更集为空，git 子句与 ``git-changes`` 门照实
     显性未过）；步骤输出 = 已持久化的步骤产物（section 门禁复验的输入，缺失由求值器
     显性记未过）。workspace 经 :func:`_goal_verify_workspace`（唯一解析点，review #1）。
-    ``revision`` = goal 创建时冻结的绑定 revision（Story 51-6 收口 51-4 递延接线）：受控
+    ``revision`` = goal 创建时冻结的绑定 revision（台账 51-6）：受控
     重跑写下的证据带同一 revision，绑定漂移的证据随求值范围显性排除（AD-5/AD-8）。
     ``rerun_policy`` 透传 :func:`verify_step`（完成门 always / verify run if_stale）。
     """
@@ -172,7 +172,7 @@ async def _goal_structured_gate(
     story: Any,
     goal_dir: Path,
 ) -> str:
-    """完成门（Story 51-4）：步骤产物落盘后按声明子句求值；未通过返回 BLOCKED 理由。
+    """完成门（台账 51-4）：步骤产物落盘后按声明子句求值；未通过返回 BLOCKED 理由。
 
     声明的验证命令在此**受控重跑**（经治理链、落证据）——完成判定依赖真实 Evidence，
     未运行或运行失败的声明验证不能放行步骤（AD-5/AD-6）。未声明任何结构化子句的步骤

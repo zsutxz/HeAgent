@@ -241,7 +241,7 @@ def _completion_update(
 
 
 def _approval_gate_update(state: WorkflowRunnerState, step: WorkflowStepResource, output: Any) -> dict[str, Any]:
-    """审批门挂起更新（Story 51-5）：步骤做完了工作，但声明了 ``approval: required``。
+    """审批门挂起更新（台账 51-5）：步骤做完了工作，但声明了 ``approval: required``。
 
     完成簿记（``completed_steps`` / ``active_step`` / ``outputs``）**延后**到 approve 落定
     ——「reject / amend 不把步骤标记完成」由「先挂起、后落定」直接保证，不需要任何回滚。

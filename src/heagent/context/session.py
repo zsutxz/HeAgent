@@ -6,11 +6,11 @@
 接入路径：``cli.py`` 交互模式创建 → ``AgentLoop`` 持有；``run()`` 入口按 ``session_id``
 调 ``load`` 恢复历史，结束时调 ``save`` 落盘（loop.py 流式/非流式双入口均已实现）。
 
-**控制台（Epic 50 / Story 50-3）新增的三件事——全部是增量，CLI 语义逐字节不变**：
+**控制台侧的三件事——全部是增量，CLI 语义逐字节不变**：
 
 - :meth:`SessionStore.save` 支持可选 ``expected_version``：磁盘版本不符即抛
   :class:`~heagent.pub.exceptions.SessionConflictError`，网页据此回 ``session_conflict`` 而不是静默
-  覆盖（CLI 不传该参数 ⇒ 与改造前行为一致，脊柱 I11/I13）；
+  覆盖（CLI 不传该参数 ⇒ 行为不变，脊柱 I11/I13）；
 - :meth:`SessionStore.load_metadata` / :meth:`SessionStore.list_metadata` 供网页列会话——
   **元数据解析留在本模块**，网络层不得自己解析会话 JSON（脊柱「Never」项）；
 - ``title`` 是会话文件的可选**顶层**字段：由 :meth:`SessionStore.rename` 拥有、由
@@ -292,7 +292,7 @@ def _session_payload(
     messages: list[Message],
     title: str | None,
 ) -> dict[str, object]:
-    """组装落盘 JSON。**无 title 时键序与改造前完全一致**（CLI 侧逐字节不变，见 story 负向验证）。"""
+    """组装落盘 JSON。**无 title 时键序保持原布局**（CLI 侧逐字节不变，见 story 负向验证）。"""
     payload: dict[str, object] = {"session_id": session_id, "version": version, "timestamp": timestamp}
     if title is not None:
         payload["title"] = title
@@ -390,8 +390,8 @@ def _merge_concurrent_writes(
 
     只在「三方的非 SYSTEM 投影构成**同一前缀**」时才合并——任何一条不成立（有人在共享前缀上
     改写、对方截断了历史、我们自己的基线不完整、对方只是重复写了同一条尾巴）都返回 ``None``，
-    由调用方回落到 last-write-wins。这样最坏情况与改造前**逐字一致**，而最常见的那种丢失
-    （两个入口从同一份历史各自追加）被救回来。
+    由调用方回落到 last-write-wins。这样最坏情况维持既有 last-write-wins 的**逐字结果**，
+    而最常见的那种丢失（两个入口从同一份历史各自追加）被救回来。
 
     返回 ``(合并后的列表, 对方被保住的条数)``；列表已做过 ``_complete_tool_transactions``
     （两段各自完整 ⇒ 拼接后仍完整），调用方可以直接落盘（``_session_payload`` 会再跑一次，
@@ -500,8 +500,8 @@ class SessionStore:
     async def prune(self, retention_days: int, *, min_interval_seconds: int = 0) -> int:
         """按 mtime 回收过期会话文件，返回删除数（``retention_days <= 0`` 禁用）。
 
-        会话此前**没有任何回收方**（实测 84 天积累 409 文件 / 83 MiB，最老 101 天）：老会话
-        几乎不会被 ``--continue`` 再用，但文件会随每次交互单调增长。判定只看文件 mtime
+        会话文件不回收则随使用单调增长（84 天实测 409 文件 / 83 MiB，最老 101 天），而老会话
+        几乎不会被 ``--continue`` 再用。判定只看文件 mtime
         （会话每次保存都会刷新 mtime，故「在用的会话」不会被误删），不解析 JSON。
         单条删除失败不中断整批；``min_interval_seconds > 0`` 时走跨进程节流（见
         ``engine.persist.stamp_is_recent``）。序列实现在 ``prune_entries_by_mtime``
@@ -542,13 +542,13 @@ class SessionStore:
         :class:`SessionConflictError` 且**不写文件**（网页的显式冲突检测）。
 
         ``last_known_version`` 用于**可观测性**：如果提供且磁盘版本跳过了多个版本（说明有其他写者
-        介入），会发出 WARNING 日志。这是针对台账条目「同一会话文件的两个写者会整份覆盖对方的
-        历史」的早期防御性改进；现在更有力的一层是下面的 ``base``。
+        介入），会发出 WARNING 日志——针对台账条目「同一会话文件的两个写者会整份覆盖对方的
+        历史」的一层防御；更有力的一层是下面的 ``base``。
 
         ``base`` 是**内容基线**：调用方 ``load`` 到的那份磁盘消息。给定时，若锁内发现磁盘内容与
         它不同（说明有别的写者介入了）：
         **不再整份覆盖**——把本 writer 新增的消息接在对方新增的消息之后，两段都保留（``_merge_concurrent_writes``）；
-        无法**安全**合并时退回 last-write-wins 并记 WARNING（最坏情况与改造前逐字一致，绝不更坏）。
+        无法**安全**合并时退回 last-write-wins 并记 WARNING（最坏情况维持既有 last-write-wins 逐字结果，绝不更坏）。
         缺省 ``None`` = 既有语义（CLI 单写者、测试与库调用方的现状）。
 
         触发场景（台账同名条目）：CLI 与网页入口共享同一 ``.heagent/sessions``，且网页
@@ -667,7 +667,7 @@ class SessionStore:
         - **大会话不数消息**：文件超过 :data:`MAX_SESSION_METADATA_BYTES` 时
           ``message_count=None``（D6：详情才给），避免列表逐文件解析数 MB JSON。
 
-        A29③（2026-10-07）：未变更文件（``mtime_ns`` + ``size`` 未变）直接复用上次解析的
+        A29③：未变更文件（``mtime_ns`` + ``size`` 未变）直接复用上次解析的
         元数据——列表页轮询与无显式 session 的 run POST 不再每次全量 parse 目录。
         """
         if not self._base.exists() or limit <= 0:
@@ -736,7 +736,7 @@ class SessionStore:
     def count_sessions(self) -> int:
         """返回会话文件总数（**不解析任何文件**）。
 
-        Story 50-8 的规模提示把列表长度当总数，而 :meth:`list_metadata` 有
+        网页端的规模提示把列表长度当总数，而 :meth:`list_metadata` 有
         ``MAX_SESSION_LIST_LIMIT`` 硬上限 ⇒ 超过该上限时页面会显示「共 200 个会话」
         并宣称「显示全部」（活动台账 A18）。真实规模只能数文件：本方法只列目录 + 计数。
         """
@@ -747,14 +747,14 @@ class SessionStore:
     def recent_session_ids(self, limit: int) -> list[str]:
         """返回最近 ``limit`` 个会话 ID（按文件 mtime 降序，同 mtime 按名字典序）。
 
-        A29②（2026-10-07）：此前为读一个 ``timestamp`` 字段全量 parse 目录内每个会话
-        JSON（409 文件 / 83 MiB 时交互启动秒级阻塞），改为**零 JSON 解析**的 mtime 排序。
+        A29②：读一个 ``timestamp`` 字段就要全量 parse 目录内每个会话
+        JSON（409 文件 / 83 MiB 时交互启动秒级阻塞）——本方法**零 JSON 解析**，按 mtime 排序。
         选型裁定（冻结边界要求的显性化）：mtime 与嵌入 ``timestamp`` 在「文件复制」场景
         分歧——复制入的旧会话 mtime 变新、ts 仍旧。消费方（DreamScheduler 巩固 / 交互
         恢复列表）要的是「最近活动的会话」：mtime 是活动时间的文件系统事实，且本店写路径
         （原子替换）天然刷新它，故取 mtime；复制入的旧会话按「最近被放进目录」参与排序，
-        其内容随后照常被消费方 load。损坏文件不再按 ts=0 沉底，按自身 mtime 参与排序
-        （消费方 load 时照旧显性报错，与 :meth:`list_metadata` 的占位口径互不影响）。
+        其内容随后照常被消费方 load。损坏文件按自身 mtime 参与排序（不按 ts=0 沉底；
+        消费方 load 时照旧显性报错，与 :meth:`list_metadata` 的占位口径互不影响）。
         """
         if not self._base.exists() or limit <= 0:
             return []
@@ -808,7 +808,7 @@ class SessionStore:
     def delete(self, session_id: str) -> bool:
         """删除指定会话文件。返回是否成功删除。
 
-        删除是**敏感操作**（Story 67.3）：真删掉后落一条 ``session.delete`` 审计，``before`` 只带
+        删除是**敏感操作**：真删掉后落一条 ``session.delete`` 审计，``before`` 只带
         文件指纹与字节数（**不存**会话内容）。落点是 ``self._base`` 的父目录——会话库固定是
         ``<状态根>/sessions``，故父目录即状态根。审计 fail-soft：写不进去只是少一条记录，
         不影响本方法返回值。

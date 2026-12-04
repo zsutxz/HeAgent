@@ -65,7 +65,7 @@ class GoalScript:
     boundary and can be routed through ``WorkflowRunner`` and its governance
     chain.  The facade has no filesystem, process, network, or runner reference.
 
-    **两阶段语义（Story 51-7 的 A 语义）**：``input`` / ``artifact`` 是只读操作，脚本执行期
+    **两阶段语义（A 语义）**：``input`` / ``artifact`` 是只读操作，脚本执行期
     同步作答（读已持久化的输入 / 产物）；``step`` / ``parallel`` / ``checkpoint`` /
     ``decision`` / ``validate`` 是**声明**——宿主在脚本返回后按声明顺序**提交**，因此这些
     调用返回 ``None``。阶段一里宿主只校验声明是否可兑现（未知门 / 未声明步骤 / 越出 Runner

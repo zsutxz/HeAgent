@@ -45,7 +45,7 @@ class SkillLockEntry(BaseModel):
     ``references`` / ``templates`` / ``assets`` / ``scripts`` 下的全部常规文件）；``source_hash``
     仍只是**源 ``SKILL.md``** 的摘要（导入幂等的判据）。读侧由
     :meth:`~heagent.skills.skill_packages.SkillPackage._imported_hashes` 逐资源比对——即把凭据从
-    「只钉入口」补成「钉整棵包」（2026-09-28，见活动台账 A1④）。
+    「只钉入口」补成「钉整棵包」（活动台账 A1④）。
     **老 lock**（本字段缺失）解析为 ``{}`` ⇒ 读取行为与改动前逐字节一致，下一次导入自动补齐。
     """
 

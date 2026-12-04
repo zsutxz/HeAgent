@@ -89,8 +89,7 @@ def activity_label(name: str, target: str) -> str:
     """``<tool> → <target>`` 单行活动标签（无作用对象时只留工具名）。
 
     CLI 提示行 / 状态行、GUI 聊天日志 / 状态栏、工具活动台账**统一走本函数**。
-    各展示层自行拼 ``f"{name} → {target}"`` 即是漂移源头（一处改了，另三处漏改），
-    2026-09-14 复核实测 GUI 曾出现「带 target」与「不带 target」两套口径并存。
+    各展示层自行拼 ``f"{name} → {target}"`` 即是漂移源头（一处改了，另三处漏改）。
     纯字符串拼接，永不抛异常。
     """
     if not target:

@@ -30,7 +30,7 @@ _TIER_RANK: dict[str, int] = {
 class SandboxTier(StrEnum):
     """沙箱后端强度分级（passthrough < job < firejail < container）。
 
-    强度递增；``container`` 档（OS 级强隔离）实现后端 = ``DockerRunner``（Epic 53）。
+    强度递增；``container`` 档（OS 级强隔离）实现后端 = ``DockerRunner``。
     仅 ``container`` 档允许审批降级（:attr:`can_relax_approval`）——弱后端
     （passthrough/job/firejail）一律维持原审批要求（NFR-2，测试锁定）。
     """

@@ -136,7 +136,7 @@ class ToolExecutor:
         故障只记日志，绝不影响执行结果（观测不得改变业务控制流）。缺省 ``None`` = 零行为
         变化（AgentLoop 主链路的幂等记账在 ``agent/tool_execution``，不经此参数）。
 
-        **审计留痕**（Story 67.2）：本方法是「工具真的被执行」的**唯一**出口，故一行工具审计
+        **审计留痕**（台账 67.2）：本方法是「工具真的被执行」的**唯一**出口，故一行工具审计
         （:func:`heagent.pub.audit.record_tool_execution`）在此落盘——一次 ``execute`` 一行，
         DIRECT / SANDBOX / 阻断三路都留痕。写入 fail-soft（异常只 WARNING），不改变返回值，
         也不改变任何控制流；没有 ``run_context`` 时不落盘（无 run 即无操作者与落点归属，

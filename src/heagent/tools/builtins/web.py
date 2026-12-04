@@ -183,7 +183,7 @@ async def web_fetch(url: str, max_length: int = 50000) -> str:
         text = text[:cap]
         text += f"\n\n[已截断: 原文 {total_chars} 字符，显示前 {cap} 字符]"
 
-    # 注入启发式围栏（Epic 35）：与 MCP bridge_result 对齐——命中内置注入签名则加
+    # 注入启发式围栏：与 MCP bridge_result 对齐——命中内置注入签名则加
     # warning 标记后透传（不阻断）。非真正安全边界，须 OS 级沙箱兜底（见 CLAUDE.md）。
     return guard_content(text)
 

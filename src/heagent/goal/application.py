@@ -226,7 +226,7 @@ def _stories_for(goal_dir: Path, step: Any) -> list[Any] | None:
 
 
 def _executor_accepts_execution(execute_step: StepExecutor) -> bool:
-    """宿主执行端口是否实现四参执行上下文协议（Epic 52 AD-17 授权条件 3 的宿主半边）。
+    """宿主执行端口是否实现四参执行上下文协议（AD-17 授权条件 3 的宿主半边）。
 
     与 :meth:`WorkflowRunner._accepts_execution` 同一形状判定，只是目标不同：Runner
     探测的是**桥**（partial）的形状（回调层三参 step/story/execution），这里探测的是
@@ -631,7 +631,7 @@ async def record_decision(
     action: DecisionAction,
     text: str = "",
 ) -> DecisionOutcome:
-    """人工决策 use-case（Story 51-5）：落状态 + 追加一条决策记录，CLI / GUI 共用。
+    """人工决策 use-case（台账 51-5）：落状态 + 追加一条决策记录，CLI / GUI 共用。
 
     - **approve**：接受挂起步骤的工作并落定完成簿记（runner 的唯一完成路径），随后入口层
       可继续推进下一条；**reject**：驳回，步骤保持未完成、落 BLOCKED 等待重做；

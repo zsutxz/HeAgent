@@ -1,4 +1,4 @@
-"""EventLogScreen — 事件日志页面（Epic 28-1）。"""
+"""EventLogScreen — 事件日志页面。"""
 
 from __future__ import annotations
 

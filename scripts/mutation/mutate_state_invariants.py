@@ -6,8 +6,8 @@
 
 为什么必须整棵复制（而不是只拷 `src/` 再改 PYTHONPATH）：本仓的架构守卫用
 `Path(__file__).resolve().parents[1] / "src"` 定位源码（见 `tests/test_architecture_contracts.py` 的
-`SRC`），只改 PYTHONPATH 时守卫读的仍是仓库本体，变异会**假绿**——2026-10-26 首次跑就撞上
-M2/M8 两条假阴性。同样地，守卫还会按相对路径读 `docs/`、`deploy/`、`.env.example`，
+`SRC`），只改 PYTHONPATH 时守卫读的仍是仓库本体，变异会**假绿**——M2/M8 两条假阴性
+就是这种形态。同样地，守卫还会按相对路径读 `docs/`、`deploy/`、`.env.example`，
 逐个枚举复制必然漏项，故改为「整树复制 + 跳过表」。
 
 用法：

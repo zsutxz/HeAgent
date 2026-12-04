@@ -267,8 +267,8 @@ class RoutingPoolSpec(BaseModel):
 class StorySpec(BaseModel):
     """One story in a story-loop step, parsed from a story-list artifact.
 
-    A31②（2026-10-07）自 ``engine/workflow_runner`` 迁入：跨模块数据模型归 pub
-    （AGENTS.md 硬规则）——engine 的 runner 只消费预解析列表，BMad S-1/E1 形状
+    跨模块数据模型归 pub（AGENTS.md 硬规则，台账 A31②）——engine 的 runner 只消费
+    预解析列表，BMad S-1/E1 形状
     解析在 ``goal/workflow_loader``（声明域）。
     """
 
@@ -281,7 +281,7 @@ class StorySpec(BaseModel):
 
 
 class StoryExecutionContext(BaseModel):
-    """单条 Story 的执行上下文（Epic 52 声明门控并行，AD-17/AD-19）。
+    """单条 Story 的执行上下文（声明门控并行，AD-17/AD-19）。
 
     ``WorkflowRunner`` 在 story 步骤派发回调时构造，经**第三参**传给宿主回调：
     ``write_allowlist`` 是写集围栏输入（52-1 的 PolicyEngine 预检）、

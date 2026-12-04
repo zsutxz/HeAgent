@@ -1,4 +1,4 @@
-"""WS 命令循环与提交分支（Epic 74 自 ``ws_server`` 拆出）。
+"""WS 命令循环与提交分支。
 
 本模块只负责「收一帧命令 → 回 ack / 错误帧」这一簇：单 run 端点的 cancel / cancel_run / ping
 与只读口径、集合级端点的提交与按 id 取消。连接骨架（会话前导、订阅、推送、CLI 旁路、通知流）
@@ -176,10 +176,10 @@ async def _start_project_run(
 
     ``project_service`` 为 ``None`` 时回 ``project_channel_unavailable`` 并返回 ``None``——静默按
     启动工作区执行会把「装配漏了」变成「跑错项目」；用独立码而不是 ``invalid_request``，客户端才能
-    把「环境没装好、重试无用」与「我的帧写错了」分开处置（Epic 77 D2）。前置校验不占名额，其返回值
+    把「环境没装好、重试无用」与「我的帧写错了」分开处置（台账 D2）。前置校验不占名额，其返回值
     才是后续用的 ``project_id``。
 
-    ``request_id`` 原样透传给端口（Epic 77 D1）：幂等表住实现方，传输层不认识也不缓存提交结果。
+    ``request_id`` 原样透传给端口（台账 D1）：幂等表住实现方，传输层不认识也不缓存提交结果。
     它只在**项目径**（``project_id`` 非空）被传下去——启动工作区径没有幂等窗口，该键在此被忽略。
     """
     if project_service is None:
@@ -201,7 +201,7 @@ async def _send_projects_frame(
 
     ``project_service`` 为 ``None`` 时回 ``project_channel_unavailable`` 且**不断连**——与带
     ``project_id`` 的提交同一个护栏口径：不静默回一张空表（客户端会把「没装配」误读成「一个项目都
-    没有」），也不复用 ``invalid_request``（那是「你的帧写错了」的码，Epic 77 D2）。
+    没有」），也不复用 ``invalid_request``（那是「你的帧写错了」的码，台账 D2）。
     端口抛 ``HttpRunConflictError`` 时代码逐字透传；其余异常不在此兜，由连接骨架收敛为
     ``server_error`` + 断连（漏译必须显性，与提交分支同档）。
     """
@@ -274,7 +274,7 @@ async def _handle_submit_commands(
     """集合级连接的命令循环：``run``（提交）、``cancel_run``（按 id 取消）、``projects``（项目列表）、
     ``runs``（run 列表，断线恢复）与 ``ping``。
 
-    这条连接**不绑定任何 run**（D2 的期一形状：提交连接不转事件流）。客户端拿到 ack 里的
+    这条连接**不绑定任何 run**（D2 形状：提交连接不转事件流）。客户端拿到 ack 里的
     ``run_id`` 后经既有 ``/api/runs/{run_id}/ws`` 订阅——单 run 端点形状因此保持不变。
 
     ``cancel`` 在这一侧仍是「显式不支持」（没有绑定就没有默认目标）；``cancel_run`` 才是无绑定

@@ -5,7 +5,7 @@ v2-sensitive 方法调用（``initialize`` / ``send_ping`` / ``list_tools`` /
 ``call_tool``）与 ``mcp.types`` 类型/字段访问（``inputSchema`` / ``isError``）
 收敛到一套稳定内部接口。
 
-v2 stable（目标 2026-07-27：stateless + 删 ``initialize`` 握手 + ``send_ping``
+v2 stable（stateless + 删 ``initialize`` 握手 + ``send_ping``
 deprecated + camelCase→snake_case + types 包拆分）落地时，**只改本模块内部**
 即可完成切换——``manager.py`` / ``mapping.py`` 对外调用签名不变（NFR-2 切换
 前后 diff 为空），改动限于 ``MCPClientManager`` 内部、不波及 ``AgentLoop``

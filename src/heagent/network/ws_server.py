@@ -1,4 +1,4 @@
-"""WebSocket run 订阅端点适配器（Epic 54）。
+"""WebSocket run 订阅端点适配器。
 
 只依赖 WebSocket 结构协议与注入的服务回调，不导入 Starlette/Uvicorn 或 HTTP 实现模块。
 """
@@ -109,7 +109,7 @@ class _SubmissionSlots:
 
     提交端点不订阅事件、不建 run 记录，因此它没有 run 端点那种「按 run 计」的额度；但一条
     空闲连接同样占着内存与文件描述符，且 Uvicorn 的 ``limit_concurrency`` **不约束 WS 连接**
-    （Epic 54 实测）。对外模式下这等于「拿着 token 就能开无限条空闲连接」——所以这里补一个与
+    （实测）。对外模式下这等于「拿着 token 就能开无限条空闲连接」——所以这里补一个与
     ``ws_max_connections`` 同额度的席位池：检查与登记不可分割，绝不用「先查后加」两段代码
     （并发握手能一起穿过限额，活动台账 A9③ 的老坑）。
     """
@@ -227,7 +227,7 @@ def build_runs_collection_endpoint(
     version: str = "",
     project_service: ProjectChannelService | None = None,
 ) -> Callable[[WebSocketLike], Awaitable[None]]:
-    """构造**集合级**端点（``WS /api/runs/ws``）：经 WS 提交 run（Epic 56 D2）。
+    """构造**集合级**端点（``WS /api/runs/ws``）：经 WS 提交 run（台账 D2）。
 
     与 ``build_ws_endpoint`` 的关键差异：路径里没有 ``run_id``，因此不查询 run、不订阅事件、
     不占 WS 订阅名额——它只是「提交 + ack」的命令通道。提交出的运行仍归 ``HttpRunService``
@@ -431,7 +431,7 @@ def build_ws_endpoint(
 
 
 async def _reject_unauthenticated(websocket: WebSocketLike, authorize: AuthCheck | None, *, transport: str) -> bool:
-    """握手前认证（Epic 56 D3）：失败时**未 accept 即 close(1008)**，不发错误信封。
+    """握手前认证（台账 D3）：失败时**未 accept 即 close(1008)**，不发错误信封。
 
     与 Origin 拒绝的区别：Origin 违规是「配置不符」（本机模式），认证失败是「凭证不对」
     （对外模式）。两者都在 accept 之前完成，因此客户端拿到的都是 HTTP 403（无 body）——

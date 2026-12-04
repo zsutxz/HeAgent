@@ -55,7 +55,7 @@ def build_system_prompt(
       7. ``<skills>``      按 prompt 相似度自动匹配的技能（命中则注入内容；未命中但
                            存在技能时给一条引导提示）。
 
-    **稳定前缀原则（2026-10-29）**：1-5 是跨 run 稳定的内容块，6-7 是 per-run（沙箱路径）/
+    **稳定前缀原则**：1-5 是跨 run 稳定的内容块，6-7 是 per-run（沙箱路径）/
     per-prompt（技能匹配）易变块。deepseek/openai 等自动前缀缓存按字节匹配、从第一个分叉字节
     起失效——易变块若排在稳定块之前，其后的 memory（通常最大）每次新 run 都吃全价输入；
     故稳定块必须整体排在易变块之前（块内相对次序即优先级，勿再让易变块插队）。
@@ -65,7 +65,7 @@ def build_system_prompt(
     ``sandbox_workspace`` 为「本 run 的 shell 工作目录」绝对路径；未绑定（或有开关但无真实
     沙箱后端）时传 None——**不可在未生效时报路径**，否则提示词与真实 cwd 不一致，比不提示更坏。
 
-    ``settings``：运行配置快照（Phase 1，由 loop 传入）；缺省回退全局 Settings（仅供直接调用的
+    ``settings``：运行配置快照（由 loop 传入）；缺省回退全局 Settings（仅供直接调用的
     测试/外部脚本，运行中路径必须显式传快照）。
     """
     blocks: list[str | None] = [
@@ -205,10 +205,10 @@ def _memory_block(facts: FactStore | None, settings: Settings | None = None) -> 
     """``<memory>``：facts 长期记忆条目（受 ``memory_inject_max_bytes`` 字节预算约束）。
 
     MEMORY.md 是 append-only、**整份**注入、且 `fact_add` 只增不减——没有预算时它会无界增长
-    （2026-09-23 实测 336 KB / 170 条 = 每轮 89K token 的 SYSTEM 前缀）。超预算时：
+    （实测 336 KB / 170 条 = 每轮 89K token 的 SYSTEM 前缀）。超预算时：
 
-    - **从尾部倒装保留最新后缀**（59-3 读序翻转，D9：会话学习记录追加在尾部 = 最新增量知识
-      优先注入；代价：头部整理过的旧约定失去位序保护，最先被省略——用户 2026-10-30 接受），
+    - **从尾部倒装保留最新后缀**（台账 59-3/D9：会话学习记录追加在尾部 = 最新增量知识
+      优先注入；代价：头部整理过的旧约定失去位序保护，最先被省略——用户接受），
       故被省略的是**最旧的前部条目**；
     - 在块尾追加一条**省略标注**（说明省略条数、总条数与预算值），并打一条 warning——绝不静默；
     - **不改动文件本体**：超预算条目仍在盘上，`fact_add` 仍可追加，整理 MEMORY.md 即释放预算。
@@ -218,7 +218,7 @@ def _memory_block(facts: FactStore | None, settings: Settings | None = None) -> 
     标注是**陈述事实**、不是对模型的指令：`.heagent/memory/` 属内部状态，文件工具读拒
     （``path_safety.check_read_denied``），`fact_add` 亦只增不减——**模型无法用文件工具整理该文件**；
     故标注只说明「需由用户整理」，以免诱导模型盲写整份文件（那会抹掉未注入的最旧条目）。
-    例外（epic-59）：`memory_compact_enabled=True` 时 `fact_compact` 可合并语义重复条目
+    例外（台账 59）：`memory_compact_enabled=True` 时 `fact_compact` 可合并语义重复条目
     （批量精确改写，不盲写整份），此时标注指向该机制与 dream 离线压缩。
     """
     if not facts:

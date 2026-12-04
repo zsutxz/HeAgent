@@ -26,9 +26,9 @@ engine 实例由入口层（``cli.py``，组合根）构造时注入，缺省不
 dreaming = 无人监督 + 联网（``web_fetch``）+ 改持久记忆。比交互式更危险——被污染的网页内容
 可经 prompt injection 写入记忆库，**影响后续所有会话**（攻击面是持久的、跨会话的）。
 ``PolicyEngine``/``RoleSpec`` 工具白名单均**非真正安全边界**（defense-in-depth 标记/拦截，非真正隔离）。
-⚠ ``web_fetch`` 返回内容**已接** ``guard_content`` 启发式围栏（2026-09-15 勘误：此处曾记「当前不经
-guard_content、端到端接入 deferred」，实际 ``tools/builtins/web.py`` 早已接入，``test_dream.py`` AC6
-覆盖）——命中注入签名仅加 warning 标记后**透传、不阻断**，故仍属「不可信内容进 LLM 上下文」。
+⚠ ``web_fetch`` 返回内容**已接** ``guard_content`` 启发式围栏（``tools/builtins/web.py``，
+``test_dream.py`` AC6 覆盖）——命中注入签名仅加 warning 标记后**透传、不阻断**，
+故仍属「不可信内容进 LLM 上下文」。
 均须 OS 级沙箱兜底；OS 沙箱就绪后 dreamer 须迁移进沙箱。
 本模块不制造「dreaming 已安全」假象。
 """
@@ -355,7 +355,7 @@ class DreamScheduler:
             if not messages:
                 continue
             lines = [f"[session={sid}]"]
-            # Epic 59-3「最新优先」口径：巩固材料取尾部一段（最新意图），头部是旧意图。
+            # 「最新优先」口径（台账 59-3）：巩固材料取尾部一段（最新意图），头部是旧意图。
             for m in messages[-_SESSION_MSG_COUNT_CAP:]:
                 role = m.role.value if hasattr(m.role, "value") else str(m.role)
                 content = (m.content or "").strip()

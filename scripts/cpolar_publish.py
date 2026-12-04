@@ -6,7 +6,7 @@
 - ``scripts/cpolar_selftest.ps1``：一条命令跑六项外部判据，读同一个地址文件；
 - 本脚本：只做「读地址 + 回填 App + 守护」，**不自己拼 cpolar 参数、不把日志当唯一来源**。
 
-地址回读（与另两份脚本同序；这个顺序是 2026-11-25 实测定的）：
+地址回读（与另两份脚本同序；实测定的顺序）：
 ① 本地管理面 ``http://127.0.0.1:9200/api/tunnels``（cpolar web UI 默认 9200，兼容 ngrok 血统的 4040；
    隧道活着必列 ``public_url``）→ ② ``.heagent/tmp/cpolar-address.txt`` → ③ 付费档预留地址
    ``.heagent/tmp/cpolar-remote-addr.txt`` → ④ ``%LOCALAPPDATA%\\cpolar\\tunnel*.log`` 的 ``Forwarding`` 行。
@@ -14,7 +14,7 @@
    **隧道地址常常不在日志里** ⇒ 只认日志会把已建好的隧道判成「没起来」（当日三次假阴性）。
    非管理面来源（②③④）在**回填前**还要过一道活性闸门：探一次 TCP，连不上就当死地址拒绝写入
    （退出码 1；`--address` 显式给可跳过）。隧道改协议 / 地址轮换后旧文件仍留着死地址，
-   没有这道闸门就会把 App 指向一个连不上的端点（A78，2026-11-27）。
+   没有这道闸门就会把 App 指向一个连不上的端点（台账 A78）。
 
 用法（在仓库根、Windows 宿主）：
   .venv\\Scripts\\python.exe scripts\\cpolar_publish.py                    # 打印当前公网地址

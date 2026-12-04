@@ -1,4 +1,4 @@
-"""密钥解析的单一收敛点（Story 67.5）：可配的系统 keyring，未命中回退环境变量 / ``.env``。
+"""密钥解析的单一收敛点（台账 67.5）：可配的系统 keyring，未命中回退环境变量 / ``.env``。
 
 **优先级**（``KEYRING_ENABLED=true`` 时）：系统 keyring → :class:`heagent.config.Settings` 字段
 （其自身优先级为 系统环境变量 > 项目 ``.env`` > 用户 ``~/.heagent/setting.md``）。

@@ -1,4 +1,4 @@
-"""ASGI 应用装配：健康检查 + 运行/控制台路由 + 包内静态页 + 安全头（Story 62.1 自 ``network/http_server.py`` 拆出）。
+"""ASGI 应用装配：健康检查 + 运行/控制台路由 + 包内静态页 + 安全头。
 
 路由注册与路径常量**同模块**：``scripts/contract_snapshot.py`` 的路由快照按模块级字符串赋值
 解析 ``Route(<常量>)``，两者分开会让快照里的 ``path_expr`` 解析失效。
@@ -159,7 +159,7 @@ def build_http_app(
 
     ``version`` 由入口层注入（来自 ``heagent.__version__``）：传输层因此不需要知道版本从哪来，
     也不需要在导入期触碰包元数据。``run_service`` 是**注入的运行服务**（AD-1 的接缝）——为 ``None``
-    时不注册 ``/api/runs*``、``/api/session`` 或 ``/api/projects*``（那些路径回 404），Story 49-1 的用法因此保持不变。
+    时不注册 ``/api/runs*``、``/api/session`` 或 ``/api/projects*``（那些路径回 404），既有用法因此保持不变。
     ``tasks`` 是**注入的任务进度来源**（同一条接缝）：为 ``None`` 时不注册 ``/api/tasks*``
     （那些路径回 404），生产者侧注册表由入口层持有并注入。
     ``history`` 是**注入的历史回放来源**（A35）：进程内没有该 run 的记录时（重启后），
@@ -169,7 +169,7 @@ def build_http_app(
     ``status`` 是**注入的状态来源**（同一族接缝）：为 ``None`` 时不注册 ``/api/status``（回 404），
     进程内运行态由入口层聚合成封闭模型后交进来。
     错误响应一律走 :func:`_json_error`，异常细节只进服务端日志。
-    Epic 56 D1：WS 路由已全部迁出本 app（宿主 = ``network/ws_host.py``），本 app 只剩纯 HTTP+SSE。
+    台账 D1：WS 路由全部住 ``network/ws_host.py``，本 app 只剩纯 HTTP+SSE。
     """
     applications = _require_module("starlette.applications")
     responses = _require_module("starlette.responses")
@@ -201,7 +201,7 @@ def build_http_app(
     async def http_exception(request: Any, exc: Any) -> Any:  # noqa: ARG001
         status = getattr(exc, "status_code", 500)
         # 状态码保持**字面量**：契约基线（transport_errors.json）按调用点字面量采集
-        # status_source=call_site_literal，抽常量会让静态扫描失去来源（Story 62.7 实测）。
+        # status_source=call_site_literal，抽常量会让静态扫描失去来源。
         if status == 405:  # noqa: PLR2004
             return _json_error(
                 responses,

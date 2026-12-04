@@ -1,4 +1,4 @@
-"""MCP stdio 进容器的整链探针（Story 53-5 的真链路取证，两种模式）。
+"""MCP stdio 进容器的整链探针（台账 53-5 的真链路取证，两种模式）。
 
 - ``--mode fake``：生成一个**替身 docker CLI**（应答 ``docker version`` 让可用性闸通过，``run``
   时解析旗标后 ``exec`` 镜像之后的命令，并把自己收到的 argv 落到 ``.heagent/tmp/mcp-probe/fake-docker-ran.json``），

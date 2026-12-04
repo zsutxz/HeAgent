@@ -44,7 +44,7 @@ async def default_transport_opener(
 ) -> AsyncIterator[Any]:
     """建立 transport + ClientSession（SDK 默认实现：stdio / Streamable HTTP 分派 + 握手）。
 
-    ``stdio_sandbox`` 非 None 时 stdio server 经容器拉起（Epic 53 期二 D53-1）；后端不可用
+    ``stdio_sandbox`` 非 None 时 stdio server 经容器拉起（台账 D53-1）；后端不可用
     则**显性降级**回宿主执行（每次 WARNING，见 :mod:`.stdio_sandbox`）。
     """
     # SDK 导入在**调用期**（可选依赖）：模块导入不碰 mcp，缺 `[mcp]` extra 时

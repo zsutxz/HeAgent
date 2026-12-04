@@ -70,7 +70,7 @@ def _backup() -> None:
 def _restore() -> list[str]:
     """逐文件独立还原：一个失败不跳过另一个；临时文件 + `os.replace` 原子替换；返回失败清单。
 
-    2026-10-29 实测：原实现第一文件写入失败（本机偶发 Errno 22）会跳过第二文件，留脏工作区。
+    第一文件写入失败（本机偶发 Errno 22）不得跳过第二文件，否则留脏工作区。
     """
     errors: list[str] = []
     for bak, target in (

@@ -1,6 +1,6 @@
 """角色化子 Agent 的命名角色规格（roles）。
 
-顶层底层模块（2026-09 自 ``engine/`` 迁出——彼时 tools 下层模块反向导入形成包级环）；
+顶层底层模块；
 被 ``engine.policy``（对齐）/ ``agent.sub`` / ``tools.builtins.subagent`` / ``cli`` 消费。
 
 一个 :class:`RoleSpec` 把「系统提示词」与「执行级工具策略」（``allowed_tools`` /
@@ -67,7 +67,7 @@ def list_roles() -> list[str]:
 
 
 def load_agent_roles(agents_dirs: list[str | Path] | None = None) -> list[RoleSpec]:
-    """从 ``*.md`` 文件加载并注册自定义角色（Epic 34）。
+    """从 ``*.md`` 文件加载并注册自定义角色。
 
     默认目录（**后者覆盖前者**）：
       - ``~/.heagent/agents/``（用户级，先加载）

@@ -1,12 +1,12 @@
 """入口层装配点 —— provider 呈现薄壳 + ``ensure_runtime_config`` / ``build_cron_job_runner``。
 
-provider 装配**规则真身**已于 2026-11-07（批次 9 卡 B）迁至 ``heagent.providers.composition``
+provider 装配**规则真身**在 ``heagent.providers.composition``
 （providers 层，致命配置错误抛 ``ProviderConfigError``）；本模块保留 ``_build_provider``
-绑定名作**呈现薄壳**：catch 后 ``click.echo(err=True)`` + ``SystemExit(1)``——搬规则不搬
-呈现，``console`` / ``http`` / ``gui`` 的绑定名与测试 patch 字符串零变化。
+绑定名作**呈现薄壳**：catch 后 ``click.echo(err=True)`` + ``SystemExit(1)``——规则在 composition、
+呈现在此，``console`` / ``http`` / ``gui`` 的绑定名与测试 patch 字符串零变化。
 
-剩余职责三件：``ensure_runtime_config``（构造期配置快照收窄，Phase 1）、
-``build_cron_job_runner``（原 cli/gui 两处 ``_run_job`` 的逐字合并，Phase 2 C3）与
+剩余职责三件：``ensure_runtime_config``（构造期配置快照收窄）、
+``build_cron_job_runner``（cron job runner 装配）与
 ``ensure_startup_config`` / ``load_startup_settings``（启动期必需配置验证的挂载与呈现，
 规则侧在 ``heagent.config.validation``）——入口层各 loop 构造点真正共用、且漂移风险高的几段。
 
@@ -60,7 +60,7 @@ def _first_line(exc: BaseException) -> str:
 
 
 def ensure_startup_config(settings: Settings) -> None:
-    """启动期必需配置验证（Story 64.7）：有阻断项就渲染成「描述 + Try + Docs」并以退出码 1 结束。
+    """启动期必需配置验证：有阻断项就渲染成「描述 + Try + Docs」并以退出码 1 结束。
 
     验证本身是纯内存判据（见 :func:`heagent.config.validation.validate_startup`）；本函数只做入口层
     呈现——**不**降级成 WARNING 后继续跑。挂载点是 :func:`_build_provider`：四个入口
@@ -124,7 +124,7 @@ def load_startup_settings(loader: Callable[[], Settings] | None = None) -> Setti
 def _build_provider(settings: Settings, model: str | None) -> BaseProvider:
     """provider 装配呈现薄壳（批次 9 卡 B）：规则真身在 ``heagent.providers.composition``。
 
-    装配前先跑启动期必需配置验证（Story 64.7）；规则侧的 ``ProviderConfigError`` 转成终端呈现——
+    装配前先跑启动期必需配置验证；规则侧的 ``ProviderConfigError`` 转成终端呈现——
     ``click.echo(err=True)`` + ``SystemExit(1)``，消息字节与退出码不变。
     """
     ensure_startup_config(settings)
@@ -223,7 +223,7 @@ def build_cron_job_runner(
     ``heagent.cli.goal`` 经函数体内惰性导入：wiring 与 cli/goal 同属入口层，但 cli/goal
     装载侧会经 wiring 建 provider，模块级互导即成环。
 
-    ``cron_notifier``（Epic 58 D5）是入口层注入的**结果投递回调**：一次执行产出**一条**通知
+    ``cron_notifier``（台账 D5）是入口层注入的**结果投递回调**：一次执行产出**一条**通知
     （成功带最终答案、失败带异常首行）。回调抛异常一律 warning 后丢弃——后台任务的成功与否
     不该被「通知送不出去」改写。
     """
@@ -244,7 +244,7 @@ def build_cron_job_runner(
 
         goal_id = _goal_auto_goal_id(prompt)
         if goal_id is not None:
-            # **旧版** `/goal auto` 留下的 job（能力已于 2026-11-27 移除）：收尸并跳过。
+            # 旧版 ``/goal auto`` 留下的 job（该能力已移除）：收尸并跳过。
             # 绝不把它当普通 prompt 跑一轮 loop（那会拿 `goal-advance <id>` 当问题回答），
             # 也不发通知——它不是「给用户的回答」。
             job_id = str(run_context.metadata.get("job_id", "") or "")

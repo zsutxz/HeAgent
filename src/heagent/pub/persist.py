@@ -14,12 +14,11 @@ V2 新增：可选的跨进程文件锁（``lock=True``），通过 ``.lock`` �
 （实测 .heagent/runs 2 万条目：逐条 4.8s → 批量 ~0.1s）。
 
 ``prune_entries_by_mtime`` 是**文件级产物**（sessions / logs / edit-snapshots）回收的唯一序列
-（2026-09-15 内核化；此前三处各持一份逐字副本，任一处漏改即静默分叉）。store / ledger 的
+（三类产物只差后缀过滤，拆开实现任一处漏改即静默分叉）。store / ledger 的
 多集合判定（记录 + 配套锁 + 产物目录）与 ``prune_sandbox_dirs`` 的目录判活语义不同，仍各自
 实现——见该函数 docstring 的「不合并的兄弟实现」段。
 
-顶层底层模块（与 types / config 同层；2026-09 自 ``engine/`` 迁出——彼时 5 个下层模块
-反向导入 ``heagent.engine.persist``，形成 engine ↔ tools / memory 包级环），被
+顶层底层模块（与 types / config 同层），被
 engine / tools / context / memory / cron / goal / housekeeping / 入口层共用。
 """
 
@@ -219,8 +218,8 @@ async def prune_entries_by_mtime(
 
     这是「文件级产物回收」的唯一序列：守卫 → 跨进程节流 → **一次**批量扫描 → cutoff 判定
     → **一次**批量删除 → 打节流标记。sessions / logs / edit-snapshots 三类产物只差「后缀过滤」
-    与「是否连目录一起删」，故共用本内核——2026-09-15 之前三者各持一份逐字副本，意味着
-    :func:`scan_dir` 的批量 I/O 优化必须重复施加三次（且任一处漏改即静默分叉）。
+    与「是否连目录一起删」，故共用本内核——
+    :func:`scan_dir` 的批量 I/O 优化只有这一处落点（且任一处漏改即静默分叉）。
 
     ``suffix=None`` 不过滤后缀；``include_dirs=True`` 时目录也按 mtime 参与回收（文件与目录
     各计 1）。符号链接不特殊处理（``scan_dir`` 的 ``is_dir()`` 跟随链接），与内核化前各实现
@@ -509,8 +508,8 @@ def atomic_update_text(path: Path, update: Callable[[str], tuple[str, R]], *, lo
 class RollbackFailedError(Exception):
     """``verify`` 抛错**且回滚也失败**：磁盘上的内容已不是写入前的内容。
 
-        旧实现把回滚失败降级成一条 ``logger.error`` 后原样抛出 ``verify`` 的异常，调用方因此
-    无法区分「已还原」与「还原失败」——只能无条件宣称前者（活动台账 A14②：对直接调 API 的
+    回滚失败**必须**显式暴露而不是降级成一条 ``logger.error``：调用方否则无法区分「已还原」与
+    「还原失败」——只能无条件宣称前者（活动台账 A14②：对直接调 API 的
     客户端是假话）。本类型是那条边界的显式出口：
 
         - ``__cause__``（``raise ... from``）是原来的 ``verify`` 异常；

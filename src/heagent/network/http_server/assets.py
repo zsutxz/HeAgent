@@ -1,4 +1,4 @@
-"""包内静态资源白名单与读取（Story 62.1 自 ``network/http_server.py`` 拆出）。
+"""包内静态资源白名单与读取。
 
 ``__all__`` 显式列出包内公开名：包级再导出（``__init__.py``）与 exception 快照
 （``scripts/contract_snapshot.py``）都以「定义模块的 ``__all__``」为收录依据。

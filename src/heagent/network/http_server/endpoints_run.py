@@ -1,4 +1,4 @@
-"""运行 API 端点装配：创建 / SSE 订阅 / 取消 / 会话快照（Story 62.1 自 ``network/http_server.py`` 拆出）。
+"""运行 API 端点装配：创建 / SSE 订阅 / 取消 / 会话快照。
 
 四个端点闭包只消费注入的 :class:`~heagent.network.http_server.service.HttpRunService` 与管线 helper。
 """
@@ -97,11 +97,11 @@ def _build_run_endpoints(
                 "event cursor is older than the buffered window; reload the session snapshot",
                 status_code=409,
             )
-        # 限额检查与登记**同一步**完成（同步、无 await ⇒ 事件循环里原子）：旧实现把「先查后加」
-        # 拆在端点与生成器两处，并发 GET /events 能一起穿过限额。
+        # 限额检查与登记**同一步**完成（同步、无 await ⇒ 事件循环里原子）：「先查后加」
+        # 拆在端点与生成器两处会让并发 GET /events 一起穿过限额。
         queue: asyncio.Queue[RunEventPayload | None] = asyncio.Queue(maxsize=record.subscriber_queue_size)
-        # 上限取自**订阅面自己的旋钮**：此前复用 `max_connections`，而连接额度由 Uvicorn
-        # 在进 ASGI 之前拒绝 ⇒ 这条 429 分支实际不可达、客户端只拿到裸 503。
+        # 上限取自**订阅面自己的旋钮**：若复用连接额度 `max_connections`（由 Uvicorn
+        # 在进 ASGI 之前拒绝），这条 429 分支实际不可达、客户端只拿到裸 503。
         if not record.try_add_subscriber(queue, config.max_subscribers):
             return _json_error(
                 responses,

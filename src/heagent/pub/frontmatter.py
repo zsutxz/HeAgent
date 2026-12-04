@@ -1,8 +1,8 @@
-"""共享 frontmatter 解析工具——收敛此前散落六处的手写解析器。
+"""共享 frontmatter 解析工具——六处调用方的单一手写解析实现。
 
-历史：``engine/artifacts.py``、``memory/skills.py``、``memory/skill_packages.py``（×2）、
-``cli/slash.py``、``roles.py`` 各自维护一份 ``---`` frontmatter 正则与键值解析，同一文档在
-不同模块可能解析出不同结果（2026-09-17 勘察登记的架构债）。本模块把「分隔符识别 + 键值
+``engine/artifacts.py``、``memory/skills.py``、``memory/skill_packages.py``（×2）、
+``cli/slash.py``、``roles.py`` 若各自维护 ``---`` frontmatter 正则与键值解析，同一文档在
+不同模块可能解析出不同结果。本模块把「分隔符识别 + 键值
 拆分 + 标量 coercion」收敛为单一实现，调用方按各自的宽容度选用：
 
 - **严档** :func:`parse_strict_pairs`——artifacts / skill_packages workflow 用：跳过空行与

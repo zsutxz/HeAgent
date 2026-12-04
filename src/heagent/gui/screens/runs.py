@@ -1,4 +1,4 @@
-"""RunsScreen — 运行历史面板（Epic 28-2/3）。
+"""RunsScreen — 运行历史面板。
 
 Tree 渲染运行树（RunStore.build_run_tree），选中节点查看详情/恢复运行。
 """

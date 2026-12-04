@@ -4,11 +4,11 @@
 :class:`PassthroughRunner`（等价 ``asyncio.create_subprocess_shell`` 直接执行），
 可替换为 :class:`FirejailBackend`（经 firejail 包裹子进程施加 OS 级隔离）。
 
-子模块分层（2026-09-21 Phase 4 C1，自单文件 ``tools/sandbox.py`` 拆出）：
+子模块分层：
 :mod:`.contracts`（分级 / Protocol / 注入 slot）、:mod:`.process`（进程监督内核）、
 :mod:`.firejail`、:mod:`.winjob`（平台后端）、:mod:`.session`（会话目录与作用域）。
 本 ``__init__`` re-export 全部历史公共名——``from heagent.tools.sandbox import X``
-的既有导入与 monkeypatch 缝不受拆分影响。
+的既有导入与 monkeypatch 缝不受影响。
 
 注入机制沿用项目既有 :class:`~heagent.tools.runtime.RuntimeSlot`（contextvar）惯例如
 ``memory`` / ``skills`` / ``cron`` / ``subagent`` / ``workspace_root``：进程级 fallback +

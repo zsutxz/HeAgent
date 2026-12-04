@@ -1,6 +1,6 @@
 """MCPClientManager — MCP server 连接 + 工具桥接生命周期（FR-1~5）。
 
-manager 是**生命周期 façade**（2026-09-21 Phase 4 C2 分层，沿 AgentLoop façade 先例）：
+manager 是**生命周期 façade**（沿 AgentLoop façade 先例）：
 transport/session 开启委托 :mod:`.client`（:class:`~heagent.tools.mcp.client.TransportOpener`
 端口可注入），registry 注册/注销委托 :mod:`.registry_bridge`（单一入口）；本模块只承载
 per-server task 生命周期与健康探测。
@@ -14,9 +14,9 @@ unregister 全部 MCP 工具 + 优雅关闭所有 session / 子进程（``shutdo
 transport + session context（``_transport_and_session`` @asynccontextmanager，
 在同 task 内 enter/exit）。``__aenter__`` 并发启动各 task 并等待就绪；
 ``__aexit__`` 触发各 task 的停止事件、await 其在同 task 内干净退出。
-→ 避免 ``streamable_http_client`` 的 anyio cancel scope 跨 task（旧实现用
-``AsyncExitStack`` 在 ``asyncio.gather`` 子 task 内 enter、主 task 退出，会抛
-``RuntimeError: Attempted to exit cancel scope in a different task``）。
+→ 避免 ``streamable_http_client`` 的 anyio cancel scope 跨 task：在 ``asyncio.gather``
+子 task 内 enter、主 task 退出的 ``AsyncExitStack`` 写法会抛
+``RuntimeError: Attempted to exit cancel scope in a different task``。
 
 - 单 server 连接失败 / 超时隔离（工具不注入，NFR-6，FR-3 建立失败路径）；
   失败结构化记录进 :attr:`discovery_failures`（不隐藏发现错误，入口层渲染呈报）；
@@ -392,7 +392,7 @@ class MCPClientManager:
         text = "\n".join(parts)
         return guard_content(text)
 
-    # ── Story 16-1: Prompts 读取入口（经 _sessions，非 LLM 工具）──
+    # ── Prompts 读取入口（经 _sessions，非 LLM 工具）──
 
     async def list_prompts(self, server: str | None = None) -> str:
         """列出 MCP server 的 Prompts 模板清单（CLI slash 分发器用，非 LLM 工具）。
@@ -470,10 +470,10 @@ class MCPClientManager:
     async def _stop_requested(self, stop: asyncio.Event) -> bool:
         """等 ``stop`` 至多 ``_health_check_interval`` 秒；True = 收到关停信号。
 
-        与 ping 的超时**分义**（deferred-work 2026-07-01）：本 helper 吞掉自身的 ``TimeoutError``
+        与 ping 的超时**分义**（deferred-work）：本 helper 吞掉自身的 ``TimeoutError``
         并返回 False，使 ``_watch`` 循环体内 ``TimeoutError`` 只剩「ping 超时 = 断连」一种含义。
-        原实现两个 ``wait_for`` 的 ``TimeoutError`` 同名异义、仅靠 try 块物理位置区分——未来
-        合并 try 块的重构会把「关停等待超时」误判为「断连」→ 误注销健康 server。
+        两个 ``wait_for`` 的 ``TimeoutError`` 同名异义：不拆开就仅靠 try 块物理位置区分，
+        未来合并 try 块的重构会把「关停等待超时」误判为「断连」→ 误注销健康 server。
         """
         try:
             await asyncio.wait_for(stop.wait(), timeout=self._health_check_interval)

@@ -153,7 +153,7 @@ async def _prompt_startup_provider(provider: SwitchableProvider) -> None:
 
 
 def _stdio_sandbox_spec(settings: Settings) -> StdioSandboxSpec | None:
-    """按 Settings 构造 MCP stdio 进容器的规格（Epic 53 期二 D53-1）。
+    """按 Settings 构造 MCP stdio 进容器的规格（台账 D53-1）。
 
     只在 ``SANDBOX_BACKEND=docker`` 时启用：其它后端（passthrough / job / firejail）没有
     容器档能力，套上 docker 包裹等于违背用户选择；后端不可用的降级由

@@ -137,7 +137,7 @@ class WorkflowRunner:
     ) -> WorkflowRunner:
         """Restore runner progress from a persisted checkpoint.
 
-        RUNNING 快照归一化为 PENDING（Epic 52 Story 52-5）：RUNNING 只在步骤执行中存在，
+        RUNNING 快照归一化为 PENDING：RUNNING 只在步骤执行中存在，
         而能落盘的 RUNNING 只可能来自批结算中段的逐成员快照（崩溃/取消路径在落盘前已按
         转换表收敛到 PENDING/FAILED，见 ``_absorb_step_exception``）——盘上见到 RUNNING 即
         「进程死在步骤中段」。转换表没有 RUNNING 的再入口（``START`` 只接 PENDING），
@@ -194,7 +194,7 @@ class WorkflowRunner:
     ) -> WorkflowRunResult:
         """Invoke the callback once for the active step (or the active story).
 
-        ``emit``（Phase 5 C1，可选注入）：``emit(kind, *, details=None)`` 形状的观测端口，
+        ``emit``（可选注入）：``emit(kind, *, details=None)`` 形状的观测端口，
         步骤粒度发 ``workflow_step_started/completed/failed``（``duration_ms`` / ``error_kind``
         经 details 由传输层提升）。缺省 ``None`` = 零行为变化（既有调用方/测试不动）；
         emit 内部异常隔离（对齐 sink 先例：可观测性不得改变业务控制流）。
@@ -358,7 +358,7 @@ class WorkflowRunner:
         )
 
     def _record_story_status(self, story_id: str, status: str) -> None:
-        """逐 Story 状态的唯一写点（批次机制移除后）：status_view 与恢复诊断依赖它，字段永空等于静默失明（Story 51-8）。"""
+        """逐 Story 状态的唯一写点：status_view 与恢复诊断依赖它，字段永空等于静默失明。"""
         self.state = self.state.model_copy(update={"story_statuses": {**self.state.story_statuses, story_id: status}})
 
     async def _validate_batch_outputs(
@@ -398,8 +398,8 @@ class WorkflowRunner:
         顺序：COMPLETED 成员输出校验（先于任何簿记，与串行同序）→ 按声明序逐成员记账 +
         逐成员 RUNNING 中间快照（全程不做终态转换）→ 位置校正（越过已完成的洞）→ **单次**
         终态转换（转换表 RUNNING 终态单向，逐成员转换会在第二个成员处抛
-        ``WorkflowTransitionError``）→ 终态持久化。manual 模式的 checkpoint 确认因此从
-        「每 Story 一次」收紧为「每批一次」——批已并发跑完，逐条确认无意义。
+        ``WorkflowTransitionError``）→ 终态持久化。manual 模式的 checkpoint 确认是
+        「每批一次」而非「每 Story 一次」——批已并发跑完，逐条确认无意义。
 
         聚合规则：存在异常 → EXECUTOR_FAILED + 重抛声明序首个异常（完成者已入账，事实就是
         事实）；存在非 COMPLETED 结果 → ``_callback_event`` 映射；全部完成且收口 → 审批门
@@ -551,7 +551,7 @@ class WorkflowRunner:
         checkpoint: CheckpointCallback | None = None,
         emit: Callable[..., None] | None = None,
     ) -> WorkflowRunResult:
-        """Run one **named declared** step on request（Story 51-7 的 A1 端口）。
+        """Run one **named declared** step on request。
 
         与 :meth:`run_step` 的唯一差别是「跑哪一步」：``run_step`` 跑 ``state.active_step``
         （声明顺序），本方法跑调用方**指名**的已声明步骤——脚本据此条件性地选择后续步骤。
@@ -595,9 +595,9 @@ class WorkflowRunner:
             raise
 
     def _absorb_step_exception(self, exc: BaseException) -> WorkflowEvent:
-        """异常/取消经唯一转换表落状态，不用直写掩盖（51-2）。
+        """异常/取消经唯一转换表落状态，不用直写掩盖。
 
-        取消语义（A39，2026-10-23 裁定）：``CancelledError`` / ``KeyboardInterrupt`` /
+        取消语义（A39）：``CancelledError`` / ``KeyboardInterrupt`` /
         ``SystemExit`` 一律视为用户取消，经 CANCELLED 落 PENDING（可恢复）；其余
         ``BaseException`` 走 EXECUTOR_FAILED 落 FAILED。``str(exc)`` 为空（无参
         CancelledError、KeyboardInterrupt）时以事件名兜底，避免空 reason 抹掉可追溯性。
@@ -611,7 +611,7 @@ class WorkflowRunner:
         return event
 
     async def _persist_interrupted(self, step: WorkflowStepResource, checkpoint: CheckpointCallback | None) -> None:
-        """异常路径转换后的状态落盘（51-2 评审递延，51-8 收口）。
+        """异常路径转换后的状态落盘。
 
         转换只改内存时，最后一个 checkpoint 仍是 PENDING/RUNNING——重启 restore 会把
         FAILED/CANCELLED「复活」成可继续的状态。best-effort：落盘失败（含取消打断）只记
@@ -636,13 +636,13 @@ class WorkflowRunner:
     def current_step(self) -> WorkflowStepResource:
         """活动步资源（越界安全：已完成 / 越界的 goal 收敛到最后一步）。
 
-        公共只读访问器：入口层与 use-case 取「当前步」经这里，不再各自复算一遍
-        ``min(active_step, len-1)``（Story 51-5 审查 #16）。
+        公共只读访问器：入口层与 use-case 取「当前步」统一经这里，不复算
+        ``min(active_step, len-1)``。
         """
         return self._active_step_resource()
 
     def pause(self, *, emit: Callable[..., None] | None = None) -> WorkflowRunnerState:
-        """用户请求的暂停，经唯一转换表落状态（51-2 Review P7）。"""
+        """用户请求的暂停，经唯一转换表落状态。"""
         self.state = _pause_state(self.state)
         _emit_step_event(
             emit,
@@ -656,7 +656,7 @@ class WorkflowRunner:
     def resume(self, *, emit: Callable[..., None] | None = None) -> WorkflowRunnerState:
         """Explicitly resume a paused, blocked, or failed active step.
 
-        审批门挂起（``awaiting_approval``）时显性拒绝（Story 51-5）：resume 只恢复执行，
+        审批门挂起（``awaiting_approval``）时显性拒绝：resume 只恢复执行，
         不顶替人工批准（AD-3）——先做显式决策（approve / reject / amend）再 resume。
         """
         if self.done:
@@ -674,7 +674,7 @@ class WorkflowRunner:
         return self.state.model_copy(deep=True)
 
     def approve(self, *, emit: Callable[..., None] | None = None) -> WorkflowRunnerState:
-        """人工批准（Story 51-5）：接受挂起步骤的工作并落定完成簿记。
+        """人工批准：接受挂起步骤的工作并落定完成簿记。
 
         这是审批门离开 ``WAITING_USER`` 且步骤被标记完成的**唯一**路径。门先经 USER_APPROVE
         抬回 RUNNING，随后完成簿记与普通步骤路径共用状态机的 :func:`_step_advance_update`
@@ -692,7 +692,7 @@ class WorkflowRunner:
         return self.state.model_copy(deep=True)
 
     def reject(self, reason: str, *, emit: Callable[..., None] | None = None) -> WorkflowRunnerState:
-        """人工拒绝（Story 51-5）：驳回挂起的工作；步骤保持未完成、必须重做。
+        """人工拒绝：驳回挂起的工作；步骤保持未完成、必须重做。
 
         落 ``BLOCKED``（与声明门未过同一恢复语义：``/goal resume`` 重跑该步）；拒绝理由经
         :func:`_bounded_reason` 收敛后进状态 ``reason`` 并随事件携带同值。reject **不**发生
@@ -711,7 +711,7 @@ class WorkflowRunner:
         return self.state.model_copy(deep=True)
 
     def amend(self, supplement: str, *, emit: Callable[..., None] | None = None) -> WorkflowRunnerState:
-        """人工修订（Story 51-5）：工作不获接受、带补充直接重跑；步骤保持未完成。
+        """人工修订：工作不获接受、带补充直接重跑；步骤保持未完成。
 
         落 ``PENDING``（下一条 next/run 即以补充重跑该步，恢复无需再敲 resume）；与 reject
         的语义差别在恢复方式与决策记录的 action，两者都不推进、各记一条（AD-3：独立事件，
@@ -750,7 +750,7 @@ class WorkflowRunner:
         subject: str,
         checkpoint: CheckpointCallback | None,
     ) -> WorkflowRunResult:
-        """后续步骤计划超限（Story 51-7）：累计计划不得超过本 workflow 的声明步骤数。
+        """后续步骤计划超限：累计计划不得超过本 workflow 的声明步骤数。
         无界声明是脚本缺陷，**有界失败**（BLOCKED + 落 checkpoint）比静默截断诚实。
         """
         return await self._stop(

@@ -1,4 +1,4 @@
-"""请求管线：有界读体、校验、错误信封与 SSE 编码（Story 62.1 自 ``network/http_server.py`` 拆出）。
+"""请求管线：有界读体、校验、错误信封与 SSE 编码。
 
 端点闭包共用的 helper 收在这里：``_read_model`` / ``_json_error`` / ``_sse_stream`` /
 ``_parse_last_event_id``；``_CONSOLE_ERROR_STATUS`` 是控制台稳定错误码 → HTTP 状态的集中

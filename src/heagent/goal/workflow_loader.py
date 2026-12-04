@@ -1,6 +1,6 @@
 """声明式工作流加载：把技能包的 ``workflow.md`` 装配成引擎模型。
 
-解析机器 2026-09-20 自 ``memory/skill_packages.py`` 归位到 /goal 领域层：技能包模块只保留
+解析机器归位在 /goal 领域层：技能包模块只保留
 通用资源索引与安全读取，工作流声明（frontmatter 策略 / 内嵌步骤 / 模板必需性 ``required_resources``）
 的确定性装配集中在此。运行时契约模型在 ``engine/workflow_resource.py``（runner / checkpoint /
 gate 的消费对象），本模块只做「声明 → 模型」的装载，不执行任何步骤。
@@ -183,13 +183,13 @@ def _require_registered_gate(package: SkillPackage, origin: str, name: str) -> N
 
 
 def _step_approval(package: SkillPackage, origin: str, values: dict[str, Any]) -> StepApproval:
-    """解析步骤的 ``approval:`` 声明（声明 → 模型，加载期 fail-loud，Story 51-5）。
+    """解析步骤的 ``approval:`` 声明（声明 → 模型，加载期 fail-loud）。
 
     合法形态只有 ``approval: required``（可带一句说明：``approval: required 架构冻结前需
     人工确认``）；关键词词汇单一真源在
     :data:`heagent.engine.workflow_resource.APPROVAL_KEYWORDS`。未声明（键缺失）= 不需要
     人工确认，零行为变化；**声明了键却是空白 / ``none`` / ``null``** 同样加载期显性报错
-    （审查 #4：声明意图不明确，「声明了审批」被静默吞成「无门」是人工 Gate 缺口）；其余
+    （声明意图不明确，「声明了审批」被静默吞成「无门」是人工 Gate 缺口）；其余
     取值（含拼错的关键词）一律显性报错——静默吞掉声明会跨过人工 Gate。
     """
     if "approval" not in values:
@@ -331,7 +331,7 @@ def read_workflow(package: SkillPackage, resource: str = "workflow.md") -> Workf
 
 
 def workflow_revision(package: SkillPackage, workflow: WorkflowResource) -> str:
-    """workflow revision 的**唯一派生点**（Story 51-6，AD-8 的冻结值来源）。
+    """workflow revision 的**唯一派生点**（AD-8 的冻结值来源）。
 
     - 包 frontmatter 显式声明了 ``revision``（:attr:`WorkflowResource.revision` 非空）→ 原样返回，
       包内容改动**不**触发漂移（版本由声明方负责推进）；

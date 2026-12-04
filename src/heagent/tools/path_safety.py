@@ -6,7 +6,7 @@
 - 读 deny：secret-bearing 文件名（``.env`` 等）+ ``.heagent/`` 内部运行状态目录
   （技能资源目录 ``.heagent/skills`` 由技能工具和 ``file_read`` 读取，不属于运行状态）
 
-deny 规则支持**项目级配置** ``.heagent/path_deny.json``（2026-09-17，仿
+deny 规则支持**项目级配置** ``.heagent/path_deny.json``（仿
 ``injection_signatures.json`` 先例）：只允许**收紧**（追加 deny 项）或**放行显式列举项**
 （精确路径 / basename 豁免）——**无任何整体关闭入口**，fail-safe 默认仍为拒。
 
@@ -94,7 +94,7 @@ def read_bytes_under_root(root: Path, relative: str | Path) -> bytes:
     全仓技能/包资源读取的**唯一**底层通道（文本读取是其薄封装）：
 
     1. ``resolve_under_root`` 围栏（逃逸即 ``WorkspacePathError``）；
-    2. **加固打开**——两个通道（2026-09-27 硬化）：
+    2. **加固打开**——两个通道：
        - **POSIX 逐组件 ``openat``**（``os.supports_dir_fd`` 含 ``os.open`` 且有
          ``O_NOFOLLOW``）：从 root 起**每个中间目录组件**都用 ``O_DIRECTORY|O_NOFOLLOW``
          打开，叶组件用 ``O_NOFOLLOW``。围栏之后、打开之前把中间目录换成符号链接的
@@ -250,7 +250,7 @@ def _open_walked(root_resolved: Path, parts: tuple[str, ...], flags: int, *, nof
 
 
 def _open_resolved(resolved: Path, flags: int, *, nofollow: int | None) -> int:
-    """整路径 ``open``——Windows 与不支持 ``dir_fd`` 的环境；语义与 2026-09-27 前逐字一致。"""
+    """整路径 ``open``——Windows 与不支持 ``dir_fd`` 的环境；语义与硬化前逐字一致。"""
     try:
         return os.open(resolved, flags)
     except OSError as exc:

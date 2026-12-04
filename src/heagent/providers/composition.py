@@ -1,9 +1,8 @@
 """Provider 装配规则真身 —— 从 ``Settings`` 读配置 → 造 provider 栈（providers 层）。
 
-组合根规则（~270 行）原住入口层 ``cli/wiring.py``（批次 9 卡 B，2026-11-07 迁入），自此
-与 cron/loop 运行时装配按变化原因分居。本模块**零终端呈现**：致命配置错误抛
+组合根规则住本模块，与 cron/loop 运行时装配按变化原因分居。本模块**零终端呈现**：致命配置错误抛
 ``ProviderConfigError``，呈现（``click.echo(err=True)`` + ``SystemExit(1)``）由入口层薄壳
-``heagent.cli.wiring`` 完成——搬规则不搬呈现。named 插入序契约：deepseek → claude →
+``heagent.cli.wiring`` 完成——规则在 providers 层、呈现在入口层。named 插入序契约：deepseek → claude →
 openai → kimi → glm → ollama；单条目直返，多条目默认 ``active_provider`` 覆盖，未配置/
 未命中时**先插入者赢**——由 ``tests/test_cli_provider_build.py`` 钉住。
 

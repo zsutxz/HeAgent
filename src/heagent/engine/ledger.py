@@ -281,8 +281,8 @@ class ExecutionLedger:
     async def _missing_record_message(self, action: str, key: str) -> str:
         """``complete``/``fail`` 找不到记录时的错误文案——区分「真不存在」与「存在但读不出来」。
 
-        后者（文件在、但 JSON 损坏 / 被截断）原先会被报成 ``non-existent key``，把一条
-        可诊断的 I/O 事故伪装成「键写错了」（2026-09-15 排障时踩到）。文件存在即如实说明。
+        后者（文件在、但 JSON 损坏 / 被截断）报成 ``non-existent key`` 会把一条
+        可诊断的 I/O 事故伪装成「键写错了」。文件存在即如实说明。
         """
         exists = await asyncio.to_thread(self._path(key).exists)
         if exists:
@@ -353,14 +353,13 @@ class ExecutionLedger:
         跑超 ``lease_seconds`` 后仍会被判为孤儿——这是有意取舍，见 :meth:`heartbeat`）。
         保留：未过期 ``RUNNING``（在途，防误删导致重复执行副作用工具）。
 
-        P1-23 重写：不再经 ``list_records``（7152 次 Pydantic ``model_validate``），
-        改为轻量 ``json.loads`` 只取 ``status``/``finished_at``/``lease_expires_at`` 判定过期性。
+        P1-23：不经 ``list_records``（逐条 Pydantic ``model_validate``），
+        用轻量 ``json.loads`` 只取 ``status``/``finished_at``/``lease_expires_at`` 判定过期性。
         单条 JSON 解析 / 删除失败不中断整批。
 
-        万级文件性能（2026-09-15）：扫描、判定、删除各占**一次**线程跳转
-        （``persist.scan_dir`` + ``_is_path_stale`` + ``_delete_stale``）。旧实现逐条
-        ``await asyncio.to_thread(...)``（2 万条 ≈ 4 万次跳转）+ 在协程里直接 ``read_text``
-        阻塞事件循环，实测单次 prune 9.7s → 现约 1s 量级。
+        万级文件性能：扫描、判定、删除各占**一次**线程跳转
+        （``persist.scan_dir`` + ``_is_path_stale`` + ``_delete_stale``）；单次 prune 约
+        1s 量级（2 万条实测）。
         """
         if retention_days <= 0:
             return 0
@@ -378,7 +377,7 @@ class ExecutionLedger:
 
         # 判定与删除各占**一次**线程跳转（不在事件循环里阻塞、也不逐条起线程）：
         # 逐条 `await asyncio.to_thread(...)` 在万级文件下仅线程跳转就要数秒（实测 2 万条 9.7s），
-        # 且旧实现把 `read_text` 直接放在协程里，会阻塞整个事件循环。
+        # 且 `read_text` 直接放在协程里会阻塞整个事件循环。
         stale = await asyncio.to_thread(_find_stale_paths, paths, cutoff_naive)
         deleted = await asyncio.to_thread(_delete_stale, stale)
         await asyncio.to_thread(touch_prune_stamp, stamp)

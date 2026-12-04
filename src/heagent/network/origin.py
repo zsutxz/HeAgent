@@ -1,6 +1,6 @@
 """入口 listener 的同源防线（AD-6）与探测地址推导——HTTP 与 WS 两个 server 共用的单源。
 
-Epic 56 D1（HTTP/WS 完全分离）时自 ``http_server.py`` 纯搬移：两条 listener 的同源规则
+两条 listener 的同源规则
 **必须同源演进**，两处各写一套迟早漂移（``exposure.py`` 的既有立场）。这里的判定被两个
 server 逐字共用；哪一 side 要收紧规则，改这一处即可。
 """

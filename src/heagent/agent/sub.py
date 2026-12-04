@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
 
 #: 委派子任务的通用行为前置：**先验证再动手**。
-#: 依据 arXiv 2611.33893（2026-11-25）实测——并行子代理相对单 agent 只把隐藏测试通过率抬高
+#: 依据 arXiv 2611.33893 实测——并行子代理相对单 agent 只把隐藏测试通过率抬高
 #: 约 1–5 个百分点、成本最高 3.8 倍；而「先探测参考实现」这一句话就能回收大部分收益。
 #: 因此把它做成所有子 Agent 的系统提示词前置（只追加，不改调用方原文），成本是一次 prompt。
 SELF_CHECK_BEFORE_ACT = (
@@ -68,10 +68,10 @@ class SubAgentResult:
 class SubAgentAnnouncer(Protocol):
     """子 Agent 进度横幅的注入口（依赖倒置：展示形态由入口层提供，agent 层零展示依赖）。
 
-    历史上 ``run()`` 函数体内反向 lazy 导入 ``cli/display`` 打 stderr 横幅——
-    agent → 入口展示层，方向违反 DAG；2026-09 改为构造时注入
-    （终端/GUI 入口传 ``cli.display.SUBAGENT_ANNOUNCER`` 保持原行为，测试可传
-    假实现捕获横幅），缺省 ``None`` 即静默。
+    经构造时注入（``agent`` 层不得反向 lazy 导入 ``cli/display`` 打 stderr 横幅——
+    agent → 入口展示层违反 DAG）；
+    终端/GUI 入口传 ``cli.display.SUBAGENT_ANNOUNCER``，测试可传
+    假实现捕获横幅，缺省 ``None`` 即静默。
     """
 
     def started(self, name: str, purpose: str, *, run_id: str = "") -> None:

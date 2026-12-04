@@ -1,4 +1,4 @@
-"""HTTP listener 生命周期：绑定、就绪探测、有界关闭（Story 62.1 自 ``network/http_server.py`` 拆出）。
+"""HTTP listener 生命周期：绑定、就绪探测、有界关闭。
 
 API 形状是 ``start`` / ``serve_forever`` / ``close`` 三件套（AD-5）：入口层的装配代码只依赖这三个方法。
 

@@ -5,7 +5,7 @@
 1. **行尾 / BOM 保真** —— :func:`read_text_file` / :func:`write_text_file` 走
    ``read_bytes`` / ``write_bytes``。``Path.read_text`` / ``Path.write_text`` 默认做
    universal-newline 翻译：Windows 上会把 LF 文件写成 CRLF、并把 CRLF 读成 LF。本仓
-   2026-09-08 刚做过一次仓级行尾治理（``.gitattributes`` 声明 ``eol=lf``），编辑类工具若
+   ``.gitattributes`` 声明 ``eol=lf``，编辑类工具若
    破坏行尾即是真实事故面——读写两侧都保真，才能保证「只改一处，其余字节不动」。
 2. **diff 回执** —— :func:`render_diff` 生成 ``+N -M`` 与有界 hunk 预览：模型能自证
    「我到底改了什么」，用户能在回执里直接审阅，不必再补一次 ``git_diff``。

@@ -1,4 +1,4 @@
-"""WebSocket 帧协议模型与传输端口（Epic 54）。
+"""WebSocket 帧协议模型与传输端口。
 
 本模块只定义 WS 传输层的纯数据契约——帧模型、命令枚举与注入端口的 Protocol——不执行 I/O，
 也不导入运行栈。事件与错误负载复用 HTTP/SSE 的公开模型，避免两条入口产生漂移。
@@ -49,14 +49,14 @@ WS_CLOSE_GOING_AWAY = 1001
 
 
 class WsFrameType(StrEnum):
-    """服务端输出帧的封闭类型集合（Epic 58 起多了只读通知流的一档）。
+    """服务端输出帧的封闭类型集合（含只读通知流一档）。
 
     ``hello`` 是**连接首帧**（56-9）：``accept()`` 成功后立即下发、先于任何 event / ack /
     error / notification 帧，内容只有服务端版本。它不属于任何一条流（没有 ``run_id``、没有
     ``seq``、不可续传）——客户端据此判断对端版本与协议兼容性，连「随后被配额 / 游标 / 关停
     判据拒绝」的连接也能先拿到它。
 
-    ``projects``（E75）是 ``projects`` 命令的**响应**帧，与 ``notification`` 同档（一问一答的
+    ``projects`` 是 ``projects`` 命令的**响应**帧，与 ``notification`` 同档（一问一答的
     非流式结果）。不塞进 ``event`` 是刻意的：事件信封（``{type,event}``）与负载模型已被逐字节
     golden 钉死，项目列表既不是 run 事件、也没有 ``run_id`` / ``seq``，借道 ``event`` 会同时
     破坏那两个契约。新增一档的代价只是客户端要多认一个类型，不认识时可跳过。
@@ -77,7 +77,7 @@ class WsFrameType(StrEnum):
 class WsCommand(StrEnum):
     """客户端允许的封闭命令集合。
 
-    ``run`` 只在**集合级**端点 ``WS /api/runs/ws`` 上有效（Epic 56 D2：经 WS 提交 run）；
+    ``run`` 只在**集合级**端点 ``WS /api/runs/ws`` 上有效（台账 D2：经 WS 提交 run）；
     单 run 端点与 CLI 旁路收到它一律回 ``invalid_request``（提交能力不外溢）。
 
     ``cancel_run`` 是 ``run`` 的对偶：目标 run 写在帧里（``run_id`` 必带），因此集合级端点能取消
@@ -85,7 +85,7 @@ class WsCommand(StrEnum):
     它与 ``cancel`` 复用**同一个** ``service.cancel_run(run_id)`` 端口——取消实现只有一份，两处
     差别仅在目标的来源（连接绑定 vs 帧字段）。
 
-    ``projects`` 是**集合级端点**的项目列表查询（E75）：只带 ``command``，没有目标字段——项目
+    ``projects`` 是**集合级端点**的项目列表查询：只带 ``command``，没有目标字段——项目
     归属由客户端拿响应帧里的 ``id`` 自行记住，服务端不维护「这条连接在看哪个项目」。
 
     ``runs`` 是**集合级端点**的 run 列表查询（断线恢复）：只带 ``command``，返回在途 + 保留窗内
@@ -181,7 +181,7 @@ class WsAckFrame(BaseModel):
 
 
 class WsCliEventFrame(BaseModel):
-    """CLI 旁路事件帧（Epic 55）：跨轮次的事件流。
+    """CLI 旁路事件帧：跨轮次的事件流。
 
     与 :class:`WsEventFrame` **分开**而不是给它加字段：``/api/runs/{run_id}/ws`` 一个连接只对应
     一个 run，``run_id`` 由 URL 承担，既有契约因此逐字不变；CLI 旁路是一条跨轮次的流，
@@ -210,7 +210,7 @@ class WsCliAckFrame(BaseModel):
 
 
 class WsNotificationFrame(BaseModel):
-    """通知流帧（Epic 58）：一次 cron 执行的结果。
+    """通知流帧：一次 cron 执行的结果。
 
     与 :class:`WsEventFrame` 分开而不是复用：通知不是 run 的事件（没有 ``run_id``、不能取消、
     没有终态状态机），把它塞进 run 的事件契约会让客户端误以为能订阅/控制一条运行。
@@ -307,7 +307,7 @@ class WsCommandFrame(BaseModel):
     规则放在模型里而不是只放解析器里，是为了让运行时与测试共用同一份；解析器另在 JSON 层先按
     同一张表判一次，好让「字段拼错」在进模型之前就是 ``malformed``。
 
-    ``request_id`` 是客户端给提交起的**不透明**幂等键（Epic 77 D1）：服务端只把它当去重键，不解释、
+    ``request_id`` 是客户端给提交起的**不透明**幂等键（台账 D1）：服务端只把它当去重键，不解释、
     不 strip、不回显（ack 四格冻结，客户端按单飞 + ``run_id`` 关联）。缺省即不带幂等语义。两条提交
     路径各自持窗口（键域不重叠）：项目径键 = ``(project_id, request_id)``、启动工作区径键 =
     ``("", request_id)``——带键重发同一路径拿到同一个 ``run_id``；跨路径同键是两次独立提交，去重
@@ -379,9 +379,9 @@ class WebSocketLike(Protocol):
 class RunWebSocketService(Protocol):
     """ws_server 所需的最小运行服务端口。
 
-    Epic 56 D1：WS 连接额度自 ``HttpServerConfig`` 迁入 ``WsServerConfig``，经
+    台账 D1：WS 连接额度住 ``WsServerConfig``，经
     :func:`build_ws_endpoint` 的 ``max_connections`` 参数注入——端点因此不感知任何配置类。
-    Epic 56 D2：``start_run`` 是**集合级端点**（经 WS 提交 run）的入口，与 ``POST /api/runs``
+    台账 D2：``start_run`` 是**集合级端点**（经 WS 提交 run）的入口，与 ``POST /api/runs``
     共用同一个实现（名额判定/记录/任务生成只有一处）。
 
     ``start_run`` 的 ``request_id`` 参数与 ``list_runs`` 是协议扩展（断线恢复轮）：仍按旧签名
@@ -488,7 +488,7 @@ class ProjectChannelService(Protocol):
     ) -> SubmittedRun:
         """在该项目围栏内起 run 并返回收窄后的提交结果。
 
-        ``request_id``（Epic 77 D1）是客户端起的不透明幂等键：同一 ``(project_id, request_id)``
+        ``request_id``（台账 D1）是客户端起的不透明幂等键：同一 ``(project_id, request_id)``
         在实现方窗口内只提交一次——在途请求合流到同一个等待、已完成的直接回同一个结果，两次调用
         因此拿到同一个 ``run_id``。``None`` = 不带幂等语义，与旧帧逐字等价。窗口是**内存态**：
         进程重启后失效，这一点是显式边界而不是缺陷。

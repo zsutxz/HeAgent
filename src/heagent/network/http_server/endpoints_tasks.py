@@ -1,4 +1,4 @@
-"""后台任务进度查询端点：``GET /api/tasks`` 与 ``GET /api/tasks/{task_id}``（Story 64.11）。
+"""后台任务进度查询端点：``GET /api/tasks`` 与 ``GET /api/tasks/{task_id}``（台账 64.11）。
 
 网络层只认**注入的进度来源**（:class:`TaskProgressSource`）：它不认识 ``heagent.engine.tasks``、
 不读磁盘、也不等待任何在途工作。因此两条查询恒为「内存读取 + 定长模型序列化」，耗时与任务

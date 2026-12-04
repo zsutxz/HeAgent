@@ -357,7 +357,7 @@ class SessionConflictError(SessionError):
     """会话文件在读取后被改动（乐观锁冲突）。
 
     只在调用方显式传 ``expected_version`` 时抛出（``SessionStore.save`` / ``rename``）；不传则维持
-    既有的 last-write-wins 语义，CLI 行为因此逐字节不变（Epic 50 / Story 50-3，脊柱 I11）。
+    既有的 last-write-wins 语义，CLI 行为因此逐字节不变（脊柱 I11）。
     """
 
     code: ClassVar[str] = "E_SESSION_CONFLICT"

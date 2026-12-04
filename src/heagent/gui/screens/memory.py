@@ -1,6 +1,6 @@
 """MemoryScreen — 记忆/画像浏览面板（只读 Tab 切换）。
 
-Story 27-3：事实记忆（MEMORY.md）+ 用户画像（USER.md），只读展示。
+事实记忆（MEMORY.md）+ 用户画像（USER.md），只读展示。
 """
 
 from __future__ import annotations

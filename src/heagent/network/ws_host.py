@@ -1,17 +1,16 @@
-"""WS server 宿主（Epic 56 D1）：所有 WS 能力的唯一宿主——独立 ASGI app、独立配置、独立监听器。
+"""WS server 宿主（台账 D1）：所有 WS 能力的唯一宿主——独立 ASGI app、独立配置、独立监听器。
 
 与 HTTP server（``http_server.py``）**完全分离**：本 app 零 HTTP 路由（控制台页 / 静态资源 /
 REST / 健康检查一律 404），HTTP app 亦不再挂任何 WS 路由。四条 WS 端点共用这一个 listener：
-run 订阅 ``/api/runs/{run_id}/ws`` 与 CLI 旁路 ``/api/cli/ws`` 自 HTTP app 迁入（路径不变、
-端口迁移 8766 → 9001 是 Epic 56 唯一 breaking change；现行默认端口 9201），提交 run 的集合级端点
-``/api/runs/ws`` 是 Epic 56
-新增（D2），只读通知流 ``/api/notifications/ws`` 是 Epic 58 新增（cron 结果主动投递）。
+run 订阅 ``/api/runs/{run_id}/ws`` 与 CLI 旁路 ``/api/cli/ws``（现行默认端口 9201），
+提交 run 的集合级端点
+``/api/runs/ws``（台账 D2），只读通知流 ``/api/notifications/ws``（cron 结果主动投递）。
 端点逻辑复用 ``ws_server.py`` 不重写，本模块只负责装配、监听器生命周期与 uvicorn WS 参数。
 
 WS listener 没有健康端点可打，就绪判据改为**真实 TCP 连通**（D1 接缝事实：共享的只有注入的进程内
 状态 ``HttpRunService`` / ``CliEventHub`` / ``NotificationHub`` 与 ``network/`` 同层协议模型）。监听身份按
 绑定地址与 ``WS_LAN_NO_AUTH`` 切三档（D5 + 内网免认证修订）：回环 = ``local``（Origin 防线、无认证，
-Epic 54/55 语义逐字保持）；非回环 + ``WS_LAN_NO_AUTH`` = ``lan``（同样无认证、Origin 防线**保留**、只接受
+语义逐字保持）；非回环 + ``WS_LAN_NO_AUTH`` = ``lan``（同样无认证、Origin 防线**保留**、只接受
 私有地址字面量、每次启动一条 WARNING）；其余非回环 = ``external``（Bearer token 强制、token 缺失拒绝
 启动、Origin 不适用）。TLS 可选（cert/key 配齐即 wss），但 **wss 必须与认证同开**：加密了却不认证
 买不到任何东西，`wss` + `WS_LAN_NO_AUTH=true` 在构造期就拒绝。
@@ -99,7 +98,7 @@ def _require_matching_pair(cert: str, key: str) -> None:
 
 
 class WsServerConfig(BaseModel):
-    """单个 WS server 实例的有界配置（默认值与 ``WS_*`` 设置一致，Epic 56 D1）。
+    """单个 WS server 实例的有界配置（默认值与 ``WS_*`` 设置一致，台账 D1）。
 
     ``port=0`` 允许（操作系统分配随机端口，仅程序化/测试用法）——CLI 与设置层限定 1..65535。
     超时禁 ``inf``/``nan``：``Inf`` 会让「有界关闭」静默变成无界等待（同 ``HttpServerConfig`` 口径）。
@@ -227,7 +226,7 @@ def build_ws_app(
     """构造 WS server 的 ASGI 应用：只挂 WebSocketRoute，零 HTTP 路由（D1/D2/D9）。
 
     ``run_service`` / ``cli_hub`` 是注入的进程内状态（D1 接缝事实）：为 None 时对应端点
-    不注册（升级直接被 Starlette 拒掉）。**端点可见性由 listener 身份决定**（期二 D9）：
+    不注册（升级直接被 Starlette 拒掉）。**端点可见性由 listener 身份决定**（D9）：
     `mode == "local"` 才注册 CLI 旁路，对外 listener 恒不注册（终端内容不外溢）；提交与订阅
     两个端点两条 listener 都注册。同源防线经 ``origin_violation`` 回调注入端点——两条
     端点在 accept 前执行校验（http_server 时代的同一口径）；访问日志由端点自身的结构化

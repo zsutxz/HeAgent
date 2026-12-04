@@ -5,9 +5,6 @@
 异常（含 ``CancelledError``）；task 响应取消则一个 tick 内 done、wait 立即返回；挂死则超时后
 返回 pending，由调用方记 ERROR 放弃并取回孤儿 task 终态异常。
 
-2026-09-15 之前 ``cron/scheduler.py`` 与 ``memory/dream.py`` 各持一份逐字同构的副本，仅靠两侧
-docstring 互指「对齐」手工同步；此处合并为唯一实现点。
-
 为什么不把这套内核放进其中一方：``cron`` 与 ``memory`` 在依赖 DAG 中是平级模块，任一方持有
 内核都会给另一方引入一条**横向**依赖边；本模块只依赖 ``asyncio`` / ``logging``，两侧新增的
 都是指向底层的边（与 ``engine/persist.py`` 被多层共享同构）。

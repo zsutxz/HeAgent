@@ -100,7 +100,7 @@ async def profile_update(section: str, value: str) -> str:
 
 @tool(
     # 显式 description 而非依赖 docstring：与 fact_add 同理，写侧准则必须完整触达模型——
-    # 本工具是 MEMORY.md 语义压缩（Epic 59）的写侧唯一入口，merges 条目结构、精确匹配定位、
+    # 本工具是 MEMORY.md 语义压缩的写侧唯一入口，merges 条目结构、精确匹配定位、
     # 「不确定不改」原则全部只住这里（参数 schema 由装饰器生成，`list` 无条目结构，见下）。
     description=(
         "Merge semantic duplicates and outdated entries in long-term memory (MEMORY.md) to free injection budget. "

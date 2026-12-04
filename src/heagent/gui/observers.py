@@ -1,6 +1,6 @@
 """GUI 引擎事件观察者 — EventBus → GuiState + 事件环形缓冲。
 
-Epic 28：增强为同时维护一个事件环形缓冲，供 EventLogScreen 消费。
+维护一个事件环形缓冲，供 EventLogScreen 消费。
 
 .. note::
     ``EventBus.emit()`` 会传入 ``EngineEvent`` **对象**（见 ``engine/observability.py``
