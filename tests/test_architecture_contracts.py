@@ -1313,6 +1313,46 @@ def test_notification_stream_is_registered_on_every_listener_but_never_carries_t
     ]
 
 
+# ── 代理入口文档单源（2026-12-04 `CLAUDE.md` 与 `AGENTS.md` 合并，以 `CLAUDE.md` 为主） ──
+def _entry_doc_single_source_problems(agents: str, claude: str) -> list[str]:
+    """给两份入口文档的**正文**，回「破坏单源」的问题清单（空列表 = 合规）。
+
+    抽成吃文本的纯函数，注入反证不必落盘（口径同 `_imported_modules_of_source`：判据要能被
+    「喂一份坏文本」当场打红，而不是只能靠改盘上文件试）。
+    """
+    problems: list[str] = []
+    if "<!-- bmad:context -->" in agents:
+        problems.append("AGENTS.md 重新长出 bmad 块：refresh 回填后应把块搬回 CLAUDE.md、并把 AGENTS.md 清回指针")
+    if "<!-- bmad:context -->" not in claude:
+        problems.append("CLAUDE.md 缺 `bmad:context` 标记：受管块必须住单源文件")
+    if "安全声明" not in claude:
+        problems.append("CLAUDE.md 缺「安全声明」派生副本（真源 = framework §4.18）")
+    if "](CLAUDE.md)" not in agents:
+        problems.append("AGENTS.md 缺指向 CLAUDE.md 的链接：占位文件必须能带读者去找真源")
+    if "](AGENTS.md)" in claude:
+        problems.append("CLAUDE.md 指向 AGENTS.md：把读者推回占位文件，等于把单源拆回两份")
+    return problems
+
+
+def test_agent_entry_doc_is_single_source() -> None:
+    """唯一代理指引必须是单源：`CLAUDE.md` 持全部事实与受管块，`AGENTS.md` 只留一页指针。
+
+    为什么需要这条：`bmad-project-context` 的目标文件**硬编码**为 `AGENTS.md`（`customize.toml`
+    无目标文件键、skill 自述「its own output (AGENTS.md)」），而本仓 2026-12-04 裁定把单源放在
+    `CLAUDE.md` ⇒ 下一次 refresh 会把块写回 `AGENTS.md`，同一批规则被两份 loaded 文件各付一次
+    token（skill 自己的 doctrine 也禁止「instruction lives in two loaded files」）。人工记得搬不算
+    机制，故用这条判据把「回填」变成当场可见的红。
+    """
+    agents = (TARGET_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    claude = (TARGET_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    assert _entry_doc_single_source_problems(agents, claude) == [], (
+        "代理入口文档不再是单源；看 `_entry_doc_single_source_problems` 的问题清单逐条修"
+    )
+    # 注入反证：把受管块标记塞回 AGENTS.md 必须转红（否则这条守卫恒真、只是装饰）。
+    injected = _entry_doc_single_source_problems(agents + "\n<!-- bmad:context -->\n", claude)
+    assert injected, "把 bmad 块标记塞回 AGENTS.md 后守卫仍绿 ⇒ 这条判据没有牙齿"
+
+
 def test_ws_entry_docs_stay_in_sync() -> None:
     """用户可见的四份文档必须同时反映「单 listener + 内网免认证模式」与端点可见性不变量。
 

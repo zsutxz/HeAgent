@@ -1,0 +1,13 @@
+# 团队覆盖（committed）：bmad-project-context 在本仓的落点口径。
+# 2026-12-04 用户裁定：CLAUDE.md 与 AGENTS.md 合并，以 CLAUDE.md 为主。
+#
+# 为什么用 persistent_facts 而不是改 skill：受管块的目标文件在技能里是**硬编码**的
+# （`customize.toml` 无目标文件键，SKILL.md 自述 "its own output (AGENTS.md)"），
+# 而 `_bmad/custom/` 是 bmad 更新时**不被覆盖**的团队自定义层 ⇒ 把口径放在这里，
+# 每次 setup / refresh / audit 运行都会先读到它。（数组按 merge 规则追加，不会顶掉上游默认值。）
+
+[workflow]
+persistent_facts = [
+  "本仓唯一代理指引 = `CLAUDE.md`：`<!-- bmad:context -->` 受管块住 `CLAUDE.md` 内部，`AGENTS.md` 只有一页指针（指向 `CLAUDE.md` 与 framework §4.18）。**不要往 `AGENTS.md` 写块内容**——本仓的判据 `tests/test_architecture_contracts.py::test_agent_entry_doc_is_single_source` 只要发现 `AGENTS.md` 里有块标记就转红。若 refresh 已经把块写进 `AGENTS.md`，把块内容搬进 `CLAUDE.md` 再把 `AGENTS.md` 清回指针。",
+  "**不要建议把 `CLAUDE.md` 缩成 `@AGENTS.md` 之类的导入形态**：本仓的 context loader（`src/heagent/context/loader.py`）不支持 `@import`，`CONTEXT.md > AGENTS.md > CLAUDE.md` 三份都会被**整份注入** system prompt ⇒ 同一批规则写两份就是付两次 token（技能自身 doctrine 也禁止 instruction lives in two loaded files）。",
+]
