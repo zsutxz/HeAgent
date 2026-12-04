@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import sys
+import types
 
+from heagent.cli import terminal
 from heagent.cli.terminal import ENTER, ESC, LF, KeyInterruptMonitor
 
 
@@ -240,3 +244,91 @@ def test_poll_escape_then_enter_sets_pause_and_resume(monkeypatch) -> None:
     assert monitor.pause_toggle.is_set()
     assert monitor.resume.is_set()
     assert not monitor.interrupted.is_set()
+
+
+# ── Windows 分支：ConPTY 非按键记录过滤（回归钉：kbhit 误报 × getwch 阻塞挂死主线程）──
+
+
+def _install_fake_msvcrt(monkeypatch) -> dict:
+    """注入假 msvcrt：kbhit 恒 True；getwch 首次返回键码 120 的字符、再次调用即断言失败。"""
+    mod = types.ModuleType("msvcrt")
+    calls = {"getwch": 0}
+
+    def _kbhit() -> bool:
+        return True
+
+    def _getwch() -> str:
+        calls["getwch"] += 1
+        if calls["getwch"] > 1:
+            raise AssertionError("kbhit 恒真场景下 getwch 被二次调用 ⇒ 循环由误报驱动")
+        return chr(120)
+
+    mod.kbhit = _kbhit
+    mod.getwch = _getwch
+    monkeypatch.setitem(sys.modules, "msvcrt", mod)
+    return calls
+
+
+def test_drain_must_not_getwch_when_only_nonkey_records(monkeypatch) -> None:
+    """队列只有非按键记录时 drain 不得调 getwch（主线程挂死回归钉）。"""
+    filter_calls = {"n": 0}
+
+    def _filter(handle):
+        filter_calls["n"] += 1
+        return False  # 队首非按键已丢弃 → 队列空
+
+    monkeypatch.setattr("heagent.cli.terminal._console_input_handle", lambda: 123)
+    monkeypatch.setattr("heagent.cli.terminal._front_is_key_or_drop", _filter)
+    calls = _install_fake_msvcrt(monkeypatch)
+    monkeypatch.setattr(os, "name", "nt")
+    KeyInterruptMonitor()._drain_pending_keys()
+    assert calls["getwch"] == 0
+    assert filter_calls["n"] == 1
+
+
+def test_drain_consumes_pending_keys_then_stops(monkeypatch) -> None:
+    """队首真按键：drain 恰好消费一次（getwch 一次）后停止。"""
+    filter_calls = {"n": 0}
+
+    def _filter(handle):
+        filter_calls["n"] += 1
+        return filter_calls["n"] == 1  # 第一次：队首真按键；第二次：队列已空
+
+    monkeypatch.setattr("heagent.cli.terminal._console_input_handle", lambda: 123)
+    monkeypatch.setattr("heagent.cli.terminal._front_is_key_or_drop", _filter)
+    calls = _install_fake_msvcrt(monkeypatch)
+    monkeypatch.setattr(os, "name", "nt")
+    KeyInterruptMonitor()._drain_pending_keys()
+    assert calls["getwch"] == 1
+    assert filter_calls["n"] == 2
+
+
+def test_read_key_windows_filters_nonkey_records(monkeypatch) -> None:
+    """kbhit 误报为真而队首是非按键记录：读键超时返回 None，getwch 不被调用。"""
+    monkeypatch.setattr("heagent.cli.terminal._console_input_handle", lambda: 123)
+    monkeypatch.setattr("heagent.cli.terminal._front_is_key_or_drop", lambda handle: False)
+    calls = _install_fake_msvcrt(monkeypatch)
+    monitor = KeyInterruptMonitor()
+    assert monitor._read_key_windows(timeout=0.3) is None
+    assert calls["getwch"] == 0
+
+
+def test_read_key_windows_returns_pending_key(monkeypatch) -> None:
+    """队首真按键：读键返回键码 120。"""
+    monkeypatch.setattr("heagent.cli.terminal._console_input_handle", lambda: 123)
+    monkeypatch.setattr("heagent.cli.terminal._front_is_key_or_drop", lambda handle: True)
+    calls = _install_fake_msvcrt(monkeypatch)
+    monitor = KeyInterruptMonitor()
+    assert monitor._read_key_windows() == 120
+    assert calls["getwch"] == 1
+
+
+def test_read_key_windows_returns_none_when_stopped(monkeypatch) -> None:
+    """stop 置位后读键立即返回 None，即使队首有按键也不消费。"""
+    monkeypatch.setattr("heagent.cli.terminal._console_input_handle", lambda: 123)
+    monkeypatch.setattr("heagent.cli.terminal._front_is_key_or_drop", lambda handle: True)
+    calls = _install_fake_msvcrt(monkeypatch)
+    monitor = KeyInterruptMonitor()
+    monitor._stop.set()
+    assert monitor._read_key_windows() is None
+    assert calls["getwch"] == 0

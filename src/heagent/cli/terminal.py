@@ -10,7 +10,9 @@
 按 Esc 暂停当前 run，按 Enter 恢复；双击 Esc 打断（暂停不取消 run）。
 
 跨平台实现：
-- Windows：``msvcrt.kbhit`` + ``getwch`` 轮询控制台输入；
+- Windows：经 ``PeekConsoleInputW`` 窥视输入队列队首，只对「键按下」记录 ``getwch``
+  （ConPTY 合成的焦点/鼠标等非按键记录会被 ``kbhit`` 误报为可读而 ``getwch`` 不消费，
+  盲读会在队首非按键记录上永久阻塞）；
 - POSIX：``select`` + 原始终端模式（关 ICANON/ECHO/IXON）。
 
 关 IXON 以禁用 XON/XOFF 流控，避免运行期间按 Ctrl+S 冻结输出流。仅改输入标志、
@@ -23,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ctypes
 import logging
 import os
 import sys
@@ -75,6 +78,62 @@ def _unix_raw_mode() -> Iterator[None]:
         yield
     finally:
         t.tcsetattr(fd, t.TCSADRAIN, old)
+
+
+# ── Windows 控制台输入队列窥视 ──
+# ConPTY（VS Code 终端 / Windows Terminal）会向输入队列合成焦点、鼠标、窗口尺寸
+# 等非按键记录：kbhit() 对任何待决记录都返回 True，而 getwch() 只消费按键记录，
+# 队首滞留非按键记录时直接 getwch() 会永久阻塞。故读键前先窥视队首事件，只认
+# 「键按下」记录，其余逐条丢弃。
+
+_KEY_EVENT = 0x0001  # Win32 INPUT_RECORD.EventType：按键事件
+
+
+class _INPUT_RECORD(ctypes.Structure):
+    """Win32 INPUT_RECORD 的只读近似：只需 EventType 与 KEY_EVENT_RECORD.bKeyDown。"""
+
+    _fields_ = [
+        ("EventType", ctypes.c_ushort),
+        ("_pad", ctypes.c_ushort),  # 真实布局中 Event 联合体 4 字节对齐，起始于偏移 4
+        ("bKeyDown", ctypes.c_int32),  # 仅 KEY_EVENT 下有效（KEY_EVENT_RECORD 首字段）
+        ("_event_tail", ctypes.c_ubyte * 12),  # 占位撑到真实记录大小（16 字节）以上
+    ]
+
+
+def _console_input_handle() -> int:
+    """标准输入对应的控制台输入缓冲句柄；取不到时返回无效句柄（窥视按队列空处理）。"""
+    import msvcrt
+
+    msvcrt_mod: Any = msvcrt  # Linux 平台 typeshed 不暴露 msvcrt 属性（同 _unix_raw_mode）
+    try:
+        handle: int = msvcrt_mod.get_osfhandle(sys.stdin.fileno())
+    except (OSError, ValueError):
+        return -1  # INVALID_HANDLE_VALUE
+    return handle
+
+
+def _front_is_key_or_drop(handle: int) -> bool:
+    """窥视输入队列队首：「键按下」记录返回 True；非按键记录逐条丢弃；队列空返回 False。
+
+    PeekConsoleInputW 只看不取；非按键记录（焦点/鼠标/窗口尺寸/键释放）经
+    ReadConsoleInputW 取走丢弃，getwch 由此只会面对真正的按键记录。窥视或丢弃
+    失败一律按「无按键」处理——宁可漏键也不回到阻塞挂死。
+    """
+    kt: Any = ctypes  # typeshed 仅在 Windows 暴露 windll（CI mypy 在 Ubuntu），经 Any 访问
+    kernel32 = kt.windll.kernel32
+    while True:
+        record = _INPUT_RECORD()
+        read = ctypes.c_ulong(0)
+        if not kernel32.PeekConsoleInputW(
+            ctypes.c_void_p(handle), ctypes.byref(record), 1, ctypes.byref(read)
+        ) or read.value == 0:
+            return False
+        if record.EventType == _KEY_EVENT and record.bKeyDown:
+            return True
+        if not kernel32.ReadConsoleInputW(
+            ctypes.c_void_p(handle), ctypes.byref(record), 1, ctypes.byref(read)
+        ) or read.value == 0:
+            return False  # 丢弃失败：保守当作无按键，避免死循环
 
 
 class KeyInterruptMonitor:
@@ -132,7 +191,9 @@ class KeyInterruptMonitor:
         """丢弃监听启动前残留在输入缓冲的按键。
 
         不排空的话，残留按键会被监听线程立即读走、误打断刚启动的 run。
-        POSIX 须在 raw 模式下排空（canonical 模式 select 只对完整行报告可读）。
+        Windows 经事件窥视排空（kbhit 会把 ConPTY 合成的非按键记录误报为可读，
+        不能用它驱动循环）；POSIX 须在 raw 模式下排空（canonical 模式 select
+        只对完整行报告可读）。
         """
         if os.name == "nt":
             import msvcrt
@@ -140,7 +201,8 @@ class KeyInterruptMonitor:
             # 经 Any 访问：msvcrt 是 Windows 专属模块，Linux 平台（CI 的 mypy 在 Ubuntu）
             # typeshed 不暴露其属性——与 _unix_raw_mode 的 termios 同法。
             msvcrt_mod: Any = msvcrt
-            while msvcrt_mod.kbhit():
+            handle = _console_input_handle()
+            while _front_is_key_or_drop(handle):
                 msvcrt_mod.getwch()
         else:
             import select
@@ -189,8 +251,11 @@ class KeyInterruptMonitor:
 
         msvcrt_mod: Any = msvcrt  # Linux 平台下 typeshed 不暴露其属性（同 _drain_pending_keys）
         deadline = None if timeout is None else time.monotonic() + timeout
+        handle = _console_input_handle()
         while not self._stop.is_set():
-            if msvcrt_mod.kbhit():
+            # 只在队首确为「键按下」记录时才 getwch：kbhit 对非按键记录也报 True，
+            # 直接读会在队首非按键记录上永久阻塞（模块头 ConPTY 说明）。
+            if _front_is_key_or_drop(handle):
                 return ord(msvcrt_mod.getwch())
             if deadline is not None and time.monotonic() >= deadline:
                 return None
