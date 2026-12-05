@@ -19,7 +19,7 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 5. **端点可见性**：HTTP listener 没有对外模式；终端旁路 `/api/cli/ws` 只挂回环（`local`）listener，`lan` / `external` 恒不注册；只读通知流 `/api/notifications/ws` 随 listener 注册，`lan` / `external` 上同样可见（`external` 在 token 之后、`lan` 上无认证）——但仅在 `CRON_PUSH_ENABLED=true` 建起中枢时注册，默认关 ⇒ 路由不存在（客户端拿裸 403）。
 6. **已知缺口与台账**：清单落 `_bmad-output/open-items.md`（「活动（未闭合）条目」节；闭合历史见 `_bmad-output/retrospective-all-cycles.md` §三），本节不复述。
 
-落点提示：端口 / provider / 认证 / TLS 键等机制细节见 `docs/frame/network.md` 4.16 与 4.16.1；非回环入口（`lan` / `external`）能提交 run 时**强烈建议**启用容器沙箱档（`--sandbox docker`）。
+落点提示：端口 / provider / 认证 / TLS 键等机制细节见 `docs/frame/network.md` 4.16（HTTP 入口）与 `docs/frame/websocket.md`（4.16.1 WS 入口）；非回环入口（`lan` / `external`）能提交 run 时**强烈建议**启用容器沙箱档（`--sandbox docker`）。
 
 <!-- bmad:context -->
 <!-- Managed by bmad-project-context. 2026-12-04 合并后代理指引真源 = CLAUDE.md；

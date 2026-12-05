@@ -20,7 +20,8 @@
 | [engine.md](engine.md) | 4.12 | DI 容器、策略链、store / ledger、日志卫生 |
 | [goal.md](goal.md) | 4.13 · 4.13.1 | `/goal` 命令族、审批与决策记录、并行写集、受控 GoalScript |
 | [events.md](events.md) | 4.15 | `RunEvent` 字段表、逐 kind 发射点、传输与分发语义 |
-| [network.md](network.md) | 4.16 · 4.16.1 · 4.17 | HTTP / SSE、WebSocket 四端点与三档、网页控制台与写通道 |
+| [network.md](network.md) | 4.16 · 4.17 | HTTP / SSE 与网页控制台（写通道） |
+| [websocket.md](websocket.md) | 4.16.1 | WebSocket 四端点与三档、认证与 TLS、旁路与通知流 |
 | [call-chains.md](call-chains.md) | 七 | 单次 / 交互 / HTTP+WS / 控制台的完整调用链 |
 | [layout.md](layout.md) | 六（原） | `src/heagent/` 目录树速查（阅读辅助，以 `src/` 为准） |
 

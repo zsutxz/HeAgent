@@ -58,6 +58,7 @@ nav:
       - Goal 工作流: frame/goal.md
       - 事件契约: frame/events.md
       - 网络入口与控制台: frame/network.md
+      - WebSocket 入口: frame/websocket.md
       - 完整调用链: frame/call-chains.md
       - 目录结构: frame/layout.md
   - 设计理念: design.md

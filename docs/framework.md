@@ -401,7 +401,7 @@ HTTP/SSE 入口的实现事实（协议、就绪门禁、限额与超时、状�
 
 ### 4.16.1 WebSocket 入口
 
-WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、CLI 旁路、通知流）见 [frame/network.md](frame/network.md#4161-websocket-入口)。
+WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、CLI 旁路、通知流）见 [frame/websocket.md](frame/websocket.md#4161-websocket-入口)。
 
 ### 4.17 网页控制台 (`pub/workspace.py` + `pub/projects.py` + `config/catalog/` + `config/write.py` + `cli/http.py` + `cli/dialogs.py` + `web/`)
 
@@ -513,7 +513,8 @@ WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、
 | [frame/engine.md](frame/engine.md) | 4.12 | 容器、策略链、持久化、日志卫生 |
 | [frame/goal.md](frame/goal.md) | 4.13 · 4.13.1 | 命令族、审批决策、并行写集、GoalScript |
 | [frame/events.md](frame/events.md) | 4.15 | 字段表、逐 kind 发射点、分发语义 |
-| [frame/network.md](frame/network.md) | 4.16 · 4.16.1 · 4.17 | HTTP/SSE、WS 四端点与三档、网页控制台 |
+| [frame/network.md](frame/network.md) | 4.16 · 4.17 | HTTP/SSE 与网页控制台 |
+| [frame/websocket.md](frame/websocket.md) | 4.16.1 | WS 四端点、帧契约、三档、认证与 TLS、旁路与通知流 |
 | [frame/call-chains.md](frame/call-chains.md) | 七 | 完整调用链 |
 
 ## 八、技术规范
