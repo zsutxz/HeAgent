@@ -18,10 +18,9 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-if TYPE_CHECKING:
-    import pytest
+import pytest
 
 from heagent.agent import auto_resume as ar
 from heagent.agent import run_lifecycle
@@ -29,6 +28,13 @@ from heagent.engine import EngineContainer
 from heagent.engine.context import RunContext, RunStatus
 from heagent.engine.store import RunStore
 from heagent.pub.types import Message, Role, ToolCall
+
+
+@pytest.fixture(autouse=True)
+def _lock_dir_in_tmp(tmp_path: Any, monkeypatch: Any) -> None:
+    """锁根钉到 tmp：真续跑按 run 落 ``auto_resume-<id>.lock`` 且刻意不删（``_claim_lock_path``），
+    不隔离则每遍测试都往仓库 ``.heagent/`` 留孤儿锁。"""
+    monkeypatch.setattr(ar, "AUTO_RESUME_LOCK_DIR", tmp_path / "locks")
 
 
 def _config(*, enabled: bool = True, mode: str = "report") -> SimpleNamespace:

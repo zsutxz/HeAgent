@@ -41,6 +41,12 @@ if TYPE_CHECKING:
 # ── 替身与夹具（与 ``test_auto_resume_visibility.py`` 同风格） ──
 
 
+@pytest.fixture(autouse=True)
+def _lock_dir_in_tmp(tmp_path: Any, monkeypatch: Any) -> None:
+    """锁根钉到 tmp：真续跑按 run 落 ``auto_resume-<id>.lock`` 且刻意不删，不隔离则留孤儿锁进仓库。"""
+    monkeypatch.setattr(ar, "AUTO_RESUME_LOCK_DIR", tmp_path / "locks")
+
+
 def _config(*, enabled: bool = True, mode: str = "resume") -> SimpleNamespace:
     return SimpleNamespace(run_auto_resume_enabled=enabled, run_auto_resume_mode=mode)
 
