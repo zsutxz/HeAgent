@@ -5,7 +5,7 @@
 （``SessionStore``，CLI 与网页共用），缺的只是**事件流**的读侧。
 
 做法（刻意最小，不新做投影持久化架构）：``EVENTS_ROLLOUT_ENABLED=true`` 时引擎事件已逐行落
-``<项目根>/.heagent/runs/<run_id>/rollout.jsonl``，这里复用既有的
+``<项目数据根>/runs/<run_id>/rollout.jsonl``，这里复用既有的
 :func:`heagent.events.sink.read_rollout` 读回，再映射成传输层既有的 ``RunEventPayload``。
 
 **回放是粗粒度的，且刻意如实说明**：rollout 的 ``tool_call_completed`` 只记 ``content_length``，
@@ -14,7 +14,7 @@
 
 同一个缺口的第二面是**详情**：客户端重连后往往只想知道「这条 run 成没成、答案是什么」，
 不必为一次终态查询建一条事件流。:func:`load_run_detail` 因此先读引擎快照
-（``.heagent/runs/<run_id>.json``：状态 + ``final_answer``），快照被保留期清掉时再退到 rollout
+（``<data_root>/runs/<run_id>.json``：状态 + ``final_answer``），快照被保留期清掉时再退到 rollout
 （只有终态事件，答案来自 ``assistant_message``）。
 
 **两处都读不出就回 ``None``**（端点回 404）——不按 prompt / 时间戳去模糊匹配「看起来像的那条」：
@@ -33,9 +33,10 @@ from typing import TYPE_CHECKING
 
 from heagent.engine.store import RunSnapshot
 from heagent.events.protocol import ASSISTANT_MESSAGE_KIND
-from heagent.events.sink import default_rollout_dir, read_rollout
+from heagent.events.sink import read_rollout
 from heagent.network.http_protocol import RunDetailResponse, RunEventKind, RunEventPayload, RunStatus, clip_text
 from heagent.pub.safe_logging import safe_log
+from heagent.pub.workspace import WorkspacePaths
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -81,10 +82,10 @@ _ROLLOUT_TERMINAL: dict[RunEventKind, RunStatus] = {
 
 
 def rollout_path(root: Path, run_id: str) -> Path | None:
-    """``<root>/.heagent/runs/<run_id>/rollout.jsonl``；run_id 不安全或路径越界时返回 ``None``。"""
+    """``<data_root>/runs/<run_id>/rollout.jsonl``；run_id 不安全或路径越界时返回 ``None``。"""
     if not _RUN_ID_PATTERN.match(run_id):
         return None
-    base = default_rollout_dir(root)
+    base = WorkspacePaths.from_root(root).runs
     candidate = base / run_id / "rollout.jsonl"
     try:
         resolved = candidate.resolve()
@@ -201,13 +202,11 @@ def _rollout_error(root: Path, run_id: str) -> str:
 
 
 def _snapshot_path(root: Path, run_id: str) -> Path | None:
-    """``<root>/.heagent/runs/<run_id>.json``；run_id 不安全或路径越界时返回 ``None``。
+    """``<data_root>/runs/<run_id>.json``；run_id 不安全或路径越界时返回 ``None``。
 
     与 :func:`rollout_path` 同一道守卫（run_id 会拼进路径）：两处都从 :data:`_RUN_ID_PATTERN` 起步，
     不给「另一条读路径忘了校验」留口子。
     """
-    from heagent.pub.workspace import WorkspacePaths  # noqa: PLC0415 —— 只在这一处需要工作区布局
-
     if not _RUN_ID_PATTERN.match(run_id):
         return None
     base = WorkspacePaths.from_root(root).runs
@@ -226,9 +225,9 @@ def load_run_detail(root: Path, run_id: str) -> RunDetailResponse | None:
 
     读侧两级，**先精确后粗粒度**：
 
-    1. 引擎快照 ``.heagent/runs/<run_id>.json``：有 ``status`` / ``final_answer`` / ``error``——
+    1. 引擎快照 ``<data_root>/runs/<run_id>.json``：有 ``status`` / ``final_answer`` / ``error``——
        回答重启后「这条 run 到底成没成、成的话答案是什么」。
-    2. rollout ``.heagent/runs/<run_id>/rollout.jsonl``（需 ``EVENTS_ROLLOUT_ENABLED=true``）：
+    2. rollout ``<data_root>/runs/<run_id>/rollout.jsonl``（需 ``EVENTS_ROLLOUT_ENABLED=true``）：
        只有终态事件，答案来自 ``assistant_message`` 的 content。快照被保留期清掉、rollout 还在时
        仍能给出答案。
 

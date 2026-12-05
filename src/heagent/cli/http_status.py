@@ -449,7 +449,7 @@ class HttpStatusSource:
         """技能库条目数（同名技能按全局优先去重后计数）。"""
         try:
             if self._skills is None:
-                self._skills = SkillStore(default_skill_roots(paths.root))
+                self._skills = SkillStore(default_skill_roots(paths.root), audit_root=paths.data_root / "audit")
             return len(self._skills.list_skills())
         except Exception:  # noqa: BLE001 - 辅助信息：读失败降级为 0
             safe_log(logger, logging.WARNING, "status event=skill_count_failed root=%s", paths.root, exc_info=True)

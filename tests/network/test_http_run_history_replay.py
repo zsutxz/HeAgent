@@ -1,4 +1,4 @@
-"""A35 读侧回放：进程内的 run 记录消失后，从 ``.heagent/runs/<id>/rollout.jsonl`` 回放事件。
+"""A35 读侧回放：进程内的 run 记录消失后，从 ``<data_root>/runs/<id>/rollout.jsonl`` 回放事件。
 
 两层一起钉住：
 - **映射层**（``heagent.cli.run_history``）：rollout 的引擎事件 → SSE 负载，工具输出缺口如实标注，
@@ -23,12 +23,14 @@ from heagent.cli.run_history import load_run_history, rollout_path
 from heagent.events.protocol import RunEvent
 from heagent.network.http_protocol import RunEventKind, RunEventPayload
 from heagent.network.http_server import HttpRunService, HttpServerConfig, build_http_app
+from heagent.pub.workspace import WorkspacePaths
 
 _VERSION = "9.9.9"
 
 
 def _write_rollout(root: Path, run_id: str, events: list[RunEvent]) -> Path:
-    path = root / ".heagent" / "runs" / run_id / "rollout.jsonl"
+    """按真实落点（``<data_root>/runs/<run_id>/rollout.jsonl``）写入一份 rollout。"""
+    path = WorkspacePaths.from_root(root).runs / run_id / "rollout.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(f"{event.to_jsonl()}\n" for event in events), encoding="utf-8")
     return path

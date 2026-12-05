@@ -1,6 +1,7 @@
 """会话持久化 — 将对话历史保存/恢复为 JSON 文件。
 
-存储路径：.heagent/sessions/{session_id}.json
+存储路径：``<data_root>/sessions/{session_id}.json``（运行态数据根，默认
+``~/.heagent/projects/<项目slug>/``；构造参数 ``base_dir`` 仍可覆盖——RunStore 式相对兜底不动）。
 每个文件包含：session_id、时间戳、version、消息列表的序列化数据（以及可选的 title）。
 
 接入路径：``cli.py`` 交互模式创建 → ``AgentLoop`` 持有；``run()`` 入口按 ``session_id``
@@ -551,7 +552,7 @@ class SessionStore:
         无法**安全**合并时退回 last-write-wins 并记 WARNING（最坏情况维持既有 last-write-wins 逐字结果，绝不更坏）。
         缺省 ``None`` = 既有语义（CLI 单写者、测试与库调用方的现状）。
 
-        触发场景（台账同名条目）：CLI 与网页入口共享同一 ``.heagent/sessions``，且网页
+        触发场景（台账同名条目）：CLI 与网页入口共享同一 ``<data_root>/sessions``，且网页
         ``POST /api/projects/{id}/runs`` 不带 ``session_id`` 时会取**最近**会话——往往正是 CLI
         正在写的那个；两边各自 ``load → … → save``，后写者用整份消息列表替换掉对方的整轮对话。
 

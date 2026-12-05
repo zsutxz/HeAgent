@@ -24,6 +24,7 @@ from heagent.cli.console import main
 from heagent.config import reset_settings
 from heagent.providers.base import ProviderMetadata
 from heagent.pub.types import Message, ProviderResponse, TokenUsage
+from heagent.pub.workspace import WorkspacePaths
 
 if TYPE_CHECKING:  # pytest 只用于注解 ⇒ 放类型检查块（TC002）
     import pytest
@@ -52,14 +53,15 @@ class _StubProvider:
 
 
 def _drive(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, provider: _StubProvider) -> None:
-    """在 tmp 目录里跑默认 CLI（workspace = cwd ⇒ rollout 落在 tmp 下），指向替身 provider。"""
+    """在 tmp 目录里跑默认 CLI（workspace = cwd ⇒ rollout 落密封家根下该工作区的数据根），指向替身 provider。"""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("heagent.cli.console._build_provider", lambda settings, model: provider)
     reset_settings()
 
 
 def _rollout_files(root: Path) -> list[Path]:
-    return sorted(root.glob(".heagent/runs/*/rollout.jsonl"))
+    """rollout 落运行态数据根（从 WorkspacePaths 派生，不手拼 ``.heagent`` 相对路径）。"""
+    return sorted(WorkspacePaths.from_root(root).runs.glob("*/rollout.jsonl"))
 
 
 def test_interactive_repl_writes_no_rollout_when_the_switch_is_off(

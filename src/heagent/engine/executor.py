@@ -33,10 +33,11 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 from heagent.engine.observability import elapsed_ms
 from heagent.engine.policy import PolicyEngine, PolicyVerdict, ToolExecutionMode
 from heagent.events.protocol import error_kind_for
-from heagent.pub.audit import current_operator, record_tool_execution, state_dir_for
+from heagent.pub.audit import current_operator, record_tool_execution
 from heagent.pub.exceptions import PolicyExecutionError, PolicyViolation, SafetyViolation
 from heagent.pub.safe_logging import safe_log
 from heagent.pub.types import ToolCall, ToolResult
+from heagent.pub.workspace import WorkspacePaths
 from heagent.tools.call_summary import summarize_tool_call
 from heagent.tools.sandbox import (
     CommandRunner,
@@ -59,14 +60,16 @@ logger = logging.getLogger(__name__)
 Handler = Callable[[ToolCall], Awaitable[object]]
 
 
-def _audit_root_for(run_context: Any) -> str | None:
-    """审计台账的落盘根：``state_root`` 优先，回退 ``workspace_root``，皆空则 ``None``（cwd 口径）。
+def _audit_root_for(run_context: Any) -> Path:
+    """审计台账的落盘基址：``state_root`` 优先、回退 ``workspace_root``、皆空取进程 cwd——再统一
+    派生成**运行态数据根** ``<data_root>``（审计文件在其 ``audit/`` 下，与 run 快照 / ledger 同根）。
 
-    工具审计是进程级持久台账，须与 run 快照、ledger 同根；``workspace_root`` 是围栏基线，
-    在 Story 的 worktree 隔离中指向一次性目录，直接用它会让审计随 worktree 移除丢失。
-    ``RunContext`` 是鸭子契约（测试替身只带 run_id），故逐字段 ``getattr`` 探测。
+    工具审计是进程级持久台账；``workspace_root`` 是围栏基线，在 Story 的 worktree 隔离中指向
+    一次性目录，直接用它会让审计随 worktree 移除丢失。``RunContext`` 是鸭子契约（测试替身只带
+    run_id），故逐字段 ``getattr`` 探测。
     """
-    return getattr(run_context, "state_root", None) or getattr(run_context, "workspace_root", None)
+    root = getattr(run_context, "state_root", None) or getattr(run_context, "workspace_root", None) or Path.cwd()
+    return WorkspacePaths.from_root(root).data_root
 
 
 def _session_workspace(run_context: RunContext | None) -> Path | None:
@@ -226,7 +229,7 @@ class ToolExecutor:
                 run_id=getattr(run_context, "run_id", None),
                 session_id=getattr(run_context, "session_id", None),
             ),
-            state_dir=state_dir_for(_audit_root_for(run_context)),
+            state_dir=_audit_root_for(run_context),
         )
 
     async def _dispatch(

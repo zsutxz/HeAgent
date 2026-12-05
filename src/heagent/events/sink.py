@@ -8,8 +8,8 @@
 3. :func:`render_event` —— 把事件渲染成人读单行（``heagent replay`` 用）。
 
 ⚠ 落盘与 stdout 输出的内容含命令、文件路径与工具原始返回（含 MCP / 远端内容），与工具返回
-**同等不可信**；且 rollout 属项目内部状态（``.heagent/`` 已被 gitignore，path_safety 亦对内
-部状态文件设读拒）——不得改写到可提交路径。
+**同等不可信**；rollout 落用户级数据根（``<data_root>/runs``，项目树之外、不进版本库）——
+不得改写到任何可提交路径。
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 from pydantic import ValidationError
 
 from heagent.events.protocol import ASSISTANT_MESSAGE_KIND, RunEvent, from_engine_event, make_event
+from heagent.pub.workspace import WorkspacePaths
 
 if TYPE_CHECKING:
     from typing import TextIO
@@ -30,16 +31,15 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# rollout 根目录（相对进程 cwd）与文件名。
-ROLLOUT_DIRNAME = Path(".heagent") / "runs"
+# rollout 文件名；根目录由 :func:`default_rollout_dir` 经 ``WorkspacePaths`` 派生（运行态数据根）。
 ROLLOUT_FILENAME = "rollout.jsonl"
 # run_id 缺失时的兜底分片名（正常路径不会用到：run_started 起就带 run_id）。
 _UNKNOWN_RUN_DIR = "unknown"
 
 
 def default_rollout_dir(root: Path | None = None) -> Path:
-    """rollout 根目录 ``<root>/.heagent/runs``（默认取进程 cwd）。"""
-    return (root or Path.cwd()) / ROLLOUT_DIRNAME
+    """rollout 根目录 ``<data_root>/runs``（与 run 快照同根；工作区根缺省取进程 cwd）。"""
+    return WorkspacePaths.from_root(root if root is not None else Path.cwd()).runs
 
 
 class JsonlSink:

@@ -177,7 +177,7 @@ class HttpAgentHandler:
             workspace_root=str(paths.root), sandbox_backend=sandbox_backend, settings=settings
         )
         self.session_store = session_store
-        self.skills = SkillStore(default_skill_roots(paths.root))
+        self.skills = SkillStore(default_skill_roots(paths.root), audit_root=paths.data_root / "audit")
         self.facts = FactStore(str(paths.memory_file))
         self.profile = ProfileStore(str(paths.profile_file))
         self.soul = _build_soul(soul_path)
@@ -576,13 +576,13 @@ class HttpProjectConsole:
             )
         except ConfigWriteRejection as exc:
             raise ConsoleOperationError(exc.code, str(exc)) from exc
-        # 跨操作统一留痕（不记录配置值，仅记指纹与变更键）。
+        # 跨操作统一留痕（不记录配置值，仅记指纹与变更键）；审计落运行态数据根。
         record_operation(
             operation="config.write",
             target=f"project:{project_id}",
             before={"fingerprint": request.fingerprint, "keys": [change.key for change in request.changes]},
             after={"fingerprint": result.fingerprint, "keys": list(result.keys)},
-            state_dir=runtime.paths.state_dir,
+            state_dir=runtime.paths.data_root,
         )
         self._invalidate_runtime(project_id)
         return await asyncio.to_thread(self._write_response, project_id, runtime, result)

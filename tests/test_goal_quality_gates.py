@@ -18,6 +18,7 @@ import pytest
 import heagent.cli.goal as cli_goal
 from heagent.cli.goal import _goal_declarative_workflow, _goal_runner
 from heagent.engine import EngineContainer, WorkflowRunner, WorkflowStatus
+from heagent.pub.workspace import WorkspacePaths
 from heagent.engine.checkpoint import WorkflowCheckpointStore
 from heagent.engine.ledger import ExecutionLedger, ExecutionStatus
 from heagent.engine.workflow_resource import StepValidationClauses, WorkflowStepResource
@@ -653,18 +654,18 @@ async def test_completion_gate_blocks_until_the_declared_artifact_exists(
     assert "[goal] verify: FAIL artifact: reports/first.md" in err
     assert len(successful_step) == 1
     goal_id = (gate_cwd / "_he-output" / "goals" / "current").read_text(encoding="utf-8")
-    checkpoints = await WorkflowCheckpointStore(str(gate_cwd / ".heagent" / "checkpoints" / goal_id)).list_checkpoints(
-        goal_id=goal_id
-    )
+    checkpoints = await WorkflowCheckpointStore(
+        str(WorkspacePaths.from_root(gate_cwd).checkpoints / goal_id)
+    ).list_checkpoints(goal_id=goal_id)
     assert checkpoints[-1].completed_steps == []
 
     (gate_cwd / "reports").mkdir()
     (gate_cwd / "reports" / "first.md").write_text("done", encoding="utf-8")
     await _goal_runner(SimpleNamespace(), None, "resume retried after artifact")
     assert len(successful_step) == 2
-    persisted = await WorkflowCheckpointStore(str(gate_cwd / ".heagent" / "checkpoints" / goal_id)).list_checkpoints(
-        goal_id=goal_id
-    )
+    persisted = await WorkflowCheckpointStore(
+        str(WorkspacePaths.from_root(gate_cwd).checkpoints / goal_id)
+    ).list_checkpoints(goal_id=goal_id)
     assert persisted[-1].completed_steps == [0]
 
 
@@ -930,9 +931,9 @@ async def test_real_engine_gate_runs_the_declared_command_at_the_workspace_root(
     goal_id = (gate_cwd / "_he-output" / "goals" / "current").read_text(encoding="utf-8")
     evidence_files = list((gate_cwd / "_he-output" / "goals" / goal_id / "evidence").glob("*.json"))
     assert len(evidence_files) == 1  # 治理链产出落了证据
-    checkpoints = await WorkflowCheckpointStore(str(workspace / ".heagent" / "checkpoints" / goal_id)).list_checkpoints(
-        goal_id=goal_id
-    )
+    checkpoints = await WorkflowCheckpointStore(
+        str(WorkspacePaths.from_root(workspace).checkpoints / goal_id)
+    ).list_checkpoints(goal_id=goal_id)
     assert checkpoints[-1].completed_steps == [0]  # 步骤经真实治理端口放行
 
 

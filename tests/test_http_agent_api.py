@@ -24,6 +24,7 @@ from heagent.cli.http_console import HttpAgentHandler, HttpProjectConsole
 from heagent.config import get_settings, reset_settings
 from heagent.context.session import SessionStore
 from heagent.pub.exceptions import HeAgentError
+from heagent.pub.workspace import WorkspacePaths
 from heagent.network.http_server import HttpRunService, HttpServer, HttpServerConfig
 from heagent.providers.base import ProviderMetadata
 from heagent.pub.types import Message, ProviderResponse, Role, TokenUsage, ToolCall
@@ -478,9 +479,10 @@ async def test_project_run_persists_the_conversation_into_the_project_sessions_d
 
     与前两个用例（49 的 ``POST /api/runs`` 只做进程内投影、不落盘）刻意对照：这里真的起了一个带
     console 的 listener，运行走 ``HttpProjectHandler.for_workspace`` 派生的 per-project 运行时，
-    会话文件落在 ``<项目根>/.heagent/sessions/`` —— 用 ``SessionStore`` 直接读（就是 CLI 的读取路径）。
+    会话文件落在运行态数据区 ``data_root/sessions/``（``~/.heagent/projects/<slug>/``；conftest
+    已把 HEAGENT_HOME 密封进 tmp）—— 用 ``SessionStore`` 直接读（就是 CLI 的读取路径）。
     """
-    session_dir = Path.cwd() / ".heagent" / "sessions"
+    session_dir = WorkspacePaths.from_root(Path.cwd()).sessions
     provider = _ScriptedProvider([_answer("project answer")])
     config = HttpServerConfig(port=0)
     handler = HttpAgentHandler(provider, get_settings())
@@ -517,12 +519,12 @@ async def test_read_content_is_hidden_from_the_web_but_still_persisted_on_disk()
     AC9 要求「run 结束后检查会话文件…工具结果逐字保留」，而这条在实现报告里只有「模型仍拿到全文」
     的等价证据（``test_read_content_is_hidden_in_web_events_but_still_reaches_the_model``）——
     两者不是一回事（模型侧走 ``state.messages``，会话文件走 ``SessionStore.save``）。这里走**项目内
-    运行**（唯一把对话写进 ``<项目根>/.heagent/sessions/`` 的路径；非项目 ``/api/runs`` 只做进程内
+    运行**（唯一把对话写进 ``data_root/sessions/`` 的路径；非项目 ``/api/runs`` 只做进程内
     投影、不落盘），实测「网页帧空 / 会话文件有全文」。
     """
     sentinel = "SENTINEL-ON-DISK-50-8"
     (Path.cwd() / "note.txt").write_text(sentinel, encoding="utf-8")
-    session_dir = Path.cwd() / ".heagent" / "sessions"
+    session_dir = WorkspacePaths.from_root(Path.cwd()).sessions
     provider = _ScriptedProvider([_tool_request("file_read", {"path": "note.txt"}), _answer("read it")])
     config = HttpServerConfig(port=0)
     handler = HttpAgentHandler(provider, get_settings())

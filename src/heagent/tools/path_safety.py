@@ -3,8 +3,9 @@
 另含**凭证文件 deny** 与**内部状态读 deny**（借鉴 hermes `agent/file_safety.py` 设计）：
 
 - 写 deny：凭证/敏感文件与目录（``~/.ssh/*`` / ``~/.aws/*`` / ``.env`` / ``.netrc`` 等）
-- 读 deny：secret-bearing 文件名（``.env`` 等）+ ``.heagent/`` 内部运行状态目录
-  （技能资源目录 ``.heagent/skills`` 由技能工具和 ``file_read`` 读取，不属于运行状态）
+- 读 deny：secret-bearing 文件名（``.env`` 等）+ 运行态数据根（``~/.heagent/projects/<slug>/``
+  整树与用户级 ``~/.heagent`` 凭证面；技能资源目录 ``skills`` 由技能工具和 ``file_read`` 读取，
+  不属于运行状态）
 
 deny 规则支持**项目级配置** ``.heagent/path_deny.json``（仿
 ``injection_signatures.json`` 先例）：只允许**收紧**（追加 deny 项）或**放行显式列举项**
@@ -31,6 +32,8 @@ from heagent.tools.runtime import RuntimeSlot
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from heagent.pub.workspace import WorkspacePaths
 
 logger = logging.getLogger(__name__)
 
@@ -371,37 +374,48 @@ def build_read_denied_basenames() -> set[str]:
 def build_internal_state_dirs(workspace_root: str | Path | None = None) -> set[str]:
     """返回不得读入上下文的 HeAgent 内部状态目录。
 
-    显式工作区会借助 WorkspacePaths 保护运行时目录。skills 目录刻意排除在外：
-    技能包是可读的知识资源，不是不透明的运行时状态。
-    没有工作区时，保留旧的 cwd/home 根与运行时目录。
+    显式工作区按 WorkspacePaths 保护**运行态数据根**：``data_root``（`~/.heagent/projects/<slug>/`）
+    整树（sessions/memory/user/runs/ledger/checkpoints/sandboxes/tmp/console/backups/cron 子目录为
+    文档化枚举）＋ 用户级 ``heagent_home()`` 本身（setting.md / tls / rotation 属凭证面）。skills
+    目录刻意排除在外：技能包是可读的知识资源，不是不透明的运行时状态。没有工作区时，同一棵树按
+    cwd / home 两个锚点各推一份（派生逻辑只有 :func:`_data_root_deny_tree` 一处）。
     """
     if workspace_root is not None:
         from heagent.pub.workspace import WorkspacePaths
 
-        paths = WorkspacePaths.from_root(workspace_root)
-        return {
-            str(path.resolve())
-            for path in (
-                paths.sessions,
-                paths.ledger,
-                paths.runs,
-                paths.memory_file.parent,
-                paths.profile_file.parent,
-                paths.cron_file.parent,
-                paths.checkpoints,
-                paths.sandboxes,
-                paths.edit_snapshots,
-                paths.console_dir,
-                paths.config_backups,
-            )
-        }
+        return _data_root_deny_tree(WorkspacePaths.from_root(workspace_root))
     roots = (Path.cwd().resolve(), Path.home().resolve())
-    subdirs = ("sessions", "ledger", "runs", "memory")
+    from heagent.pub.workspace import WorkspacePaths
+
     dirs: set[str] = set()
     for root in roots:
-        base = root / ".heagent"
-        for sub in subdirs:
-            dirs.add(str(base / sub))
+        dirs |= _data_root_deny_tree(WorkspacePaths.from_root(root))
+    return dirs
+
+
+def _data_root_deny_tree(paths: WorkspacePaths) -> set[str]:
+    """WorkspacePaths → 读拒前缀集：data_root 本身 + 运行态子目录 + 用户级 heagent_home()。
+
+    子目录与 ``data_root`` 前缀重叠（后者已覆盖前者），保留枚举是为把「哪些运行态目录受保护」
+    讲成显式清单，不依赖读者自行展开前缀语义。
+    """
+    from heagent.pub.workspace import heagent_home
+
+    dirs = {str(paths.data_root.resolve()), str(heagent_home().resolve())}
+    for path in (
+        paths.sessions,
+        paths.ledger,
+        paths.runs,
+        paths.memory_file.parent,
+        paths.profile_file.parent,
+        paths.cron_file.parent,
+        paths.checkpoints,
+        paths.sandboxes,
+        paths.edit_snapshots,
+        paths.console_dir,
+        paths.config_backups,
+    ):
+        dirs.add(str(path.resolve()))
     return dirs
 
 

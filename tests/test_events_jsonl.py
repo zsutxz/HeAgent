@@ -25,6 +25,7 @@ from heagent.events.protocol import (
 from heagent.events.sink import JsonlSink, default_rollout_dir, read_rollout, render_event
 from heagent.providers.base import ProviderMetadata
 from heagent.pub.types import Message, ProviderResponse, TokenUsage
+from heagent.pub.workspace import WorkspacePaths
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -205,8 +206,9 @@ class TestJsonlSinkStream:
 
 
 class TestRolloutPersistence:
-    def test_default_rollout_dir_is_project_internal_state(self, tmp_path: Path) -> None:
-        assert default_rollout_dir(tmp_path) == tmp_path / ".heagent" / "runs"
+    def test_default_rollout_dir_matches_the_run_snapshot_root(self, tmp_path: Path) -> None:
+        """rollout 与 run 快照同根：落运行态数据根 ``<data_root>/runs``（项目树之外）。"""
+        assert default_rollout_dir(tmp_path) == WorkspacePaths.from_root(tmp_path).runs
 
     def test_rollout_is_sharded_per_run_and_appends(self, tmp_path: Path) -> None:
         first = JsonlSink(rollout_dir=tmp_path)
@@ -504,7 +506,10 @@ class TestAssistantMessageRunIdScoping:
     """assistant_message 的 ``run_id`` 落点：web run 收尾补发终态行时不得串到别的 run。"""
 
     def test_explicit_run_id_lands_in_that_runs_rollout_after_another_run_was_recorded(self, tmp_path: Path) -> None:
-        """显式 ``run_id`` 钉落点：即便 sink 刚记录过**别的** run 的引擎事件，supplement 仍落指定 run 的 rollout（并发 run 不串位）。"""
+        """显式 ``run_id`` 钉落点：即便 sink 刚记录过**别的** run 的引擎事件，supplement 仍落指定 run 的 rollout。
+
+        并发 run 不串位。
+        """
         sink = JsonlSink(rollout_dir=tmp_path)
         sink.handle(_engine_event("tool_call_started", run_id="other-run", tool_name="shell", target="ls"))
         sink.assistant_message("scoped answer", run_id="scoped-run")

@@ -84,10 +84,7 @@ def _links(path: Path) -> list[str]:
 def test_slug_rule_matches_github_samples() -> None:
     """slug 规则自身的回归样本（取自本仓真实标题，GitHub 上可直接对照）。"""
     assert _slug("4.10 配置管理 (`config/` 包)") == "410-配置管理-config-包"
-    assert (
-        _slug("4.14 技能资源读取 TOCTOU 评估与安全打开加固")
-        == "414-技能资源读取-toctou-评估与安全打开加固"
-    )
+    assert _slug("4.14 技能资源读取 TOCTOU 评估与安全打开加固") == "414-技能资源读取-toctou-评估与安全打开加固"
     assert _slug("一、项目定位") == "一项目定位"
     assert _slug("4.13 Goal 驱动工作流 (`/goal`)") == "413-goal-驱动工作流-goal"
 

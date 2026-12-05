@@ -1,6 +1,7 @@
 """密钥轮换提醒（台账 67.4）：记录每个密钥名**首次被观测到**的日期，超期在启动期提醒。
 
-**只记名，不记值**——状态文件 ``<项目状态根>/key_rotation.json`` 的内容形如::
+**只记名，不记值**——状态文件 ``~/.heagent/key_rotation.json``（机器级 ``heagent_home()`` 根，
+跨项目共用——密钥配在哪台机器就算哪台）的内容形如::
 
     {"version": 1, "first_seen": {"DEEPSEEK_API_KEY": "2026-11-18"}}
 
@@ -27,6 +28,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from heagent.config.keyring_store import get_secret
+from heagent.pub.workspace import heagent_home
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -36,7 +38,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: 状态文件名（落在 ``<项目状态根>/.heagent/`` 下）。
+#: 状态文件名（落在机器级 ``heagent_home()`` 根下）。
 ROTATION_FILE_NAME = "key_rotation.json"
 
 #: 状态文件结构版本（结构变更时递增；读到更高版本只按已知部分处理）。
@@ -81,7 +83,7 @@ def secret_names(settings: Settings) -> tuple[str, ...]:
 def observe(
     names: Iterable[str],
     *,
-    state_root: Path,
+    home: Path | None = None,
     remind_days: int,
     today: date | None = None,
 ) -> RotationReport:
@@ -89,7 +91,7 @@ def observe(
 
     Args:
         names: 已配置的密钥名（见 :func:`secret_names`）。
-        state_root: 项目状态根（通常是 ``<workspace>/.heagent``）。
+        home: 轮换状态根（机器级；``None`` 取 :func:`heagent_home`，测试注入 tmp 家根用）。
         remind_days: 提醒阈值天数；``<= 0`` 表示关闭（不落盘、不报告）。
         today: 注入当天日期（测试用；默认取系统日期）。
     """
@@ -97,7 +99,7 @@ def observe(
         return RotationReport(disabled=True)
 
     day = today or date.today()
-    path = state_root / ROTATION_FILE_NAME
+    path = (home if home is not None else heagent_home()) / ROTATION_FILE_NAME
     first_seen = _load(path)
 
     pending = [name for name in names if name not in first_seen]

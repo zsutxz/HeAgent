@@ -3,7 +3,8 @@
 两份契约，各自可执行：
 
 1. **六项落点锚定项目根**：`context.workspace_root`、会话文件、产物目录（状态根）、
-   `ExecutionLedger` 行、`RunContext.state_root`（工具审计根）、memory 根。判据不是比对
+   `ExecutionLedger` 行、`RunContext.state_root`、memory 根（工具审计自 2026-12-05 起落数据根
+   ``<data_root>/audit``，不再由 state_root 表达）。判据不是比对
    `WorkspacePaths` 的字符串属性（那只证明「拼得对」），而是取**运行时实物**：真
    ``HttpAgentHandler.for_workspace`` 派生的 per-project 运行时（带 ``engine`` / ``facts`` /
    ``paths``）+ 一次真 run（真 ``AgentLoop`` + 脚本化 provider）落下的会话文件。
@@ -29,9 +30,15 @@ from heagent.network.http_protocol import HttpErrorCode
 from heagent.network.http_server import HttpRunService, HttpServerConfig
 from heagent.providers.base import ProviderMetadata
 from heagent.pub.types import Message, ProviderResponse, TokenUsage
+from heagent.pub.workspace import WorkspacePaths
 
-# 运行产物四个目录：**只允许**出现在项目根下，不接受出现在启动工作区根。
+# 运行产物四个目录：**只允许**出现在项目数据根（data_root）下，不接受出现在启动工作区的数据根里。
 _ARTIFACT_DIRS = ("runs", "sessions", "ledger", "memory")
+
+
+def _data_root(root: Path) -> Path:
+    """项目运行态数据根（HEAGENT_HOME 由 conftest 密封到 tmp，落点确定）。"""
+    return WorkspacePaths.from_root(root).data_root
 
 
 def _answer(text: str) -> ProviderResponse:
@@ -80,7 +87,7 @@ class _Harness:
         self.service = HttpRunService(HttpServerConfig(port=0), self._unexpected_executor)
         handler = HttpAgentHandler(_StubProvider(), get_settings(), sandbox_backend="passthrough")
         self.console = HttpProjectConsole(self.launch_root, runs=self.service, handler_factory=handler.for_workspace)
-        # 项目 id 由路径派生；登记动作本身写启动工作区（``<ws>/.heagent/console/``），
+        # 项目 id 由路径派生；登记动作本身写启动工作区的数据根（``<data_root>/console/``），
         # 因此「零新增」的基线必须取在登记**之后**（见 _baseline）。
         self.a_id = self.console.registry.register(str(self.project_a), "A").id
         self.b_id = self.console.registry.register(str(self.project_b), "B").id
@@ -103,11 +110,12 @@ class _Harness:
         return response
 
     def assert_launch_root_untouched(self, baseline: set[str]) -> None:
-        """启动工作区根零新增产物、零新增 ledger 条目。"""
+        """启动工作区根零新增产物、零新增 ledger 条目（其数据根里也只准有登记表，不准有产物目录）。"""
         for name in _ARTIFACT_DIRS:
             assert not (self.launch_root / ".heagent" / name).exists(), f"启动工作区多出 .heagent/{name}"
+            assert not (_data_root(self.launch_root) / name).exists(), f"启动工作区数据根多出 {name}"
         assert _tree(self.launch_root) == baseline, "启动工作区根出现新增文件"
-        assert not (self.launch_root / ".heagent" / "ledger").exists()
+        assert not (_data_root(self.launch_root) / "ledger").exists()
 
     async def release(self) -> None:
         await self.service.close()
@@ -129,22 +137,23 @@ async def _assert_landing_points(harness: _Harness, project_id: str, session_id:
     root = harness.root_of(project_id).resolve()
     runtime = await harness.console._runtime_for(project_id)  # noqa: SLF001 - 判据要读 per-project 运行时实物
     executor = runtime.executor
-    # ① 会话文件：SessionStore 的根与真实落盘位置
+    # ① 会话文件：SessionStore 的根与真实落盘位置（运行态数据根）
     assert runtime.paths.root == root
-    assert Path(str(runtime.sessions._base)).resolve() == root / ".heagent" / "sessions"  # noqa: SLF001
-    assert (root / ".heagent" / "sessions" / f"{session_id}.json").is_file()
-    # ② 产物目录（状态根）：所有运行产物都在它下面
+    assert Path(str(runtime.sessions._base)).resolve() == (_data_root(root) / "sessions").resolve()  # noqa: SLF001
+    assert (_data_root(root) / "sessions" / f"{session_id}.json").is_file()
+    # ② 声明区状态根仍在项目根（skills 等用户编辑物）；运行产物目录在数据根下
     assert runtime.paths.state_dir == root / ".heagent"
-    assert (root / ".heagent" / "sessions").is_dir()
-    # ③ ExecutionLedger 行：写入行为发生在项目根账本目录
-    assert Path(str(executor.engine.ledger._base)).resolve() == root / ".heagent" / "ledger"  # noqa: SLF001
-    # ④ context.workspace_root 与 ⑤ RunContext.state_root（工具审计根）：取容器自己的解析结果
+    assert (_data_root(root) / "sessions").is_dir()
+    # ③ ExecutionLedger 行：写入行为发生在项目数据根账本目录
+    assert Path(str(executor.engine.ledger._base)).resolve() == (_data_root(root) / "ledger").resolve()  # noqa: SLF001
+    # ④ context.workspace_root 与 ⑤ RunContext.state_root：取容器自己的解析结果
+    # （工具审计的落盘根自 2026-12-05 起是数据根 ``<data_root>/audit``，不再由 state_root 表达）
     context = executor.engine.create_run_context()
     assert Path(context.workspace_root).resolve() == root
     assert Path(str(context.state_root)).resolve() == root
     # ⑥ memory 根
-    assert runtime.paths.memory_file == root / ".heagent" / "memory" / "MEMORY.md"
-    assert Path(str(executor.facts._path)).resolve() == root / ".heagent" / "memory" / "MEMORY.md"  # noqa: SLF001
+    assert runtime.paths.memory_file == _data_root(root) / "memory" / "MEMORY.md"
+    assert Path(str(executor.facts._path)).resolve() == (_data_root(root) / "memory" / "MEMORY.md").resolve()  # noqa: SLF001
 
 
 async def test_single_project_run_lands_entirely_inside_the_project_root(tmp_path: Path) -> None:
@@ -160,12 +169,12 @@ async def test_single_project_run_lands_entirely_inside_the_project_root(tmp_pat
         await _assert_landing_points(harness, harness.a_id, response.session_id)
         # 零新增：真跑过一次之后，启动工作区仍与基线逐项相等
         harness.assert_launch_root_untouched(baseline)
-        # 账本真的可写且落在项目根（写入一次，不依赖工具调用的幂等键形状）
+        # 账本真的可写且落在项目数据根（写入一次，不依赖工具调用的幂等键形状）
         executor = (await harness.console._runtime_for(harness.a_id)).executor  # noqa: SLF001
         await executor.engine.ledger.acquire("probe-key", scope="test")
-        ledger_files = list((harness.project_a / ".heagent" / "ledger").glob("*"))
-        assert ledger_files, "ledger 行没有落到项目根账本目录"
-        ledger_root = harness.project_a.resolve() / ".heagent" / "ledger"
+        ledger_files = list((_data_root(harness.project_a) / "ledger").glob("*"))
+        assert ledger_files, "ledger 行没有落到项目数据根账本目录"
+        ledger_root = _data_root(harness.project_a).resolve() / "ledger"
         assert {path.resolve().parent for path in ledger_files} == {ledger_root}
     finally:
         await harness.release()
@@ -181,10 +190,10 @@ async def test_two_projects_each_land_in_their_own_root(tmp_path: Path) -> None:
         await _assert_landing_points(harness, harness.a_id, first.session_id)
         await _assert_landing_points(harness, harness.b_id, second.session_id)
         harness.assert_launch_root_untouched(baseline)
-        assert (harness.project_a / ".heagent" / "sessions" / f"{first.session_id}.json").is_file()
-        assert (harness.project_b / ".heagent" / "sessions" / f"{second.session_id}.json").is_file()
-        assert not (harness.project_b / ".heagent" / "sessions" / f"{first.session_id}.json").exists()
-        assert not (harness.project_a / ".heagent" / "sessions" / f"{second.session_id}.json").exists()
+        assert (_data_root(harness.project_a) / "sessions" / f"{first.session_id}.json").is_file()
+        assert (_data_root(harness.project_b) / "sessions" / f"{second.session_id}.json").is_file()
+        assert not (_data_root(harness.project_b) / "sessions" / f"{first.session_id}.json").exists()
+        assert not (_data_root(harness.project_a) / "sessions" / f"{second.session_id}.json").exists()
     finally:
         await harness.release()
 
@@ -195,7 +204,7 @@ async def test_existing_session_is_continued_instead_of_starting_a_new_one(tmp_p
     try:
         history_id = (await harness.console._runtime_for(harness.a_id)).sessions.create(uuid.uuid4().hex).session_id  # noqa: SLF001
         response = await harness.start(harness.a_id)
-        sessions_dir = harness.project_a / ".heagent" / "sessions"
+        sessions_dir = _data_root(harness.project_a) / "sessions"
         assert response.session_id == history_id
         assert sorted(path.name for path in sessions_dir.glob("*.json")) == [f"{history_id}.json"]
     finally:
@@ -208,7 +217,7 @@ async def test_project_without_history_creates_a_new_session(tmp_path: Path) -> 
     try:
         history_id = (await harness.console._runtime_for(harness.a_id)).sessions.create(uuid.uuid4().hex).session_id  # noqa: SLF001
         response = await harness.start(harness.b_id)
-        sessions_dir = harness.project_b / ".heagent" / "sessions"
+        sessions_dir = _data_root(harness.project_b) / "sessions"
         assert response.session_id
         assert response.session_id != history_id
         assert sorted(path.name for path in sessions_dir.glob("*.json")) == [f"{response.session_id}.json"]

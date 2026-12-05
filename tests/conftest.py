@@ -151,6 +151,20 @@ def _seal_global_skill_roots(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
 
 
 @pytest.fixture(autouse=True)
+def _seal_heagent_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """密封运行态数据家根（``HEAGENT_HOME`` → tmp）：不密封则任何经引擎 / 控制台的测试都会把
+    runs / sessions / backups / audit 写进本机真实 ``~/.heagent/projects/<slug>/``。
+
+    运行态迁用户目录后，``WorkspacePaths.data_root`` 的缺省是 ``heagent_home()``——它**每次调用**
+    读 env，密封即时生效、不用重建对象。与 :func:`_isolate_dotenv_files` /
+    :func:`_seal_global_skill_roots` 同一立场：测试永不碰本机真实 ``~/.heagent``。
+    ``GLOBAL_CONFIG_DIR`` 在 import 期已固化，不受 env 密封影响（技能全局根由上面那个
+    fixture 另行密封）。
+    """
+    monkeypatch.setenv("HEAGENT_HOME", str(tmp_path / "heagent-home"))
+
+
+@pytest.fixture(autouse=True)
 def _seal_credential_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
     """密封凭据类 OS 环境变量：pydantic-settings 直读进程环境，文件层密封（``_isolate_dotenv_files``）挡不住这一层。
 

@@ -89,11 +89,19 @@ class SkillStore:
     多根构造时序即优先级（全局先），默认单根保持既有行为。
     """
 
-    def __init__(self, base_dir: str | Path | Sequence[str | Path] = ".heagent/skills") -> None:
+    def __init__(
+        self,
+        base_dir: str | Path | Sequence[str | Path] = ".heagent/skills",
+        *,
+        audit_root: str | Path | None = None,
+    ) -> None:
         items: tuple[str | Path, ...] = (base_dir,) if isinstance(base_dir, (str, Path)) else tuple(base_dir)
         if not items:
             raise ValueError("SkillStore needs at least one root directory")
         self._roots = tuple(Path(item).expanduser() for item in items)
+        #: 删除审计的落点根：装配点显式注入 ``WorkspacePaths.data_root / "audit"``（运行态数据区）；
+        #: ``None``（缺省）= 旧行为，由 authoring 根反推（独立构造的测试形态，无工作区上下文可用）。
+        self._audit_root = Path(audit_root).expanduser() if audit_root is not None else None
         #: 同名遮蔽警告每（实例, 技能）只发一次
         self._warned_shadowed: set[str] = set()
         # 本锁使同一实例的「读」与「写」互斥。并行子代理经 ``asyncio.to_thread``
@@ -309,8 +317,9 @@ class SkillStore:
         """删除指定技能目录。全局根技能显性拒绝（可逆删除只在 authoring 根做）。
 
         删除是**敏感操作**（台账 67.3）：真删掉后落一条 ``skill.delete`` 审计，``before`` 只带
-        文件数与目录内容指纹（**不存**技能正文）。落点是创作根的父目录（技能库固定是
-        ``<状态根>/skills``）。审计 fail-soft：写不进去只是少一条记录，不影响返回值。
+        文件数与目录内容指纹（**不存**技能正文）。落点由 ``audit_root`` 注入（运行态数据区的
+        ``data_root/audit``；skills 留守项目后不能再由 authoring 根反推状态根）。审计 fail-soft：
+        写不进去只是少一条记录，不影响返回值。
         """
         try:
             owner = self.owner_root(name)
@@ -331,7 +340,7 @@ class SkillStore:
                     target=name,
                     before=summary,
                     after=None,
-                    state_dir=self.authoring_root.parent,
+                    state_dir=self._audit_root if self._audit_root is not None else self.authoring_root.parent,
                 )
                 return True
         return False

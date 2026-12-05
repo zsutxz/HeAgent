@@ -29,6 +29,7 @@ from click.testing import CliRunner
 from pydantic import SecretStr, ValidationError
 
 from heagent.cli.http_status import HttpStatusSource, bind_status_source
+from heagent.pub.workspace import WorkspacePaths
 from heagent.cli.tls_cmd import tls_cmd
 from heagent.config import Settings
 from heagent.network.cli_event_hub import CliEventHub
@@ -635,18 +636,19 @@ class TestTlsIdentitySurface:
 
 
 def _workspace(tmp_path: Any, *, jobs: str | None = None, skills: tuple[str, ...] = (), facts: int = 0) -> Any:
-    """造一个最小工作区：cron jobs.json / 技能目录 / MEMORY.md。"""
-    heagent = tmp_path / ".heagent"
-    (heagent / "cron").mkdir(parents=True, exist_ok=True)
-    (heagent / "memory").mkdir(parents=True, exist_ok=True)
+    """造一个最小工作区：cron jobs.json / 技能目录 / MEMORY.md。
+
+    cron 与 memory 是运行态（``data_root``）；skills 是声明区（``<root>/.heagent``，迁移裁定保留）。
+    """
+    paths = WorkspacePaths.from_root(tmp_path)
+    paths.cron_file.parent.mkdir(parents=True, exist_ok=True)
+    paths.memory_file.parent.mkdir(parents=True, exist_ok=True)
     if jobs is not None:
-        (heagent / "cron" / "jobs.json").write_text(jobs, encoding="utf-8")
+        paths.cron_file.write_text(jobs, encoding="utf-8")
     if facts:
-        (heagent / "memory" / "MEMORY.md").write_text(
-            "".join(f"- fact {index}\n" for index in range(facts)), encoding="utf-8"
-        )
+        paths.memory_file.write_text("".join(f"- fact {index}\n" for index in range(facts)), encoding="utf-8")
     for name in skills:
-        skill_dir = heagent / "skills" / name
+        skill_dir = paths.skills / name
         skill_dir.mkdir(parents=True, exist_ok=True)
         (skill_dir / "SKILL.md").write_text(f"---\nname: {name}\n---\n\nbody\n", encoding="utf-8")
     return tmp_path
@@ -858,7 +860,7 @@ class TestDependencyState:
         source = self._source(root)
         first = source.status().memory_facts
 
-        (root / ".heagent" / "memory" / "MEMORY.md").write_text("- a\n- b\n- c\n", encoding="utf-8")
+        WorkspacePaths.from_root(root).memory_file.write_text("- a\n- b\n- c\n", encoding="utf-8")
         clock[0] += 1.0  # 窗口内
         cached = source.status().memory_facts
         clock[0] += http_status._DEPENDENCY_CACHE_SECONDS  # 越过有效窗

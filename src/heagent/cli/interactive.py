@@ -342,7 +342,7 @@ async def _run_chat(
         session = SessionStore(str(paths.sessions))
         session_id = _resolve_session_id(session, continue_session=continue_session, resume_session=resume_session)
         # 共享记忆存储实例，使 DreamScheduler 回写对主 loop 立即可见。
-        skills = SkillStore(default_skill_roots(paths.root))
+        skills = SkillStore(default_skill_roots(paths.root), audit_root=paths.data_root / "audit")
         facts = FactStore(str(paths.memory_file))
         profile = ProfileStore(str(paths.profile_file))
         soul = _build_soul(soul_path)

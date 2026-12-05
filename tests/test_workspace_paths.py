@@ -9,12 +9,13 @@ from heagent.memory.facts import FactStore
 from heagent.memory.profile import ProfileStore
 from heagent.skills.skill_store import SkillStore
 from heagent.tools.path_safety import build_internal_state_dirs
-from heagent.pub.workspace import WorkspacePaths
+from heagent.pub.workspace import WorkspacePaths, project_slug
 
 
 def test_root_is_the_only_path_input(tmp_path: Path) -> None:
-    paths = WorkspacePaths(root=tmp_path)
-    assert paths.sessions == tmp_path / ".heagent" / "sessions"
+    home = (tmp_path / "home").resolve()
+    paths = WorkspacePaths(root=tmp_path, data_home=tmp_path / "home")
+    assert paths.sessions == home / "projects" / project_slug(tmp_path) / "sessions"
     with pytest.raises(ValidationError):
         WorkspacePaths(root=tmp_path, sessions=tmp_path / "outside")
 
@@ -54,21 +55,24 @@ def test_network_handler_uses_explicit_settings(tmp_path: Path) -> None:
 
 
 def test_workspace_paths_derive_all_state_from_root(tmp_path: Path) -> None:
-    paths = WorkspacePaths.from_root(tmp_path)
+    home = (tmp_path / "home").resolve()
+    data_root = home / "projects" / project_slug(tmp_path)
+    paths = WorkspacePaths.from_root(tmp_path, data_home=tmp_path / "home")
     assert paths.root == tmp_path.resolve()
-    assert paths.runs == tmp_path / ".heagent" / "runs"
-    assert paths.profile_file == tmp_path / ".heagent" / "user" / "USER.md"
-    assert paths.edit_snapshots == tmp_path / ".heagent" / "tmp" / "edit-snapshots"
-    # 数量断言守护的是「这些目录互不重合」：集合去重后仍应为 11 个（`.heagent/skills`
-    # 是可读的知识资源、不再属读拒的运行态目录）。成员清单的权威断言在
-    # `tests/test_credential_guard.py::TestDenyRuleBuilders`——本文件不复制那份名单。
-    assert len(build_internal_state_dirs(tmp_path)) == 11
+    assert paths.runs == data_root / "runs"
+    assert paths.profile_file == data_root / "user" / "USER.md"
+    assert paths.edit_snapshots == data_root / "tmp" / "edit-snapshots"
+    # 数量断言守护的是「这些目录互不重合」：新围栏清单 = data_root 本身 + 11 个运行态子目录
+    # + 用户级 heagent_home()（凭证面）= 13 项（skills 是可读的知识资源，不入读拒）。
+    # 成员清单的权威断言在 `tests/test_credential_guard.py::TestDenyRuleBuilders`——本文件不复制那份名单。
+    assert len(build_internal_state_dirs(tmp_path)) == 13
 
 
 def test_engine_default_binds_run_and_ledger_to_workspace(tmp_path: Path) -> None:
     engine = EngineContainer.default(workspace_root=str(tmp_path), sandbox_backend="passthrough")
-    assert engine.run_store._base == tmp_path / ".heagent" / "runs"
-    assert engine.ledger._base == tmp_path / ".heagent" / "ledger"
+    paths = WorkspacePaths.from_root(tmp_path)  # HEAGENT_HOME 由 conftest 密封到 tmp，路径确定
+    assert engine.run_store._base == paths.runs
+    assert engine.ledger._base == paths.ledger
     assert engine.policy.workspace_root == str(tmp_path)
 
 
@@ -92,8 +96,9 @@ async def test_runtime_state_reads_are_denied(tmp_path: Path, subdir: str) -> No
     from heagent.tools.path_safety import bind_workspace_root, check_read_denied
 
     root = tmp_path / "project"
+    data_root = WorkspacePaths.from_root(root).data_root
     with bind_workspace_root(root):
-        assert check_read_denied(str(root / ".heagent" / subdir / "private.txt")) is not None
+        assert check_read_denied(str(data_root / subdir / "private.txt")) is not None
         assert check_read_denied(str(root / "notes.txt")) is None
 
 
@@ -123,7 +128,7 @@ async def test_two_workspace_runs_keep_state_and_fences_isolated(
         with loop._runtime_scope(context):
             assert workspace_root() == root
             assert resolve_workspace_path("notes.txt") == root / "notes.txt"
-            assert snapshot_root() == root / ".heagent/tmp/edit-snapshots" / context.run_id
+            assert snapshot_root() == WorkspacePaths.from_root(root).data_root / "tmp/edit-snapshots" / context.run_id
             verdict = handler.engine.policy.evaluate_tool_call(
                 ToolCall(id="r", name="file_read", arguments={"path": str(root / "notes.txt")})
             )
@@ -140,14 +145,45 @@ async def test_two_workspace_runs_keep_state_and_fences_isolated(
 
 
 @pytest.mark.asyncio
-async def test_file_tool_denies_relative_internal_state_after_workspace_binding(tmp_path: Path) -> None:
+async def test_file_tool_denies_internal_state_after_workspace_binding(tmp_path: Path) -> None:
+    """运行态迁用户目录后，内部状态对 file 工具由**围栏**挡住（数据根已在项目树外），读拒名单独立兜底。
+
+    旧形态「项目树内相对路径直达 .heagent」已不存在：data_root 在工作区外，resolve 围栏先拦；
+    check_read_denied 对绝对路径形态独立覆盖（策略预检等不依赖围栏的消费方仍被拦）。
+    """
     from heagent.tools.builtins.file import file_read
-    from heagent.tools.path_safety import bind_workspace_root
+    from heagent.tools.path_safety import bind_workspace_root, check_read_denied
 
     root = tmp_path / "project"
-    target = root / ".heagent" / "console" / "private.txt"
+    target = WorkspacePaths.from_root(root).data_root / "console" / "private.txt"
     target.parent.mkdir(parents=True)
     target.write_text("secret", encoding="utf-8")
     with bind_workspace_root(root):
-        result = await file_read(".heagent/console/private.txt")
-    assert "internal HeAgent state" in result
+        result = await file_read(str(target))
+        assert "Path escapes current workspace" in result  # 围栏：内部状态不在项目树内，工具读不进来
+        assert check_read_denied(str(target)) is not None  # 读拒名单独立覆盖 data_root
+
+
+def test_data_root_derives_from_user_home_by_slug(tmp_path: Path) -> None:
+    """运行态数据根 = ``~/.heagent/projects/<slug>``；data_home 可覆盖缺省家根（测试隔离缝）。"""
+    from heagent.pub.workspace import heagent_home, project_slug
+
+    paths = WorkspacePaths(root=tmp_path)
+    assert paths.data_root == heagent_home() / "projects" / project_slug(tmp_path)
+
+    home = tmp_path / "home"
+    overridden = WorkspacePaths(root=tmp_path / "proj", data_home=home)
+    assert overridden.data_root == home.resolve() / "projects" / project_slug(tmp_path / "proj")
+
+
+def test_project_slug_is_path_derived_and_safe(tmp_path: Path) -> None:
+    """slug 由 resolve 后路径派生：str/Path 等价、尾分隔符不漂移、字符集封闭。"""
+    import string
+
+    from heagent.pub.workspace import project_slug
+
+    slug = project_slug(tmp_path)
+    assert slug == project_slug(str(tmp_path))
+    assert slug == project_slug(str(tmp_path) + ("/" if "/" in str(tmp_path) else "\\"))
+    assert set(slug) <= set(string.ascii_letters + string.digits + "._-")
+    assert project_slug(tmp_path / "one") != project_slug(tmp_path / "two")

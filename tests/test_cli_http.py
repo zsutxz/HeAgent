@@ -107,8 +107,9 @@ def test_http_server_command_wires_the_status_source(
         "heagent.tools.sandbox.docker._probe_daemon_reason", lambda *_args, **_kwargs: "daemon-unreachable"
     )
     # 依赖态取的是**进程工作区**（fixture 已 chdir 到 tmp_path）：漏传 workspace_root 就恒 0。
-    (tmp_path / ".heagent" / "memory").mkdir(parents=True)
-    (tmp_path / ".heagent" / "memory" / "MEMORY.md").write_text("- a\n- b\n", encoding="utf-8")
+    _mem = WorkspacePaths.from_root(tmp_path).memory_file
+    _mem.parent.mkdir(parents=True)
+    _mem.write_text("- a\n- b\n", encoding="utf-8")
 
     from heagent.cli import http as http_module
 
@@ -629,7 +630,7 @@ def test_http_server_command_wires_the_console_for_project_runs(captured_server:
     assert isinstance(console, HttpProjectConsole)
     runtime = asyncio.run(console._runtime_for("default"))  # noqa: SLF001 - 接线点本身就是要断言的事实
     assert runtime.executor is not None
-    assert Path(str(runtime.sessions._base)) == Path.cwd() / ".heagent" / "sessions"  # noqa: SLF001
+    assert Path(str(runtime.sessions._base)) == WorkspacePaths.from_root(Path.cwd()).sessions  # noqa: SLF001
 
 
 # ── 写入闸门 / 注册表落点 / 生效语义 ──

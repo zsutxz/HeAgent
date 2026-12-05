@@ -4,7 +4,7 @@
 因此客户端 pin 的 SPKI-SHA256 不变（ADR-004「安装期信任」）。唯一会改变 pin 的动作是
 ``rotate-key``，它必须显式执行并打印新旧两个指纹。
 
-材料布局（默认 ``<cwd>/.heagent/tls/``，``--dir`` 可改；仓库 .gitignore 已忽略）：
+材料布局（默认 ``~/.heagent/tls/``——机器级 ``heagent_home()`` 下、跨项目共用；``--dir`` 可改）：
 
   ``ca.pem`` / ``ca.key``      本地 CA（默认 10 年）。只把 ``ca.pem`` 分发给客户端，``ca.key`` 永不外发。
   ``identity.key``             长期身份密钥 —— 客户端 pin 的对象。``rotate-key`` 才会换。
@@ -54,6 +54,7 @@ from heagent.network.tls_identity import (
     spki_sha256_base64_of_der,
     spki_sha256_of_der,
 )
+from heagent.pub.workspace import heagent_home
 
 EXIT_OK = 0
 EXIT_PROBLEM = 1
@@ -128,8 +129,8 @@ def _fail_exit(exc: TlsCommandError | TlsIdentityError) -> NoReturn:
 
 
 def _default_directory() -> Path:
-    """缺省材料目录：当前工作区根的 ``.heagent/tls``（与其它运行产物同根）。"""
-    return Path.cwd() / ".heagent" / "tls"
+    """缺省材料目录：用户级 HeAgent 家根的 ``tls``（``~/.heagent/tls``，机器级、跨项目共用）。"""
+    return heagent_home() / "tls"
 
 
 def _find_openssl(explicit: str | None) -> str:
@@ -477,7 +478,7 @@ def _render_report(info: TlsCertificateInfo, *, pin: str) -> str:
     "material_dir",
     type=click.Path(file_okay=False, path_type=Path),
     default=None,
-    help="材料目录（默认 <当前目录>/.heagent/tls）",
+    help="材料目录（默认 ~/.heagent/tls）",
 )
 @click.option("--openssl", "openssl_path", default=None, help="openssl 可执行文件路径（缺省查 PATH）")
 @click.pass_context

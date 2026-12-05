@@ -85,7 +85,18 @@ def test_missing_material_exits_with_the_precondition_code(tmp_path: Path) -> No
 def test_unreachable_target_exits_with_the_precondition_code() -> None:
     """目标没在监听 ⇒ `2`，并提示先起服务；不是 `1`（那不是「判据失败」，是「还没到判据」）。"""
     port = _closed_port()
-    completed = _run("--host", "127.0.0.1", "--port", str(port), "--timeout", "1")
+    completed = _run(
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(port),
+        "--timeout",
+        "1",
+        "--cert",
+        str(WS_TLS_CERT),  # 显式传材料：缺省落点随家根（HEAGENT_HOME 密封）漂移，本用例只钉「未监听」判据
+        "--key",
+        str(FIXTURES / "tls" / "key.pem"),
+    )
 
     output = completed.stdout + completed.stderr
     assert completed.returncode == 2, output

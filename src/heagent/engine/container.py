@@ -9,7 +9,7 @@
   见 ``docs/frame/agent.md`` 4.2 / D4）。
 
 V2 新增：``enable_file_locks`` 参数——开启后 ``RunStore``/``ExecutionLedger`` 的写操作
-自动获取跨进程文件锁，防止多进程并发写 ``.heagent/`` 时数据损坏。
+自动获取跨进程文件锁，防止多进程并发写同一运行态数据根时数据损坏。
 """
 
 from __future__ import annotations
@@ -363,9 +363,9 @@ class EngineContainer:
         if paths is not None:
             workspace_root = str(paths.root)
             settings = resolve_runtime_config(settings, workspace_root=workspace_root)
-            # A56：后台任务进度投影到 ``<状态根>/tasks/``——同工作区的另一个进程（独立
+            # A56：后台任务投影到运行态数据根 ``<data_root>/tasks/``——同工作区的另一个进程（独立
             # ``http-server`` / cron 子进程）因此能在同一次 ``/api/tasks`` 里看到本进程的任务。
-            configure_task_projection(paths.state_dir / "tasks")
+            configure_task_projection(paths.data_root / "tasks")
         backend = settings.sandbox_backend
         backend = backend.strip().lower()
         if backend == "auto":
@@ -378,7 +378,7 @@ class EngineContainer:
             _report_auto_backend(backend)
         command_runner = _resolve_command_runner(settings, backend, workspace_root)
 
-        # 默认装配开启跨进程文件锁：CLI/GUI 可能多进程共享同一 .heagent/ 目录
+        # 默认装配开启跨进程文件锁：CLI/GUI 可能多进程共享同一运行态数据根
         # （如 cron + 交互式实例并存），RunStore/ledger 写入需要跨进程互斥。
         # 锁文件由 persist.py 刻意保留（规避 unlink 竞态），回收时机是各自的 prune：
         # ledger 随过期记录、runs 随过期快照一并清理（见 engine/ledger.py、engine/store.py），
@@ -482,7 +482,7 @@ class EngineContainer:
         创建失败直接抛错、不降级为无目录继续跑。
 
         ``run_id``（可选）让调用方**钉住**本次运行的 id，而不是由本方法生成：HTTP 入口用它把引擎
-        侧 id 与传输层 ack 的 ``run_id`` 统一成同一个，从而让 ``.heagent/runs/<id>.json`` 与
+        侧 id 与传输层 ack 的 ``run_id`` 统一成同一个，从而让 ``<data_root>/runs/<id>.json`` 与
         rollout 目录在**重启后**仍能按 ack 的 id 找回（此前是两个 id 空间，ack 的 id 查不到盘）。
         ``None`` = 保持既有行为（``RunContext`` 自己生成 uuid4），CLI / GUI / 子 Agent 全走这条。
         """

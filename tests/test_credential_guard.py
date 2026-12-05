@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from heagent.engine.policy import PolicyEngine, ToolExecutionMode
+from heagent.pub.workspace import WorkspacePaths
 from heagent.tools.builtins.file import file_read, file_write
 from heagent.tools.path_safety import (
     build_internal_state_dirs,
@@ -64,24 +65,36 @@ class TestDenyRuleBuilders:
         assert ".envrc" in names
 
     def test_build_internal_state_dirs(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        from heagent.pub.workspace import heagent_home
+
         monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: tmp_path))
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
         dirs = build_internal_state_dirs()
-        assert str(tmp_path / ".heagent" / "sessions") in dirs
-        assert str(tmp_path / ".heagent" / "ledger") in dirs
-        assert str(tmp_path / ".heagent" / "runs") in dirs
-        assert str(tmp_path / ".heagent" / "memory") in dirs
-        assert str(tmp_path / ".heagent" / "skills") not in dirs
+        data_root = WorkspacePaths.from_root(tmp_path).data_root.resolve()
+        assert str(data_root / "sessions") in dirs
+        assert str(data_root / "ledger") in dirs
+        assert str(data_root / "runs") in dirs
+        assert str(data_root / "memory") in dirs
+        assert str(data_root / "skills") not in dirs
+        assert str(heagent_home().resolve()) in dirs  # 用户级凭证面（setting.md / tls）
 
     def test_build_internal_state_dirs_covers_all_runtime_dirs_for_an_explicit_workspace(self, tmp_path: Path) -> None:
-        """显式工作区下的运行态子目录全部读拒，技能资源目录除外。
+        """显式工作区下的运行态数据树整体读拒，技能资源目录除外。
 
-        技能包是可读取的知识资源，不属于不透明的运行态目录；其余目录中的配置和状态
-        可能包含凭证或内部信息，必须继续拒绝读入上下文。
+        运行态已迁用户目录：``data_root``（`~/.heagent/projects/<slug>/`）本身连同全部运行态
+        子目录进读拒名单，用户级 ``heagent_home()`` 凭证面（setting.md / tls）一并读拒。技能包
+        是可读取的知识资源，不属于不透明的运行态目录。
         """
-        dirs = build_internal_state_dirs(tmp_path)
-        base = (tmp_path / ".heagent").resolve()
-        assert {Path(path).resolve().relative_to(base).as_posix() for path in dirs} == {
+        from heagent.pub.workspace import heagent_home
+
+        paths = WorkspacePaths.from_root(tmp_path)
+        dirs = {Path(path).resolve() for path in build_internal_state_dirs(tmp_path)}
+        base = paths.data_root.resolve()
+        home = heagent_home().resolve()
+        assert base in dirs
+        assert home in dirs
+        # data_root 子树（去掉 data_root 本身与 home 这两个非子项）应恰好是 11 个运行态子目录
+        assert {path.relative_to(base).as_posix() for path in dirs - {base, home}} == {
             "sessions",
             "ledger",
             "runs",
@@ -123,9 +136,10 @@ class TestCheckReadDenied:
     def test_internal_state_exact_and_subpath(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: tmp_path))
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
-        assert check_read_denied(str(tmp_path / ".heagent" / "sessions")) is not None
-        assert check_read_denied(str(tmp_path / ".heagent" / "sessions" / "abc.json")) is not None
-        assert check_read_denied(str(tmp_path / ".heagent" / "ledger" / "x.json")) is not None
+        data_root = WorkspacePaths.from_root(tmp_path).data_root
+        assert check_read_denied(str(data_root / "sessions")) is not None
+        assert check_read_denied(str(data_root / "sessions" / "abc.json")) is not None
+        assert check_read_denied(str(data_root / "ledger" / "x.json")) is not None
 
     def test_not_denied(self, tmp_path: Path) -> None:
         assert check_read_denied(str(tmp_path / "notes.txt")) is None
@@ -223,7 +237,7 @@ class TestFileHandlerDeny:
     async def test_file_read_denies_internal_state(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: tmp_path))
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
-        session_file = tmp_path / ".heagent" / "sessions" / "s.json"
+        session_file = WorkspacePaths.from_root(tmp_path).data_root / "sessions" / "s.json"
         session_file.parent.mkdir(parents=True, exist_ok=True)
         session_file.write_text('{"secret": true}', encoding="utf-8")
         result = await file_read(str(session_file))
@@ -435,7 +449,7 @@ class TestUserDenyRules:
             tmp_path,
             {"allow_read_basenames": ["ledger.json"], "allow_write_paths": [str(tmp_path / "ledger")]},
         )
-        state_file = Path.cwd().resolve() / ".heagent" / "ledger" / "ledger.json"
+        state_file = WorkspacePaths.from_root(Path.cwd()).data_root / "ledger" / "ledger.json"
         assert check_read_denied(str(state_file)) is not None
 
     def test_bad_json_falls_back_to_builtin(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

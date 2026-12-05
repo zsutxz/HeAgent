@@ -124,15 +124,17 @@ def _front_is_key_or_drop(handle: int) -> bool:
     while True:
         record = _INPUT_RECORD()
         read = ctypes.c_ulong(0)
-        if not kernel32.PeekConsoleInputW(
-            ctypes.c_void_p(handle), ctypes.byref(record), 1, ctypes.byref(read)
-        ) or read.value == 0:
+        if (
+            not kernel32.PeekConsoleInputW(ctypes.c_void_p(handle), ctypes.byref(record), 1, ctypes.byref(read))
+            or read.value == 0
+        ):
             return False
         if record.EventType == _KEY_EVENT and record.bKeyDown:
             return True
-        if not kernel32.ReadConsoleInputW(
-            ctypes.c_void_p(handle), ctypes.byref(record), 1, ctypes.byref(read)
-        ) or read.value == 0:
+        if (
+            not kernel32.ReadConsoleInputW(ctypes.c_void_p(handle), ctypes.byref(record), 1, ctypes.byref(read))
+            or read.value == 0
+        ):
             return False  # 丢弃失败：保守当作无按键，避免死循环
 
 

@@ -16,7 +16,7 @@
  * ——那部分由 node 探针（SSE 文本/工具配对/停止/重连）与 49 的服务端用例覆盖，缺口如实记录在 story 里。
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -105,6 +105,14 @@ const projectB = join(workspace, "project-b");
 mkdirSync(projectB, { recursive: true });
 mkdirSync(closedWorkspace, { recursive: true });
 
+// 运行态迁用户目录（2026-12-05）：runs / sessions / backups 等落
+// `<HEAGENT_HOME>/projects/<slug>/`（heagent.pub.workspace.data_root），项目树零残留。
+// 探针把 HEAGENT_HOME 密封进临时工作区（startServer 注入），slug 与
+// project_slug() 同规则：resolve 后非 [A-Za-z0-9._-] → '-'（realpathSync 对齐 Python resolve）。
+const HEAGENT_HOME = join(workspace, "heagent-home");
+mkdirSync(HEAGENT_HOME, { recursive: true });
+const dataRootOf = (root) => join(HEAGENT_HOME, "projects", realpathSync(root).replace(/[^A-Za-z0-9._-]/g, "-"));
+
 const MARKER = "sk-live-MARKER-must-never-render";
 writeFileSync(
   join(workspace, ".env"),
@@ -124,7 +132,7 @@ const servers = [];
 function startServer(root, port, extraArgs = []) {
   const proc = spawn(PYTHON, ["-m", "heagent", "http-server", "--port", String(port), ...extraArgs], {
     cwd: root,
-    env: { ...process.env, PYTHONIOENCODING: "utf-8" },
+    env: { ...process.env, PYTHONIOENCODING: "utf-8", HEAGENT_HOME: HEAGENT_HOME },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
@@ -438,7 +446,7 @@ row("A8", "会话持久化（刷新 + 重启无关）", "刷新页面后项目 B
   if (active !== "验收项目 B") throw new Error(`刷新后没回到上次的项目：${active}`);
   const after = await evaluate(`Array.from(document.querySelectorAll("#session-list > li")).map((li) => li.dataset.sessionId)`);
   if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error(`${before} != ${after}`);
-  return `刷新前后都回到「${active}」且会话为 ${after.join(", ")}（落盘在 <项目根>/.heagent/sessions/）`;
+  return `刷新前后都回到「${active}」且会话为 ${after.join(", ")}（落盘在数据根 projects/<slug>/sessions/）`;
 });
 
 row("A9", "重命名会话（确认框 + PATCH）", "标题更新，且磁盘会话文件里的 title 同步变化", async () => {
@@ -451,16 +459,16 @@ row("A9", "重命名会话（确认框 + PATCH）", "标题更新，且磁盘会
     { label: "标题已更新" },
   );
   const sessionId = await evaluate(`document.querySelectorAll("#session-list > li")[0].dataset.sessionId`);
-  const files = readdirSync(join(projectB, ".heagent", "sessions"));
+  const files = readdirSync(join(dataRootOf(projectB), "sessions"));
   const target = files.find((name) => name.endsWith(".json") && name.includes(sessionId));
-  const raw = target ? readFileSync(join(projectB, ".heagent", "sessions", target), "utf8") : "";
+  const raw = target ? readFileSync(join(dataRootOf(projectB), "sessions", target), "utf8") : "";
   if (!raw.includes("验收重命名")) throw new Error(`磁盘会话文件未同步：${target}`);
   return `${target} 的 title = 验收重命名`;
 });
 
 row("A10", "删除会话（先取消后确认）", "取消时不删文件；确认后文件从磁盘消失", async () => {
   const sessionId = await evaluate(`document.querySelectorAll("#session-list > li")[0].dataset.sessionId`);
-  const sessionsDir = join(projectB, ".heagent", "sessions");
+  const sessionsDir = join(dataRootOf(projectB), "sessions");
   const before = readdirSync(sessionsDir).length;
   await evaluate(`document.querySelectorAll("#session-list > li")[0].querySelectorAll(".item-actions button")[1].click()`);
   await waitFor(`document.getElementById("confirm-overlay").hidden === false`);
@@ -655,7 +663,7 @@ row("A13", "保存配置（确认 → 写入 → 生效时机）", "确认后磁
   const badge = await evaluate(
     `(() => { const row = document.querySelector('#settings-groups .config-item[data-key="MAX_ITERATIONS"]'); return { source: row.dataset.source, badge: row.querySelector(".badge-source").textContent, value: row.querySelector(".config-value").textContent, input: row.querySelector("input").value }; })()`,
   );
-  const backups = existsSync(join(workspace, ".heagent", "backups")) ? readdirSync(join(workspace, ".heagent", "backups")) : [];
+  const backups = existsSync(join(dataRootOf(workspace), "backups")) ? readdirSync(join(dataRootOf(workspace), "backups")) : [];
   if (!beforeDisk.includes("MAX_ITERATIONS=25")) throw new Error("前置状态不是 25，用例前提被破坏");
   if (!confirmText.includes("下一次运行生效")) throw new Error(`确认文案未表述生效时机：${confirmText}`);
   if (pending !== "有 1 项未保存") throw new Error(`待保存提示异常：${pending}`);

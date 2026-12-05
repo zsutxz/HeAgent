@@ -459,9 +459,14 @@ async def test_workspace_busy_requeues_and_the_next_delivery_resumes(
             await _wait_for(lambda: bool(_lines(caplog, RESUME_NOTICE)))
 
         assert len(_lines(caplog, RESUME_NOTICE)) == 1, _lines(caplog, RESUME_NOTICE)
-        snapshot = await store.load(run_id)
-        assert snapshot is not None
-        assert snapshot.context.status is RunStatus.COMPLETED
+        # 恢复在后台异步收尾：「恢复通知已发 ≠ 终态已落盘」。负载下不能赌时序，轮询等 COMPLETED。
+        snapshot = None
+        deadline = time.monotonic() + 10
+        while snapshot is None or snapshot.context.status is not RunStatus.COMPLETED:
+            snapshot = await store.load(run_id)
+            if time.monotonic() > deadline:
+                raise AssertionError(f"恢复的 run 未在 10s 内落终态：{snapshot!r}")
+            await asyncio.sleep(0.05)
     finally:
         await _drain_tasks()
 

@@ -350,7 +350,7 @@ class SessionError(HeAgentError):
 
     code: ClassVar[str] = "E_SESSION"
     description: ClassVar[str] = "会话文件存取错误（分类层）"
-    suggestion: ClassVar[str] = "按子类处理；会话文件在 .heagent/sessions/ 下"
+    suggestion: ClassVar[str] = "按子类处理；会话文件在 ~/.heagent/projects/<slug>/sessions/ 下"
 
 
 class SessionConflictError(SessionError):
@@ -383,7 +383,7 @@ class SessionUnreadableError(SessionError):
 
     code: ClassVar[str] = "E_SESSION_UNREADABLE"
     description: ClassVar[str] = "会话文件存在但无法解析"
-    suggestion: ClassVar[str] = "备份后删除 .heagent/sessions/ 下的该文件"
+    suggestion: ClassVar[str] = "备份后删除 ~/.heagent/projects/<slug>/sessions/ 下的该文件"
 
 
 # ── 配置分类 ─────────────────────────────────────────────────────

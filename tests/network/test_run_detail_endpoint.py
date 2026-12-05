@@ -202,11 +202,18 @@ async def _never(prompt: str, publisher: Any) -> RunOutcome:  # pragma: no cover
 # ── 映射层：盘上快照 / rollout ─────────────────────────────────────
 
 
+def _runs_root(root: Path) -> Path:
+    """runs 的 canonical 落点（data_root/runs）：写读必须同源，别在测试里手拼旧路径。"""
+    from heagent.pub.workspace import WorkspacePaths
+
+    return WorkspacePaths.from_root(root).runs
+
+
 def _write_snapshot(
     root: Path, run_id: str, *, status: str, answer: str | None = None, error: str | None = None
 ) -> Path:
     """按 ``RunStore`` 的落盘形态写一份快照（字段与 ``RunSnapshot`` 一致）。"""
-    path = root / ".heagent" / "runs" / f"{run_id}.json"
+    path = _runs_root(root) / f"{run_id}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "context": {"run_id": run_id, "status": status},
@@ -219,7 +226,7 @@ def _write_snapshot(
 
 
 def _write_rollout(root: Path, run_id: str, events: list[RunEvent]) -> Path:
-    path = root / ".heagent" / "runs" / run_id / "rollout.jsonl"
+    path = _runs_root(root) / run_id / "rollout.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(f"{event.to_jsonl()}\n" for event in events), encoding="utf-8")
     return path
@@ -304,7 +311,7 @@ def test_a_symlinked_snapshot_pointing_outside_is_refused(tmp_path: Path) -> Non
         ),
         encoding="utf-8",
     )
-    runs = tmp_path / ".heagent" / "runs"
+    runs = _runs_root(tmp_path)
     runs.mkdir(parents=True)
     try:
         (runs / "linked.json").symlink_to(outside)
@@ -500,7 +507,7 @@ def test_a_symlinked_rollout_dir_pointing_outside_is_refused(tmp_path: Path) -> 
     leak = RunEvent(kind=ASSISTANT_MESSAGE_KIND, run_id="linked-rollout", details={"content": "leaked"})
     (outside / "rollout.jsonl").write_text(f"{leak.to_jsonl()}\n", encoding="utf-8")
 
-    runs = tmp_path / ".heagent" / "runs"
+    runs = _runs_root(tmp_path)
     runs.mkdir(parents=True)
     try:
         (runs / "linked-rollout").symlink_to(outside, target_is_directory=True)
@@ -513,8 +520,7 @@ def test_a_symlinked_rollout_dir_pointing_outside_is_refused(tmp_path: Path) -> 
 def test_a_long_completed_rollout_falls_back_without_a_snapshot(tmp_path: Path) -> None:
     """快照缺失且 rollout 超长：详情回退仍应拿到真实终态答案——不能因截断吃掉终态行就谎报 cancelled。"""
     events = [
-        RunEvent(kind="tool_call_started", run_id="run-long", tool="shell", target=f"step-{i}")
-        for i in range(1, 2001)
+        RunEvent(kind="tool_call_started", run_id="run-long", tool="shell", target=f"step-{i}") for i in range(1, 2001)
     ]
     events.append(RunEvent(kind=ASSISTANT_MESSAGE_KIND, run_id="run-long", details={"content": "tail-answer"}))
     _write_rollout(tmp_path, "run-long", events)
@@ -530,9 +536,7 @@ def test_a_long_completed_rollout_falls_back_without_a_snapshot(tmp_path: Path) 
 def test_a_failed_snapshot_with_no_error_falls_back_to_the_rollout(tmp_path: Path) -> None:
     """失败快照缺 ``error`` 字段：回退到 rollout 的终态事件补原因，而不是把空串当结果交出去。"""
     _write_snapshot(tmp_path, "run-e", status="failed", error=None)
-    _write_rollout(
-        tmp_path, "run-e", [RunEvent(kind="run_failed", run_id="run-e", details={"error": "gate refused"})]
-    )
+    _write_rollout(tmp_path, "run-e", [RunEvent(kind="run_failed", run_id="run-e", details={"error": "gate refused"})])
 
     detail = load_run_detail(tmp_path, "run-e")
 
@@ -544,9 +548,7 @@ def test_a_failed_snapshot_with_no_error_falls_back_to_the_rollout(tmp_path: Pat
 def test_a_completed_snapshot_wins_over_a_present_rollout(tmp_path: Path) -> None:
     """行为钉（当前已绿）：快照与 rollout 并存 ⇒ 快照优先——completed 快照的答案不被 rollout 篡改。"""
     _write_snapshot(tmp_path, "run-f", status="completed", answer="snapshot answer")
-    _write_rollout(
-        tmp_path, "run-f", [RunEvent(kind="run_failed", run_id="run-f", details={"error": "later failure"})]
-    )
+    _write_rollout(tmp_path, "run-f", [RunEvent(kind="run_failed", run_id="run-f", details={"error": "later failure"})])
 
     detail = load_run_detail(tmp_path, "run-f")
 
@@ -594,5 +596,5 @@ def test_run_detail_source_searches_extra_roots_after_the_main_root(tmp_path: Pa
     assert plain_hit is not None and plain_hit.answer == "main answer"
     assert plain("only-other") is None  # 无 extra roots ⇒ 跨根不可见（单根行为保持）
 
-    empty = run_detail_source(tmp_path, extra_roots=lambda: [])
+    empty = run_detail_source(tmp_path, extra_roots=list)
     assert empty("only-other") is None

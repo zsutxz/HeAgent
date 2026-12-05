@@ -7,8 +7,8 @@
 判据成对：
 
 1. **默认关闭零 rollout 文件**（rollout 含工具原始输出，默认不落盘不能被这轮改动破坏）；
-2. **开关打开时网页 run 真的落盘**，且落在所属**项目根**下——多项目控制台里进程 cwd 不等于
-   项目根，若按 cwd 落盘会把 A 项目的事件写进 B 项目的 ``.heagent/runs``。
+2. **开关打开时网页 run 真的落盘**，且落在所属**项目数据根**下——多项目控制台里进程 cwd 不等于
+   项目根，若按 cwd 落盘会把 A 项目的事件写进 B 项目的数据根 ``runs/``。
 
 测试手法与 ``tests/test_cli_events_rollout.py`` 一致：替换 provider 而不是替换 handler 的
 运行路径——后者会把被测的订阅一并打桩掉。
@@ -27,6 +27,7 @@ from heagent.config import Settings
 from heagent.network.http_protocol import RunEventKind
 from heagent.providers.base import ProviderMetadata
 from heagent.pub.types import Message, ProviderResponse, TokenUsage
+from heagent.pub.workspace import WorkspacePaths
 
 if TYPE_CHECKING:  # pytest 只用于注解 ⇒ 放类型检查块（TC002）
     import pytest
@@ -55,7 +56,8 @@ class _StubProvider:
 
 
 def _rollout_files(root: Path) -> list[Path]:
-    return sorted(root.glob(".heagent/runs/*/rollout.jsonl"))
+    """rollout 落运行态数据根（从 WorkspacePaths 派生，不手拼 ``.heagent`` 相对路径）。"""
+    return sorted(WorkspacePaths.from_root(root).runs.glob("*/rollout.jsonl"))
 
 
 def _layout(tmp_path: Path) -> tuple[Path, Path]:
@@ -90,7 +92,7 @@ async def test_web_handler_writes_no_rollout_when_the_switch_is_off(
 
 
 async def test_web_handler_writes_rollout_under_project_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """开关打开 ⇒ 网页这次 run 落盘到 ``<项目根>/.heagent/runs/<run_id>/rollout.jsonl``。"""
+    """开关打开 ⇒ 网页这次 run 落盘到 ``<项目数据根>/runs/<run_id>/rollout.jsonl``。"""
     cwd, project = _layout(tmp_path)
     monkeypatch.chdir(cwd)
     provider = _StubProvider()

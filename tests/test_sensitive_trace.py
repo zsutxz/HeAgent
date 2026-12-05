@@ -19,6 +19,7 @@ from click.testing import CliRunner
 
 from heagent.cli.console import main
 from heagent.context.session import SessionStore
+from heagent.pub.workspace import WorkspacePaths
 from heagent.network.http_console_protocol import ConfigWriteChangeRequest, ConfigWriteRequest
 from heagent.pub.audit import read_entries, record_operation, resolve_audit_path, verify_chain
 from heagent.pub.types import Message, Role
@@ -87,7 +88,7 @@ async def test_config_write_is_traced_with_fingerprints_only(tmp_path: Path) -> 
     response = await console.update_project_config("default", request)
 
     assert response.fingerprint != before_fingerprint
-    entries = _ops(tmp_path / ".heagent")
+    entries = _ops(WorkspacePaths.from_root(tmp_path).data_root)
     assert len(entries) == 1
     entry = entries[0]
     assert entry["operation"] == "config.write"
@@ -95,7 +96,7 @@ async def test_config_write_is_traced_with_fingerprints_only(tmp_path: Path) -> 
     assert entry["before"]["fingerprint"] == before_fingerprint
     assert entry["after"]["fingerprint"] == response.fingerprint
     assert entry["after"]["keys"] == ["MAX_ITERATIONS"]
-    raw = resolve_audit_path(state_dir=tmp_path / ".heagent").read_text(encoding="utf-8")
+    raw = resolve_audit_path(state_dir=WorkspacePaths.from_root(tmp_path).data_root).read_text(encoding="utf-8")
     assert "MAX_ITERATIONS=42" not in raw  # 值不落审计面
 
 

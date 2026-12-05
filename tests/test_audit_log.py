@@ -32,6 +32,7 @@ from heagent.pub.audit import (
     verify_chain,
 )
 from heagent.pub.types import ToolCall
+from heagent.pub.workspace import WorkspacePaths
 
 if TYPE_CHECKING:
     import pytest
@@ -49,7 +50,13 @@ def _context(root: Path) -> RunContext:
 
 
 def _audit_file(root: Path) -> Path:
+    """pub 写面的审计落点（``record_tool_execution(root=...)`` 直接走 pub resolve 链）。"""
     return resolve_audit_path(root=root)
+
+
+def _executor_audit_file(root: Path) -> Path:
+    """executor 写面的审计落点（``<data_root>/audit/tool-audit.jsonl``，从密封家根派生）。"""
+    return resolve_audit_path(state_dir=WorkspacePaths.from_root(root).data_root)
 
 
 def _handler(output: str):
@@ -85,7 +92,7 @@ async def test_tool_execution_writes_one_line_with_all_fields(tmp_path: Path) ->
     )
 
     assert result.is_error is False
-    path = _audit_file(tmp_path)
+    path = _executor_audit_file(tmp_path)
     entries = read_entries(path)
     assert len(entries) == 1
     entry = entries[0]
@@ -109,7 +116,7 @@ async def test_handler_exception_is_recorded_as_error(tmp_path: Path) -> None:
     result = await _execute(tmp_path, call, handler=boom)
 
     assert result.is_error is True  # type: ignore[union-attr]
-    entry = read_entries(_audit_file(tmp_path))[0]
+    entry = read_entries(_executor_audit_file(tmp_path))[0]
     assert entry["status"] == "error"
     assert entry["error_kind"] == "tool_error"
     assert "kaboom" not in json.dumps(entry["args"])
@@ -129,7 +136,7 @@ async def test_policy_blocked_call_is_recorded_as_blocked(tmp_path: Path) -> Non
 
     assert called is False
     assert result.is_error is True  # type: ignore[union-attr]
-    entry = read_entries(_audit_file(tmp_path))[0]
+    entry = read_entries(_executor_audit_file(tmp_path))[0]
     assert entry["status"] == "blocked"
     assert entry["error_kind"] == "policy_blocked"
 
@@ -157,10 +164,10 @@ async def test_credentials_in_arguments_never_reach_the_file(tmp_path: Path) -> 
 
     await _execute(tmp_path, call)
 
-    raw = _audit_file(tmp_path).read_text(encoding="utf-8")
+    raw = _executor_audit_file(tmp_path).read_text(encoding="utf-8")
     assert secret not in raw
     assert "***" in raw
-    entry = read_entries(_audit_file(tmp_path))[0]
+    entry = read_entries(_executor_audit_file(tmp_path))[0]
     assert "***" in entry["args"]["command"]
 
 
@@ -187,7 +194,7 @@ async def test_audit_write_failure_does_not_change_the_tool_result(
 
     assert result.is_error is False
     assert result.content == "done"  # type: ignore[union-attr]
-    assert not _audit_file(tmp_path).exists()
+    assert not _executor_audit_file(tmp_path).exists()
     assert any("audit record dropped" in record.getMessage() for record in caplog.records)
 
 

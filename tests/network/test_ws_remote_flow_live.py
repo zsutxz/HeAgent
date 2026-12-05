@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 
+from heagent.pub.workspace import WorkspacePaths
 from heagent.cli.http import _project_channel
 from heagent.cli.http_console import HttpAgentHandler, HttpProjectConsole
 from heagent.config import get_settings, reset_settings
@@ -80,7 +81,7 @@ def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
 
 def _project(root: Path) -> Path:
     root.mkdir(parents=True, exist_ok=True)
-    (root / ".heagent" / "sessions").mkdir(parents=True, exist_ok=True)
+    WorkspacePaths.from_root(root).sessions.mkdir(parents=True, exist_ok=True)
     return root
 
 
@@ -308,7 +309,7 @@ async def test_the_project_run_actually_executed_the_agent_loop(tmp_path: Path) 
         assert record.status is RunStatus.COMPLETED
         assert provider.calls == 1  # 真走了一次 provider（AgentLoop 的 send 面）
         assert record.session_id  # 会话归属由控制台解析并落到记录上
-        stored = root / ".heagent" / "sessions" / f"{record.session_id}.json"
+        stored = WorkspacePaths.from_root(root).sessions / f"{record.session_id}.json"
         for _ in range(200):
             if stored.exists():
                 break

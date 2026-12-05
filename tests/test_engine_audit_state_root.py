@@ -2,11 +2,11 @@
 
 A41 物理隔离的后续切片：Story 在独立 git worktree 里跑时，围栏根
 （``workspace_root``）钉 worktree —— 写集审计基线与沙箱会话目录都随之；但工具审计是
-**进程级持久台账**，必须与 run 快照、ledger 同根（主工作区），否则随 worktree 移除
-一并丢失。钉住四条：
+**进程级持久台账**，落主工作区的**运行态数据根**（``<data_root>/audit``，与 run 快照、
+ledger 同根），否则随 worktree 移除一并丢失。钉住四条：
 
-1. 围栏根换到 worktree 时，审计落容器根；
-2. 未隔离时二者同源（行为逐字不变）；
+1. 围栏根换到 worktree 时，审计落容器根的数据根；
+2. 未隔离时二者同源（取值链逐字不变，落点统一到数据根）；
 3. 显式 ``state_root`` 可覆盖（如库消费者自建落盘根）；
 4. 鸭子契约的替身（只带 ``workspace_root`` / 只带 ``run_id``）不抛错。
 """
@@ -21,6 +21,7 @@ from heagent.engine.executor import ToolExecutor
 from heagent.engine.policy import PolicyEngine
 from heagent.pub.audit import AUDIT_DIRNAME, read_entries, resolve_audit_path
 from heagent.pub.types import ToolCall
+from heagent.pub.workspace import WorkspacePaths
 
 
 class _AllowAllGuard:
@@ -47,7 +48,8 @@ async def _run_tool(run_context: object) -> None:
 
 
 def _audit_entries(root: Path) -> list[dict[str, object]]:
-    return read_entries(resolve_audit_path(root=root))
+    """executor 写面的审计落点（``<data_root>/audit``），从密封家根派生。"""
+    return read_entries(resolve_audit_path(state_dir=WorkspacePaths.from_root(root).data_root))
 
 
 async def test_worktree_fence_keeps_audit_in_container_root(tmp_path: Path) -> None:
@@ -68,10 +70,11 @@ async def test_worktree_fence_keeps_audit_in_container_root(tmp_path: Path) -> N
     entries = _audit_entries(main)
     assert [entry["tool"] for entry in entries] == ["shell"]
     assert not (worktree / ".heagent" / AUDIT_DIRNAME).exists(), "worktree 内不得留审计台账（会随移除丢失）"
+    assert not (main / ".heagent" / AUDIT_DIRNAME).exists(), "声明区状态根不落审计台账（审计在数据根）"
 
 
 async def test_audit_root_matches_fence_when_not_isolated(tmp_path: Path) -> None:
-    """未隔离：产物根与围栏根同源（既有行为逐字不变）。"""
+    """未隔离：产物根取值链与围栏根同源，审计统一落数据根。"""
     engine = EngineContainer(workspace_root=str(tmp_path))
     context = engine.create_run_context()
 

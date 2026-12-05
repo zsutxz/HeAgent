@@ -22,6 +22,7 @@ from heagent.tools.builtins.skills import bind_skill_tools, configure_skill_tool
 from heagent.tools.sandbox import SandboxTier
 from heagent.tools.registry import ToolRegistry
 from heagent.pub.types import Message, ProviderResponse, TokenUsage, ToolAnnotations, ToolCall, ToolSchema
+from heagent.pub.workspace import WorkspacePaths
 
 
 class StubProvider:
@@ -864,15 +865,15 @@ class TestSandboxSessionWorkspace:
         engine = EngineContainer(workspace_root=str(tmp_path))
         ctx = engine.create_run_context()
         assert "sandbox_workspace" not in ctx.metadata
-        assert not (tmp_path / ".heagent" / "sandboxes").exists()
+        assert not (WorkspacePaths.from_root(tmp_path).data_root / "sandboxes").exists()
 
     def test_switch_on_writes_metadata_and_creates_dir(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        """开关开：metadata["sandbox_workspace"] = <cwd>/.heagent/sandboxes/<run_id>/ 且目录存在。"""
+        """开关开：metadata["sandbox_workspace"] = <data_root>/sandboxes/<run_id>/ 且目录存在。"""
         monkeypatch.setenv("SANDBOX_SESSION_WORKSPACE", "true")
         monkeypatch.chdir(tmp_path)
         engine = EngineContainer(workspace_root=str(tmp_path))
         ctx = engine.create_run_context()
-        expected = tmp_path / ".heagent" / "sandboxes" / ctx.run_id
+        expected = WorkspacePaths.from_root(tmp_path).data_root / "sandboxes" / ctx.run_id
         assert ctx.metadata["sandbox_workspace"] == str(expected)
         assert expected.is_dir()
 
@@ -882,19 +883,21 @@ class TestSandboxSessionWorkspace:
 
         monkeypatch.setenv("SANDBOX_SESSION_WORKSPACE", "true")
         monkeypatch.chdir(tmp_path)
-        (tmp_path / ".heagent").write_text("placeholder file, not a dir")  # 占位文件 → 子路径 mkdir 失败
+        sandbox_dir = WorkspacePaths.from_root(tmp_path).data_root / "sandboxes"
+        sandbox_dir.parent.mkdir(parents=True, exist_ok=True)
+        sandbox_dir.write_text("placeholder file, not a dir")  # 占位文件 → 子路径 mkdir 失败
         engine = EngineContainer(workspace_root=str(tmp_path))
         with pytest.raises(RuntimeError) as excinfo:
             engine.create_run_context()
-        # 消息含目标路径（.heagent/sandboxes/<run_id>），且链了原始 OSError
-        assert ".heagent" in str(excinfo.value)
+        # 消息含目标路径（<data_root>/sandboxes/<run_id>），且链了原始 OSError
+        assert "projects" in str(excinfo.value)
         assert "sandboxes" in str(excinfo.value)
         assert excinfo.value.__cause__ is not None
         assert isinstance(excinfo.value.__cause__, OSError)
         assert re.search(r"sandboxes[/\\][0-9a-f]{32}", str(excinfo.value))
 
     def test_dir_anchors_to_workspace_root_not_cwd(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        """修订1 主断言：进程 cwd=A、container workspace_root=B → 目录落 B 下、绝不落 A 下。
+        """修订1 主断言：进程 cwd=A、container workspace_root=B → 目录落 B 的 data_root 下、绝不落 A 下。
 
         真实 caller（loop/sub/cron）传的 root 可 ≠ cwd；分叉时目录若锚 cwd 会逃出
         file 工具围栏（shell 写入产物 file 工具不可读，split-brain）。
@@ -907,14 +910,14 @@ class TestSandboxSessionWorkspace:
         monkeypatch.chdir(cwd_a)
         engine = EngineContainer(workspace_root=str(root_b))
         ctx = engine.create_run_context()
-        expected = root_b / ".heagent" / "sandboxes" / ctx.run_id
+        expected = WorkspacePaths.from_root(root_b).data_root / "sandboxes" / ctx.run_id
         assert ctx.metadata["sandbox_workspace"] == str(expected)
         assert expected.is_dir()
-        # 绝不落在进程 cwd 下（A 无任何沙箱目录痕迹）
-        assert not (cwd_a / ".heagent").exists()
+        # 绝不落在进程 cwd 下（A 的数据根无任何沙箱目录痕迹）
+        assert not (WorkspacePaths.from_root(cwd_a).data_root / "sandboxes").exists()
 
     def test_explicit_param_root_wins_in_fork(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        """回退链最高优先级：参数 root=C 覆盖 container root=B 与 cwd=A，目录落 C。"""
+        """回退链最高优先级：参数 root=C 覆盖 container root=B 与 cwd=A，目录落 C 的 data_root。"""
         monkeypatch.setenv("SANDBOX_SESSION_WORKSPACE", "true")
         cwd_a = tmp_path / "cwd-a"
         root_b = tmp_path / "root-b"
@@ -925,10 +928,10 @@ class TestSandboxSessionWorkspace:
         monkeypatch.chdir(cwd_a)
         engine = EngineContainer(workspace_root=str(root_b))
         ctx = engine.create_run_context(workspace_root=str(root_c))
-        expected = root_c / ".heagent" / "sandboxes" / ctx.run_id
+        expected = WorkspacePaths.from_root(root_c).data_root / "sandboxes" / ctx.run_id
         assert ctx.metadata["sandbox_workspace"] == str(expected)
         assert expected.is_dir()
-        assert not (root_b / ".heagent").exists()
+        assert not (WorkspacePaths.from_root(root_b).data_root / "sandboxes").exists()
 
     def test_preseeded_key_cleared_when_switch_off(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         """修订1：caller metadata 预含 sandbox_workspace + 开关关 → 键被清除，不 bind。"""
@@ -1163,7 +1166,9 @@ class TestSandboxSessionSwitchPrecedence:
         monkeypatch.chdir(tmp_path)
         engine = EngineContainer(workspace_root=str(tmp_path), sandbox_session_workspace=True)
         ctx = engine.create_run_context()
-        assert ctx.metadata["sandbox_workspace"] == str(tmp_path / ".heagent" / "sandboxes" / ctx.run_id)
+        assert ctx.metadata["sandbox_workspace"] == str(
+            WorkspacePaths.from_root(tmp_path).data_root / "sandboxes" / ctx.run_id
+        )
 
     def test_container_false_overrides_env_true(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         """显式 False（CLI ``--no-sandbox-session-workspace``）压过 env 的 true。
@@ -1175,7 +1180,7 @@ class TestSandboxSessionSwitchPrecedence:
         engine = EngineContainer(workspace_root=str(tmp_path), sandbox_session_workspace=False)
         ctx = engine.create_run_context()
         assert "sandbox_workspace" not in ctx.metadata
-        assert not (tmp_path / ".heagent" / "sandboxes").exists()
+        assert not (WorkspacePaths.from_root(tmp_path).data_root / "sandboxes").exists()
 
     def test_container_none_follows_env(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         """选项缺席（None）跟随 env——不传标志时行为与改动前逐字节一致。"""
@@ -1183,7 +1188,9 @@ class TestSandboxSessionSwitchPrecedence:
         monkeypatch.chdir(tmp_path)
         engine = EngineContainer(workspace_root=str(tmp_path))
         ctx = engine.create_run_context()
-        assert ctx.metadata["sandbox_workspace"] == str(tmp_path / ".heagent" / "sandboxes" / ctx.run_id)
+        assert ctx.metadata["sandbox_workspace"] == str(
+            WorkspacePaths.from_root(tmp_path).data_root / "sandboxes" / ctx.run_id
+        )
 
     def test_keep_switch_precedence(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         """teardown 保留开关同样三态：显式值压过 env，None 跟随 env。"""

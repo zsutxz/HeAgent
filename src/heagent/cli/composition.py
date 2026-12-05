@@ -119,7 +119,7 @@ def _build_loop(
         (engine.workspace_root if engine else None) or config.workspace_root or os.getcwd()
     )
     config = resolve_runtime_config(config, workspace_root=str(paths.root))
-    skills = skills or SkillStore(default_skill_roots(paths.root))
+    skills = skills or SkillStore(default_skill_roots(paths.root), audit_root=paths.data_root / "audit")
     facts = facts or FactStore(str(paths.memory_file))
     profile = profile or ProfileStore(str(paths.profile_file))
     soul = soul or _build_soul(soul_path)
@@ -242,7 +242,7 @@ def _build_event_sink(settings: Settings, *, json_output: bool, root: Path | Non
     rollout 落盘只由 ``EVENTS_ROLLOUT_ENABLED`` 决定（默认关闭——落盘含工具原始输出）。
 
     ``root`` 缺省取进程 cwd（CLI 入口的 cwd 即工作区）；网页入口按**项目根**传入——一个控制台
-    进程可服务多个项目，rollout 必须落在所属项目的 ``.heagent/runs`` 下（活动台账 A35）。
+    进程可服务多个项目，rollout 必须落在所属项目的数据根（``<data_root>/runs``）下（活动台账 A35）。
     """
     stream = sys.stdout if json_output else None
     rollout_dir = default_rollout_dir(root) if settings.events_rollout_enabled else None

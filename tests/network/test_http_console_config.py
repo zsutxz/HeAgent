@@ -49,6 +49,7 @@ from heagent.network.http_console_protocol import (
 )
 from heagent.network.http_protocol import HttpErrorCode
 from heagent.network.http_server import HttpServerConfig, build_http_app
+from heagent.pub.workspace import WorkspacePaths
 
 ENV_KEYS = frozenset(name.upper() for name in Settings.model_fields)
 
@@ -583,8 +584,9 @@ async def test_real_console_writes_when_the_gate_is_open(tmp_path: Path) -> None
     assert body["changes"][0]["source"] == "project_env"
     assert body["changes"][0]["writable"] is True
     assert body["audit_recorded"] is True and body["notes"] == []
-    assert (tmp_path / ".heagent" / "backups" / body["backup"]).read_bytes() == raw
-    assert (tmp_path / ".heagent" / "console" / "audit.jsonl").read_text(encoding="utf-8").strip()
+    data_root = WorkspacePaths.from_root(tmp_path).data_root  # HEAGENT_HOME 由 conftest 密封，落点确定
+    assert (data_root / "backups" / body["backup"]).read_bytes() == raw
+    assert (data_root / "console" / "audit.jsonl").read_text(encoding="utf-8").strip()
 
 
 async def test_real_console_has_no_side_effects_for_non_loopback_clients(tmp_path: Path) -> None:

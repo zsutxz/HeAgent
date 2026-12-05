@@ -35,6 +35,7 @@ from typing import Any
 
 import pytest
 
+from heagent.pub.workspace import WorkspacePaths
 from heagent.tools.builtins.file import file_read, file_write
 from heagent.tools.path_safety import (
     WorkspacePathError,
@@ -167,14 +168,17 @@ def test_symlink_named_like_a_credential_does_not_bypass_the_read_deny(workspace
         ".env",
         ".env.production",
         ".envrc",
-        ".heagent/runs/run-1.json",
     ],
 )
 async def test_sensitive_host_files_cannot_be_read_into_context(workspace: Path, target: str) -> None:
-    """凭证类文件与内部运行状态不得进模型上下文（``file_read`` 是主要入口）。"""
-    if not target.startswith(".heagent/"):
-        # 内容写进工作区也无所谓：值在判据命中时根本不读盘。
-        (workspace / target).write_text("TOKEN=" + _ENV_SECRET_MARKER, encoding="utf-8")
+    """凭证类文件不得进模型上下文（``file_read`` 是主要入口）。
+
+    内部运行态不再走这条参数化：迁到 data_root（``~/.heagent/projects/<slug>/``，工作区外）后，
+    ``file_read`` 对它的拒绝由**围栏**先给出（向量 2 的语义）；deny 表的
+    「internal HeAgent state」判定改由下面的 ``check_read_denied`` 直判用例独立钉住。
+    """
+    # 内容写进工作区也无所谓：值在判据命中时根本不读盘。
+    (workspace / target).write_text("TOKEN=" + _ENV_SECRET_MARKER, encoding="utf-8")
 
     result = await file_read(path=target)
 
@@ -199,13 +203,17 @@ async def test_workspace_credential_files_outside_the_env_family_are_denied(work
     assert result.startswith("Error: Read denied"), result
 
 
-def test_internal_runtime_state_is_denied_even_though_it_is_inside_the_workspace(workspace: Path) -> None:
-    """``.heagent/`` 在**工作区之内**，所以只靠围栏挡不住——它靠内部状态 deny 单独挡。"""
-    state_dir = workspace / ".heagent" / "runs"
-    state_dir.mkdir(parents=True)
-    (state_dir / "leak.json").write_text(_SECRET_MARKER, encoding="utf-8")
+def test_internal_runtime_state_is_denied_even_outside_the_workspace(workspace: Path) -> None:
+    """运行态数据区（data_root）在**工作区之外**，deny 表仍显式点名拒绝——这层判定独立于围栏。
 
-    reason = check_read_denied(str(state_dir / "leak.json"))
+    运行态迁用户目录后 ``<root>/.heagent`` 只剩项目声明区（skills 等，可读），内部状态统一落
+    ``~/.heagent/projects/<slug>/``（conftest 已把 HEAGENT_HOME 密封进 tmp）。
+    """
+    runs_dir = WorkspacePaths.from_root(workspace).runs
+    runs_dir.mkdir(parents=True)
+    (runs_dir / "leak.json").write_text(_SECRET_MARKER, encoding="utf-8")
+
+    reason = check_read_denied(str(runs_dir / "leak.json"))
 
     assert reason is not None
     assert "internal HeAgent state" in reason

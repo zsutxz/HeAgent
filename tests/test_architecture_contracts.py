@@ -280,9 +280,16 @@ def test_tools_providers_edge_is_pinned_to_retry() -> None:
 
 
 def test_workspace_paths_is_the_only_state_path_module() -> None:
+    """workspace.py 是状态路径唯一真源（pub 层纯叶：不导入本仓其他包、不碰进程 cwd）。
+
+    ``import os`` 曾整体禁止（叶纯性代理判据）；运行态迁用户目录（2026-12-05 裁定）后
+    ``heagent_home()`` 必须读 env ``HEAGENT_HOME``（测试密封与便携安装的家根重定向都走它）
+    ——这是「家根从哪来」的路径事实，cwd 纪律由 ``test_getcwd_configuration_is_limited_to_entrypoints``
+    单独钉。故本测试钉：不导入本仓其他包 + 不用 ``os.getcwd``。
+    """
     source = (SRC / "pub" / "workspace.py").read_text(encoding="utf-8")
     assert "from heagent" not in source
-    assert "import os" not in source
+    assert "os.getcwd" not in source
 
 
 def test_getcwd_configuration_is_limited_to_entrypoints() -> None:

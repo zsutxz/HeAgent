@@ -45,7 +45,7 @@ def gui_main(
     from heagent.skills import SkillStore
     from heagent.skills.skill_store import default_skill_roots
 
-    skill_store = SkillStore(default_skill_roots(paths.root))
+    skill_store = SkillStore(default_skill_roots(paths.root), audit_root=paths.data_root / "audit")
     # 与 CLI 语义统一：cron 关闭时不创建 JobStore——主 loop 的
     # cron_store 为 None，cron 工具不激活（此前 GUI 无条件创建，cron 关闭时工具
     # 仍可见但无调度器驱动，属装配漂移）。

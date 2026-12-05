@@ -32,6 +32,7 @@ from typing import Any
 
 import pytest
 
+from heagent.pub.workspace import WorkspacePaths
 from heagent.cli.http import _project_channel
 from heagent.cli.http_console import HttpAgentHandler, HttpProjectConsole
 from heagent.config import get_settings, reset_settings
@@ -103,7 +104,7 @@ def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
 
 def _project(root: Path) -> Path:
     root.mkdir(parents=True, exist_ok=True)
-    (root / ".heagent" / "sessions").mkdir(parents=True, exist_ok=True)
+    WorkspacePaths.from_root(root).sessions.mkdir(parents=True, exist_ok=True)
     return root
 
 
@@ -246,16 +247,16 @@ async def test_two_projects_run_concurrently_to_completion(tmp_path: Path) -> No
         assert record_a.session_id != record_b.session_id
 
         # ③ 会话文件各落各自项目根，交叉目录里不存在对方的会话
-        stored_a = root_a / ".heagent" / "sessions" / f"{record_a.session_id}.json"
-        stored_b = root_b / ".heagent" / "sessions" / f"{record_b.session_id}.json"
+        stored_a = WorkspacePaths.from_root(root_a).sessions / f"{record_a.session_id}.json"
+        stored_b = WorkspacePaths.from_root(root_b).sessions / f"{record_b.session_id}.json"
         for _ in range(200):
             if stored_a.exists() and stored_b.exists():
                 break
             await asyncio.sleep(0.01)
         assert stored_a.exists(), "A 项目根下没有会话文件"
         assert stored_b.exists(), "B 项目根下没有会话文件"
-        assert not (root_a / ".heagent" / "sessions" / f"{record_b.session_id}.json").exists()
-        assert not (root_b / ".heagent" / "sessions" / f"{record_a.session_id}.json").exists()
+        assert not (WorkspacePaths.from_root(root_a).sessions / f"{record_b.session_id}.json").exists()
+        assert not (WorkspacePaths.from_root(root_b).sessions / f"{record_a.session_id}.json").exists()
 
         # ④ 控制台侧会话列表按项目隔离
         sessions_a = await stack.console.list_sessions(entry_a.id)

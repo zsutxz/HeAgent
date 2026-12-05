@@ -368,7 +368,8 @@ async def test_two_processes_resume_the_run_exactly_once(tmp_path: Any, monkeypa
         (gate.parent / f"{gate.name}.ready").unlink()
         gate.write_text("go", encoding="utf-8")
 
-        # 胜者持锁卡在 release 上；败者 1s 超时 ⇒ 必然走 cross_process_claimed 那条路径。
+        # 胜者持锁卡在 release 上；败者 1s 超时。负载下败者可能赶在抢锁前看到赢家已写完
+        # resume 标记 ⇒ 原因落 already_resumed——两种都是合法输家终态，不钉死具体原因。
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline and not exec_log.exists():
             await asyncio.sleep(0.02)
@@ -385,7 +386,8 @@ async def test_two_processes_resume_the_run_exactly_once(tmp_path: Any, monkeypa
 
         assert executed == [run_id]  # 恰好一次
         assert [line for line in exec_log.read_text(encoding="utf-8").splitlines() if line] == [run_id]
-        assert skipped == [(run_id, ar.REASON_CROSS_PROCESS_CLAIMED)]
+        assert [rid for rid, _ in skipped] == [run_id]  # 败者恰一条、只针对这条 run
+        assert skipped[0][1] in {ar.REASON_CROSS_PROCESS_CLAIMED, ar.REASON_ALREADY_RESUMED}
     finally:
         for proc in procs:
             if proc.poll() is None:  # pragma: no cover - 失败路径兜底，避免留孤儿进程

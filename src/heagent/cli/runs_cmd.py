@@ -37,14 +37,18 @@ if TYPE_CHECKING:
 EXIT_OK = 0
 EXIT_UNUSABLE = 2
 
-#: ``--runs-dir`` 缺省落点：与 ``RunStore`` 的默认基址同一相对路径（相对当前工作区）。
-DEFAULT_RUNS_DIR = ".heagent/runs"
-
 #: 默认扫描条数上限；按 mtime 新→旧取，避免老快照把新故障挤出视野。
 DEFAULT_LIMIT = 50
 
 #: 人读输出里「可续」那一栏的文案（``reason`` 在可续时为 ``ok``，读出来不像结论）。
 RESUMABLE_LABEL = "resumable"
+
+
+def _default_runs_dir() -> Path:
+    """``--runs-dir`` 缺省落点：当前工作区的运行态数据根 ``<data_root>/runs``（与 RunStore 同源派生）。"""
+    from heagent.pub.workspace import WorkspacePaths  # noqa: PLC0415 —— 只读命令保持启动零重依赖
+
+    return WorkspacePaths.from_root(Path.cwd()).runs
 
 
 class _Row(NamedTuple):
@@ -57,7 +61,7 @@ class _Row(NamedTuple):
 
 def _runs_dir(path: Path | None) -> Path:
     """``--runs-dir`` 优先，否则按当前工作区的默认落点。"""
-    return path if path is not None else Path(DEFAULT_RUNS_DIR)
+    return path if path is not None else _default_runs_dir()
 
 
 def _ensure_readable(base: Path) -> None:
@@ -164,7 +168,7 @@ def runs_cmd() -> None:
     "--runs-dir",
     type=click.Path(file_okay=False, path_type=Path),
     default=None,
-    help=f"run snapshot directory (default: {DEFAULT_RUNS_DIR})",
+    help="run snapshot directory (default: <data-root>/runs, derived from the current workspace)",
 )
 @click.option(
     "--limit",
@@ -201,4 +205,4 @@ def runs_auto_resume_cmd(runs_dir: Path | None, limit: int, as_json: bool) -> No
     click.echo(summary)
 
 
-__all__ = ["DEFAULT_LIMIT", "DEFAULT_RUNS_DIR", "EXIT_OK", "EXIT_UNUSABLE", "runs_cmd"]
+__all__ = ["DEFAULT_LIMIT", "EXIT_OK", "EXIT_UNUSABLE", "runs_cmd"]

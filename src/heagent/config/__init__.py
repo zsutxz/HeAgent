@@ -21,6 +21,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from heagent.config.user_settings import UserMarkdownSettingsSource, read_setting_md
 from heagent.pub.types import RoutingPoolSpec, RuntimeConfigSource
+from heagent.pub.workspace import heagent_home
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +35,7 @@ SANDBOX_MODES: frozenset[str] = frozenset({"read-only", "workspace-write", "dang
 
 _settings: Settings | None = None  # 单例缓存
 
-GLOBAL_CONFIG_DIR: Path = Path.home() / ".heagent"
+GLOBAL_CONFIG_DIR: Path = heagent_home()
 GLOBAL_SETTING_FILE: Path = GLOBAL_CONFIG_DIR / "setting.md"
 #: 迁移前的旧用户级文件（一次性迁移的**锚点**；只在 ``Settings`` 类级默认路径上生效）。
 LEGACY_GLOBAL_ENV_FILE: Path = GLOBAL_CONFIG_DIR / ".env"
@@ -220,7 +221,7 @@ class Settings(BaseSettings):
     context_files_user_level: bool = Field(default=False)
 
     # ── 事件传输（JSONL / rollout） ──
-    # 每 run 事件落盘 .heagent/runs/<run_id>/rollout.jsonl（可 replay 回放）；含工具原始输出，按需开启。
+    # 每 run 事件落盘 <data_root>/runs/<run_id>/rollout.jsonl（可 replay 回放）；含工具原始输出，按需开启。
     events_rollout_enabled: bool = Field(default=False)
 
     # ── 记忆提醒参数 ──
@@ -258,11 +259,11 @@ class Settings(BaseSettings):
     dream_session_lookback: int = Field(default=5, ge=1)  # 预加载近期 session 个数
 
     # ── Ledger 自动清理参数 ──
-    # ledger 幂等记录（.heagent/ledger/）超过此天数在 run 启动时自动删除；0=禁用清理。
+    # ledger 幂等记录（<data_root>/ledger/）超过此天数在 run 启动时自动删除；0=禁用清理。
     ledger_retention_days: int = Field(default=7, ge=0)
 
     # ── Run 快照自动清理参数 ──
-    # .heagent/runs/ 的 run 快照超过此天数在 run 启动时自动删除；persist.py 刻意保留 .lock（规避
+    # <data_root>/runs/ 的 run 快照超过此天数在 run 启动时自动删除；persist.py 刻意保留 .lock（规避
     # unlink 竞态），本项是 runs 侧唯一回收方。0=禁用。
     run_retention_days: int = Field(default=7, ge=0)
     # 陈旧 running 快照的收尾判据：updated_at 距今超过此小时数（活进程每轮迭代都 touch 快照）
@@ -283,9 +284,9 @@ class Settings(BaseSettings):
 
     # 三类此前无回收方、随使用单调增长，由 CLI 启动时 housekeeping 回收；0=禁用该类清理。
     log_retention_days: int = Field(default=14, ge=0)
-    # 会话文件（`.heagent/sessions/`）：老会话基本不会被 --continue 再用，保留 30 天。
+    # 会话文件（`<data_root>/sessions/`）：老会话基本不会被 --continue 再用，保留 30 天。
     session_retention_days: int = Field(default=30, ge=0)
-    # 编辑快照（`.heagent/tmp/edit-snapshots/`，「误改后悔药」，每次编辑都可能新增）。
+    # 编辑快照（`<data_root>/tmp/edit-snapshots/`，「误改后悔药」，每次编辑都可能新增）。
     edit_snapshot_retention_days: int = Field(default=7, ge=0)
 
     # ── MCP Client 参数 ──
@@ -313,7 +314,7 @@ class Settings(BaseSettings):
     sandbox_docker_image: str = Field(default="heagent-sandbox:3.11")
     # 运行期 digest pin：非空时首 run 前 inspect 校验本地 tag 的 repo digest，不符显性拒绝（防 retag 换载荷）。
     sandbox_docker_digest: str = Field(default="")
-    # True 时每 run 在 `<cwd>/.heagent/sandboxes/<run_id>/` 幂等创建 per-run workspace，经
+    # True 时每 run 在 `<data_root>/sandboxes/<run_id>/` 幂等创建 per-run workspace，经
     # RunContext.metadata["sandbox_workspace"] 送达后端（firejail --private 根 / winjob 子进程 cwd）。
     sandbox_session_workspace: bool = Field(default=False)
     # 逗号分隔的环境变量名，命中者不参与敏感剥离；空 = 全剥离。
@@ -422,7 +423,7 @@ class Settings(BaseSettings):
     # 开启渠道 = 任何启动配置；开启时入口层打高亮告警：任何能连上的人都能改项目 .env。
     # 写通道本身不是安全边界（无认证、无 TLS）。
     http_console_write_enabled: bool = False
-    # 项目注册表落点覆盖（缺省 <服务启动工作区>/.heagent/console/projects.json；缺省不写用户 home）。
+    # 项目注册表落点覆盖（缺省 <项目数据根>/console/projects.json，即运行态数据区）。
     http_console_projects_file: str | None = None
 
     # ── Web 检索（web_search 引擎面） ──

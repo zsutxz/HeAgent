@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from heagent.pub.workspace import WorkspacePaths
 from heagent import housekeeping as hk
 from heagent.config import Settings, reset_settings
 from heagent.context.session import SessionStore
@@ -120,7 +121,7 @@ async def test_session_store_prune_disabled_when_zero(tmp_path: Path) -> None:
 
 
 async def test_prune_snapshots_removes_old_run_dirs(tmp_path: Path) -> None:
-    base = tmp_path / ".heagent" / "tmp" / "edit-snapshots"
+    base = WorkspacePaths.from_root(tmp_path).edit_snapshots
     old_run, fresh_run = base / "run-old", base / "run-fresh"
     for directory in (old_run, fresh_run):
         directory.mkdir(parents=True)
@@ -134,7 +135,7 @@ async def test_prune_snapshots_removes_old_run_dirs(tmp_path: Path) -> None:
 
 
 async def test_prune_snapshots_disabled_when_zero(tmp_path: Path) -> None:
-    run_dir = tmp_path / ".heagent" / "tmp" / "edit-snapshots" / "run-old"
+    run_dir = WorkspacePaths.from_root(tmp_path).edit_snapshots / "run-old"
     run_dir.mkdir(parents=True)
     (run_dir / "x.bak").write_text("x", encoding="utf-8")
     _age(run_dir.parent, days=999)
@@ -147,13 +148,13 @@ async def test_run_housekeeping_prunes_all_four_targets(tmp_path: Path) -> None:
     conf = _settings(tmp_path)
     old_log, _fresh, _other = _make_logs(tmp_path)
 
-    sessions = tmp_path / ".heagent" / "sessions"
+    sessions = WorkspacePaths.from_root(tmp_path).sessions
     sessions.mkdir(parents=True)
     session_file = sessions / "old-session.json"
     session_file.write_text("{}", encoding="utf-8")
     _age(session_file, days=60)
 
-    snapshot_run = tmp_path / ".heagent" / "tmp" / "edit-snapshots" / "run-old"
+    snapshot_run = WorkspacePaths.from_root(tmp_path).edit_snapshots / "run-old"
     snapshot_run.mkdir(parents=True)
     (snapshot_run / "x.bak").write_text("x", encoding="utf-8")
     _age(snapshot_run, days=30)
@@ -176,7 +177,7 @@ async def test_run_housekeeping_prunes_all_four_targets(tmp_path: Path) -> None:
 async def test_run_housekeeping_is_throttled_across_calls(tmp_path: Path) -> None:
     """节流共享 ``PRUNE_MIN_INTERVAL_SECONDS``：间隔内第二次调用不再清理。"""
     conf = _settings(tmp_path, prune_min_interval_seconds=3600)
-    sessions = tmp_path / ".heagent" / "sessions"
+    sessions = WorkspacePaths.from_root(tmp_path).sessions
     sessions.mkdir(parents=True)
     old_session = sessions / "old-session.json"
     old_session.write_text("{}", encoding="utf-8")
@@ -197,7 +198,7 @@ async def test_run_housekeeping_isolates_target_failures(
 ) -> None:
     """一类清理抛错不影响其余，也不上抛（best-effort）。"""
     conf = _settings(tmp_path)
-    sessions = tmp_path / ".heagent" / "sessions"
+    sessions = WorkspacePaths.from_root(tmp_path).sessions
     sessions.mkdir(parents=True)
     old_session = sessions / "old-session.json"
     old_session.write_text("{}", encoding="utf-8")

@@ -37,6 +37,7 @@ from heagent.network.http_protocol import HttpErrorCode
 from heagent.network.http_server import HttpRunService, HttpServer, HttpServerConfig, build_http_app, read_web_asset
 from heagent.providers.base import ProviderMetadata
 from heagent.pub.types import Message, ProviderResponse, TokenUsage, ToolCall
+from heagent.pub.workspace import WorkspacePaths
 
 # 假密钥标记：短密钥与多密钥各一份（§9.7 要求覆盖这两种形态）；MARKER 放在普通键的值里。
 # noqa: S105 —— 这两个常量**故意**长得像密钥：它们的用途就是证明「任何一面都回传不出它们」。
@@ -95,8 +96,13 @@ def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     reset_settings()
 
 
+def _data_root(root: Path) -> Path:
+    """项目运行态数据根（HEAGENT_HOME 由 conftest 密封到 tmp，落点确定）。"""
+    return WorkspacePaths.from_root(root).data_root
+
+
 def _project(root: Path) -> Path:
-    """建一个「项目根」：目录 + `.env`（凭证标记）+ 自己的会话目录。"""
+    """建一个「项目根」：目录 + `.env`（凭证标记）+ 自己的会话目录（数据根下）。"""
     root.mkdir(parents=True, exist_ok=True)
     (root / ".env").write_bytes(
         b"# project env\r\n"
@@ -105,12 +111,12 @@ def _project(root: Path) -> Path:
         + f"DEFAULT_MODEL={MARKER}-model\r\n".encode()
         + b"MAX_ITERATIONS=25\r\n"
     )
-    (root / ".heagent" / "sessions").mkdir(parents=True, exist_ok=True)
+    (_data_root(root) / "sessions").mkdir(parents=True, exist_ok=True)
     return root
 
 
 def _workspace(tmp_path: Path) -> Path:
-    """服务启动工作区（默认项目；项目注册表落在这里的 `.heagent/console/`）。"""
+    """服务启动工作区（默认项目；项目注册表落在它的数据根 `console/` 下）。"""
     workspace = tmp_path / "ws"
     workspace.mkdir()
     return workspace
@@ -214,7 +220,7 @@ async def test_non_loopback_clients_cannot_register_or_remove_projects(tmp_path:
         created = await client.post("/api/projects", json={"path": str(target), "name": "T"})
     assert created.status_code == 201, created.text
     project_id = created.json()["id"]
-    registry = workspace / ".heagent" / "console" / "projects.json"
+    registry = _data_root(workspace) / "console" / "projects.json"
     before = registry.read_bytes()
 
     async with _asio_client(console, peer=NON_LOOPBACK_PEER) as client:
@@ -241,7 +247,7 @@ async def test_no_credential_leaks_across_five_faces(tmp_path: Path, caplog: pyt
     root = _project(tmp_path / "proj")
     provider = _ScriptedProvider([_answer("hello")])
     handler = HttpAgentHandler(provider, get_settings())
-    audit = root / ".heagent" / "console" / "audit.jsonl"
+    audit = _data_root(root) / "console" / "audit.jsonl"
 
     # 工作区就是被测项目根：默认项目的 `.env` 才会是这份（否则面板看到的是空工作区）。
     async with (
@@ -379,7 +385,7 @@ async def test_a_projects_requests_cannot_touch_another_projects_sessions(tmp_pa
         created_b = await client.post(f"{base_url}/api/projects/{entry_b['id']}/sessions", json={"title": "B-only"})
         assert created_b.status_code == 201, created_b.text
         session_b = created_b.json()["session_id"]
-        stored = root_b / ".heagent" / "sessions" / f"{session_b}.json"
+        stored = _data_root(root_b) / "sessions" / f"{session_b}.json"
         before = stored.read_bytes()
 
         listed_a = await client.get(f"{base_url}/api/projects/{entry_a['id']}/sessions")
@@ -474,7 +480,7 @@ async def test_each_project_run_uses_its_own_state_root(tmp_path: Path) -> None:
 
     assert runtime_a.paths.root == root_a.resolve()
     assert runtime_default.paths.root == workspace.resolve()
-    assert Path(str(runtime_a.sessions._base)) == root_a.resolve() / ".heagent" / "sessions"  # noqa: SLF001
+    assert Path(str(runtime_a.sessions._base)) == _data_root(root_a) / "sessions"  # noqa: SLF001
     assert Path(str(runtime_a.sessions._base)) != Path(str(runtime_default.sessions._base))  # noqa: SLF001
 
 
@@ -491,7 +497,7 @@ async def test_a_run_cannot_be_started_in_an_unreadable_session(tmp_path: Path) 
     root = _project(tmp_path / "proj")
     provider = _ScriptedProvider([_answer("nope")])
     handler = HttpAgentHandler(provider, get_settings())
-    broken = root / ".heagent" / "sessions" / "deadbeef.json"
+    broken = _data_root(root) / "sessions" / "deadbeef.json"
     broken.write_bytes(b"{not json")
 
     async with _console_server(root, handler) as (_console, base_url), httpx.AsyncClient(timeout=15.0) as client:

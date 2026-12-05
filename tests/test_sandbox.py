@@ -940,10 +940,12 @@ class TestSandboxSessionDir:
     """FR-1: ``sandbox_session_dir`` 纯函数——幂等创建 / base 注入 / 规范路径。"""
 
     def test_creates_dir_under_default_root(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        """默认根 ``Path.cwd()/.heagent/sandboxes``：返回 ``<root>/<run_id>/`` 且目录已存在。"""
+        """默认根 = cwd 的 data_root sandboxes（运行态迁用户目录后）：返回 ``<root>/<run_id>/`` 且目录已存在。"""
+        from heagent.pub.workspace import WorkspacePaths
+
         monkeypatch.chdir(tmp_path)
         path = sandbox_session_dir("runabc")
-        assert path == tmp_path / ".heagent" / "sandboxes" / "runabc"
+        assert path == WorkspacePaths.from_root(tmp_path).data_root / "sandboxes" / "runabc"
         assert path.is_dir()
 
     def test_idempotent_same_run_id(self, tmp_path: Path) -> None:
@@ -970,9 +972,11 @@ class TestSandboxSessionDir:
 
     def test_default_root_matches_convention_root(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         """约定根不变量（E40-D1）：创建方与回收方必须看同一个根。"""
+        from heagent.pub.workspace import WorkspacePaths
+
         monkeypatch.chdir(tmp_path)
         assert sandbox_session_dir("run-1").parent == sandbox_sessions_root()
-        assert sandbox_sessions_root(tmp_path) == tmp_path / ".heagent" / "sandboxes"
+        assert sandbox_sessions_root(tmp_path) == WorkspacePaths.from_root(tmp_path).data_root / "sandboxes"
 
     @pytest.mark.parametrize(
         "bad_run_id",

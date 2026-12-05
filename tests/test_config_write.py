@@ -40,9 +40,10 @@ SAMPLE = b"# project\r\nMAX_ITERATIONS=25\r\nLOG_LEVEL=INFO  # console level\r\n
 
 @pytest.fixture()
 def paths(tmp_path: Path) -> WorkspacePaths:
+    """data_home 显式注入 tmp：备份 / console 落点确定，且绝不写真实 ``~/.heagent``。"""
     root = tmp_path / "proj"
     root.mkdir()
-    return WorkspacePaths.from_root(root)
+    return WorkspacePaths.from_root(root, data_home=tmp_path / "home")
 
 
 def _run(

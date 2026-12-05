@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 from click.testing import CliRunner
 
+from heagent.pub.workspace import WorkspacePaths
 from heagent.cli.cron_cmd import cron_cmd, list_cmd, status_cmd
 from heagent.cron.expr import cron_matches
 from heagent.cron.jobs import CronJob, JobStore
@@ -547,7 +548,7 @@ class TestCronStatusCli:
 
     def test_default_jobs_path_that_is_a_directory_exits_two(self, tmp_path: Path, monkeypatch) -> None:
         """默认路径落在目录上（open 抛 IsADirectoryError）同样不可读——click 的 dir_okay 拦不到默认路径。"""
-        (tmp_path / ".heagent" / "cron" / "jobs.json").mkdir(parents=True)
+        WorkspacePaths.from_root(tmp_path).cron_file.mkdir(parents=True)
         monkeypatch.chdir(tmp_path)
 
         result = CliRunner().invoke(status_cmd, [])

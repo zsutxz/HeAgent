@@ -57,6 +57,7 @@
         "UserMarkdownSettingsSource",
         "ValidationError",
         "annotations",
+        "heagent_home",
         "read_setting_md"
       ]
     },

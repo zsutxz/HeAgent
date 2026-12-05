@@ -31,6 +31,7 @@ from heagent.engine.checkpoint import (
     WorkflowStatus,
 )
 from heagent.goal import mutex as goal_mutex
+from heagent.pub.workspace import WorkspacePaths
 from heagent.goal.application import checkpoint_store, restore_runner
 from heagent.engine.workflow_resource import WorkflowResource, WorkflowStepResource
 from heagent.goal.workflow_loader import read_workflow
@@ -89,7 +90,7 @@ async def test_declarative_commands_checkpoint_and_no_duplicate_completion(
     assert "## user intent\nship   the workflow" in successful_step[0]
     assert "## existing project context" in successful_step[0]
     assert f"Project output root: {declarative_cwd / '_he-output'}" in successful_step[0]
-    checkpoint_dir = declarative_cwd / ".heagent" / "checkpoints" / goal_id
+    checkpoint_dir = WorkspacePaths.from_root(declarative_cwd).checkpoints / goal_id
     assert not (goal_dir / "checkpoints").exists()
     checkpoints = await WorkflowCheckpointStore(str(checkpoint_dir)).list_checkpoints(goal_id=goal_id)
     assert len(checkpoints) == 1

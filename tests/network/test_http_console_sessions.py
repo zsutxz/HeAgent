@@ -30,6 +30,7 @@ import httpx
 
 import heagent.cli.http_console as http_console_module
 from heagent.cli.http_console import HttpProjectConsole
+from heagent.pub.workspace import WorkspacePaths
 from heagent.context.session import (
     MAX_SESSION_LIST_LIMIT,
     MAX_SESSION_TITLE_CHARS,
@@ -361,7 +362,9 @@ class _Harness:
 
     def sessions_of(self, project_id: str) -> Path:
         root = self.workspace if project_id == "default" else self.other_root
-        return root / ".heagent" / "sessions"
+        # 运行态迁用户目录后会话落 data_root（~/.heagent/projects/<slug>/sessions）；conftest 已把
+        # HEAGENT_HOME 密封进 tmp，期望路径一律从 WorkspacePaths 派生，不手拼。
+        return WorkspacePaths.from_root(root).sessions
 
     def client(self) -> httpx.AsyncClient:
         app = build_http_app(self.config, version=_VERSION, run_service=self.service, console=self.console)
@@ -584,7 +587,7 @@ async def test_sessions_without_a_run_entry_are_still_readable(tmp_path: Path) -
     workspace = tmp_path / "ws"
     workspace.mkdir(parents=True, exist_ok=True)
     console = HttpProjectConsole(workspace)
-    SessionStore(str(workspace / ".heagent" / "sessions")).save(
+    SessionStore(str(WorkspacePaths.from_root(workspace).sessions)).save(
         "s1", [Message(role=Role.USER, content="saved earlier")]
     )
     app = build_http_app(HttpServerConfig(port=0), version=_VERSION, console=console)
@@ -772,7 +775,7 @@ async def test_session_list_total_counts_files_not_the_page_window(
     workspace = tmp_path / "ws"
     workspace.mkdir(parents=True, exist_ok=True)
     console = HttpProjectConsole(workspace)
-    SessionStore(str(workspace / ".heagent" / "sessions")).save("s1", [Message(role=Role.USER, content="hi")])
+    SessionStore(str(WorkspacePaths.from_root(workspace).sessions)).save("s1", [Message(role=Role.USER, content="hi")])
 
     payload = await console.list_sessions("default")
     assert payload.total == 1

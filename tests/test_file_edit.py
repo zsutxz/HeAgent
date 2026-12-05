@@ -24,6 +24,7 @@ from heagent.tools.builtins.file import (
     file_write,
 )
 from heagent.tools.edits import MANIFEST_NAME, bind_edit_snapshot_run, snapshot_root
+from heagent.pub.workspace import WorkspacePaths
 from heagent.tools.path_safety import reset_workspace_root, set_workspace_root
 from heagent.tools.registry import ToolRegistry
 
@@ -75,7 +76,7 @@ class TestSnapshotScoping:
         with bind_edit_snapshot_run("run-abc"):
             result = await file_edit("f.txt", "before", "after")
         snapshot = _snapshot_from_receipt(result, tmp_path)
-        expected_dir = tmp_path / ".heagent" / "tmp" / "edit-snapshots" / "run-abc"
+        expected_dir = WorkspacePaths.from_root(tmp_path).edit_snapshots / "run-abc"
         assert snapshot.parent == expected_dir.resolve()
 
     async def test_unbound_snapshot_uses_workspace_directory(self, tmp_path: Path) -> None:
@@ -83,7 +84,7 @@ class TestSnapshotScoping:
         _write_bytes(tmp_path / "f.txt", b"before\n")
         result = await file_edit("f.txt", "before", "after")
         snapshot = _snapshot_from_receipt(result, tmp_path)
-        assert snapshot.parent == (tmp_path / ".heagent" / "tmp" / "edit-snapshots").resolve()
+        assert snapshot.parent == WorkspacePaths.from_root(tmp_path).edit_snapshots.resolve()
 
 
 class TestEditSemantics:

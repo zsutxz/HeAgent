@@ -52,8 +52,17 @@ EXIT_PRECONDITION = 2
 DEFAULT_HOST = "192.168.2.226"
 DEFAULT_PORT = 9201
 DEFAULT_PATH = "/api/runs/ws"
-DEFAULT_CERT = Path(".heagent") / "tls" / "cert.pem"
-DEFAULT_KEY = Path(".heagent") / "tls" / "key.pem"
+
+
+def _heagent_home() -> Path:
+    """用户级 HeAgent 家根，与 ``pub.workspace.heagent_home()`` 同口径（stdlib only，不导入 heagent 包）。"""
+    override = os.environ.get("HEAGENT_HOME")
+    return Path(override).expanduser() if override else Path.home() / ".heagent"
+
+
+#: 缺省材料目录 = ``~/.heagent/tls``（与 ``cli/tls_cmd.py`` 同口径；``HEAGENT_HOME`` 可重定向）。
+DEFAULT_CERT = _heagent_home() / "tls" / "cert.pem"
+DEFAULT_KEY = _heagent_home() / "tls" / "key.pem"
 
 #: 叶证书到期预警天数（与 `cli/http_config.py::TLS_EXPIRY_WARNING_DAYS` 同口径，仅作提示不判 FAIL）。
 EXPIRY_WARNING_DAYS = 7

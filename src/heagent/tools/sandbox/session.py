@@ -32,14 +32,14 @@ _MARKER = "HEAGENT_CWD"
 
 
 def sandbox_sessions_root(workspace: Path | None = None) -> Path:
-    """工作区下的沙箱会话目录**约定根**：``<workspace 或进程 cwd>/.heagent/sandboxes``。
+    """运行态数据根下的沙箱会话目录**约定根**：``<data_root>/sandboxes``。
 
     纯路径计算、无 I/O。调用方必须看同一个根：``EngineContainer.create_run_context`` 在此
     创建 per-run 目录（经 ``sandbox_session_dir(..., base=...)``），``housekeeping.prune_sandbox_dirs``
     在此回收崩溃 run 的孤儿目录——两处共用本函数，避免「目录约定」漂移成两份字面量。
 
     注意与 ``sandbox_session_dir(base=...)`` 的区别：后者的 ``base`` 是**整个根**的替代
-    （测试注入通道，不再追加 ``.heagent/sandboxes``），本函数才是「工作区 → 约定根」的映射。
+    （测试注入通道，不再追加 ``<data_root>/sandboxes``），本函数才是「工作区 → 约定根」的映射。
     """
     from heagent.pub.workspace import WorkspacePaths
 
@@ -50,7 +50,7 @@ def sandbox_session_dir(run_id: str, *, base: Path | None = None) -> Path:
     """返回 ``<base>/<run_id>/`` 沙箱会话目录并幂等创建（``mkdir(parents=True, exist_ok=True)``）。
 
     幂等目录解析（有 I/O 副作用、默认根依赖进程 cwd）：默认根为
-    ``Path.cwd()/".heagent"/"sandboxes"``，``base`` 显式传入时替代整个默认根
+    ``sandbox_sessions_root()``（cwd 的 data_root sandboxes），``base`` 显式传入时替代整个默认根
     （EngineContainer.create_run_context 以 workspace_root 回退链锚定）。同一 ``run_id``
     重复调用返回同一路径；不依赖任何执行器实例状态。
 
@@ -73,7 +73,7 @@ def sandbox_session_dir(run_id: str, *, base: Path | None = None) -> Path:
         or Path(run_id).drive
     ):
         raise ValueError(f"invalid run_id: {run_id!r} (must be a single non-traversal path segment)")
-    root = base if base is not None else Path.cwd() / ".heagent" / "sandboxes"
+    root = base if base is not None else sandbox_sessions_root()
     path = root / run_id
     if path.is_symlink():
         raise ValueError(f"sandbox session path is a symlink (refusing to anchor through it): {path}")

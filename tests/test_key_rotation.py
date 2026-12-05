@@ -2,6 +2,8 @@
 
 覆盖：首次观测即落盘且第二次启动不重置 ``first_seen``、超期报告名字与天数、``0`` 关闭、
 状态文件只含密钥名不含明文、损坏文件降级、housekeeping 层的 WARNING 与「绝不阻断启动」。
+状态文件是**机器级**的（``heagent_home()/key_rotation.json``）；期望路径一律从密封家根派生
+（conftest autouse ``_seal_heagent_home`` 把 ``HEAGENT_HOME`` 钉进 tmp）。
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import pytest
 from heagent import housekeeping as hk
 from heagent.config import Settings
 from heagent.config import rotation as rot
+from heagent.pub.workspace import heagent_home
 
 #: 明文密钥哨兵：状态文件与任何日志里都不允许出现它。
 SECRET = "sk-rotation-must-never-be-recorded-0123456789"
@@ -42,12 +45,18 @@ def _settings(**overrides: object) -> Settings:
     return Settings(_env_file=None, **overrides)  # type: ignore[call-arg]
 
 
-def _state_file(root: Path) -> Path:
-    return root / ".heagent" / rot.ROTATION_FILE_NAME
+def _state_file() -> Path:
+    """缺省落点：密封家根（``heagent_home()``）下的机器级轮换状态文件。"""
+    return heagent_home() / rot.ROTATION_FILE_NAME
 
 
-def _seed(root: Path, first_seen: dict[str, str]) -> Path:
-    path = _state_file(root)
+def _state_file_at(home: Path) -> Path:
+    """显式 ``home`` 注入通道的落点。"""
+    return home / rot.ROTATION_FILE_NAME
+
+
+def _seed(first_seen: dict[str, str]) -> Path:
+    path = _state_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"version": 1, "first_seen": first_seen}), encoding="utf-8")
     return path
@@ -55,81 +64,75 @@ def _seed(root: Path, first_seen: dict[str, str]) -> Path:
 
 class TestObserve:
     def test_first_observation_is_recorded_once(self, tmp_path: Path) -> None:
-        state = tmp_path / ".heagent"
+        home = tmp_path / "rot-home"
         today = date(2026, 1, 1)
 
-        first = rot.observe(("DEEPSEEK_API_KEY",), state_root=state, remind_days=90, today=today)
+        first = rot.observe(("DEEPSEEK_API_KEY",), home=home, remind_days=90, today=today)
         assert first.recorded == ("DEEPSEEK_API_KEY",)
         assert first.overdue == ()
-        payload = json.loads(_state_file(tmp_path).read_text(encoding="utf-8"))
+        payload = json.loads(_state_file_at(home).read_text(encoding="utf-8"))
         assert payload["first_seen"] == {"DEEPSEEK_API_KEY": "2026-01-01"}
 
         # 第二次启动（晚了 60 天）不改写既有记录 —— 轮换计时不由启动期重算。
-        second = rot.observe(("DEEPSEEK_API_KEY",), state_root=state, remind_days=90, today=date(2026, 3, 2))
+        second = rot.observe(("DEEPSEEK_API_KEY",), home=home, remind_days=90, today=date(2026, 3, 2))
         assert second.recorded == ()
-        assert json.loads(_state_file(tmp_path).read_text(encoding="utf-8"))["first_seen"] == {
+        assert json.loads(_state_file_at(home).read_text(encoding="utf-8"))["first_seen"] == {
             "DEEPSEEK_API_KEY": "2026-01-01"
         }
 
-    def test_overdue_key_is_reported_with_age(self, tmp_path: Path) -> None:
-        _seed(tmp_path, {"KIMI_API_KEY": "2026-01-01"})
-        report = rot.observe(
-            ("KIMI_API_KEY",), state_root=tmp_path / ".heagent", remind_days=90, today=date(2026, 4, 11)
-        )
+    def test_overdue_key_is_reported_with_age(self) -> None:
+        _seed({"KIMI_API_KEY": "2026-01-01"})
+        report = rot.observe(("KIMI_API_KEY",), remind_days=90, today=date(2026, 4, 11))
         assert [entry.name for entry in report.overdue] == ["KIMI_API_KEY"]
         assert report.overdue[0].age_days == 100
         assert report.overdue[0].first_seen == date(2026, 1, 1)
 
-    def test_recent_key_is_not_reported(self, tmp_path: Path) -> None:
-        _seed(tmp_path, {"KIMI_API_KEY": "2026-01-01"})
-        report = rot.observe(
-            ("KIMI_API_KEY",), state_root=tmp_path / ".heagent", remind_days=90, today=date(2026, 2, 1)
-        )
+    def test_recent_key_is_not_reported(self) -> None:
+        _seed({"KIMI_API_KEY": "2026-01-01"})
+        report = rot.observe(("KIMI_API_KEY",), remind_days=90, today=date(2026, 2, 1))
         assert report.overdue == ()
 
-    def test_new_key_is_never_overdue_on_first_sight(self, tmp_path: Path) -> None:
-        report = rot.observe(("GLM_API_KEY",), state_root=tmp_path / ".heagent", remind_days=1, today=date(2026, 1, 1))
+    def test_new_key_is_never_overdue_on_first_sight(self) -> None:
+        report = rot.observe(("GLM_API_KEY",), remind_days=1, today=date(2026, 1, 1))
         assert report.recorded == ("GLM_API_KEY",)
         assert report.overdue == ()
 
-    def test_zero_days_disables_recording_and_reporting(self, tmp_path: Path) -> None:
-        report = rot.observe(("KIMI_API_KEY",), state_root=tmp_path / ".heagent", remind_days=0, today=date(2026, 1, 1))
+    def test_zero_days_disables_recording_and_reporting(self) -> None:
+        report = rot.observe(("KIMI_API_KEY",), remind_days=0, today=date(2026, 1, 1))
         assert report.disabled is True
         assert report.recorded == ()
         assert report.overdue == ()
-        assert not _state_file(tmp_path).exists()
+        assert not _state_file().exists()
 
-    def test_state_file_holds_names_only_never_values(self, tmp_path: Path) -> None:
+    def test_state_file_holds_names_only_never_values(self) -> None:
         settings = _settings(deepseek_api_key=SECRET)
         names = rot.secret_names(settings)
         assert names == ("DEEPSEEK_API_KEY",)
 
-        rot.observe(names, state_root=tmp_path / ".heagent", remind_days=90, today=date(2026, 1, 1))
-        text = _state_file(tmp_path).read_text(encoding="utf-8")
+        rot.observe(names, remind_days=90, today=date(2026, 1, 1))
+        text = _state_file().read_text(encoding="utf-8")
         assert "DEEPSEEK_API_KEY" in text
         assert SECRET not in text
 
-    def test_corrupt_state_file_starts_a_fresh_record(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-        path = _state_file(tmp_path)
+    def test_corrupt_state_file_starts_a_fresh_record(self, caplog: pytest.LogCaptureFixture) -> None:
+        path = _state_file()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("{ not json", encoding="utf-8")
 
         with caplog.at_level(logging.WARNING, logger="heagent.config.rotation"):
-            report = rot.observe(
-                ("KIMI_API_KEY",), state_root=tmp_path / ".heagent", remind_days=90, today=date(2026, 1, 1)
-            )
+            report = rot.observe(("KIMI_API_KEY",), remind_days=90, today=date(2026, 1, 1))
         assert report.recorded == ("KIMI_API_KEY",)
         assert "unreadable" in caplog.text
         assert json.loads(path.read_text(encoding="utf-8"))["first_seen"] == {"KIMI_API_KEY": "2026-01-01"}
 
-    def test_malformed_single_entry_does_not_wipe_the_rest(self, tmp_path: Path) -> None:
-        _seed(tmp_path, {"KIMI_API_KEY": "not-a-date", "GLM_API_KEY": "2026-01-01"})
-        report = rot.observe((), state_root=tmp_path / ".heagent", remind_days=90, today=date(2026, 4, 11))
+    def test_malformed_single_entry_does_not_wipe_the_rest(self) -> None:
+        _seed({"KIMI_API_KEY": "not-a-date", "GLM_API_KEY": "2026-01-01"})
+        report = rot.observe((), remind_days=90, today=date(2026, 4, 11))
         assert [entry.name for entry in report.overdue] == ["GLM_API_KEY"]
 
 
 class TestSecretNames:
-    def test_empty_settings_yield_no_names(self, tmp_path: Path) -> None:
+    def test_empty_settings_yield_no_names(self) -> None:
         assert rot.secret_names(_settings()) == ()
 
     def test_multi_key_pool_counts_as_one_name(self) -> None:
@@ -156,15 +159,13 @@ class TestSecretNames:
 
 
 class TestHousekeepingWiring:
-    def test_overdue_key_logs_warning_with_name_and_days(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
-    ) -> None:
+    def test_overdue_key_logs_warning_with_name_and_days(self, caplog: pytest.LogCaptureFixture) -> None:
         old = date(2026, 1, 1)
-        _seed(tmp_path, {"DEEPSEEK_API_KEY": old.isoformat()})
+        _seed({"DEEPSEEK_API_KEY": old.isoformat()})
         settings = _settings(deepseek_api_key=SECRET)
 
         with caplog.at_level(logging.WARNING, logger="heagent.housekeeping"):
-            report = hk.report_key_rotation(settings, workspace=tmp_path, today=date(2026, 4, 11))
+            report = hk.report_key_rotation(settings, today=date(2026, 4, 11))
 
         assert [entry.name for entry in report.overdue] == ["DEEPSEEK_API_KEY"]
         assert "DEEPSEEK_API_KEY" in caplog.text
@@ -172,22 +173,20 @@ class TestHousekeepingWiring:
         assert "Rotate the credential" in caplog.text
         assert SECRET not in caplog.text  # 提醒里只有名字，没有值
 
-    def test_reminder_disabled_by_zero_does_not_touch_state(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        _seed(tmp_path, {"DEEPSEEK_API_KEY": (date(2026, 1, 1)).isoformat()})
+    def test_reminder_disabled_by_zero_does_not_touch_state(self, caplog: pytest.LogCaptureFixture) -> None:
+        _seed({"DEEPSEEK_API_KEY": (date(2026, 1, 1)).isoformat()})
         settings = _settings(deepseek_api_key=SECRET, key_rotation_remind_days=0)
 
         with caplog.at_level(logging.WARNING, logger="heagent.housekeeping"):
-            report = hk.report_key_rotation(settings, workspace=tmp_path, today=date(2026, 4, 11))
+            report = hk.report_key_rotation(settings, today=date(2026, 4, 11))
 
         assert report.disabled is True
         assert caplog.text == ""
 
-    def test_no_configured_key_means_no_state_file(self, tmp_path: Path) -> None:
-        report = hk.report_key_rotation(_settings(), workspace=tmp_path)
+    def test_no_configured_key_means_no_state_file(self) -> None:
+        report = hk.report_key_rotation(_settings())
         assert report.recorded == ()
-        assert not _state_file(tmp_path).exists()
+        assert not _state_file().exists()
 
     def test_failure_never_blocks_startup(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """轮换提醒是维护动作：内部异常只记 warning，启动流程照旧返回。"""
@@ -201,16 +200,16 @@ class TestHousekeepingWiring:
     def test_startup_path_records_first_seen(self, tmp_path: Path) -> None:
         settings = _settings(kimi_api_key="sk-kimi")
         hk.prune_runtime_artifacts_best_effort(settings, workspace=tmp_path)
-        payload = json.loads(_state_file(tmp_path).read_text(encoding="utf-8"))
+        payload = json.loads(_state_file().read_text(encoding="utf-8"))
         assert payload["first_seen"] == {"KIMI_API_KEY": date.today().isoformat()}
 
 
 class TestReminderThreshold:
-    def test_threshold_comes_from_settings(self, tmp_path: Path) -> None:
+    def test_threshold_comes_from_settings(self) -> None:
         today = date(2026, 1, 1) + timedelta(days=30)
-        _seed(tmp_path, {"GLM_API_KEY": "2026-01-01"})
+        _seed({"GLM_API_KEY": "2026-01-01"})
         settings = _settings(glm_api_key="sk-glm", key_rotation_remind_days=30)
-        report = hk.report_key_rotation(settings, workspace=tmp_path, today=today)
+        report = hk.report_key_rotation(settings, today=today)
         assert [entry.name for entry in report.overdue] == ["GLM_API_KEY"]
 
     def test_default_threshold_is_90_days(self) -> None:

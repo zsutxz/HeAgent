@@ -1,9 +1,9 @@
 """CLI/GUI 启动时的运行时产物回收（日志 / 会话 / 编辑快照 / 沙箱会话目录 / 已停止容器）。
 
-**为什么单独放这里**：``.heagent/runs`` 与 ``.heagent/ledger`` 属 engine 的 run 级治理，
+**为什么单独放这里**：``<data_root>/runs`` 与 ``<data_root>/ledger`` 属 engine 的 run 级治理，
 由 ``EngineContainer.prune_*_once`` 在全新 run 启动时回收；而**日志**、**会话**
-（``.heagent/sessions/``）、**编辑快照**（``.heagent/tmp/edit-snapshots/``）、
-**沙箱会话目录**（``.heagent/sandboxes/<run_id>/``）是 CLI / 工具层直接落盘的产物，
+（``<data_root>/sessions/``）、**编辑快照**（``<data_root>/tmp/edit-snapshots/``）、
+**沙箱会话目录**（``<data_root>/sandboxes/<run_id>/``）是 CLI / 工具层直接落盘的产物，
 不设回收方时只增不减（84 天实测 logs 21 MiB / 722 个文件、sessions 83 MiB / 409 个
 文件（最老 101 天）、edit-snapshots 只增不减）；沙箱会话目录则由 run 正常结束的 teardown
 删除，**崩溃 / SIGKILL 的 run 会留下孤儿目录**（E40-D1）。它们不依赖 engine（四类目录在
@@ -18,7 +18,7 @@ CLI 启动时即为已知），故统一在本模块回收，由 CLI/GUI 启动�
 保留期设为 ``*_RETENTION_DAYS=0`` 即整类禁用。
 
 另有**密钥轮换提醒**（``report_key_rotation``）：不回收任何东西，只在启动期比对
-「密钥用了多少天」；状态落 ``.heagent/key_rotation.json``（只记名与日期，永不记值）。
+「密钥用了多少天」；状态落 ``~/.heagent/key_rotation.json``（机器级，只记名与日期，永不记值）。
 
 启动期维护模块：不在运行时调用链上，下层不得反向导入（契约表与 goal 同档位）。
 """
@@ -168,7 +168,7 @@ async def prune_sandbox_dirs(
     now: float | None = None,
     max_per_pass: int = _SANDBOX_PRUNE_MAX_PER_PASS,
 ) -> int:
-    """回收崩溃 run 遗留的沙箱会话目录（``<workspace>/.heagent/sandboxes/<run_id>/``），返回删除数。
+    """回收崩溃 run 遗留的沙箱会话目录（``<data_root>/sandboxes/<run_id>/``），返回删除数。
 
     **为什么需要**：正常结束的 run 由 ``EngineContainer.close_run`` → ``SandboxSession.close``
     删除自己的目录，但进程崩溃 / 被 SIGKILL 不走该路径，目录会留在磁盘上（E40-D1）。
@@ -375,7 +375,7 @@ def prune_runtime_artifacts_best_effort(settings: Settings | None = None, *, wor
     except Exception:
         logger.warning("runtime artifact cleanup failed; continuing", exc_info=True)
     try:
-        report_key_rotation(conf, workspace=workspace)
+        report_key_rotation(conf)
     except Exception:
         logger.warning("key rotation reminder failed; continuing", exc_info=True)
 
@@ -383,25 +383,23 @@ def prune_runtime_artifacts_best_effort(settings: Settings | None = None, *, wor
 def report_key_rotation(
     settings: Settings | None = None,
     *,
-    workspace: Path | None = None,
     today: date | None = None,
 ) -> RotationReport:
     """比对密钥使用天数并告警：只写名字与日期，**从不写值**。
 
-    状态落 ``<项目状态根>/key_rotation.json``（``.heagent/``，随项目走）；首次观测即落盘、
-    之后不改写。超期条目逐条 WARNING（含密钥名、天数、建议操作），提醒本身不阻断启动。
+    状态落 ``~/.heagent/key_rotation.json``（机器级 ``heagent_home()`` 根，不随项目走）；
+    首次观测即落盘、之后不改写。超期条目逐条 WARNING（含密钥名、天数、建议操作），提醒本身
+    不阻断启动。
     """
     conf = settings if settings is not None else get_settings()
     remind_days = conf.key_rotation_remind_days
     if remind_days <= 0:
         return RotationReport(disabled=True)
-    root = workspace or Path.cwd()
     names = secret_names(conf)
     if not names:
         return RotationReport()
     report = observe(
         names,
-        state_root=WorkspacePaths.from_root(root).state_dir,
         remind_days=remind_days,
         today=today,
     )

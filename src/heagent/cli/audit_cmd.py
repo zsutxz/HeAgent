@@ -8,8 +8,8 @@
 - ``verify``：校验哈希链，报**首个**断链行号。
 
 过滤面两个：``--since <ISO>``（无时区按本地时理解，与 :func:`heagent.pub.audit.parse_since` 同口径）与
-``--tool <NAME>``（同时匹配工具名与敏感操作名）。``--path`` 缺省取当前工作区
-``<root>/.heagent/audit/tool-audit.jsonl``。
+``--tool <NAME>``（同时匹配工具名与敏感操作名）。``--path`` 缺省取当前工作区的运行态数据根
+``<data_root>/audit/tool-audit.jsonl``（与写面同源派生）。
 
 退出码（与 ``heagent cron`` 同一约定）：
 
@@ -17,8 +17,8 @@
 - ``1``：``verify`` 发现断链（行号见输出）；
 - ``2``：参数或文件不可用（``--since`` 解析失败 / 审计文件读不了）。
 
-分层：入口层（``heagent/cli/``），只依赖 click + 标准库 + ``heagent.pub.audit``；不导入
-``agent`` / ``engine``——查审计不需要运行栈。
+分层：入口层（``heagent/cli/``），只依赖 click + 标准库 + ``heagent.pub.audit`` /
+``heagent.pub.workspace``；不导入 ``agent`` / ``engine``——查审计不需要运行栈。
 """
 
 from __future__ import annotations
@@ -30,12 +30,14 @@ from typing import Any
 import click
 
 from heagent.pub.audit import (
+    AUDIT_DIRNAME,
+    AUDIT_FILENAME,
     filter_entries,
     parse_since,
     read_entries,
-    resolve_audit_path,
     verify_chain_segments,
 )
+from heagent.pub.workspace import WorkspacePaths
 
 #: 退出码（见模块 docstring）。
 EXIT_OK = 0
@@ -47,8 +49,11 @@ DETAIL_WIDTH = 100
 
 
 def _audit_path(path: Path | None) -> Path:
-    """``--path`` 优先，否则按当前工作区派生的默认落点。"""
-    return path if path is not None else resolve_audit_path()
+    """``--path`` 优先，否则取当前工作区数据根的审计文件（与 executor 写面同一落点）。"""
+    if path is not None:
+        return path
+    data_root = WorkspacePaths.from_root(Path.cwd()).data_root
+    return data_root / AUDIT_DIRNAME / AUDIT_FILENAME
 
 
 def _load(path: Path, *, since: str | None, tool: str | None) -> list[dict[str, Any]]:

@@ -387,7 +387,7 @@ def _check_ws_tls_identity(settings: Settings, *, now: datetime | None = None) -
                 message=f"WS_TLS_CERT_FILE={cert!r} could not be read as a certificate ({exc}); startup is refused.",
                 fix=(
                     "point WS_TLS_CERT_FILE / WS_TLS_KEY_FILE at the cert.pem + key.pem pair under "
-                    ".heagent/tls, or re-issue them with `heagent tls issue`"
+                    "~/.heagent/tls, or re-issue them with `heagent tls issue`"
                 ),
             )
         ]
@@ -616,9 +616,11 @@ def _check_sandbox(settings: Settings) -> list[Finding]:
 
 def _check_skills() -> list[Finding]:
     """技能双根同名冲突（全局根生效、项目根被遮蔽）。"""
+    from heagent.pub.workspace import WorkspacePaths  # noqa: PLC0415
     from heagent.skills.skill_store import SkillStore, default_skill_roots  # noqa: PLC0415
 
-    store = SkillStore(default_skill_roots(Path.cwd()))
+    paths = WorkspacePaths.from_root(Path.cwd())
+    store = SkillStore(default_skill_roots(paths.root), audit_root=paths.data_root / "audit")
     conflicts = store.conflicts()
     if not conflicts:
         return []
