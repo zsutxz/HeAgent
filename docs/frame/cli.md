@@ -39,6 +39,7 @@
 | `settings_audit.py` | CLI 侧用户级配置写入的统一审计留痕（A62）：`heagent init` / `--interactive` 写 `~/.heagent/setting.md` 时经 `record_operation` 记一条 `settings.write`，`before`/`after` 只放文件摘要（sha256 + 字节数，值不进审计），落 `<setting.md 目录>/audit/` |
 | `suggestions.py` | 错误场景 → ≥2 条**可执行命令**建议的声明式映射表 |
 | `wizard.py` | `heagent init --interactive` 配置向导主体（45 项常用键按 11 个面分组，推荐值取自 `Settings` 字段默认） |
+| `wizard_catalog.py` | 向导的纯声明式数据表（`WizardKind` / `WizardItem` / `CommonKeyGroup` 三模型 + `COMMON_KEY_GROUPS` / `COMMON_KEYS` / `WIZARD_ITEMS` 三表），零运行逻辑，由 `wizard.py` re-export |
 | `slash.py` | 交互模式斜杠命令注册表 + `.heagent/commands/*.md` 用户自定义命令加载 |
 | `terminal.py` | 终端键盘监听（Esc 暂停 / Enter 恢复 / 双击 Esc 打断） |
 | `wiring.py` | provider 呈现薄壳（规则在 `providers/composition.py`）+ `ensure_runtime_config` / `build_cron_job_runner`（CLI/GUI 共用） |

@@ -805,6 +805,7 @@ def test_cli_package_layout_is_pinned() -> None:
         "tls_cmd",
         "wiring",
         "wizard",
+        "wizard_catalog",
         "ws_project_adapter",
     ]
     # cli/goal/ 子包也钉清单（audit H6·2）：入口层唯一的包中包，新增文件必须同步本表与 layout.md。

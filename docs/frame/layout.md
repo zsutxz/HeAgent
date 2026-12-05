@@ -41,6 +41,7 @@ src/heagent/
 │   ├── settings_audit.py    # CLI 侧用户级配置写入的统一审计留痕
 │   ├── suggestions.py       # 错误场景 → ≥2 条可执行命令建议
 │   ├── wizard.py            # heagent init --interactive 配置向导
+│   ├── wizard_catalog.py    # 向导的纯声明式数据表（键清单 / 逐项文案），由 wizard.py re-export
 │   ├── skill_merge.py       # /skill-merge 跨根同名技能交互收口（skills 双根）
 │   ├── slash.py             # 交互模式斜杠命令注册与路由
 │   ├── terminal.py          # 终端键盘监听（Esc 暂停 / Enter 恢复 / 双击 Esc 打断）

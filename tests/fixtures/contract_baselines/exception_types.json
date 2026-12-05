@@ -62,31 +62,10 @@
     },
     {
       "bases": [
-        "BaseModel"
-      ],
-      "module": "heagent.cli.wizard",
-      "name": "CommonKeyGroup"
-    },
-    {
-      "bases": [
         "Exception"
       ],
       "module": "heagent.cli.wizard",
       "name": "WizardError"
-    },
-    {
-      "bases": [
-        "BaseModel"
-      ],
-      "module": "heagent.cli.wizard",
-      "name": "WizardItem"
-    },
-    {
-      "bases": [
-        "StrEnum"
-      ],
-      "module": "heagent.cli.wizard",
-      "name": "WizardKind"
     },
     {
       "bases": [
@@ -101,6 +80,27 @@
       ],
       "module": "heagent.cli.wizard",
       "name": "_InvalidValue"
+    },
+    {
+      "bases": [
+        "BaseModel"
+      ],
+      "module": "heagent.cli.wizard_catalog",
+      "name": "CommonKeyGroup"
+    },
+    {
+      "bases": [
+        "BaseModel"
+      ],
+      "module": "heagent.cli.wizard_catalog",
+      "name": "WizardItem"
+    },
+    {
+      "bases": [
+        "StrEnum"
+      ],
+      "module": "heagent.cli.wizard_catalog",
+      "name": "WizardKind"
     },
     {
       "bases": [
