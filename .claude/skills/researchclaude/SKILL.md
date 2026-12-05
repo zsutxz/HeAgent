@@ -1,11 +1,11 @@
 ---
-name: learningclaude
-description: 调研 Claude Code 与 Claude 模型的最新功能与新闻，维护分层学习资料三件套——news/learningclaude/claude_base.md（基础用法·稳定层）、news/learningclaude/report.md（高级与最新方法·进阶层）、news/learningclaude/log.md（版本与新闻记录·时序层）。用户要求更新 Claude Code 学习资料、跟进新功能或看官方教程汇总时使用。
+name: researchclaude
+description: 调研 Claude Code 与 Claude 模型的最新功能与新闻，维护分层学习资料三件套——news/researchclaude/claude_base.md（基础用法·稳定层）、news/researchclaude/report.md（高级与最新方法·进阶层）、news/researchclaude/log.md（版本与新闻记录·时序层）。用户要求更新 Claude Code 学习资料、跟进新功能或看官方教程汇总时使用。
 ---
 
 # 调研 Claude Code 最新功能与学习资料（三件套）
 
-维护 `news/learningclaude/` 目录下三个分层文档，与技能本体所在目录无关：
+维护 `news/researchclaude/` 目录下三个分层文档，与技能本体所在目录无关：
 
 | 文件 | 定位 | 内容 |
 |---|---|---|
@@ -17,8 +17,8 @@ description: 调研 Claude Code 与 Claude 模型的最新功能与新闻，维�
 
 ## 检查点与默认路径
 
-- 三路径固定为 `news/learningclaude/{claude_base,report,log}.md`，不得写往其他位置。
-- （2026-11-03 结构）旧单文件 `news/learningclaude.md` 已按三分法迁移并移除，**不得再写它**。
+- 三路径固定为 `news/researchclaude/{claude_base,report,log}.md`，不得写往其他位置。
+- （2026-11-03 结构）旧单文件 `news/researchclaude.md` 已按三分法迁移并移除，**不得再写它**。
 - 开工先核实本机当前日期，所有"最新"判断以本机日期为准；各文件头部写最近更新日期。
 
 ## 工作流程

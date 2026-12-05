@@ -1,11 +1,11 @@
 ---
-name: skillresearch
-description: 调研编写高效 AI Agent skill 的方法。每次运行深研 GitHub 上使用最广或 star 最多的一个 skill 对象（仓库/合集/框架），提取核心观点与价值形成案例卡，并基于全部案例更新综合报告（案例卡、report.md、log.md 三类产物与结构见技能正文）。用户要求研究/调研 skill 编写方法与技巧、更新定期 skill 研究报告或点名 skillresearch 时使用；一般仓库调研、新闻与学习资料不走本技能（learningclaude、everyday-news 分管）。
+name: researchskill
+description: 调研编写高效 AI Agent skill 的方法。每次运行深研 GitHub 上使用最广或 star 最多的一个 skill 对象（仓库/合集/框架），提取核心观点与价值形成案例卡，并基于全部案例更新综合报告（案例卡、report.md、log.md 三类产物与结构见技能正文）。用户要求研究/调研 skill 编写方法与技巧、更新定期 skill 研究报告或点名 researchskill 时使用；一般仓库调研、新闻与学习资料不走本技能（researchclaude、everyday-news 分管）。
 ---
 
 # 研究高效的 skill 编写方法
 
-产物三分法：案例卡 `news/skillresearch/<对象名>.md`（证据细节只在这里）、综合报告 `report.md`（只留结论）、过程文件 `log.md`（选例/逐轮/方法/局限/参考）。HeAgent 仓库内一律用上述仓库相对路径。
+产物三分法：案例卡 `news/researchskill/<对象名>.md`（证据细节只在这里）、综合报告 `report.md`（只留结论）、过程文件 `log.md`（选例/逐轮/方法/局限/参考）。HeAgent 仓库内一律用上述仓库相对路径。
 
 ## 工作流程
 
@@ -29,7 +29,7 @@ description: 调研编写高效 AI Agent skill 的方法。每次运行深研 Gi
    - **接收面**：HN（Algolia）/Reddit/技术博客检索「<对象名> skills review/discussion」，正反两面都收；GitHub issues 点名批评与弃用报告按负面证据记录。
    - **结论分级**：[文本]（文档证据）/〔传播〕（采用与讨论数据）/〔推断〕（综合推论）。
    - 数据源不可访问即如实记录并降级，不编造；传播数据不得佐证写作有效性。
-6. 案例卡写入 `news/skillresearch/<对象名>.md`，frontmatter 记来源与日期，正文按以下结构：
+6. 案例卡写入 `news/researchskill/<对象名>.md`，frontmatter 记来源与日期，正文按以下结构：
 
    ```markdown
    ---
@@ -65,7 +65,7 @@ description: 调研编写高效 AI Agent skill 的方法。每次运行深研 Gi
 ### 三、综合报告
 
 8. 通读全部案例卡（含历史案例），横向比较机制、取舍与适用边界；重要结论用官方规范/创建指南等一手来源交叉核对；可迁移原则与平台专属约定分开，区分证据与综合推论。不凭星标或单个成功案例宣称写法有效。
-9. 更新 `news/skillresearch/report.md`——只留结论，固定四部分：
+9. 更新 `news/researchskill/report.md`——只留结论，固定四部分：
    - 「总纲」（30 秒层）：≤8 条一行结论，只收最硬的跨案例收敛点，不加证据；
    - 「核心价值」（5 分钟层）：固定四主题（**写什么/怎么写/怎么验证/怎么分发与治理**），上限 20 条，每条=加粗结论+一段以内展开+括注佐证案例（展开长度 2026-11-05 放宽）；证据细节一律不进报告；
    - 「检查点」（动手查层）：分组精简评审清单（当前六组：触发与描述/结构与措辞/加载与经济/验证与门禁/安全与失败/分发与治理；2026-11-05 对齐现状），上限约 26 条；停止条件尽量写成可数判据；
@@ -82,4 +82,4 @@ description: 调研编写高效 AI Agent skill 的方法。每次运行深研 Gi
 - 报告与案例卡用简洁中文（用户要求其他语言除外）。
 - **关键英文引文中英并置**（2026-11-02 用户指令）：`"English"（译「中文」，file:line）`；专有术语首次出现括注中文释义（如 seam/缝）。
 - 聚焦可复用写作技巧，不扩展成无关 skill 目录。
-- **措辞变更按产品对待（2026-11-05）**：本技能自身措辞变更须记 `news/skillresearch/log.md`；description 变更以下一轮运行验收激活与产出，异常即回滚。
+- **措辞变更按产品对待（2026-11-05）**：本技能自身措辞变更须记 `news/researchskill/log.md`；description 变更以下一轮运行验收激活与产出，异常即回滚。

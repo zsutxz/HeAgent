@@ -8,7 +8,7 @@
 # 2026-11-05 建立，收编原 HeAgent-LearningClaude-Daily / HeAgent-WriteGoodSkill-Daily 两条 09:30 任务。
 # ============================================================
 $ErrorActionPreference = 'Continue'
-# 让 PowerShell 按 UTF-8 解析原生命令的中文输出，避免日志乱码（同 run_learning_claude.ps1 口径）
+# 让 PowerShell 按 UTF-8 解析原生命令的中文输出，避免日志乱码（同 run_research_claude.ps1 口径）
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 Set-Location 'E:\AI\HeAgent'
@@ -38,10 +38,10 @@ if (Test-Path $lockFile) {
 $PID | Out-File -FilePath $lockFile -Encoding ascii
 
 try {
-    # ---- 任务表：加任务 = 加一行（新包装脚本照 run_learning_claude.ps1 的模子写） ----
+    # ---- 任务表：加任务 = 加一行（新包装脚本照 run_research_claude.ps1 的模子写） ----
     $jobs = @(
-        @{ name = 'learningclaude'; script = 'E:\AI\HeAgent\scripts\run_learning_claude.ps1'; timeoutMin = 45 },
-        @{ name = 'skillresearch';  script = 'E:\AI\HeAgent\scripts\run_skill_research.ps1';  timeoutMin = 60 }
+        @{ name = 'researchclaude'; script = 'E:\AI\HeAgent\scripts\run_research_claude.ps1'; timeoutMin = 45 },
+        @{ name = 'researchskill';  script = 'E:\AI\HeAgent\scripts\run_research_skill.ps1';  timeoutMin = 60 }
     )
 
     '=== night_work start ===' | Out-File -FilePath $log -Encoding utf8

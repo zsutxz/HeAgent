@@ -1,11 +1,11 @@
 ---
-name: deep-research
-description: 特定主题深度调研。给定主题拆 3-5 个子问题，并行网络检索（WebSearch 优先、web_reader 回退），精读核心文献后产出带引用的综合报告（总纲/分主题发现/分歧与未定论/文献索引，落 news/deepresearch/<主题目录>/）。用户说"深度调研 <主题>""deep research <主题>""学术调研""文献综述"时使用；skill 编写方法的 GitHub 案例调研走 skillresearch，Claude Code 学习资料走 learningclaude，每日新闻走 everyday-news，均不走本技能。
+name: researchdeep
+description: 特定主题深度调研。给定主题拆 3-5 个子问题，并行网络检索（WebSearch 优先、web_reader 回退），精读核心文献后产出带引用的综合报告（总纲/分主题发现/分歧与未定论/文献索引，落 news/researchdeep/<主题目录>/）。用户说"深度调研 <主题>""deep research <主题>""学术调研""文献综述"时使用；skill 编写方法的 GitHub 案例调研走 researchskill，Claude Code 学习资料走 researchclaude，每日新闻走 everyday-news，均不走本技能。
 ---
 
 # 特定主题深度调研（deep research）
 
-产物三分法（每主题一目录）：报告 `news/deepresearch/<topic-slug>/report.md`（只留结论与引用）、过程 `log.md`（检索词、命中统计、精读清单、未读与局限、逐轮记录）、文献卡 `papers/<名>.<slug>.md`（单篇证据细节只在这里，可选层）。HeAgent 仓库内一律用上述仓库相对路径。topic-slug 用 kebab-case 英文（中文主题取准确实义的英文 slug）。
+产物三分法（每主题一目录）：报告 `news/researchdeep/<topic-slug>/report.md`（只留结论与引用）、过程 `log.md`（检索词、命中统计、精读清单、未读与局限、逐轮记录）、文献卡 `papers/<名>.<slug>.md`（单篇证据细节只在这里，可选层）。HeAgent 仓库内一律用上述仓库相对路径。topic-slug 用 kebab-case 英文（中文主题取准确实义的英文 slug）。
 
 ## 工作流程
 
