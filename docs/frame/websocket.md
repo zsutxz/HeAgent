@@ -63,7 +63,7 @@ REST / 健康检查一律 404），默认 `127.0.0.1:9201`，配置面为 `WS_HO
 - `heagent tls rotate-key --yes` 是**唯一**改 pin 的动作（重新 `genrsa`，CA 不动），输出新旧两枚 pin，
   并说明影响面：内置 CA 的客户端无需动作，认 pin 的客户端走双 pin 过渡；未带 `--yes` 且非 TTY 时拒绝执行。
 
-**实测对照**（同一把 `identity.key`、同一 CA，只差天数与 SAN；材料在 `.heagent/tmp/pinlab2/` 可复现）
+**实测对照**（同一把 `identity.key`、同一 CA，只差天数与 SAN；材料在运行态 `<data_root>/tmp/pinlab2/` 可复现）
 
 | 判据 | cert-A（1 天 / 2 项 SAN） | cert-B（30 天 / 4 项 SAN） |
 | --- | --- | --- |

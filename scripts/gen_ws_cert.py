@@ -4,7 +4,7 @@
 拆成「长期 CA + 30 天叶证书」之后，客户端只信任 CA 一次，之后每次轮换都只重签叶证书，
 客户端侧不用动。
 
-产物（默认落在 ``.heagent/tls/``，仓库 .gitignore 已忽略）：
+产物（默认落在 ``~/.heagent/tls/``——用户级 HeAgent 家根、机器级材料，跨项目共用）：
 
   ca.pem / ca.key        本地 CA（默认 10 年）。**只把 ca.pem 分发给客户端**，ca.key 永不外发。
   identity.key           **长期身份密钥**（首次生成后不再自动变）：重签叶证书复用它，因此证书里的
@@ -47,7 +47,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-DEFAULT_OUT_DIR = ".heagent/tls"
+DEFAULT_OUT_DIR = Path.home() / ".heagent" / "tls"
 DEFAULT_DAYS = 30
 DEFAULT_CA_DAYS = 3650
 CA_SUBJECT = "/CN=HeAgent Local CA/O=HeAgent Lab"

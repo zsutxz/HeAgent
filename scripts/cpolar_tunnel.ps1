@@ -5,7 +5,8 @@
 #       192.168.2.226:9201）经 cpolar 暴露到公网，供非内网客户端连入。
 # 分工（三份 cpolar 脚本，地址口径只有一套）：
 #   本脚本                  = 唯一「起隧道」实现（authtoken / -remote-addr 预留地址 / 三源回读），
-#                             并把结果落到 .heagent\tmp\cpolar-address.txt（host:port）——**地址唯一落点**；
+#                             并把结果落到 <数据根>\tmp\cpolar-address.txt（host:port）——**地址唯一落点**
+#                             （数据根 = ~\.heagent\projects\<slug>\，与 WorkspacePaths.data_root 同构）；
 #   cpolar_selftest.ps1     = 只读该文件（管理面 → 地址文件 → 预留地址 → 日志 兜底），跑六项外部判据；
 #   cpolar_publish.py       = 只读该文件，把地址回填进手机 App 的 prefs（--apply / --watch），
 #                             自己不拼 cpolar 参数、不解析日志当唯一来源。
@@ -30,7 +31,7 @@
 #       -remote-addr 绑定它（官方文档 https://www.cpolar.com/blog/reserved-tcp-address：命令行是
 #       `-remote-addr=`、配置文件键是 `remote_addr`，中划线/下划线不同）。绑定后公网入口不再随
 #       重启漂移 ⇒ 手机端地址一次写死；TLS 仍端到端在本机，客户端 SPKI pin 不变。
-#       地址会缓存到 .heagent/tmp/cpolar-remote-addr.txt，重跑不必再传。
+#       地址会缓存到 <数据根>\tmp\cpolar-remote-addr.txt，重跑不必再传。
 # 回读（三源，按可信度降序）：① 本地管理面 http://127.0.0.1:9200/api/tunnels（cpolar web UI
 #       默认 9200，兼容 4040）→ ② 日志里的 Forwarding 行，退到任意 `tcp://host:port` →
 #       ③ -RemoteAddr 保留地址。三路都空时自动打印诊断块（管理面是否可连 + 日志相关行末 15 条）。
@@ -266,8 +267,11 @@ $tunnelArg = "$($targetHost):$($targetPort)"
 # ── 保留（固定）TCP 地址 ──
 # 付费档在后台「预留 → 保留 TCP 地址」分配固定 host:port；绑定后公网入口不再漂移。
 # 缓存与 cpolar-address.txt 分开：那个是「本次实际生效的公网地址」，这个是「账号预留的那一个」。
+# 两个文件都落在运行态数据根的 tmp（<HOME>\.heagent\projects\<slug>\tmp；slug 推导与
+# src/heagent/pub/workspace.py 的 project_slug 同构：resolve 后非 [A-Za-z0-9._-] → '-'）。
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$tmpDir = Join-Path $repoRoot '.heagent\tmp'
+$slug = (Get-Item -LiteralPath $repoRoot).FullName -replace '[^A-Za-z0-9._-]', '-'
+$tmpDir = Join-Path (Join-Path $HOME '.heagent') (Join-Path 'projects' (Join-Path $slug 'tmp'))
 $reservedFile = Join-Path $tmpDir 'cpolar-remote-addr.txt'
 if ([string]::IsNullOrWhiteSpace($RemoteAddr) -and (Test-Path -LiteralPath $reservedFile)) {
     $cached = (@(Get-Content -LiteralPath $reservedFile -TotalCount 1 -ErrorAction SilentlyContinue) | Select-Object -First 1)
@@ -373,6 +377,6 @@ else {
     Write-Host '  - 未绑定保留地址：免费额度下每次重启域名/端口会变，脚本重跑即可回读新地址'
     Write-Host '  - 付费档想固定入口：后台「预留 → 保留 TCP 地址」拿到 host:port，再用 -RemoteAddr 传入'
 }
-Write-Host '  - 外部验收：python scripts/ws_tls_attest.py --host <cpolar域名> --port <端口> --cert .heagent/tls/cert.pem'
+Write-Host '  - 外部验收：python scripts/ws_tls_attest.py --host <cpolar域名> --port <端口> --cert ~\.heagent\tls\cert.pem'
 Write-Host "  - 停止：Stop-Process -Id $($proc.Id)"
 exit 0

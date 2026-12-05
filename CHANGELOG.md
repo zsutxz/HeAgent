@@ -16,6 +16,14 @@
 
 ### Changed
 
+- **运行态数据根迁用户目录（双根模型）**：`<项目>/.heagent/` 收缩为项目声明区（skills / commands / agents /
+  CONTEXT.md / SOUL.md 等用户编辑物），运行态数据（runs / sessions / memory / user / cron / ledger /
+  checkpoints / sandboxes / tmp / console / backups / audit / tasks）改落 `~/.heagent/projects/<项目 slug>/`
+  （slug = 项目路径 resolve 后非 `[A-Za-z0-9._-]` 字符替换为 `-`；env `HEAGENT_HOME` 可重定向家根），
+  项目树零残留。存量迁移：`scripts/migrate_state_to_userhome.py`（默认 dry-run，`--apply` 实迁，只迁
+  memory 与 sessions）；runs / backups / audit 等旧项目树数据废弃，旧目录人工清理。
+  用户可见文档（README / faq / framework / frame 分册 / sandbox / testing）与
+  `scripts/ws_tls_attest.py` 缺省证书路径（`~/.heagent/tls`）同步。
 - **ADR-004 默认交付形态由「构建期内置 pin」改为「构建期内置 CA」**：内置 CA 的客户端在身份密钥轮换后不再需要
   重发安装包；同批勘误客户端口径——主机名不豁免（平台默认校验实际生效），拨号地址须在叶证书 SAN 内。
   `docs/errors.md` 第四节、`docs/frame/network.md`、`docs/framework.md` 安全口径与 `README.md`、`AGENTS.md` 同步。

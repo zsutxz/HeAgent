@@ -99,7 +99,7 @@ tracked 增量越出「本 Story 写集 ∪ 兄弟写集 ∪ 宿主自写产物�
 `shared_workspace` / 「a sibling may be the author」而不是默认归因（A41）。
 批内并发走 `gather(return_exceptions=True)`（单成员失败不连坐；步骤级取消取消整批落 PENDING）；
 manual 模式 checkpoint 确认每批一次。Story 物理隔离（AD-20 / A41）：授权并行时该
-Story 在确定性路径 `<repo>/.heagent/worktrees/<goal>/<story>` 的 detached worktree 里跑
+Story 在确定性路径 `<repo>/.heagent/worktrees/<goal>/<story>` 的 detached worktree 里跑（**刻意不随运行态迁用户目录**：git worktree 的 gitdir 指针有路径长度上限「$GIT_DIR too big」，data_root 的 slug 复制整条项目路径会无界拉长该路径，故 worktree 与 goal.lock 同类——git 邻接瞬态物随仓库走）
 （`context_dir` 透传 ⇒ 围栏根与写集审计基线都钉 worktree），完成后经临时引用 + cherry-pick 回收提交
 （冲突 abort 后显性 FAILED；引用**只在 pick 成功时删**，失败保留作 gc 锚点，放弃该 story 时用
 `goal/worktree.py::drop_story_ref` 显式回收），worktree 在 finally 移除。围栏根换成 worktree 时**运行产物根不跟着搬**：

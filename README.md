@@ -277,18 +277,19 @@ MCP_ENABLED=true
 HOOKS_ENABLED=false
 ```
 
-项目运行时状态写入 `.heagent/`，不应提交密钥或个人状态：
+路径采用**双根模型**：`<项目>/.heagent/` 是项目声明区（用户编辑、随项目走），运行态数据写入用户目录 `~/.heagent/projects/<项目 slug>/`（项目树零残留；slug = 项目路径 resolve 后非 `[A-Za-z0-9._-]` 字符替换为 `-`，如 `E:\AI\HeAgent` → `E--AI-HeAgent`；环境变量 `HEAGENT_HOME` 可重定向家根）。均不应提交密钥或个人状态：
 
 | 位置 | 内容 |
 | --- | --- |
-| `.heagent/skills/` | 本地技能包 |
-| `.heagent/memory/`、`.heagent/user/` | 事实记忆与用户画像 |
-| `.heagent/sessions/` | 会话历史 |
-| `.heagent/runs/`、`.heagent/ledger/` | 运行快照、rollout 与工具幂等记录 |
-| `.heagent/cron/` | Cron 状态 |
-| `.heagent/CONTEXT.md` | 项目上下文，优先级高于 `AGENTS.md`、`CLAUDE.md` |
+| `.heagent/skills/`、`.heagent/commands/`、`.heagent/agents/` | 本地技能包、自定义命令与角色（项目级覆盖 `~/.heagent/` 下同名用户级） |
+| `.heagent/CONTEXT.md`、`.heagent/SOUL.md` | 项目上下文与人格（优先级高于 `AGENTS.md`、`CLAUDE.md`；SOUL 可放用户 `~/.heagent/SOUL.md`，项目级优先） |
+| `~/.heagent/setting.md`、`~/.heagent/tls/` | 用户级配置真源、证书与身份材料缺省签发落点 |
+| `~/.heagent/projects/<slug>/memory/`、`…/user/` | 事实记忆与用户画像 |
+| `~/.heagent/projects/<slug>/sessions/` | 会话历史 |
+| `~/.heagent/projects/<slug>/runs/`、`…/ledger/` | 运行快照、rollout 与工具幂等记录 |
+| `~/.heagent/projects/<slug>/cron/` | Cron 状态 |
 
-`SOUL.md` 可放在项目 `.heagent/SOUL.md` 或用户 `~/.heagent/SOUL.md`，项目级优先。会话、日志、编辑快照、run、ledger 和沙箱目录有保留期清理策略；技能、记忆与 Cron 不会自动删除。
+会话、日志、编辑快照、run、ledger 和沙箱目录有保留期清理策略；技能、记忆与 Cron 不会自动删除。旧版写在项目 `.heagent/` 下的运行态数据已废弃，可用 `scripts/migrate_state_to_userhome.py`（默认 dry-run，`--apply` 实迁，只迁 memory 与 sessions）迁移，其余旧目录人工清理。
 
 ## 安全说明
 

@@ -2,14 +2,14 @@
 
 分工（三份脚本各管一段，地址口径只有一套）：
 - ``scripts/cpolar_tunnel.ps1``：**唯一**「起隧道」实现 —— authtoken / 预留地址 ``-remote-addr`` /
-  三源回读，并把结果落到 ``.heagent/tmp/cpolar-address.txt``；
+  三源回读，并把结果落到 ``<数据根>/tmp/cpolar-address.txt``；
 - ``scripts/cpolar_selftest.ps1``：一条命令跑六项外部判据，读同一个地址文件；
 - 本脚本：只做「读地址 + 回填 App + 守护」，**不自己拼 cpolar 参数、不把日志当唯一来源**。
 
 地址回读（与另两份脚本同序；实测定的顺序）：
 ① 本地管理面 ``http://127.0.0.1:9200/api/tunnels``（cpolar web UI 默认 9200，兼容 ngrok 血统的 4040；
-   隧道活着必列 ``public_url``）→ ② ``.heagent/tmp/cpolar-address.txt`` → ③ 付费档预留地址
-   ``.heagent/tmp/cpolar-remote-addr.txt`` → ④ ``%LOCALAPPDATA%\\cpolar\\tunnel*.log`` 的 ``Forwarding`` 行。
+   隧道活着必列 ``public_url``）→ ② ``<数据根>/tmp/cpolar-address.txt`` → ③ 付费档预留地址
+   ``<数据根>/tmp/cpolar-remote-addr.txt`` → ④ ``%LOCALAPPDATA%\\cpolar\\tunnel*.log`` 的 ``Forwarding`` 行。
    3.3.12 的日志只吐控制通道 debug 行（``Pong from Switch Server`` 只能证明 authtoken 有效、控制通道在线），
    **隧道地址常常不在日志里** ⇒ 只认日志会把已建好的隧道判成「没起来」（当日三次假阴性）。
    非管理面来源（②③④）在**回填前**还要过一道活性闸门：探一次 TCP，连不上就当死地址拒绝写入
@@ -43,8 +43,15 @@ import urllib.error
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+# 地址文件落点 = 运行态数据根的 tmp：经 WorkspacePaths 派生（与写面 cpolar_tunnel.ps1 的
+# slug 推导同构；不手拼第二份真相）。脚本以 .venv python 在仓库根跑，src 通常已在 sys.path；
+# 兜底插入一份以支持「未安装 heagent 的解释器」直接执行。
+sys.path.insert(0, str(ROOT / "src"))
+from heagent.pub.workspace import WorkspacePaths  # noqa: E402
+
 ENV_FILE = ROOT / ".env"
-TMP_DIR = ROOT / ".heagent" / "tmp"
+TMP_DIR = WorkspacePaths.from_root(ROOT).data_root / "tmp"
 ADDRESS_FILE = TMP_DIR / "cpolar-address.txt"
 RESERVED_FILE = TMP_DIR / "cpolar-remote-addr.txt"
 TUNNEL_SCRIPT = ROOT / "scripts" / "cpolar_tunnel.ps1"

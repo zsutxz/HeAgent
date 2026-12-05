@@ -58,7 +58,7 @@
 | `context_files_enabled` | True | 是否自动加载项目上下文文件（分层扫描） |
 | `context_files_max_bytes` | 32768 | 上下文文件字节预算；超预算时近端优先保留，被丢弃/截断者显式标注 |
 | `context_files_user_level` | False | 是否纳入用户级 `~/.heagent/AGENTS.md`（默认关闭，避免全局文件静默影响每个项目） |
-| `events_rollout_enabled` | False | 是否把每次 run 的事件落盘为 `.heagent/runs/<run_id>/rollout.jsonl`（默认关闭；内容含工具原始输出） |
+| `events_rollout_enabled` | False | 是否把每次 run 的事件落盘为 `<data_root>/runs/<run_id>/rollout.jsonl`（`~/.heagent/projects/<slug>/runs/`；默认关闭；内容含工具原始输出） |
 | `memory_nudge_enabled` | True | 是否注入记忆保存提醒 |
 | `memory_inject_max_bytes` | 98304 | 注入 `<memory>` 的字节预算（0=不限制）；超预算**从尾部倒装保留最新后缀**（省略最旧前缀）并在块尾显式标注省略条数 + warning，文件本体不改动（`MEMORY.md` 是 append-only 且整份注入，无预算会无界增长） |
 | `memory_archive_trigger_bytes` | 49152 | MEMORY.md 的 fact 总字节超此值时自动归档**最旧前缀**到 `archive/MEMORY-archive.md`（保留能装进此预算的最新后缀；0=禁用自动归档；无头部钉住） |
@@ -89,16 +89,16 @@
 | `sandbox_docker_digest` | `""` | 运行期 digest pin：非空时首 run 前 inspect 校验本地 tag 的 repo digest，不符显性拒绝；构建后 `docker image inspect` 取值填入 |
 | `sandbox_mode` | `workspace-write` | 权限档位：`read-only`（只放行只读工具，未知工具 fail-closed）/ `workspace-write` / `danger-full-access`（跳过围栏与凭证 deny 预检）；非法值回退并告警 |
 | `sandbox_network` | False | 是否允许子进程出站；False 时 firejail 追加 `--net=none`、docker 追加 `--network=none`（即容器档默认隔离态，D2），True 时 docker 走 bridge（显式开启），其余后端记「网络隔离未生效」 |
-| `run_retention_days` | 7 | `.heagent/runs/` 运行快照（`<run_id>.json` + 配套 `.lock` + `<run_id>/` 产物目录）保留天数；全新 run 启动时清理一次（0=禁用）。`pub/persist.py` 刻意保留 `.lock`（规避 unlink 竞态），本项是 runs 侧唯一回收时机 |
-| `ledger_retention_days` | 7 | `.heagent/ledger/` 幂等记录保留天数；全新 run 启动时清理一次（0=禁用） |
+| `run_retention_days` | 7 | `<data_root>/runs/`（`~/.heagent/projects/<slug>/runs/`）运行快照（`<run_id>.json` + 配套 `.lock` + `<run_id>/` 产物目录）保留天数；全新 run 启动时清理一次（0=禁用）。`pub/persist.py` 刻意保留 `.lock`（规避 unlink 竞态），本项是 runs 侧唯一回收时机 |
+| `ledger_retention_days` | 7 | `<data_root>/ledger/` 幂等记录保留天数；全新 run 启动时清理一次（0=禁用） |
 | `prune_min_interval_seconds` | 900 | 过期清理的**跨进程节流**：距上次清理不足此间隔就跳过扫描（0=每次都扫）。短命 CLI 进程靠它省掉「每次启动重扫万级目录」 |
 | `run_stale_idle_hours` | 6.0 | 陈旧 `running` 快照的收尾阈值：`updated_at` 距今超过此小时数**且**心跳 `<run_id>.alive` 也不新鲜，才在本进程首个新 run 启动时收尾为 FAILED（0=禁用收尾）。自动续跑（下两键）只在收尾清单非空时才被触发 |
 | `run_auto_resume_enabled` | False | 主循环崩溃后的**自动续跑总开关**（E80）：False（默认）= 零行为变更——陈旧收尾的收尾集合 / 日志行 / 终态 / `error` 文案与开启前逐字一致（R1） |
 | `run_auto_resume_mode` | `off` | 续跑档位三选一：`off`（不构造扫描器、不新增日志行）/ `report`（只产出可续清单：`run_id` + 重放起点 + 在途证据标注，零执行）/ `resume`（真续跑）。`enabled=False` 时一律按 `off` 处理；档位切换的凭证就是本键本身，不另设「二次确认」键。每进程启动最多续跑 **1 次**，写常数 `AUTO_RESUME_MAX_PER_PROCESS`、**刻意不设配置键**（安全护栏而非运维旋钮） |
 | `log_retention_days` | 14 | `logs/` 日志文件保留天数（CLI/GUI 启动时回收；0=禁用） |
-| `session_retention_days` | 30 | `.heagent/sessions/` 会话文件保留天数（启动时按 mtime 回收；0=禁用） |
-| `edit_snapshot_retention_days` | 7 | `.heagent/tmp/edit-snapshots/` 编辑快照保留天数（启动时回收 run 目录；0=禁用） |
-| `sandbox_dir_retention_days` | 7 | `.heagent/sandboxes/<run_id>/` 沙箱会话目录保留天数（E40-D1：崩溃/SIGKILL 的 run 不会 teardown，由启动时回收**孤儿**目录；0=禁用。判活取「目录 + 直接子项」最新 mtime，故正在写的 run 不会被删；单趟有上限、失败记 warning） |
+| `session_retention_days` | 30 | `<data_root>/sessions/` 会话文件保留天数（启动时按 mtime 回收；0=禁用） |
+| `edit_snapshot_retention_days` | 7 | `<data_root>/tmp/edit-snapshots/` 编辑快照保留天数（启动时回收 run 目录；0=禁用） |
+| `sandbox_dir_retention_days` | 7 | `<data_root>/sandboxes/<run_id>/` 沙箱会话目录保留天数（E40-D1：崩溃/SIGKILL 的 run 不会 teardown，由启动时回收**孤儿**目录；0=禁用。判活取「目录 + 直接子项」最新 mtime，故正在写的 run 不会被删；单趟有上限、失败记 warning） |
 | `sandbox_enforce` | True | 探测到**真实**后端时自动把 `shell` 纳入沙箱工具集并授权当次 run（passthrough 下零行为变更） |
 | `tokenizer` | `auto` | Token 计量后端：`auto`（有 tiktoken 用真实 encoding，否则启发式 + 在线校准）/ `estimate` / `tiktoken` |
 | `sandbox_session_workspace` | False | 是否为每个 run 建立会话工作目录；CLI/GUI `--sandbox-session-workspace` / `--no-...` 可**双向**覆盖（E40-D4，三态：未传则跟随本项） |
@@ -134,7 +134,7 @@
 | `http_tool_inflight_timeout` | 3600 | 单个**在途工具**的最长在途时间（秒）：超过即按「工具卡死」终结该 run，文案 `run stalled: a tool has been in flight for over Ns`；0 = 关闭。**刻意不复用** `http_idle_timeout`——长 shell / 子代理期间同样没有事件，用静默阈值会误杀正常长调用 |
 | `http_shutdown_timeout` | 5 | 关闭时「停止接收 → 终结在途 run → 关订阅 → 关 listener」全过程的等待上限 |
 | `http_console_write_enabled` | False | 网页控制台的**配置写入通道**开关。关闭时配置面全只读，且网页**无法通过任何请求**打开它自己；开启渠道只有启动配置（系统环境变量 / 项目 `.env` / 全局 `.env`），开启时入口层 stderr + 日志双通道高亮告警。**开启即等于任何能连上该端口的人都能改项目 `.env`**（边界地位见 §4.18；机制与默认值见 [network.md](network.md) 4.17） |
-| `http_console_projects_file` | None | 项目注册表落点覆盖（缺省 `<服务启动工作区>/.heagent/console/projects.json`）。需要机器级共享时显式指向 `~/.heagent/projects.json`；缺省**不写用户 home** |
+| `http_console_projects_file` | None | 项目注册表落点覆盖（缺省 `<data_root>/console/projects.json`，即 `~/.heagent/projects/<slug>/console/projects.json`——用户级数据家根，跨项目共用的控制台状态天然落用户目录） |
 | `approval_tools` | `""` | 需要交互审批的工具名列表 |
 | `hooks_enabled` | False | 是否启用 `.heagent/hooks.json` |
 | `plan_mode` | False | 是否启用只读计划模式 |

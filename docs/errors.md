@@ -60,12 +60,12 @@ CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义�
 | （客户端口径）`project_id` 的稳定性 | — | **id 随路径派生**（`p` + 路径 sha256 前 8 位）：**目录移动 / 改名即换 id**，旧 id 立即变 `unknown_project` | 客户端把 id 当长期标识（存进配置 / 收藏 / APK 本地缓存） | 客户端在拿到 `unknown_project` 时**重新拉项目列表让用户重选**，不要重试同一个 id；已安装的 Android 客户端改目录后需重新选择项目 |
 | `invalid_project_path` | 400 | 项目路径不合法 | 空路径、相对路径越界、指向文件而非目录 | 用 `ls -d <path>` 确认是存在的目录，再传绝对路径 |
 | `project_unavailable` | 409 | 项目存在但没有可用的运行入口 | 服务启动时该项目的运行栈未装配成功 | 重启服务；在 `logs/heagent-*.log` 里搜该项目 id 的 WARNING |
-| `project_not_removable` | 409 | 该项目不允许被移除 | **默认项目**不能移除（注册表的兜底条目） | 先移除其它项目；注册表落点是 `HTTP_CONSOLE_PROJECTS_FILE`（缺省 `.heagent/console/projects.json`） |
+| `project_not_removable` | 409 | 该项目不允许被移除 | **默认项目**不能移除（注册表的兜底条目） | 先移除其它项目；注册表落点是 `HTTP_CONSOLE_PROJECTS_FILE`（缺省 `~/.heagent/projects/<slug>/console/projects.json`） |
 | `project_busy` | 409 | 该项目被占用（有在途运行 / 正在被删除） | 同一项目同时跑多个运行 | 等当前运行结束；或 `DELETE /api/runs/{run_id}` 取消 |
 | `project_limit_reached` | 409 | 项目注册表已满 | 注册表条目数达到上限 | 移除不用的项目后重试；注册表落点见 `HTTP_CONSOLE_PROJECTS_FILE` |
 | `project_channel_unavailable` | 无固定状态 | 这条 WS listener 没有装配项目通道（`project_service=None`） | 该 listener 只提供 run 订阅 / 提交，未注入项目端口 ⇒ `run` 带 `project_id` 与 `projects` 两条路径都回它 | **重试无用**：换一条装配了项目通道的 listener（或让宿主带上项目面）再试；帧字段拼错的 `invalid_request` 是另一回事 |
 | `project_registry_unreadable` | 500 | 项目注册表读不出或解析不了 | 注册表文件被改坏（坏 JSON / BOM / 超 32 条 / 无读权限），只有提交径会回它 | 备份并重建 `HTTP_CONSOLE_PROJECTS_FILE` 指向的文件；日志里有 `Unable to read project registry` 或 `Invalid project registry` |
-| `unknown_session` | 404 | 没有该会话 | 会话 id 拼错，或会话文件已被保留期清理 | `ls .heagent/sessions/` 核对 id；清理周期由 `SESSION_RETENTION_DAYS` 控制 |
+| `unknown_session` | 404 | 没有该会话 | 会话 id 拼错，或会话文件已被保留期清理 | `ls ~/.heagent/projects/<slug>/sessions/` 核对 id；清理周期由 `SESSION_RETENTION_DAYS` 控制 |
 | `invalid_session_id` | 400 | 会话 id 形态非法 | 含路径分隔符、控制字符、保留名（如 Windows 的 `NUL`） | 用服务端返回的会话 id，不要自己拼路径 |
 | `session_conflict` | 409 | 会话文件在读取后被改动（乐观锁冲突） | 两处同时写同一会话（显式传了 `expected_version` 时才会发生） | 重新读取会话内容再提交；不传 `expected_version` 即 last-write-wins |
 | `session_busy` | 409 | 会话被在途运行占用 | 该会话正在跑一轮 | 等运行结束，或 `DELETE /api/runs/{run_id}` 取消后重写 |
@@ -106,7 +106,7 @@ CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义�
 
 | `code` | HTTP | 描述 | 原因 | 方案 |
 | --- | --- | --- | --- | --- |
-| `agent_error` | 无固定状态 | **保留码，当前无发送点** | 运行期失败改由 SSE `error` 事件与运行状态 `failed` 表达，不占用错误码 | 看该 run 的事件流与 `.heagent/runs/<run_id>/` |
+| `agent_error` | 无固定状态 | **保留码，当前无发送点** | 运行期失败改由 SSE `error` 事件与运行状态 `failed` 表达，不占用错误码 | 看该 run 的事件流与 `~/.heagent/projects/<slug>/runs/<run_id>/` |
 | `shutting_down` | 无固定状态 | 服务正在关闭（只经 WS 错误帧发送） | 收到关停信号后仍有 WS 订阅者 | 重连即可；关闭排空上限由 `WS_SHUTDOWN_TIMEOUT` 控制，关闭码 `1001`（HTTP 侧关停提交 run 走 `run_conflict`） |
 | `server_error` | 500 | 服务端未捕获错误 | 内部异常、注册表无法解析、未知内部错误码 | `logs/heagent-*.log` 里搜 `http event=handler_failed` 与 traceback；附日志提 issue |
 
@@ -164,10 +164,10 @@ CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义�
 | `E_AGENT_ITERATION_LIMIT` | `IterationLimitError` | 迭代硬上限用尽（本轮未给出最终回答） | 调大 MAX_ITERATIONS；或把任务拆成多轮 / 委派子 Agent |
 | `E_AGENT_SUBAGENT` | `SubAgentError` | 子 Agent 委派请求不成立（任务与 agent 数量不匹配等） | 核对委派调用参数；单任务走 subagent，多任务走并行委派且两列等长 |
 | `E_AGENT_RESUME` | `AgentResumeError` | 续跑时找不到该 run 的快照 | 用 run 列表里的真实 run_id；快照已被清理时只能重跑 |
-| `E_SESSION` | `SessionError` | 会话文件存取错误（分类层） | 按子类处理；会话文件在 .heagent/sessions/ 下 |
+| `E_SESSION` | `SessionError` | 会话文件存取错误（分类层） | 按子类处理；会话文件在 ~/.heagent/projects/<slug>/sessions/ 下 |
 | `E_SESSION_CONFLICT` | `SessionConflictError` | 会话文件在读取后被改动（显式传 expected_version 时的乐观锁冲突） | 重新读取会话再提交；不传 expected_version 即 last-write-wins |
 | `E_SESSION_NOT_FOUND` | `SessionNotFoundError` | 该会话 id 没有对应的会话文件 | 用会话列表 / 服务端返回的真实 id，不要自己拼路径 |
-| `E_SESSION_UNREADABLE` | `SessionUnreadableError` | 会话文件存在但无法解析 | 备份后删除 .heagent/sessions/ 下的该文件 |
+| `E_SESSION_UNREADABLE` | `SessionUnreadableError` | 会话文件存在但无法解析 | 备份后删除 ~/.heagent/projects/<slug>/sessions/ 下的该文件 |
 | `E_CONFIGURATION` | `ConfigurationError` | 配置面错配（键值不合法，或引用了池里不存在的名字） | 按 .env.example 对应键给合法值；heagent doctor 会逐项列出问题键 |
 | `E_CONFIGURATION_INVALID_INPUT` | `InputValidationError` | 输入校验失败（逐字段列出问题；当前接入面是配置写入守卫） | 按提示改对应字段；键名与取值域见 .env.example，全局体检跑 heagent doctor |
 

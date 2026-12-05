@@ -200,9 +200,9 @@ PUT /api/projects/{id}/config  {changes:[{key,value}], fingerprint}
   4  值校验     VALUE_GUARDS + RESOURCE_CEILINGS（枚举 / 上下界）+ config/envfile.check_value（能否无损表达）
   5  指纹       与盘上不符 ⇒ 409 config_conflict（绝不覆盖他人的修改）
   6  候选构造   Settings(_env_file=候选) 必须能构造 + ROUTING_POOLS 池解析 ⇒ 否则 400 invalid_value
-  7  备份       当前内容 → `.heagent/backups/<name>-<utc微秒>-<指纹前缀>.bak`（条数与保留期有上限）
+  7  备份       当前内容 → `<data_root>/backups/<name>-<utc微秒>-<指纹前缀>.bak`（条数与保留期有上限）
   8  保真写     pub/persist.atomic_update_bytes（跨进程锁贯穿读改写；只重写值区，字节级保真）
   9  回读       同一把锁内重读 + 指纹比对；不符 ⇒ 还原原内容并 500 config_write_failed
-  10 审计       `.heagent/console/audit.jsonl` 追加一行（键名 / 值的哈希与长度 / 结果，**不含值**；上限 500 行）
+  10 审计       `<data_root>/console/audit.jsonl` 追加一行（键名 / 值的哈希与长度 / 结果，**不含值**；上限 500 行）
   11 生效语义   丢该项目运行时缓存 ⇒ 下一次 run 用新值、**在途 run 继续用旧快照**（响应 applied=next_run）
 ```

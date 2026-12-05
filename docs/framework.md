@@ -206,7 +206,7 @@ Anthropic，以及四层容错包装：重试中间件（内层）→ 多密钥�
 上下文文件**分层发现**（仓库根 → cwd，同层 `CONTEXT.md` > `AGENTS.md` > `CLAUDE.md`，字节预算近端优先）；
 Token 计量（真实 tokenizer + 在线校准）；两条**互斥**的上下文策略——`compressor` 原位摘要（默认）与
 `reset` 整窗重置（`context.window_reset` 模块；阈值触发清窗重建 + `resume` 续跑）；旁路调用统一记账 `sidecall.send_accounted`；
-会话持久化 `SessionStore`（`.heagent/sessions/`，跨进程锁 + 并发写合并）。
+会话持久化 `SessionStore`（运行态数据区 `<data_root>/sessions/`，即 `~/.heagent/projects/<slug>/sessions/`；跨进程锁 + 并发写合并）。
 
 **约束**：`compressor` 与 `reset` 二选一（构造期断言）；会话 id 走白名单 + Windows 保留设备名拒绝；
 摘要提示词单源（`STRUCTURED_SUMMARY_PROMPT`）。
@@ -232,7 +232,7 @@ dream = 无人监督 + 联网 + 改持久记忆，边界地位见 §4.18。
 | 组件 | 说明 |
 |------|------|
 | `CronJob` | Pydantic 模型（id, prompt, cron, recurring, created, last_run, enabled） |
-| `JobStore` | `.heagent/cron/jobs.json` JSON 持久化，提供 CRUD + 工厂方法 |
+| `JobStore` | `<data_root>/cron/jobs.json`（`~/.heagent/projects/<slug>/cron/jobs.json`）JSON 持久化，提供 CRUD + 工厂方法 |
 
 #### scheduler.py — 后台调度器
 
@@ -466,8 +466,8 @@ WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、
 | SandboxSession 非安全边界 | SandboxSession（FR-4）会话 cwd 保持仅「cd 前缀 + 尾捕获」约定，WinJob 无 FS 隔离、Firejail 无完整隔离——边界地位见 §4.18；crash 孤儿目录 GC/保留策略已交付（E40-D1；housekeeping.prune_sandbox_dirs + sandbox_dir_retention_days） |
 | WebSocket 入口非安全边界 | 四条 WS 端点（提交 /api/runs/ws、订阅 /api/runs/{run_id}/ws、旁路 /api/cli/ws、通知流 /api/notifications/ws）的边界地位见 §4.18（要素 3–5）。本行的缺口事实：对外模式的凭证机制是静态 token（只读用户级 ~/.heagent/setting.md）+ 握手前常量时间比较 + 按来源失败限速，且只走握手头 ⇒ 不支持浏览器直连；**对外能提交 run ⇒ 容器沙箱档（--sandbox docker）从建议升级为强烈建议**（仍默认未启用） |
 | HTTP 入口不接 MCP | 网页入口**不连接** `.mcp.json` 声明的 server（入口层隔离第三方代码的既有决策）：入口的边界地位见 §4.18，自动拉起第三方 stdio 子进程 / 连远端端点等于把触达面暴露给任何能连上端口的人 |
-| HTTP 会话/事件无持久化（A35 部分改判） | 网页入口的会话投影、运行记录与 SSE 事件缓冲都是**进程内状态**：进程退出即丢；事件缓冲按 `HTTP_EVENT_BUFFER_SIZE` 有界，越过窗口的重连只能得到 `resync_required` 并改拉 `/api/session` 快照。**读侧已补**：`EVENTS_ROLLOUT_ENABLED=true` 时旧 run 的 `GET /api/runs/<id>/events` 从 `<项目根>/.heagent/runs/<id>/rollout.jsonl` **一次性回放**（粗粒度：工具输出未落盘 ⇒ 标注、文本增量未落盘 ⇒ 以一条 `done` 交付完整答案；响应头 `x-heagent-replay: rollout`；进程内仍有记录时以内存为准），未开 rollout 或文件缺失仍 404；另有 `GET /api/runs/<id>`（只读详情：状态 + 终态答案，进程内无记录时读 `.heagent/runs/<id>.json` 快照、再退 rollout，标 `live=false`）。写侧（在途 run 跨进程续跑、事件缓冲持久化）仍不做 |
-| 日志行的凭证脱敏（**启发式，非边界**） | `LoggingObserver` 打印前对 `target`/`details` 掩码：键值（`API_KEY=…`/`token: …`）、CLI 旗标、厂商前缀（`sk-`/`ghp_`/`AKIA`/`AIza`/JWT）、`Bearer`、URL userinfo，以及**凭证命名的键**（短值无形状可认）。**肯定漏网**：模式匹配非完备，`shell` target 仍不截断（审查需要原文），且 `logs/`、`.heagent/runs/`（快照/rollout）按设计保存完整 prompt 与消息——边界地位与兜底要求见 §4.18；另遵守「不要把凭证写进命令或路径」 |
+| HTTP 会话/事件无持久化（A35 部分改判） | 网页入口的会话投影、运行记录与 SSE 事件缓冲都是**进程内状态**：进程退出即丢；事件缓冲按 `HTTP_EVENT_BUFFER_SIZE` 有界，越过窗口的重连只能得到 `resync_required` 并改拉 `/api/session` 快照。**读侧已补**：`EVENTS_ROLLOUT_ENABLED=true` 时旧 run 的 `GET /api/runs/<id>/events` 从运行态数据区 `<data_root>/runs/<id>/rollout.jsonl`（`~/.heagent/projects/<slug>/runs/`）**一次性回放**（粗粒度：工具输出未落盘 ⇒ 标注、文本增量未落盘 ⇒ 以一条 `done` 交付完整答案；响应头 `x-heagent-replay: rollout`；进程内仍有记录时以内存为准），未开 rollout 或文件缺失仍 404；另有 `GET /api/runs/<id>`（只读详情：状态 + 终态答案，进程内无记录时读 `<data_root>/runs/<id>.json` 快照、再退 rollout，标 `live=false`）。写侧（在途 run 跨进程续跑、事件缓冲持久化）仍不做 |
+| 日志行的凭证脱敏（**启发式，非边界**） | `LoggingObserver` 打印前对 `target`/`details` 掩码：键值（`API_KEY=…`/`token: …`）、CLI 旗标、厂商前缀（`sk-`/`ghp_`/`AKIA`/`AIza`/JWT）、`Bearer`、URL userinfo，以及**凭证命名的键**（短值无形状可认）。**肯定漏网**：模式匹配非完备，`shell` target 仍不截断（审查需要原文），且 `logs/`、`<data_root>/runs/`（快照/rollout，`~/.heagent/projects/<slug>/runs/`）按设计保存完整 prompt 与消息——边界地位与兜底要求见 §4.18；另遵守「不要把凭证写进命令或路径」 |
 | 控制台「回环来源」不等于安全（**裁定 F9**） | 写通道 / 项目登记 / 项目移除要求**回环来源**（`_loopback_error`），该闸门的边界地位见 §4.18（要素 3）；本行的缺口事实是跨站写入的实际防线只有 [frame/network.md](frame/network.md) 4.16 的 `Origin` / `Host` 校验（AD-6）。文档不得把回环门写成信任依据 |
 | 控制台「只读」不是安全边界 | 面板上的「只读 / 只读原因」是**用户体验标记**（`classify()` 的划分），不是访问控制：白名单之外的键照样能被任何能改 `.env` 的进程改动（边界地位见 §4.18）。写通道的 fail-closed 校验同样只作用于这条通道 |
 | 配置改动无热生效（**有意**） | 写成功后只丢该项目运行时缓存 ⇒ **下一次 run** 才用新值，在途 run 继续用旧快照（响应 `applied=next_run`）。没有「立即生效」通道；要即时生效只能新起一次 run |
@@ -553,7 +553,7 @@ WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、
 
 ### 8.3 声明式敏捷流程收口
 
-`.heagent/skills/he-goal/workflow.md` 是必需且自包含的 `/goal` 工作流。它声明初始化过程和完整的有序步骤；CLI 只把受支持的声明映射为确定性操作。`WorkflowRunner` 每次调用执行一个声明步骤，持久化从零开始编号的已完成步骤 checkpoint，并拒绝缺失输入、无效输出以及不匹配的工作流恢复状态。`brief.md` 是目标的持久需求文档（创建时保存原始请求，随后由步骤 01 在初步分析后写入派生需求）；早期创建的目标继续使用自己的 `require.md`（或更早的 `GOAL.md`），由 `goal/document.py` 按最新名称优先解析，并将解析出的文件名注入步骤提示词的 `{goal_document}`，因此工作流声明不会硬编码文件名；`brief.md` 有意不作为 `parse_artifact()` 的 Goal 产物。Goal 文档和 `workflow.json` 仍位于 `_he-output/` 下。新目标在 `checkpoint-workspace.txt` 记录绝对工作区，并将 checkpoint 存放在 `<workspace>/.heagent/checkpoints/<goal_id>/`；没有该标记的目标继续使用目标目录内 `checkpoints/`。无效标记会显式失败；缺少工作流也会显式失败。声明式 Runner 是唯一的 `/goal` 执行路径。转换策略仍由当前工作流及其确定性 Runner 负责。工作流本身作为技能包（`he-goal`）提供，并通过 `SkillCatalog`/`SkillResolver` 解析；因此每次运行的策略（`max_rounds`、开放问题措辞）以及步骤提示词/门禁措辞，都声明在包内的（`workflow.md`；步骤/门禁模板文件名由 frontmatter `prompt_template` / `gate_template` 键声明，文件为 `templates/prompt.md` / `templates/gate.md`）。模板是否必需也由这些声明控制：声明的模板缺失或为空时，加载器会显式失败（`required_resources` 与模板键条目都会做前缀规范化且逐项强制检查；拼写错误的名称会导致加载失败，不会被静默忽略）；未声明但内容为空的模板会在渲染提示词时显式失败，不会生成空的步骤提示词或门禁块；CLI 不包含内置模板文案。
+`.heagent/skills/he-goal/workflow.md` 是必需且自包含的 `/goal` 工作流。它声明初始化过程和完整的有序步骤；CLI 只把受支持的声明映射为确定性操作。`WorkflowRunner` 每次调用执行一个声明步骤，持久化从零开始编号的已完成步骤 checkpoint，并拒绝缺失输入、无效输出以及不匹配的工作流恢复状态。`brief.md` 是目标的持久需求文档（创建时保存原始请求，随后由步骤 01 在初步分析后写入派生需求）；早期创建的目标继续使用自己的 `require.md`（或更早的 `GOAL.md`），由 `goal/document.py` 按最新名称优先解析，并将解析出的文件名注入步骤提示词的 `{goal_document}`，因此工作流声明不会硬编码文件名；`brief.md` 有意不作为 `parse_artifact()` 的 Goal 产物。Goal 文档和 `workflow.json` 仍位于 `_he-output/` 下。新目标在 `checkpoint-workspace.txt` 记录绝对工作区，并将 checkpoint 存放在运行态数据区 `<data_root>/checkpoints/<goal_id>/`（`~/.heagent/projects/<slug>/checkpoints/`）；没有该标记的目标继续使用目标目录内 `checkpoints/`。无效标记会显式失败；缺少工作流也会显式失败。声明式 Runner 是唯一的 `/goal` 执行路径。转换策略仍由当前工作流及其确定性 Runner 负责。工作流本身作为技能包（`he-goal`）提供，并通过 `SkillCatalog`/`SkillResolver` 解析；因此每次运行的策略（`max_rounds`、开放问题措辞）以及步骤提示词/门禁措辞，都声明在包内的（`workflow.md`；步骤/门禁模板文件名由 frontmatter `prompt_template` / `gate_template` 键声明，文件为 `templates/prompt.md` / `templates/gate.md`）。模板是否必需也由这些声明控制：声明的模板缺失或为空时，加载器会显式失败（`required_resources` 与模板键条目都会做前缀规范化且逐项强制检查；拼写错误的名称会导致加载失败，不会被静默忽略）；未声明但内容为空的模板会在渲染提示词时显式失败，不会生成空的步骤提示词或门禁块；CLI 不包含内置模板文案。
 
 ### 8.4 工程纪律条款
 

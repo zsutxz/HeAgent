@@ -213,8 +213,10 @@ WS_LAN_NO_AUTH=true
 ```dotenv
 # 需要认证（第二步形态）：同一地址，不开免认证开关，配 token + TLS
 WS_HOST=192.168.2.226
-WS_TLS_CERT_FILE=.heagent/tls/cert.pem
-WS_TLS_KEY_FILE=.heagent/tls/key.pem    # cert + key 成对配齐才走 wss
+# 证书缺省由 `heagent tls init` / `heagent tls issue` 签发到用户级 ~/.heagent/tls/
+# （.env 值不做 ~ 展开，填展开后的绝对路径）
+WS_TLS_CERT_FILE=C:/Users/<you>/.heagent/tls/cert.pem
+WS_TLS_KEY_FILE=C:/Users/<you>/.heagent/tls/key.pem    # cert + key 成对配齐才走 wss
 ```
 
 - `WS_LAN_NO_AUTH=true` 只接受**私有地址字面量**：`0.0.0.0` / 公网地址 / 主机名一律拒绝启动。
@@ -325,7 +327,7 @@ heagent run --continue "接着上面的说"        # 最近一次会话
 heagent run --resume <session-id> "…"       # 指定会话
 ```
 
-会话文件在 `.heagent/sessions/`，受 `SESSION_RETENTION_DAYS`（默认 30 天）清理。
+会话文件在运行态数据区 `~/.heagent/projects/<项目 slug>/sessions/`（slug = 项目路径 resolve 后非 `[A-Za-z0-9._-]` 字符替换为 `-`），受 `SESSION_RETENTION_DAYS`（默认 30 天）清理。
 
 ### `/goal` 怎么用，产物在哪？
 

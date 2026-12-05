@@ -147,8 +147,9 @@ python scripts/quality_gate.py  # 七门全门，实测 316 s
 
 ## 六、容器 / 沙箱环境下取证
 
-- 本仓可能在容器沙箱里被驱动（`shell` 的每条命令是独立一次性容器）：临时产物放工作区的
-  `.heagent/tmp/`（宿主盘、跨命令持久），**不要**放 `/tmp`（每条命令都会丢）。
+- 本仓可能在容器沙箱里被驱动（`shell` 的每条命令是独立一次性容器）：临时产物放运行态数据区
+  `<data_root>/tmp/`（`~/.heagent/projects/<slug>/tmp/`，宿主盘、跨命令持久；env `HEAGENT_HOME` 可重定向家根），**不要**放 `/tmp`（每条命令都会丢）。
+  ⚠ 容器档缺省只挂 workspace 根，`data_root` 不在挂载面——容器内要用时需把 `HEAGENT_HOME` 密封进容器（指向同一用户级家根）才能同路径可达。
 - 缺依赖时用项目自己的 dev 环境或一次性 venv（`pip install -e ".[dev,http,gui]"`），不要用系统 Python
   硬跑后把 `ImportError` 当作「测得绿」。
 - 需要真实 LLM / 外部网络的用例走 `-m integration`，不进基线。

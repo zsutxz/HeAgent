@@ -140,8 +140,8 @@ MCP stdio 不放松）；② 后端 `tier.can_relax_approval` 为真；③ 后�
   - 支持 `exit N`、含 `cd` 的复合命令；marker 行在返回前被剥离。
 - docker 后端走 `_wrap_docker()`：cwd 用**容器侧**路径 `/workspace`（宿主路径在容器内不存在），
   且 `AgentLoop` 会把容器侧路径锚写进系统提示词，否则模型拿宿主路径写命令必然落空。
-- 会话目录（FR-1，`SANDBOX_SESSION_WORKSPACE`）：`<workspace>/.heagent/sandboxes/<run_id>/`，
-  幂等创建；`run_id` 非法或目标为符号链接 ⇒ `ValueError`（防路径逃逸锚定）。
+- 会话目录（FR-1，`SANDBOX_SESSION_WORKSPACE`）：`<workspace 的 data_root>/sandboxes/<run_id>/`
+  （`~/.heagent/projects/<slug>/sandboxes/`），幂等创建；`run_id` 非法或目标为符号链接 ⇒ `ValueError`（防路径逃逸锚定）。
   - firejail 作 `--private` 根；winjob 仅作子进程 cwd；docker 作挂载源。
   - 清理：正常结束按 `SANDBOX_SESSION_KEEP` 决定；崩溃遗留由 `housekeeping.prune_sandbox_dirs`
     按 `SANDBOX_DIR_RETENTION_DAYS`（默认 7 天）回收。

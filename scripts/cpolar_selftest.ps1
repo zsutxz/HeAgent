@@ -11,8 +11,9 @@
 #
 # 地址默认四级回读（与 cpolar_tunnel.ps1 / cpolar_publish.py 同序）：本地管理面
 # `http://127.0.0.1:9200/api/tunnels`（隧道活着必列 public_url，权威；兼容 4040）→
-# `.heagent/tmp/cpolar-address.txt`（隧道脚本落的 = 三脚本地址共享契约）→ 付费档预留地址
-# `.heagent/tmp/cpolar-remote-addr.txt` → %LOCALAPPDATA%\cpolar\tunnel*.log 的 Forwarding 行；
+# `<数据根>/tmp/cpolar-address.txt`（隧道脚本落的 = 三脚本地址共享契约；数据根 =
+# ~\.heagent\projects\<slug>\，与 WorkspacePaths.data_root 同构）→ 付费档预留地址
+# `<数据根>/tmp/cpolar-remote-addr.txt` → %LOCALAPPDATA%\cpolar\tunnel*.log 的 Forwarding 行；
 # 也可 -Address 显式给；token 默认读用户级 ~\.heagent\setting.md 的 ws_auth_token。
 # 用法：powershell -ExecutionPolicy Bypass -File scripts\cpolar_selftest.ps1
 #       ... -Address 5.tcp.cpolar.cn:10176 -Token <token>
@@ -58,8 +59,11 @@ function Get-AddressFromTunnelLog {
     # ⓪ 先问本地管理面：实时且权威（地址文件可能是上一轮残留）
     $live = Get-AddressFromAdminApi
     if (-not [string]::IsNullOrWhiteSpace($live)) { return $live }
-    # ① 再读隧道脚本落下的地址文件（宿主 %LOCALAPPDATA% 下的日志不在 agent 可见面里）
-    $hint = Join-Path $script:repoRoot '.heagent\tmp\cpolar-address.txt'
+    # ① 再读隧道脚本落下的地址文件（宿主 %LOCALAPPDATA% 下的日志不在 agent 可见面里）。
+    #   落点 = 运行态数据根的 tmp（与 WorkspacePaths.data_root 同构：resolve 后非 [A-Za-z0-9._-] → '-'）。
+    $slug = (Get-Item -LiteralPath $script:repoRoot).FullName -replace '[^A-Za-z0-9._-]', '-'
+    $dataTmp = Join-Path $HOME ".heagent\projects\$slug\tmp"
+    $hint = Join-Path $dataTmp 'cpolar-address.txt'
     if (Test-Path -LiteralPath $hint) {
         $value = (@(Get-Content -LiteralPath $hint -TotalCount 1 -ErrorAction SilentlyContinue) | Select-Object -First 1)
         if ($value) {
@@ -68,7 +72,7 @@ function Get-AddressFromTunnelLog {
         }
     }
     # ①b 付费档「保留 TCP 地址」：手工起的隧道不落 cpolar-address.txt，但预留地址是确定的
-    $reserved = Join-Path $script:repoRoot '.heagent\tmp\cpolar-remote-addr.txt'
+    $reserved = Join-Path $dataTmp 'cpolar-remote-addr.txt'
     if (Test-Path -LiteralPath $reserved) {
         $value = (@(Get-Content -LiteralPath $reserved -TotalCount 1 -ErrorAction SilentlyContinue) | Select-Object -First 1)
         if ($value) {
@@ -263,8 +267,8 @@ if (-not $hasWebsockets) {
     Stop-With "[selfcheck] $Python 里没有 websockets 包（pip install websockets 后再跑）" 2
 }
 
-$certPath = Join-Path $script:repoRoot '.heagent\tls\cert.pem'
-$caPath = Join-Path $script:repoRoot '.heagent\tls\ca.pem'
+$certPath = Join-Path $HOME '.heagent\tls\cert.pem'
+$caPath = Join-Path $HOME '.heagent\tls\ca.pem'
 if (-not (Test-Path -LiteralPath $certPath)) { Stop-With "[selfcheck] 缺本地叶证书 $certPath" 2 }
 
 Write-Host "地址 = $($pubHost):$($pubPort)   token = $(Mask-Secret $Token)   python = $script:Python"

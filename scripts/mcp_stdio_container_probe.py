@@ -1,7 +1,7 @@
 """MCP stdio 进容器的整链探针（台账 53-5 的真链路取证，两种模式）。
 
 - ``--mode fake``：生成一个**替身 docker CLI**（应答 ``docker version`` 让可用性闸通过，``run``
-  时解析旗标后 ``exec`` 镜像之后的命令，并把自己收到的 argv 落到 ``.heagent/tmp/mcp-probe/fake-docker-ran.json``），
+  时解析旗标后 ``exec`` 镜像之后的命令，并把自己收到的 argv 落到 ``<数据根>/tmp/mcp-probe/fake-docker-ran.json``），
   用它跑完整链：``stdio_client`` → 我们拼的 argv → 真 MCP stdio server → 真 JSON-RPC 握手 →
   ``tools/list`` → ``tools/call``。证明「argv 拼接正确 + 双向管道通 + env 只透传声明键」，
   **不**证明容器隔离（替身不建容器）。
@@ -29,12 +29,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from heagent.pub.workspace import WorkspacePaths  # noqa: E402
 from heagent.tools.mcp.client import default_transport_opener  # noqa: E402
 from heagent.tools.mcp.config import StdioServerConfig  # noqa: E402
 from heagent.tools.mcp.session_api import call_tool, list_tools  # noqa: E402
 from heagent.tools.mcp.stdio_sandbox import StdioSandboxSpec  # noqa: E402
 
-TMP = ROOT / ".heagent/tmp/mcp-probe"
+# 探针临时目录落运行态数据根的 tmp（与 WorkspacePaths.data_root 同源派生，不手拼字面量）。
+TMP = WorkspacePaths.from_root(ROOT).data_root / "tmp" / "mcp-probe"
 SERVER = TMP / "probe_server.py"
 FAKE_BIN = TMP / "bin"
 FAKE_DOCKER = FAKE_BIN / "docker"
