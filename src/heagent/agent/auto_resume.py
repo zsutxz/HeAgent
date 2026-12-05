@@ -111,6 +111,11 @@ def _exc_brief(exc: BaseException, *, limit: int = 200) -> str:
     return f"{type(exc).__name__}: {text}"
 
 
+def _log_run_skip(reason: str, run_id: str, exc: BaseException) -> None:
+    """逐 run 降级的唯一日志出口：七处调用点同形（warning 级，reason / run_id / error 三字段）。"""
+    logger.warning("run_auto_resume reason=%s run_id=%s error=%s", reason, run_id, _exc_brief(exc))
+
+
 def is_auto_resume(run_context: RunContext | None) -> bool:
     """该 run 上下文是否带「本次是自动续跑」标记（键缺失 / 假值 = 手工路径）。
 
@@ -463,12 +468,7 @@ class AutoResumeScanner:
             verdict = judge_auto_resume(snapshot, snapshot.messages, superseded_by=_superseded_by(snapshot))
             verdict = _downgrade_when_trace_present(snapshot, verdict)
         except Exception as exc:  # 单 run 级降级：读快照与判定都不外抛（架构「失败处理」）
-            logger.warning(
-                "run_auto_resume reason=%s run_id=%s error=%s",
-                REASON_JUDGE_ERROR,
-                run_id,
-                _exc_brief(exc),
-            )
+            _log_run_skip(REASON_JUDGE_ERROR, run_id, exc)
             report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_JUDGE_ERROR))
             return None
         entry = ResumeCandidate(
@@ -512,12 +512,7 @@ class AutoResumeScanner:
                 return None
             return judge_closed_auto_resume(snapshot, snapshot.messages)
         except Exception as exc:  # 单 run 级降级：锁内判定同样不外抛
-            logger.warning(
-                "run_auto_resume reason=%s run_id=%s error=%s",
-                REASON_JUDGE_ERROR,
-                run_id,
-                _exc_brief(exc),
-            )
+            _log_run_skip(REASON_JUDGE_ERROR, run_id, exc)
             return None
 
     async def _mark_auto_resume(self, run_id: str, verdict: AutoResumeVerdict) -> None:
@@ -549,7 +544,7 @@ class AutoResumeScanner:
         try:
             snapshot = await self._container.run_store.load(run_id)
         except Exception as exc:  # 善后读盘失败只记一条，不掩盖原始失败
-            logger.warning("run_auto_resume reason=cleanup_failed run_id=%s error=%s", run_id, _exc_brief(exc))
+            _log_run_skip("cleanup_failed", run_id, exc)
             return
         if snapshot is None or not is_auto_resume(snapshot.context):
             return
@@ -560,7 +555,7 @@ class AutoResumeScanner:
         try:
             await self._container.run_store.save(snapshot)
         except Exception as exc:
-            logger.warning("run_auto_resume reason=cleanup_failed run_id=%s error=%s", run_id, _exc_brief(exc))
+            _log_run_skip("cleanup_failed", run_id, exc)
 
     async def _record_resume_failure(self, report: AutoResumeReport, run_id: str, exc: BaseException) -> None:
         """``resume()`` / 标记落盘失败的回流：一条逐 run 失败日志 + error 前缀善后 + 记 skip。
@@ -569,12 +564,7 @@ class AutoResumeScanner:
         ``cross_process_claimed`` 跳过、后者 ``resume_failed`` 善后）。调用方用「锁是否已拿到」
         分流后，两条路径共用这一处善后，免得同一段善后抄两遍、只改了其中一处。
         """
-        logger.warning(
-            "run_auto_resume reason=%s run_id=%s error=%s",
-            REASON_RESUME_FAILED,
-            run_id,
-            _exc_brief(exc),
-        )
+        _log_run_skip(REASON_RESUME_FAILED, run_id, exc)
         # 进 ``run()`` 就失败的形态（``build_resume_state`` 抛错）没有 ``on_run_failed`` 加前缀 ⇒ 这里补。
         await self._record_failed_before_start(run_id)
         report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_RESUME_FAILED))
@@ -601,7 +591,7 @@ class AutoResumeScanner:
             snapshot.context.metadata.pop(AUTO_RESUME_METADATA_KEY, None)
             await self._container.run_store.save(snapshot)
         except Exception as exc:  # 善后写盘失败只记一条，不掩盖原始取消
-            logger.warning("run_auto_resume reason=cleanup_cancelled run_id=%s error=%s", run_id, _exc_brief(exc))
+            _log_run_skip("cleanup_cancelled", run_id, exc)
             return False
         return True
 
@@ -728,12 +718,7 @@ class AutoResumeScanner:
                     await self._record_resume_failure(report, run_id, exc)
                     continue
                 # 抢锁超时（``file_lock`` 到点抛 ``OSError``）：另一进程正占着这条 run 的续跑。
-                logger.warning(
-                    "run_auto_resume reason=%s run_id=%s error=%s",
-                    REASON_CROSS_PROCESS_CLAIMED,
-                    run_id,
-                    _exc_brief(exc),
-                )
+                _log_run_skip(REASON_CROSS_PROCESS_CLAIMED, run_id, exc)
                 report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_CROSS_PROCESS_CLAIMED))
                 continue
             except Exception as exc:
