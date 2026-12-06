@@ -155,7 +155,7 @@ CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义�
 | `E_TOOL_MCP_SDK_MISSING` | `McpSdkMissingError` | MCP 桥接的可选依赖 mcp SDK 未安装（可选能力，不影响其余功能） | 装可选依赖：pip install "heagent[mcp]"；不要 MCP 时保持 MCP_ENABLED=false |
 | `E_ENGINE` | `EngineError` | 运行时治理层错误（分类层） | 按子类处理；治理层的拒绝一律「未执行」，先看事件流里的 details |
 | `E_ENGINE_POLICY_VIOLATION` | `PolicyViolation` | PolicyEngine 在 handler 之前拒绝调用（档位 / 白黑名单 / 审批未过） | 该调用未执行；看 tool_call_blocked 的 details.mode；SANDBOX_MODE=read-only 会拦所有写与 shell |
-| `E_ENGINE_LEDGER` | `LedgerError` | 执行台账（幂等记录）读写失败或记录状态不符 | 查 .heagent 下的台账记录文件；台账只是幂等缓存，任务可安全重跑 |
+| `E_ENGINE_LEDGER` | `LedgerError` | 执行台账（幂等记录）读写失败或记录状态不符 | 查 ~/.heagent/projects/<slug>/ledger/ 下的台账记录文件；台账只是幂等缓存，任务可安全重跑 |
 | `E_ENGINE_POLICY_EXECUTION` | `PolicyExecutionError` | 策略裁决通过但执行环境不成立（沙箱会话目录缺失等） | 检查 run metadata 的 sandbox_workspace；或关闭沙箱会话目录让路径恢复存在 |
 | `E_ENGINE_WORKFLOW` | `WorkflowExecutionError` | 工作流步骤选择或状态推进不合法 | 核对 workflow 的 steps 声明与 active_step；恢复一律走 checkpoint，不猜、不静默跳过 |
 | `E_ENGINE_STORE_CONFLICT` | `FactCompactConflictError` | 存储在读与写之间被并发修改（fact_compact 的 MEMORY.md 冲突），整批放弃 | 重跑 fact_compact（被移出的条目已留底）；同写 MEMORY.md 的进程需串行化 |

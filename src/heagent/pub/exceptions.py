@@ -254,7 +254,9 @@ class LedgerError(EngineError, ValueError):
 
     code: ClassVar[str] = "E_ENGINE_LEDGER"
     description: ClassVar[str] = "执行台账（幂等记录）读写失败或记录状态不符"
-    suggestion: ClassVar[str] = "查 .heagent 下的台账记录文件；台账只是幂等缓存，任务可安全重跑"
+    suggestion: ClassVar[str] = (
+        "查 ~/.heagent/projects/<slug>/ledger/ 下的台账记录文件；台账只是幂等缓存，任务可安全重跑"
+    )
 
 
 class PolicyExecutionError(EngineError, RuntimeError):
