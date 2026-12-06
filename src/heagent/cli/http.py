@@ -355,7 +355,7 @@ def _status_source_for(
 
 
 def _registered_project_roots(console: HttpProjectConsole) -> Callable[[], list[Path]]:
-    """返回已注册项目（除 default 外）的根目录懒查询，供 run 详情回填做第二层查找。"""
+    """返回已注册项目（除 default 外）的根目录懒查询，供 run 详情回填与事件回放做第二层查找。"""
 
     def roots() -> list[Path]:
         return [Path(entry.path) for entry in console.registry.list() if not entry.is_default]
@@ -387,14 +387,15 @@ def _http_listener_for(
             handler_factory=handler_factory,
             dialog_backend=dialog_backend,
         )
+    project_roots = _registered_project_roots(console)
     return HttpServer(
         config,
         version=_current_version(),
         run_service=run_service,
         console=console,
         tasks=RegistryTaskSource(task_registry),
-        history=run_history_source(workspace.root),
-        detail=run_detail_source(workspace.root, extra_roots=_registered_project_roots(console)),
+        history=run_history_source(workspace.root, extra_roots=project_roots),
+        detail=run_detail_source(workspace.root, extra_roots=project_roots),
         status=status_source,
     )
 

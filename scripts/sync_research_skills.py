@@ -142,8 +142,14 @@ SPECS: tuple[SkillSpec, ...] = (
 
 
 def _quote(value: str) -> str:
-    """给 description 套 YAML 引号：含 `"` 用单引号，含 `'` 用双引号，都没有则双引号。"""
-    if '"' in value and "'" not in value:
+    """给 description 套 YAML 引号，且不靠转义：HeAgent 自家的 frontmatter 解析器只剥外层引号，不认 `\\"` `\\`。
+
+    含 `"` 或反斜杠 ⇒ 单引号（两者在单引号标量里都是字面量；反斜杠放进双引号会被 YAML 当转义）；
+    否则双引号。含 `'` 又含 `"` / 反斜杠时单行标量无解 ⇒ 显性报错，不产出读不回原文的 frontmatter。
+    """
+    if "'" in value and ('"' in value or "\\" in value):
+        raise ValueError("description 同时含单引号与双引号/反斜杠，写不成两家解析器都能读回原文的 YAML 标量")
+    if '"' in value or "\\" in value:
         return f"'{value}'"
     return f'"{value}"'
 
@@ -176,10 +182,14 @@ def render_skill_md(spec: SkillSpec, source_text: str) -> str:
     if desc_match is None:
         raise ValueError(f"{spec.name}: 真源 frontmatter 缺 description")
     description = desc_match.group(1).strip().strip('"').strip("'")
+    try:
+        quoted = _quote(description)
+    except ValueError as exc:
+        raise ValueError(f"{spec.name}: {exc}") from exc
     head = [
         "---",
         f"name: {spec.name}",
-        f"description: {_quote(description)}",
+        f"description: {quoted}",
         "triggers: [" + ", ".join(spec.triggers) + "]",
         "negative_triggers: [" + ", ".join(spec.negative_triggers) + "]",
         "---",

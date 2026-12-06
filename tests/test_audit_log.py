@@ -209,9 +209,10 @@ def test_record_tool_execution_reports_false_on_failure(tmp_path: Path, monkeypa
 # ── 4. 查询面 / 导出 ──────────────────────────────────────────
 
 
-def test_audit_path_defaults_under_the_state_root(tmp_path: Path) -> None:
+def test_audit_path_defaults_under_the_data_root(tmp_path: Path) -> None:
+    """不传 ``state_dir`` 时由工作区根派生到运行态数据根——运行态不落声明区 ``<root>/.heagent``。"""
     path = resolve_audit_path(root=tmp_path)
-    assert path == tmp_path / ".heagent" / "audit" / AUDIT_FILENAME
+    assert path == WorkspacePaths.from_root(tmp_path).data_root / "audit" / AUDIT_FILENAME
 
 
 def test_export_emits_parsable_json_lines_filtered_by_tool(tmp_path: Path) -> None:

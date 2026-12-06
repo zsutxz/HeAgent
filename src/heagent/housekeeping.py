@@ -371,7 +371,7 @@ def prune_runtime_artifacts_best_effort(settings: Settings | None = None, *, wor
     """
     conf = settings if settings is not None else get_settings()
     try:
-        prune_runtime_artifacts_sync(conf)
+        prune_runtime_artifacts_sync(conf, workspace=workspace)
     except Exception:
         logger.warning("runtime artifact cleanup failed; continuing", exc_info=True)
     try:

@@ -29,8 +29,9 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
+from heagent.engine.context import RUN_ID_PATTERN
 from heagent.engine.store import RunSnapshot
 from heagent.events.protocol import ASSISTANT_MESSAGE_KIND
 from heagent.events.sink import read_rollout
@@ -45,8 +46,13 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: run_id 只允许安全字符：它会拼进路径，必须挡住 ``..`` / 分隔符 / 绝对路径。
-_RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+#: run_id 只允许安全字符：它会拼进路径，必须挡住 ``..`` / 分隔符 / 绝对路径。模式取自 ``RunContext`` 的
+#: 字段校验（单一真源）：写得出快照的 id 才读得回来。
+_RUN_ID_PATTERN = re.compile(RUN_ID_PATTERN)
+
+#: rollout 尾部缺终态时补的那条说明。它是回放层的话术，不是 run 的失败原因——详情的 rollout 退路
+#: （:func:`load_run_detail`）靠它认出合成行，不把它当成 ``error`` 透出。
+_MISSING_TERMINAL_NOTE = "history replay: the rollout ends without a terminal event"
 
 #: 回放中工具结果的固定说明（rollout 不记工具输出原文，如实标注而非留空）。
 _UNRECORDED_OUTPUT = "(工具输出未记入 rollout：回放只保留调用、状态与最终答案)"
@@ -62,6 +68,9 @@ RunHistorySource = Callable[[str], "list[RunEventPayload] | None"]
 #: 单 run 详情的盘上来源（``build_http_app(detail=...)`` 的形状）：进程内没有该 run 时回填状态与
 #: 终态答案，让客户端在服务端重启 / 记录淘汰后仍能按手里的 run_id 拿到结果。
 RunDetailSource = Callable[[str], "RunDetailResponse | None"]
+
+#: 盘上回读函数的返回类型参数（详情与事件回放共用一套「主根 → 注册项目根」查找）。
+T = TypeVar("T")
 
 #: 引擎快照状态 → 传输层状态。引擎只有三档（运行 / 完成 / 失败）：取消与超时是**传输层**的终态，
 #: 引擎快照里不存在，因此映射表就这三项；将来引擎加档而这里漏加会退化成 ``failed``（宁可说「结束得
@@ -180,7 +189,7 @@ def load_run_history(root: Path, run_id: str) -> list[RunEventPayload] | None:
             RunEventPayload(
                 kind=RunEventKind.CANCELLED,
                 seq=len(payloads) + 1,
-                message="history replay: the rollout ends without a terminal event",
+                message=_MISSING_TERMINAL_NOTE,
             )
         )
     return payloads
@@ -264,45 +273,58 @@ def load_run_detail(root: Path, run_id: str) -> RunDetailResponse | None:
     terminal = _ROLLOUT_TERMINAL.get(last.kind)
     if terminal is None:
         return None
+    # 合成 CANCELLED 行带的是回放层的说明（见 ``_MISSING_TERMINAL_NOTE``），不是 run 的失败原因，不冒充
+    # ——与 :func:`_rollout_error` 同一立场。
+    synthetic = last.message == _MISSING_TERMINAL_NOTE
     return RunDetailResponse(
         run_id=run_id,
         status=terminal,
         answer=last.text if terminal is RunStatus.COMPLETED else "",
-        error=last.message if terminal is not RunStatus.COMPLETED else "",
+        error=last.message if terminal is not RunStatus.COMPLETED and not synthetic else "",
         live=False,
     )
+
+
+def _first_hit(
+    load_one: Callable[[Path, str], T | None],
+    root: Path,
+    extra_roots: Callable[[], list[Path]] | None,
+    run_id: str,
+) -> T | None:
+    """主根优先；未命中再按序试 ``extra_roots()``，先命中先赢。
+
+    ``extra_roots`` 是第二层查找域（项目级 run 落在**注册项目自己的根**下，服务启动工作区根查询不到）。
+    callable 在**查询时**才调用——注册表增删项目即读即生效。``None`` ⇒ 单根行为保持。
+    """
+    hit = load_one(root, run_id)
+    if hit is not None or extra_roots is None:
+        return hit
+    for extra_root in extra_roots():
+        hit = load_one(extra_root, run_id)
+        if hit is not None:
+            return hit
+    return None
 
 
 def run_detail_source(
     root: Path,
     extra_roots: Callable[[], list[Path]] | None = None,
 ) -> RunDetailSource:
-    """把项目根绑定成注入用的详情来源（``build_http_app(detail=...)`` 的形状）。
-
-    ``extra_roots`` 是第二层查找域（项目级 run 落在**注册项目自己的根**下，服务启动工作区根查询
-    不到）：主根未命中时按序尝试 ``extra_roots()``，先命中先赢。callable 在**查询时**才调用——
-    注册表增删项目即读即生效。``None`` ⇒ 单根行为保持。
-    """
+    """把项目根绑定成注入用的详情来源（``build_http_app(detail=...)`` 的形状）；``extra_roots`` 见 :func:`_first_hit`。"""
 
     def load(run_id: str) -> RunDetailResponse | None:
-        hit = load_run_detail(root, run_id)
-        if hit is not None:
-            return hit
-        if extra_roots is None:
-            return None
-        for extra_root in extra_roots():
-            hit = load_run_detail(extra_root, run_id)
-            if hit is not None:
-                return hit
-        return None
+        return _first_hit(load_run_detail, root, extra_roots, run_id)
 
     return load
 
 
-def run_history_source(root: Path) -> RunHistorySource:
-    """把项目根绑定成注入用的回放来源（``build_http_app(history=...)`` 的形状）。"""
+def run_history_source(
+    root: Path,
+    extra_roots: Callable[[], list[Path]] | None = None,
+) -> RunHistorySource:
+    """把项目根绑定成注入用的回放来源（``build_http_app(history=...)`` 的形状）；``extra_roots`` 与详情源同义。"""
 
     def load(run_id: str) -> list[RunEventPayload] | None:
-        return load_run_history(root, run_id)
+        return _first_hit(load_run_history, root, extra_roots, run_id)
 
     return load

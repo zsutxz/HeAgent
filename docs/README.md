@@ -21,7 +21,7 @@
 | 错误索引 | [errors.md](errors.md) | 新增/改名错误码与常见报错时同步四张表；码的权威口径仍归 [frame/network.md](frame/network.md) 4.16 |
 | 性能调优 | [performance.md](performance.md) | 基准/阈值/常用开关变更时同步方法、瓶颈与推荐值 |
 | 迁移与历史 | [迭代历程](iteration/cycles.md)（§3.3 架构沿革与参考来源） | 实施者在修改边界前核验兼容性与迁移测试；架构变更提交者追加事实和来源 |
-| 外部资料 | [新闻归档](../news/news/news.md)（`news/` 与 `docs/news.md` 均已 gitignore，属本地运行时产物，克隆后可能不存在） | 资料提交者保留采集日期与来源，不作为项目实现依据 |
+| 外部资料 | 新闻归档 `news/news/news.md`（`news/` 与 `docs/news.md` 均已 gitignore，属本地运行时产物，克隆后不存在，故不写成链接） | 资料提交者保留采集日期与来源，不作为项目实现依据 |
 | 待办池 | 仓库根 `todo/todo.md`（唯一手工入口，单一状态表）/ `todo/solutions/`（`T-<编号>_<主题名>` 命名的细化 + 方案 + 已完成记录，手写可改面） | 随手记的待办追加进 `todo/todo.md` 表末；整理模式**手工触发、不挂 cron**，默认**只判状态并保存、不给方案**（2026-12-06 用户裁定）；`solutions/` 主题文档只在用户明确要求时写（**先写 `## 细化（六项）` 再写方案**，无独立 refined 文件），判「不做」须给证据路径 |
 | 观测 | [framework.md 事件契约](framework.md) | 事件字段/发射点变更提交者同步逐 kind 表与黄金测试 |
 | API 参考 | [api.md](api.md)（12 个核心包的 docstring 自动生成：每包一条 `::: heagent.<包>` + `show_submodules`） | 包内新增模块不用改；**新增/删除一级核心包**要同步 `:::` 指令与页首索引表（判据 `tests/test_api_docs_pages.py`） |
@@ -36,7 +36,7 @@
 - [部署说明](../deploy/README.md)：部署资产的真实适用范围和限制，含 `local` / `lan` / `external` 三种监听姿态与各自代价。
 - `/goal` 声明式工作流契约：`.heagent/skills/he-goal/workflow.md`；`/loop`（v7，票树为规划真源）：`.heagent/skills/loop/workflow.md`。
 - [「沙箱机制」专题](sandbox.md)：`CommandRunner` 四档后端、端到端调用链、会话层，以及 `container` 档（2026-10-21）相对旧形态的变化。
-- [全库审查报告](audit-2026-12-06.md)（2026-12-06：变更加权 7 片；文档漂移已全部同步，代码 22 条中 4 条已修、18 条待裁定）；[上一次](audit-2026-11-27.md)（2026-11-27：10 分片 104 findings；后续全库审查报告落 `docs/audit-<日期>.md`）。
+- [全库审查报告](audit-2026-12-06.md)（2026-12-06：变更加权 7 片；文档漂移已全部同步，代码 23 条中 13 条已修、10 条待裁定）；[上一次](audit-2026-11-27.md)（2026-11-27：10 分片 104 findings；后续全库审查报告落 `docs/audit-<日期>.md`）。
 
 ## 推荐阅读路径
 

@@ -49,6 +49,11 @@ class RunStatus(StrEnum):
 # 终态集合：终态唯一写入口 ``RunContext.mark_terminal`` 的合法目标。
 _TERMINAL_STATUSES: frozenset[RunStatus] = frozenset({RunStatus.COMPLETED, RunStatus.FAILED})
 
+#: run_id 的合法形状：首字符字母数字，其后字母数字 / ``_`` / ``-``，最长 128。它会拼进路径（快照文件名、
+#: rollout 目录、沙箱目录），必须挡住 ``..`` / 分隔符 / 绝对路径。:class:`RunContext` 的字段校验与
+#: ``cli/run_history.py`` 的回读守卫共用这一份，两处不会各改各的。
+RUN_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"
+
 
 class RunContext(BaseModel):
     """与单次 loop 执行关联的可变元数据。
@@ -57,8 +62,9 @@ class RunContext(BaseModel):
     随迭代推进（iteration / updated_at / status），并作为运行态授权与持久化的载体。
     """
 
-    # 本 run 唯一标识（uuid4 十六进制）；亦作 RunStore 快照文件名与 ledger 幂等键组成部分。
-    run_id: str = Field(default_factory=lambda: uuid4().hex)
+    # 本 run 唯一标识（uuid4 十六进制）；亦作 RunStore 快照文件名与 ledger 幂等键组成部分。钉 id 的
+    # 调用方（HTTP 入口）传进越界片段 / 分隔符时在字段校验上显性失败，不会落成一个文件名。
+    run_id: str = Field(default_factory=lambda: uuid4().hex, pattern=RUN_ID_PATTERN)
     # 会话 id（跨轮对话历史）；交互模式按此自动保存 / 恢复消息。
     session_id: str | None = None
     # 父 run 的 run_id；子 Agent 经此挂到父 run 树（build_run_tree 聚合依据）。

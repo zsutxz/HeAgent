@@ -268,14 +268,27 @@ def _reset_auto_resume_attempts() -> Iterator[None]:
     进程会跑上千条用例，不清会让「另一个用例续跑过 r1」变成假失败。
     """
     from heagent.agent.auto_resume import reset_auto_resume_state
-    from heagent.agent.run_lifecycle import _AUTO_RESUME_TASKS
 
     reset_auto_resume_state()
     yield
     reset_auto_resume_state()
-    # 后台任务引用同样是模块级状态（E80 三审）：不清会让上一例没跑完的 task 计入下一例的
-    # 「容器级持有」断言，或让 `assert not _AUTO_RESUME_TASKS` 类判据失去判别力。
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> object:  # noqa: ARG001
+    """收尾守卫：用例结束后仍有没跑完的自动续跑后台任务 ⇒ 在这条用例上报错（泄漏不被静默抹掉）。
+
+    放在钩子而不是夹具里：事件循环夹具的收尾会把残留任务静默取消，轮到夹具收尾时任务已经
+    ``done()``，查不出 pending。这里在夹具定案**之前**取证、之后才报错——报错若在 ``yield`` 前
+    抛出，夹具收尾就不会再跑。清空集合同理：不清会让上一例的 task 计入下一例的「容器级持有」断言。
+    """
+    from heagent.agent.run_lifecycle import _AUTO_RESUME_TASKS
+
+    leaked = [task for task in _AUTO_RESUME_TASKS if not task.done()]
     _AUTO_RESUME_TASKS.clear()
+    outcome = yield
+    assert not leaked, f"用例泄漏了未完成的后台任务：{leaked}"
+    return outcome
 
 
 @pytest.fixture(scope="session")

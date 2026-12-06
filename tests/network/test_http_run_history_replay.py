@@ -77,6 +77,32 @@ def _parse_sse(body: str) -> list[tuple[int, str, dict[str, Any]]]:
     return frames
 
 
+# --- 多根查找域（注册项目的 run 落在项目自己的根下） ---
+
+
+def test_history_source_searches_extra_roots_after_the_main_root(tmp_path: Path) -> None:
+    """主根未命中才依次试 ``extra_roots``（与详情源同义）；单根行为与不安全 id 的拒绝保持。"""
+    from heagent.cli.run_history import run_history_source
+
+    other = tmp_path / "other-workspace"
+    other.mkdir()
+    _write_rollout(tmp_path, "only-main", [_event("tool_call_failed", tool="shell", details={"error": "main failed"})])
+    _write_rollout(other, "only-other", [_event("tool_call_failed", tool="shell", details={"error": "other failed"})])
+
+    source = run_history_source(tmp_path, extra_roots=lambda: [other])
+
+    main_hit = source("only-main")
+    extra_hit = source("only-other")
+    assert main_hit is not None and main_hit[0].tool_output == "main failed"
+    assert extra_hit is not None and extra_hit[0].tool_output == "other failed"
+    assert source("never-existed") is None
+    assert source("../escape") is None
+
+    plain = run_history_source(tmp_path)
+    assert plain("only-main") is not None
+    assert plain("only-other") is None
+
+
 # --- 映射层 ---
 
 

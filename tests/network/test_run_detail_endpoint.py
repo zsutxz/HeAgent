@@ -281,6 +281,20 @@ def test_the_rollout_is_the_fallback_when_the_snapshot_is_gone(tmp_path: Path) -
     assert detail.live is False
 
 
+def test_a_crashed_rollout_reports_cancelled_without_borrowing_the_replay_note(tmp_path: Path) -> None:
+    """快照没了、rollout 没有终态（崩溃）⇒ ``cancelled``；合成行的回放说明不是 run 的失败原因，``error`` 留空。"""
+    _write_rollout(
+        tmp_path,
+        "run-crashed",
+        [RunEvent(kind="tool_call_started", run_id="run-crashed", tool="shell", target="x")],
+    )
+
+    detail = load_run_detail(tmp_path, "run-crashed")
+    assert detail is not None
+    assert detail.status is RunStatus.CANCELLED
+    assert detail.error == ""
+
+
 def test_an_unsafe_run_id_never_reaches_the_filesystem(tmp_path: Path) -> None:
     """run_id 会拼进路径：越界 / 非法字符一律 ``None``（不给「另一条读路径忘了校验」留口子）。"""
     for bad in ("../etc/passwd", "a/b", "", ".hidden"):

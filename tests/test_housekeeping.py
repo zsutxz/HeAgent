@@ -545,3 +545,23 @@ async def test_prune_sandbox_dirs_is_throttled(tmp_path: Path) -> None:
     another = _sandbox_dir(tmp_path, "crashed-run-2", age_days=30)
     assert await hk.prune_sandbox_dirs(tmp_path, 7, min_interval_seconds=3600) == 0
     assert another.exists()
+
+
+def test_best_effort_wrapper_forwards_the_workspace_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``prune_runtime_artifacts_best_effort(workspace=…)`` 必须把 ``workspace`` 交给同步包装。
+
+    收了参数不转发 = 静默按别的根做清理。
+    """
+    seen: dict[str, Path | None] = {}
+
+    def _record(
+        settings: Settings | None, *, workspace: Path | None = None, log_dir: Path | None = None
+    ) -> dict[str, int]:
+        seen["workspace"] = workspace
+        return {}
+
+    monkeypatch.setattr(hk, "prune_runtime_artifacts_sync", _record)
+
+    hk.prune_runtime_artifacts_best_effort(_settings(tmp_path), workspace=tmp_path)
+
+    assert seen["workspace"] == tmp_path

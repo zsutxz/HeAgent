@@ -4,7 +4,7 @@
 ``context/``（会话删除）、``skills/``（技能删除）与入口层（配置写入调用方、``heagent audit``）共用
 ——只有一份存储格式、一条链、一个读取面（:func:`read_entries` / :func:`verify_chain`）。
 
-两类记录写进**同一个**追加文件（``<状态根>/audit/tool-audit.jsonl``，文件名沿用台账 67.2 既定默认值；
+两类记录写进**同一个**追加文件（``<数据根>/audit/tool-audit.jsonl``，文件名沿用台账 67.2 既定默认值；
 内容是审计事件流而非「只有工具行」）：
 
 - 工具执行（:func:`record_tool_execution`）：``ts`` / ``operator`` / ``tool`` / ``args``（脱敏）/
@@ -82,8 +82,8 @@ _APPEND_LOCK = threading.RLock()
 
 
 def state_dir_for(root: str | Path | None = None) -> Path:
-    """工作区根 → 状态目录（``<root>/.heagent``；``root=None`` 取进程 cwd，与 workspace_root 口径一致）。"""
-    return WorkspacePaths.from_root(Path.cwd() if root is None else root).state_dir
+    """工作区根 → 运行态数据根（``~/.heagent/projects/<slug>/``；``root=None`` 取进程 cwd，与 workspace_root 口径一致）。"""
+    return WorkspacePaths.from_root(Path.cwd() if root is None else root).data_root
 
 
 def resolve_audit_path(
@@ -91,7 +91,7 @@ def resolve_audit_path(
     state_dir: str | Path | None = None,
     root: str | Path | None = None,
 ) -> Path:
-    """审计文件绝对落点：``state_dir`` 优先，否则由工作区根 ``root`` 派生，再否则进程 cwd。"""
+    """审计文件绝对落点：``state_dir`` 优先，否则由工作区根 ``root`` 派生到运行态数据根，再否则进程 cwd。"""
     base = Path(state_dir) if state_dir is not None else state_dir_for(root)
     return base / AUDIT_DIRNAME / AUDIT_FILENAME
 

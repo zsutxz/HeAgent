@@ -3,9 +3,10 @@
 另含**凭证文件 deny** 与**内部状态读 deny**（借鉴 hermes `agent/file_safety.py` 设计）：
 
 - 写 deny：凭证/敏感文件与目录（``~/.ssh/*`` / ``~/.aws/*`` / ``.env`` / ``.netrc`` 等）
-- 读 deny：secret-bearing 文件名（``.env`` 等）+ 运行态数据根（``~/.heagent/projects/<slug>/``
-  整树与用户级 ``~/.heagent`` 凭证面；技能资源目录 ``skills`` 由技能工具和 ``file_read`` 读取，
-  不属于运行状态）
+- 读 deny：secret-bearing 文件名（``.env`` 等）+ 运行态数据根（``~/.heagent/projects/<slug>/`` 整树）
+  + 用户级 ``~/.heagent`` **整树**（含 ``setting.md`` / ``tls/`` / ``key_rotation.json``，也连带用户级
+  ``skills`` / ``agents``：``file_read`` / ``file_search`` / ``content_search`` 读不了它们，技能工具走类型化
+  读取不受影响）；项目内 ``.heagent/skills`` 不在 deny 内，照常可读）
 
 deny 规则支持**项目级配置** ``.heagent/path_deny.json``（仿
 ``injection_signatures.json`` 先例）：只允许**收紧**（追加 deny 项）或**放行显式列举项**
