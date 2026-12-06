@@ -735,3 +735,44 @@ async def test_embedded_service_rolls_back_every_listener_when_the_external_one_
             probe.bind(("127.0.0.1", port))
             probe.listen(1)
     await service.close()
+
+
+# ---- 断线留痕（T-20261205-1 方案 C）：close 行带 close_reason 与 peer ----
+
+
+@pytest.mark.asyncio
+async def test_close_line_carries_close_reason_and_peer(caplog: Any) -> None:
+    """被拒连接（席位满）的 close 行带 close_reason=rate_limited 与 peer=来源地址。"""
+    endpoint = build_runs_collection_endpoint(object(), origin_violation=_origin_ok, max_connections=0, version="")
+    ws = _RecordingWebSocket()
+    ws.scope = {"client": ("10.9.8.7", 5555)}
+    with caplog.at_level(logging.INFO, logger="heagent.network.ws_server"):
+        await endpoint(ws)
+    close_lines = [r.getMessage() for r in caplog.records if "event=submit_close" in r.getMessage()]
+    assert len(close_lines) == 1
+    assert "close_reason=rate_limited" in close_lines[0]
+    assert "peer=10.9.8.7" in close_lines[0]
+
+
+@pytest.mark.asyncio
+async def test_close_line_defaults_to_disconnect_on_peer_gone(caplog: Any) -> None:
+    """对端断开（命令循环收 None）⇒ close_reason=disconnect；scope 无 client ⇒ peer=unknown。"""
+
+    class WebSocketDisconnect(Exception):
+        pass
+
+    class _Service:
+        _closing = False
+
+    class _DisconnectingWebSocket(_RecordingWebSocket):
+        async def receive_text(self) -> str:
+            raise WebSocketDisconnect()
+
+    endpoint = build_runs_collection_endpoint(_Service(), origin_violation=_origin_ok, max_connections=4, version="")
+    ws = _DisconnectingWebSocket()
+    with caplog.at_level(logging.INFO, logger="heagent.network.ws_server"):
+        await endpoint(ws)
+    close_lines = [r.getMessage() for r in caplog.records if "event=submit_close" in r.getMessage()]
+    assert len(close_lines) == 1
+    assert "close_reason=disconnect" in close_lines[0]
+    assert "peer=unknown" in close_lines[0]

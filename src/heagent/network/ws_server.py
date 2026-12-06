@@ -11,6 +11,7 @@ import logging
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from heagent.network.http_protocol import (
@@ -131,6 +132,22 @@ class _SubmissionSlots:
             self._in_use -= 1
 
 
+@dataclass
+class _SessionOutcome:
+    """会话结束原因（close 行 ``close_reason`` 字段的来源）；骨架创建、会话体按需改写。
+
+    缺省 ``disconnect``：会话体正常返回 = 命令循环因对端断开而结束（``receive_text`` 抛
+    ``WebSocketDisconnect`` 被 ``_next_command`` 收敛为 ``None``）——订阅类连接最常见的收场，
+    「手机切后台 / 换网络」都落在这里（T-20261205-1 方案 C）。
+
+    会话体的显式早退（订阅被拒 / 席位满 / 服务关停）在 ``return`` 前改写，避免把「被拒」
+    误记成「对端断开」。值域：``disconnect`` / ``cancelled`` / ``server_error`` / ``shutdown``
+    / ``rate_limited`` / ``unknown_run`` / ``invalid_cursor`` / ``resync_required``。
+    """
+
+    reason: str = "disconnect"
+
+
 async def _ws_session(
     websocket: WebSocketLike,
     *,
@@ -143,7 +160,7 @@ async def _ws_session(
     log_name: str,
     log_run_id: str | None,
     closing_probe: Callable[[], bool],
-    session: Callable[[WebSocketLike, str], Awaitable[None]],
+    session: Callable[[WebSocketLike, str, _SessionOutcome], Awaitable[None]],
     finalize: Callable[[str], None],
 ) -> None:
     """四条 listener 的**会话骨架**（A54①）：握手门 → accept/hello → 会话体 → 异常收敛 → 有界收尾。
@@ -157,12 +174,14 @@ async def _ws_session(
     - ``log_run_id``：open/failed/close 三条事件日志的 run_id（``None``＝日志不带该字段，区别于
       空串——run 端点即使路径参数为空也按旧口径带 ``run_id=`` 字段）；
     - ``closing_probe``：关停检查（run/提交读 ``service._closing``，只读流读 ``hub.closing``）；
-    - ``session``：端点差异本体（限额、订阅、登记、会话循环），首个参数是连接、第二个是
-      ``connection_id``（登记与 open 日志都要它）；
+    - ``session``：端点差异本体（限额、订阅、登记、会话循环），参数依次是连接、``connection_id``
+      （登记与 open 日志都要它）与 ``outcome``（结束原因载体，会话体在显式早退前改写）；
     - ``finalize``：finally 清理（归还席位 / 摘订阅 / 注销连接），**幂等且可判「未获得」**
       （提交席位只在真正 acquire 后才归还）。
 
-    日志事件名与字段逐字节保持各自旧口径；骨架内不新增任何日志。
+    日志事件名与既有字段逐字节保持各自旧口径；close 行新增 ``close_reason``（值域见
+    :class:`_SessionOutcome`）与 ``peer``（来源地址，``ws_auth.client_source``）两个字段
+    ——「连接为什么没了」自此可查（T-20261205-1 方案 C）；骨架内不新增任何日志行。
     """
     started = time.perf_counter()
     connection_id = uuid.uuid4().hex[:12]
@@ -172,8 +191,10 @@ async def _ws_session(
         return
     await websocket.accept()
     await _send_hello(websocket, version)
+    outcome = _SessionOutcome()
     try:
         if closing_probe():
+            outcome.reason = "shutdown"
             await _send_error(
                 websocket,
                 HttpErrorCode.SHUTTING_DOWN,
@@ -181,12 +202,14 @@ async def _ws_session(
                 close_code=WS_CLOSE_GOING_AWAY,
             )
             return
-        await session(websocket, connection_id)
+        await session(websocket, connection_id, outcome)
         with contextlib.suppress(Exception):
             await websocket.close()
     except asyncio.CancelledError:
+        outcome.reason = "cancelled"
         raise
     except Exception:
+        outcome.reason = "server_error"
         if log_run_id is not None:
             logger.exception(
                 "%s event=%s_failed run_id=%s connection_id=%s", log_prefix, log_name, log_run_id, connection_id
@@ -205,16 +228,24 @@ async def _ws_session(
         elapsed = int((time.perf_counter() - started) * 1000)
         if log_run_id is not None:
             logger.info(
-                "%s event=%s_close run_id=%s connection_id=%s elapsed_ms=%d",
+                "%s event=%s_close run_id=%s connection_id=%s close_reason=%s peer=%s elapsed_ms=%d",
                 log_prefix,
                 log_name,
                 log_run_id,
                 connection_id,
+                outcome.reason,
+                client_source(websocket.scope),
                 elapsed,
             )
         else:
             logger.info(
-                "%s event=%s_close connection_id=%s elapsed_ms=%d", log_prefix, log_name, connection_id, elapsed
+                "%s event=%s_close connection_id=%s close_reason=%s peer=%s elapsed_ms=%d",
+                log_prefix,
+                log_name,
+                connection_id,
+                outcome.reason,
+                client_source(websocket.scope),
+                elapsed,
             )
 
 
@@ -246,11 +277,12 @@ def build_runs_collection_endpoint(
     async def endpoint(websocket: WebSocketLike) -> None:
         acquired = False
 
-        async def session(ws: WebSocketLike, connection_id: str) -> None:
+        async def session(ws: WebSocketLike, connection_id: str, outcome: _SessionOutcome) -> None:
             nonlocal acquired
             # 席位 acquire 在关停检查之前（旧口径次序：满额连接先吃 rate_limited，
             # 即使服务同时在关停）；未 acquire 的路径绝不 release（骨架 finally 会调 finalize）。
             if not slots.try_acquire():
+                outcome.reason = "rate_limited"
                 await _send_error(
                     ws,
                     HttpErrorCode.RATE_LIMITED,
@@ -260,6 +292,7 @@ def build_runs_collection_endpoint(
                 return
             acquired = True
             if service._closing:
+                outcome.reason = "shutdown"
                 await _send_error(
                     ws,
                     HttpErrorCode.SHUTTING_DOWN,
@@ -325,17 +358,21 @@ async def _prepare_subscription(
     service: RunWebSocketService,
     run_id: str,
     max_connections: int,
+    outcome: _SessionOutcome,
 ) -> tuple[Any | None, int | None, asyncio.Queue[RunEventPayload | None] | None]:
-    """验证运行与游标并原子登记独立 WS 配额。"""
+    """验证运行与游标并原子登记独立 WS 配额；每次拒绝先把 ``outcome`` 改写成精确原因再回帧。"""
     record = service.run(run_id)
     if record is None:
+        outcome.reason = "unknown_run"
         await _send_error(websocket, HttpErrorCode.UNKNOWN_RUN, "no such run", close_code=WS_CLOSE_POLICY)
         return None, None, None
     cursor, invalid = _parse_cursor(websocket)
     if invalid:
+        outcome.reason = "invalid_cursor"
         await _send_error(websocket, HttpErrorCode.INVALID_REQUEST, "invalid event cursor", close_code=WS_CLOSE_POLICY)
         return None, None, None
     if service.needs_resync(record, cursor):
+        outcome.reason = "resync_required"
         await _send_error(
             websocket,
             HttpErrorCode.RESYNC_REQUIRED,
@@ -347,6 +384,7 @@ async def _prepare_subscription(
     # 全局总额闸先于 per-run 限额（A6）：总额满 ⇒ rate_limited 拒订（不挤现有订阅者）；
     # per-run 拒绝的回程必须归还已取的槽，两道闸各自语义独立。
     if not service.try_acquire_ws_slot():
+        outcome.reason = "rate_limited"
         await _send_error(
             websocket,
             HttpErrorCode.RATE_LIMITED,
@@ -356,6 +394,7 @@ async def _prepare_subscription(
         return None, None, None
     if not record.try_add_ws_subscriber(queue, max_connections):
         service.release_ws_slot()
+        outcome.reason = "rate_limited"
         await _send_error(
             websocket,
             HttpErrorCode.RATE_LIMITED,
@@ -391,8 +430,8 @@ def build_ws_endpoint(
         run_id = str(websocket.path_params.get("run_id", ""))
         state: dict[str, Any] = {"record": None, "queue": None, "registered": False}
 
-        async def session(ws: WebSocketLike, connection_id: str) -> None:
-            record, cursor, queue = await _prepare_subscription(ws, service, run_id, max_connections)
+        async def session(ws: WebSocketLike, connection_id: str, outcome: _SessionOutcome) -> None:
+            record, cursor, queue = await _prepare_subscription(ws, service, run_id, max_connections, outcome)
             if record is None or queue is None:
                 return
             state["record"] = record
@@ -552,12 +591,14 @@ def build_cli_ws_endpoint(
     async def endpoint(websocket: WebSocketLike) -> None:
         state: dict[str, Any] = {"subscription": None, "registered": False}
 
-        async def session(ws: WebSocketLike, connection_id: str) -> None:
+        async def session(ws: WebSocketLike, connection_id: str, outcome: _SessionOutcome) -> None:
             cursor, invalid = _parse_cursor(ws)
             if invalid:
+                outcome.reason = "invalid_cursor"
                 await _send_error(ws, HttpErrorCode.INVALID_REQUEST, "invalid event cursor", close_code=WS_CLOSE_POLICY)
                 return
             if hub.needs_resync(cursor):
+                outcome.reason = "resync_required"
                 await _send_error(
                     ws,
                     HttpErrorCode.RESYNC_REQUIRED,
@@ -567,6 +608,7 @@ def build_cli_ws_endpoint(
                 return
             subscription = hub.open_subscription(cursor)
             if subscription is None:
+                outcome.reason = "rate_limited"
                 await _send_error(
                     ws, HttpErrorCode.RATE_LIMITED, "too many WebSocket connections", close_code=WS_CLOSE_POLICY
                 )
@@ -680,12 +722,14 @@ def build_notification_ws_endpoint(
     async def endpoint(websocket: WebSocketLike) -> None:
         state: dict[str, Any] = {"subscription": None, "registered": False}
 
-        async def session(ws: WebSocketLike, connection_id: str) -> None:
+        async def session(ws: WebSocketLike, connection_id: str, outcome: _SessionOutcome) -> None:
             cursor, invalid = _parse_cursor(ws)
             if invalid:
+                outcome.reason = "invalid_cursor"
                 await _send_error(ws, HttpErrorCode.INVALID_REQUEST, "invalid event cursor", close_code=WS_CLOSE_POLICY)
                 return
             if hub.needs_resync(cursor):
+                outcome.reason = "resync_required"
                 await _send_error(
                     ws,
                     HttpErrorCode.RESYNC_REQUIRED,
@@ -695,6 +739,7 @@ def build_notification_ws_endpoint(
                 return
             subscription = hub.open_subscription(cursor)
             if subscription is None:
+                outcome.reason = "rate_limited"
                 await _send_error(
                     ws, HttpErrorCode.RATE_LIMITED, "too many WebSocket connections", close_code=WS_CLOSE_POLICY
                 )
