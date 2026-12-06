@@ -1,6 +1,6 @@
 # HeAgent 部署说明
 
-HeAgent 是 CLI 工具 + Python 库，**不是常驻 HTTP 服务**。部署即安装，通过命令行或容器使用。
+HeAgent 以 CLI 工具 + Python 库为主，常驻的 HTTP / WS 入口（`heagent http-server`）是可选形态。部署即安装，通过命令行或容器使用。
 
 ## 使用方式
 
@@ -44,7 +44,7 @@ docker compose run --rm heagent               # 交互模式
 
 ### 定时任务
 
-HeAgent 内置 cron 调度器（交互模式内 `/cron` 命令或 `cron_add` 工具），进程退出后不持久。生产级定时任务建议外层系统 cron 触发单次执行：
+HeAgent 内置 cron 调度器（会话内经 `cron_add` 工具登记，`heagent cron status` / `heagent cron list` 查询），进程退出后不持久。生产级定时任务建议外层系统 cron 触发单次执行：
 
 ```bash
 # crontab -e
@@ -102,7 +102,7 @@ spec 要点：
 | WebSocket | `127.0.0.1:9201` | 提交 + 订阅 + 通知流（中枢注入时）+ CLI 旁路（仅回环、需开关），零 HTTP 路由 | `WS_HOST` / `WS_PORT` / `WS_LAN_NO_AUTH` |
 
 > ⚠ **端口迁移（Epic 56 的唯一 breaking change）**：Epic 56 之前 WS 端点挂在 HTTP 端口 8766 下；
-> 现在在 **9001**（2026-10-29 起默认 9901，**2026-11-04 起默认 9201**），路径不变。旧客户端只需把连接 URL 的端口从 8766 改成启动公告里的实际端口。
+> 现在在独立的 WS 端口（**现行默认 9201**），路径不变。旧客户端只需把连接 URL 的端口从 8766 改成启动公告里的实际端口。
 
 > **连接首帧（56-9 起）**：全部 WS 端点在 `accept()` 后、任何配额/游标/关停判定前下发首帧 `{"type":"hello","version":"…"}`——客户端可据此做版本兼容判断；按「可忽略类型」处理（不认识的类型跳过）即可，不处理也不影响后续帧语义。被认证/Origin 拒绝的连接不经 hello（拒绝发生在 accept 之前）。
 
@@ -113,7 +113,7 @@ spec 要点：
 2. **对外只读订阅**：`WS_HOST=0.0.0.0` + `WS_AUTH_TOKEN`（用户级 `~/.heagent/setting.md`）——客户端必须
    带 `Authorization: Bearer <token>`；缺 token **拒绝启动**（fail-closed）。
 3. **对外且加密（生产形态）**：在姿态 2 基础上配 `WS_TLS_CERT_FILE` / `WS_TLS_KEY_FILE`（PEM，二者必须同时给），
-   listener 走 `wss://`。材料用 `heagent tls init` + `heagent tls issue` 生成（默认 `.heagent/tls/`），
+   listener 走 `wss://`。材料用 `heagent tls init` + `heagent tls issue` 生成（默认 `~/.heagent/tls/`），
    客户端**不导证书**：只 pin 服务端身份密钥的 SPKI-SHA256（`heagent tls fingerprint` 打印，
    重签叶证书不改 pin，`heagent tls rotate-key` 是唯一改 pin 的动作）。不配 TLS 时启动会打
    `event=plaintext_external` 告警（明文运行可见）。
@@ -179,10 +179,10 @@ WS_AUTH_TOKEN: <随机长串，建议 openssl rand -hex 32 生成>
 ## 生产前检查项
 
 - **API Key**：通过 `.env.production` 或环境变量注入，勿硬编码。
-- **工作目录**：`.heagent/` 含技能、记忆、会话、快照、Cron 数据，确保持久化（Docker 用 volume）。
+- **数据目录**：记忆、会话、快照、Cron 等运行态写在用户目录 `~/.heagent/projects/<slug>/`（`HEAGENT_HOME` 可重定向），不在项目树里——容器里必须把该目录挂成 volume，否则重建即丢；项目 `.heagent/` 只剩声明区（技能 / 命令 / 角色 / 上下文），随项目走。
 - **OS 级沙箱**：`shell` / MCP 工具执行不可信代码，须容器或 firejail 等 OS 级隔离（`SafetyGuard` 非真正安全边界）。
 - **网络权限**：限制出站到必需的 LLM API 端点即可。
-- **备份**：`.heagent/` 定期备份。
+- **备份**：`~/.heagent/`（运行态数据与 TLS 材料）定期备份；项目 `.heagent/` 声明区随仓库走。
 - **日志**：生产环境建议 `LOG_LEVEL=WARNING`。
 
 ## 版本发布

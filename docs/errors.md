@@ -32,7 +32,7 @@ Error: <原消息，逐字保留>
 
 **覆盖口径**：「用户可见错误」在本页被界定为三个可枚举集合的并集——传输层全部 **37** 个稳定码
 （`network/http_protocol.py::HttpErrorCode`，封闭集合）+ 框架层全部 **29** 个异常类
-（`pub/exceptions.py`，每个都带稳定码）+ CLI/启动期 **12** 条常见报错，合计 **78** 条，三条链路各自 **100%** 覆盖。
+（`pub/exceptions.py`，每个都带稳定码）+ CLI/启动期 **15** 条常见报错，合计 **81** 条，三条链路各自 **100%** 覆盖。
 可枚举集合之外的自由文本不在此口径内。
 
 **码的现状**：传输层（`HttpErrorCode`）与框架层（`pub/exceptions.py::code`）都是封闭码集合；
@@ -56,7 +56,7 @@ CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义�
 
 | `code` | HTTP | 描述 | 原因 | 方案 |
 | --- | --- | --- | --- | --- |
-| `unknown_project` | 404 | 注册表里没有该 `project` | 项目 id 拼错，或该目录从未注册 | `GET /api/console/projects` 取真实 id；网页控制台里先添加项目 |
+| `unknown_project` | 404 | 注册表里没有该 `project` | 项目 id 拼错，或该目录从未注册 | `GET /api/projects` 取真实 id；网页控制台里先添加项目 |
 | （客户端口径）`project_id` 的稳定性 | — | **id 随路径派生**（`p` + 路径 sha256 前 8 位）：**目录移动 / 改名即换 id**，旧 id 立即变 `unknown_project` | 客户端把 id 当长期标识（存进配置 / 收藏 / APK 本地缓存） | 客户端在拿到 `unknown_project` 时**重新拉项目列表让用户重选**，不要重试同一个 id；已安装的 Android 客户端改目录后需重新选择项目 |
 | `invalid_project_path` | 400 | 项目路径不合法 | 空路径、相对路径越界、指向文件而非目录 | 用 `ls -d <path>` 确认是存在的目录，再传绝对路径 |
 | `project_unavailable` | 409 | 项目存在但没有可用的运行入口 | 服务启动时该项目的运行栈未装配成功 | 重启服务；在 `logs/heagent-*.log` 里搜该项目 id 的 WARNING |
@@ -69,7 +69,7 @@ CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义�
 | `invalid_session_id` | 400 | 会话 id 形态非法 | 含路径分隔符、控制字符、保留名（如 Windows 的 `NUL`） | 用服务端返回的会话 id，不要自己拼路径 |
 | `session_conflict` | 409 | 会话文件在读取后被改动（乐观锁冲突） | 两处同时写同一会话（显式传了 `expected_version` 时才会发生） | 重新读取会话内容再提交；不传 `expected_version` 即 last-write-wins |
 | `session_busy` | 409 | 会话被在途运行占用 | 该会话正在跑一轮 | 等运行结束，或 `DELETE /api/runs/{run_id}` 取消后重写 |
-| `session_unreadable` | 409 | 会话文件存在但无法解析 | 文件被手工改坏、写一半断电 | 备份后删除 `.heagent/sessions/` 下的该文件 |
+| `session_unreadable` | 409 | 会话文件存在但无法解析 | 文件被手工改坏、写一半断电 | 备份后删除 `~/.heagent/projects/<slug>/sessions/` 下的该文件 |
 
 ### 原生选择类
 
@@ -186,7 +186,7 @@ CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义�
 | `[mcp config error] ...` | `.mcp.json` 解析失败或引用的 server 不可用 | 校验 JSON 语法；必要时 `MCP_ENABLED=false` 先跑起来 |
 | `auth-enforcing WS listeners require WS_AUTH_TOKEN in ~/.heagent/setting.md` | WS 绑了非回环地址但没配 token | 在 `~/.heagent/setting.md` 加 `WS_AUTH_TOKEN: <长随机串>`；项目 `.env` 写不生效 |
 | `WS_TLS_CERT_FILE and WS_TLS_KEY_FILE are not a pair` | 证书与私钥不是同一对（常见：只换了其中一份） | `heagent tls verify` 看哪份材料不对；`heagent tls issue` 用同一身份密钥重签 |
-| `WS TLS materials are unreadable` | cert/key 指向的文件读不出、不是 PEM 或私钥非 RSA | 指到 `.heagent/tls/` 的 `cert.pem` + `key.pem`；缺失就用 `heagent tls init` / `heagent tls issue` 重建 |
+| `WS TLS materials are unreadable` | cert/key 指向的文件读不出、不是 PEM 或私钥非 RSA | 指到 `~/.heagent/tls/` 的 `cert.pem` + `key.pem`；缺失就用 `heagent tls init` / `heagent tls issue` 重建 |
 | `WS TLS certificate ... expires in N days`（启动日志 WARNING） | 叶证书余量 < 7 天（过期后是握手期全失败） | `heagent tls issue`（复用身份密钥 ⇒ 客户端 pin 不变） |
 | `HTTP server could not bind <addr>: address unavailable` | 端口被占或地址不可绑 | 换端口（`--port` / `--ws-port`）；不显式传端口时会在 `preferred…preferred+9` 内自动顺延 |
 | `HTTP server started but /api/health is not servable` | 启动自检失败：listener 起来了但路由不可达 | 换端口重试；检查是否有代理/防火墙拦截回环 |

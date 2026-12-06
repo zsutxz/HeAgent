@@ -48,17 +48,17 @@ REST / 健康检查一律 404），默认 `127.0.0.1:9201`，配置面为 `WS_HO
 | 层次 | 具体字段 | 重签叶证书会变吗 | 由谁决定 |
 | --- | --- | --- | --- |
 | 证书外壳 | `serialNumber` / `validity`（notBefore、notAfter）/ `signatureValue` | **会变**（新 serial、新签名） | `openssl x509 -req -days N` |
-| 证书扩展 | `extensions.subjectAltName`（SAN：IP / DNS 名单） | **会变**（`issue --san` 增删项） | `_render_leaf_config()`，`cli/tls_cmd.py:279` |
+| 证书扩展 | `extensions.subjectAltName`（SAN：IP / DNS 名单） | **会变**（`issue --san` 增删项） | `_render_leaf_config()`，`cli/tls_cmd.py:280` |
 | **公钥** | `tbsCertificate.subjectPublicKeyInfo` | **不会变**（密钥不动则恒定） | `identity.key`（长期身份密钥） |
 | pin 判定值 | `SHA-256(SPKI DER)` | **不会变** | `spki_sha256_of_der()`，`network/tls_identity.py:233` |
 
 **服务端如何保证「密钥不动」**
 
 - `heagent tls issue`：`openssl req -new -key identity.key` 只产 CSR，再用 CA 签出新的 `cert.pem`
-  （`_issue_leaf()`，`cli/tls_cmd.py:363`）——**从不执行 `genrsa`**。
+  （`_issue_leaf()`，`cli/tls_cmd.py:364`）——**从不执行 `genrsa`**。
 - listener 加载的 `key.pem` 是 `identity.key` 的字节副本（`_ensure_identity()`，
-  `cli/tls_cmd.py:359` 的 `shutil.copyfile`）⇒ `WS_TLS_KEY_FILE` 指向的内容恒等于身份密钥。
-- 机器守卫：`issue_leaf_cmd()`（`cli/tls_cmd.py:534`）重签前记 `pin_before`，重签后
+  `cli/tls_cmd.py:360` 的 `shutil.copyfile`）⇒ `WS_TLS_KEY_FILE` 指向的内容恒等于身份密钥。
+- 机器守卫：`issue_leaf_cmd()`（`cli/tls_cmd.py:540`）重签前记 `pin_before`，重签后
   `info.spki_sha256 != pin_before` 直接抛 `TlsCommandError`（「身份密钥未被复用」）⇒ 有人把 `issue`
   改成顺手换密钥时，失败形态是命令非零退出，而不是静默让所有客户端 `pin_mismatch`。
 - `heagent tls rotate-key --yes` 是**唯一**改 pin 的动作（重新 `genrsa`，CA 不动），输出新旧两枚 pin，

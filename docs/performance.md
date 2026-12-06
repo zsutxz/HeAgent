@@ -165,7 +165,7 @@ py-spy top --pid <PID>                                  # 实时热点
 | --- | --- | --- | --- |
 | `SKILL_MATCH_THRESHOLD` | `0.3` | `0.3` | 误触发（无关却注入）时上调；漏触发时下调 |
 | `SKILL_MAX_AUTO_INVOKE` | `3` | `3` | 技能库大、每轮注入过多时下调到 1-2 |
-| `SKILL_MAX_AUTO_INVOKE_TOKENS` | `8192` | `8192` | 注入预算是输入侧成本主项，长会话紧时下调 |
+| `SKILL_MAX_AUTO_INVOKE_TOKENS` | 未设（不限） | `8192` | 注入预算是输入侧成本主项，长会话紧时下调 |
 | `MEMORY_INJECT_MAX_BYTES` | `98304` | `98304` | 记忆条目多时下调；`0` = 不限（不推荐长期用） |
 | `CONTEXT_FILES_MAX_BYTES` | `32768` | `32768` | 仓库根有多份大 `AGENTS.md` 时下调 |
 

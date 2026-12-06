@@ -24,7 +24,7 @@
 
 | kind | 发射点 | details 关键键 | duration/error_kind |
 | --- | --- | --- | --- |
-| `run_started` / `run_paused` / `run_resumed` | `agent/run_lifecycle.py` | `stream`/`session_id`/`resume`/委派键 | — |
+| `run_started` / `run_paused` / `run_resumed` | `agent/run_lifecycle.py`（started）/ `agent/message_ports.py`（paused / resumed） | `stream`/`session_id`/`resume`/委派键 | — |
 | `run_completed` | `run_lifecycle.finish_run` | `answer_length` | duration（run 全程） |
 | `run_failed` | `run_lifecycle.on_run_failed` | `error` | duration（缺省由 `run_elapsed_ms(loop)` 现算）+ error_kind |
 | `iteration_started` | `agent/context_runtime.py` | — | — |

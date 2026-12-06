@@ -114,7 +114,7 @@ AgentLoop.run(prompt)
 
 ```
 公共层 pub/（零 heagent 依赖）：exceptions · types · safe_logging · log_config · persist · frontmatter · roles · workspace · task_shutdown
-配置面 config/（依赖 pub/）：__init__ = Settings · catalog/ = 来源求解（9 子模块：models·groups·masking·guards·envscan·sources·classify·report，由包壳统一 re-export）· write = 受闸门写通道 · envfile = .env 保真读写 · user_settings = 用户级 setting.md（读/迁移/用户层源）
+配置面 config/（依赖 pub/）：__init__ = Settings · catalog/ = 来源求解（8 子模块：models·groups·masking·guards·envscan·sources·classify·report，由包壳统一 re-export）· write = 受闸门写通道 · envfile = .env 保真读写 · user_settings = 用户级 setting.md（读/迁移/用户层源）
 
 主脊：  providers ─┐
         tools ─────┼─→ engine ─→ agent ─→ 入口层（cli/ 包 · gui · goal/）

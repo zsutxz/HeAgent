@@ -14,8 +14,8 @@ python -m heagent "your prompt"
 __main__.py → heagent.cli.console:main()（`heagent.cli` 包的命令组）
   │
   ├── import heagent.tools.builtins → @tool 注册到 ToolRegistry（29 个工具）
-  ├── get_settings() → 读取 DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY（+ OLLAMA_ENABLED 本地条目）
-  ├── _build_provider() → OpenAIProvider（含本地 ollama）/ AnthropicProvider / ProviderChain
+  ├── get_settings() → 读取 DEEPSEEK_API_KEY / ANTHROPIC_API_KEY / OPENAI_RESPONSES_API_KEY / KIMI_API_KEY / GLM_API_KEY（+ OLLAMA_ENABLED 本地条目）
+  ├── _build_provider() → OpenAIProvider（含本地 ollama）/ OpenAIResponsesProvider / AnthropicProvider / ProviderChain
   │
   ▼
 asyncio.run(_run_single())

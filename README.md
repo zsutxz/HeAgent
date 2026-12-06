@@ -59,7 +59,7 @@ Copy-Item .env.example .env
 
 ```dotenv
 DEEPSEEK_API_KEY=sk-...
-# OPENAI_API_KEY=sk-...
+# OPENAI_RESPONSES_API_KEY=sk-...
 # ANTHROPIC_API_KEY=...
 ```
 
@@ -91,7 +91,7 @@ heagent init --project
 
 ## 核心能力
 
-- **Provider**：DeepSeek、Kimi、GLM、OpenAI Chat Completions、OpenAI Responses、Anthropic 和显式启用的 Ollama；支持重试、密钥轮换、故障转移、手动切换与声明式路由池。
+- **Provider**：DeepSeek、Kimi、GLM、OpenAI Responses、Anthropic 和显式启用的 Ollama；支持重试、密钥轮换、故障转移、手动切换与声明式路由池。
 - **工具与治理**：`@tool` 注册、内置 shell／文件／搜索／记忆／技能／Cron／子 Agent／Web／Git 工具、MCP 桥接，以及 `PolicyEngine → ToolExecutor → SafetyGuard → handler` 执行链。
 - **上下文与记忆**：会话持久化、分层上下文文件、token 计量、压缩或窗口重置；技能、事实记忆、用户画像和 `SOUL.md` 人格均可文件化管理。
 - **工作流与审计**：Markdown 声明的工作流（`/loop`）、checkpoint、独立 SubAgent 步骤、事件总线、JSONL 输出、rollout 落盘和回放。
@@ -106,6 +106,7 @@ heagent init --project
 | `heagent init [--project] [--interactive]` | 初始化用户配置（`--interactive` 为逐项向导）；`--project` 额外创建项目上下文模板 |
 | `heagent doctor` | 只读配置诊断（30 个诊断码；有 error 级 finding 时退出码 1） |
 | `heagent cron status` | 定时任务状态：never／running／success／failed + 最后与下次执行 + 失败原因 |
+| `heagent runs auto-resume [--limit N] [--json]` | 只读扫描已收尾的 run 快照并重算可续清单（不写盘、不续跑）；缺省扫当前工作区数据根下 `runs/` 的最新若干条 |
 | `heagent audit list\|export\|verify` | 审计 JSONL（工具执行 + 敏感操作）：列最近条目／导出／校验 prev-digest 哈希链（含归档段） |
 | `heagent gui` | 启动终端 UI，需要 `pip install -e ".[gui]"` |
 | `heagent replay FILE` | 回放 JSONL rollout 或事件文件 |
@@ -163,7 +164,7 @@ API 与页面**同源**（`/api` 前缀，请求错误一律 `{"error":{"code","
 | `POST /api/projects/{id}/runs`、`…/sessions*` | 项目内运行提交（不带 `session_id` 继续最近会话）与会话增删改查 |
 | `GET/PUT /api/projects/{id}/config` | 项目配置面板：生效值 + 来源 + 可写性（写需 `HTTP_CONSOLE_WRITE_ENABLED`，fail-closed） |
 | `GET /api/status` | 服务器运行状态：在途 run / WS 连接数 / 部署面（绑定与 TLS、沙箱、provider 档位）/ 依赖态（uptime、cron、技能与记忆计数）/ 资源采样 / 请求计数 |
-| `GET /api/tasks`（及 `/api/tasks/{task_id}`） | 后台任务进度（当前生产者：上下文压缩；经 `<状态根>/tasks/` 落盘投影跨进程可见，在途任务不隐藏） |
+| `GET /api/tasks`（及 `/api/tasks/{task_id}`） | 后台任务进度（当前生产者：上下文压缩；经 `~/.heagent/projects/<slug>/tasks/` 落盘投影跨进程可见，在途任务不隐藏） |
 
 - 事件带从 1 开始的单调 `id`；断线重连带 `Last-Event-ID: N` 即可续读，越过缓存窗口会得到 `409 resync_required`（页面会自动拉会话快照重新同步，**不**伪造连续流）。
 - 断线**不会**取消运行；要停止必须显式 `DELETE`。空闲事件流每 15 秒一条心跳（SSE 注释帧）。
@@ -324,7 +325,7 @@ asyncio.run(main())
 pip install -e ".[dev]"                # 开发安装（Python 3.11+；gui / http / mcp 另有 extras）
 
 pytest                                 # 默认跳过 integration 与 benchmark
-pytest tests/test_agent_loop.py::test_basic_run   # 单个用例
+pytest tests/test_agent_loop.py::TestAgentLoop::test_immediate_answer   # 单个用例
 pytest --cov --cov-report=term-missing # 覆盖率（门限 87%，CI 口径）
 pytest -m integration                  # 外部依赖集成测试
 

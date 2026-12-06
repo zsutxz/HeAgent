@@ -77,7 +77,7 @@ src/heagent/
 │   ├── write.py             # 受闸门的项目 .env 写流水线
 │   ├── envfile.py           # .env 行级保真读写
 │   ├── keyring_store.py     # 密钥唯一收敛点：KEYRING_ENABLED 时先查系统 keyring 再回退字段值
-│   ├── rotation.py          # 密钥轮换提醒：首次观测日期落 <状态根>/key_rotation.json，超期启动期 WARNING
+│   ├── rotation.py          # 密钥轮换提醒：首次观测日期落 ~/.heagent/key_rotation.json（机器级，跨项目共用），超期启动期 WARNING
 │   ├── validation.py        # 启动期必需配置校验（只判「不满足必然起不来」，<100ms）
 │   └── user_settings.py     # 用户级 setting.md：读/渲染/一次性迁移 + 用户层 pydantic-settings 源
 │
@@ -92,7 +92,8 @@ src/heagent/
 │   ├── tool_execution.py    # _execute_one 工具执行链（ledger → policy → executor）
 │   ├── middleware.py        # 中间件组合 + make_retry_middleware
 │   ├── delegation.py        # 子 Agent 委派回调（tools ↔ agent 依赖倒置）
-│   └── sub.py               # 子 Agent（并行任务 + 角色化）
+│   ├── sub.py               # 子 Agent（并行任务 + 角色化）
+│   └── auto_resume.py        # 崩溃后自动续跑：判定器 + 扫描器 + 跨进程占位锁（默认关，机制见 agent.md）
 │
 ├── providers/               # LLM Provider（实现互不依赖；composition.py 为装配规则真身，依赖各实现）
 │   ├── base.py              # BaseProvider Protocol
@@ -102,6 +103,7 @@ src/heagent/
 │   ├── anthropic.py         # Anthropic（含提示词缓存）
 │   ├── chain.py             # ProviderChain 回退链（外层）
 │   ├── metadata_cache.py    # 聚合层 get_metadata 的进程内 LRU（显式失效 + hits/misses 观测面）
+│   ├── cache_report.py      # Provider 元数据缓存命中率的运行期出口（DEBUG_MODE 门控，一行日志汇总各聚合层）
 │   ├── key_rotation.py      # KeyRotatingProvider 密钥池轮换（中层）
 │   ├── retry.py             # 错误分类 + make_retry_middleware（内层）
 │   ├── responses.py         # OpenAI Responses API 兼容 Provider
@@ -137,8 +139,8 @@ src/heagent/
 │       ├── shell.py         # shell 命令执行
 │       ├── file.py          # 文件读写
 │       ├── search.py        # 文件/内容搜索
-│       ├── skills.py        # 技能管理（create/update/list/delete/curate/archive）
-│       ├── memory.py        # 记忆管理（fact_add/profile_update）
+│       ├── skills.py        # 技能管理（create/update/list/load/read_resource/delete/curate/archive）
+│       ├── memory.py        # 记忆管理（fact_add/profile_update/fact_compact）
 │       ├── cron.py          # Cron 管理（add/list/remove）
 │       ├── subagent.py      # 子 Agent 委派工具（仅持可注入回调，不导入 agent/）
 │       ├── web.py           # web_fetch（HTTP 抓取，read-only）+ web_search（检索工具面，read-only）
@@ -206,6 +208,7 @@ src/heagent/
 │   │   ├── endpoints_run.py  # 运行 API 端点：创建 / SSE 订阅 / 取消 / 会话快照
 │   │   ├── endpoints_console.py  # 控制台端点：项目 / 会话 / 配置 / 原生目录选择（分组与来源求解留入口层）
 │   │   ├── endpoints_tasks.py  # 后台任务进度查询端点（只认注入的 TaskProgressSource）
+│   │   ├── endpoints_status.py  # 进程状态聚合端点 GET /api/status（只读，只认注入的 StatusSource）
 │   │   ├── middleware.py    # ASGI 中间件与安全响应头：同源防线 / 请求观测 / 安全头（包装序装配在 app）
 │   │   ├── app.py           # ASGI 应用装配：健康检查 + 运行/控制台路由 + 包内静态页（路由常量与注册同模块，供路由快照解析）
 │   │   └── listener.py      # HTTP listener 生命周期：绑定 / 就绪探测 / 有界关闭（start·serve_forever·close 三件套）

@@ -42,7 +42,7 @@ def shell(command: str) -> str:
 ```
 SafetyGuard
   ├── 工具名黑名单（blocked_tools）：对所有工具生效（含 MCP/内置/shell），正则匹配 call.name → 命中拦截
-  └── shell 命令检查（仅 "shell"）：BLACKLIST（12 种危险模式 + 自定义）/ WHITELIST
+  └── shell 命令检查（仅 "shell"）：BLACKLIST（26 种内置危险模式 + 自定义，另含 2 条凭证路径破坏模式）/ WHITELIST
 ```
 
 工具名黑名单对所有工具生效；shell 命令检查仅对 `shell` 工具生效。违反时抛出 `SafetyViolation`。
@@ -146,7 +146,7 @@ GUI 聊天日志 / 状态栏、工具活动台账统一经它拼接。各展示�
 | `file_search` | `search.py` | 按文件名搜索 |
 | `content_search` | `search.py` | 按内容搜索文件 |
 
-**技能管理工具（7 个，`skills.py`）：**
+**技能管理工具（8 个，`skills.py`）：**
 
 | 工具 | 功能 |
 |------|------|
@@ -154,16 +154,18 @@ GUI 聊天日志 / 状态栏、工具活动台账统一经它拼接。各展示�
 | `skill_update` | 更新已有技能内容（仅改非空字段） |
 | `skill_list` | 列出所有已注册技能 |
 | `skill_load` | 按规范化技能名只读完整 SKILL.md（不执行 steps/scripts、不读取任意资源；受手动读取 token 预算限制） |
+| `skill_read_resource` | 读取指定技能包内的一条相对路径资源（只读） |
 | `skill_delete` | 删除指定技能 |
 | `skill_curate` | 列出超 N 天未使用的过期技能（含使用次数/最后使用时间） |
 | `skill_archive` | 归档技能到 `.archive/`（不参与匹配/列出，可恢复） |
 
-**记忆管理工具（2 个，`memory.py`）：**
+**记忆管理工具（3 个，`memory.py`）：**
 
 | 工具 | 功能 |
 |------|------|
 | `fact_add` | 保存一条事实到长期记忆（**工具描述即写侧闸门**：只写改变未来行为的结论，不收过程叙述/状态记账——`@tool` 只取 docstring 首行，故该准则走显式 `description=`；见 4.6） |
 | `profile_update` | 更新用户画像的指定部分 |
+| `fact_compact` | MEMORY.md 语义压缩的写侧唯一入口：合并语义重复 / 过时条目（留底先行，冲突整批放弃）；开关 `memory_compact_enabled` 默认关，关闭时工具层显式拒绝 |
 
 **Cron 管理工具（3 个，`cron.py`）：**
 

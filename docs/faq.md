@@ -253,7 +253,7 @@ heagent run --system "你是 Python 专家" "写一个二分查找"   # 显式�
 /mcp-prompt  调度 MCP prompt
 /deferred    列出 deferred-work 台账
 /skill-merge 跨根同名技能交互收口（skills 双根）
-/goal        目标驱动开发（new/next/run/status/pause/resume/auto/reset/doctor）
+/goal        目标驱动开发（new/next/run/status/pause/resume/reset/doctor）
 /loop        目标驱动开发 v7（8 步工作流；来自项目自定义命令 `.heagent/commands/loop.md`）
 ```
 
