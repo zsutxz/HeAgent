@@ -485,6 +485,10 @@ async def init_or_resume(
         # 尝试」，SessionEnd 在收尾恒发——半生命周期会让成对 hook（计时/审计）在恢复路径失真。
         if loop.engine.hooks is not None:
             await loop.engine.hooks.run_session(SESSION_START, _resume.run_context)
+        # 进主循环前先落一次检查点：下一次落盘要等首个 provider 响应之后，这段窗口内另一个进程只能
+        # 从盘面判断「这条 run 有没有人在跑」——盘上是 RUNNING 且 updated_at 新鲜，自动续跑的锁内
+        # 重判才落 not_closed，陈旧收尾也不会收走它。
+        await checkpoint(loop, _resume.run_context, prompt=_resume.prompt, system=_resume.system, state=_resume.state)
         return _RunInit(
             state=_resume.state,
             run_context=_resume.run_context,
@@ -814,7 +818,7 @@ async def checkpoint(
 ) -> None:
     """持久化运行进度（best-effort：失败仅记日志，不阻断主循环）。
 
-    在关键节点（每轮助手回复后、工具执行后、最终完成/失败时）落盘当前消息与
+    在关键节点（每轮助手回复后、工具执行后、最终完成/失败时、续跑进主循环前）落盘当前消息与
     结果，供 ``resume()`` 续跑或事后审计使用。
     """
     try:

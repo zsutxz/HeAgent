@@ -267,7 +267,7 @@ def judge_closed_auto_resume(
     ``in_flight_tool`` → ``cancelled`` → ``superseded_by`` → ``already_completed`` →
     ``not_closed`` → ``already_resumed``。
 
-    另一进程**正在**续跑时会先命中 ``not_closed``（``resume_runtime`` 把快照写回 ``RUNNING`` 后才进 run）：
+    另一进程**正在**续跑时会先命中 ``not_closed``（``init_or_resume`` 进主循环前先落一次 ``RUNNING`` 检查点）：
     「谁在跑」由锁层回答，「快照还能不能续」由本函数回答；收尾后再重算才读到 ``already_resumed``。
 
     ``already_resumed`` 的判据是「盘上有痕迹」：``AUTO_RESUME_METADATA_KEY`` 为真，或
@@ -572,8 +572,8 @@ class AutoResumeScanner:
     async def _clear_auto_resume_mark(self, run_id: str) -> bool:
         """摘掉 ``metadata["auto_resume"]``（取消路径专用：**不加** error 前缀、**不**改状态）。
 
-        与 :meth:`_record_failed_before_start` 的差异是刻意的：**取消不是失败**（快照终态仍是
-        sweep 写下的 FAILED，故不加前缀），且**不碰** ``resumed_from_iteration``（对事后人工
+        与 :meth:`_record_failed_before_start` 的差异是刻意的：**取消不是失败**（不改状态：续跑开跑时快照已落
+        RUNNING，之后由陈旧收尾收成 FAILED；不加 error 前缀），且**不碰** ``resumed_from_iteration``（对事后人工
         ``resume()`` 仍是有效线索）。
 
         调用方**必须**用 ``asyncio.shield`` 包住本协程：取消中的任务直接 ``await`` 会被立刻二次
@@ -700,8 +700,8 @@ class AutoResumeScanner:
                 if not held:
                     # 连锁都没拿到：盘上没有本进程写的标记，无善后可做，不记 ``cancelled_by_shutdown``。
                     raise
-                # 进程退出 / 容器关闭：占位保留（不重试）、**不写额外终态**（在途 run 保持 sweep 写的
-                # FAILED；``mark_terminal`` 不允许二次写）。**标记必须摘**，理由与 shield 约束见
+                # 进程退出 / 容器关闭：占位保留（不重试）、**不写额外终态**（在途 run 保持开跑时落盘的
+                # RUNNING；``mark_terminal`` 不允许二次写）。**标记必须摘**，理由与 shield 约束见
                 # ``_clear_auto_resume_mark``。已知边界：``held`` 在进 ``async with`` 时即置真，取消落在
                 # ``_confirm_under_lock`` 上也会记一次 ``cancelled_by_shutdown``（那时标记尚未落盘，
                 # 多记一次「被打断」+ 一次空摘；语义仍正确：这条 run 本进程不再尝试）。

@@ -41,6 +41,10 @@ async def build_resume_state(loop: AgentLoop, run_id: str) -> tuple[RunSnapshot,
     # 会抛 RuntimeError，随后被 ``on_run_failed`` 掩盖成「第二次写 FAILED」。
     if snapshot.context.status == RunStatus.FAILED:
         snapshot.context.touch(status=RunStatus.RUNNING)
+    else:
+        # 盘上本就是 RUNNING（崩溃残留）：只推进时钟。``updated_at`` 停在崩溃前的话，另一进程的
+        # 陈旧收尾会把「刚被续跑」的 run 当陈旧 run 收走。落盘见 ``run_lifecycle.init_or_resume``。
+        snapshot.context.touch()
 
     progress = snapshot.context.metadata.get("progress_summary")
     if progress:
