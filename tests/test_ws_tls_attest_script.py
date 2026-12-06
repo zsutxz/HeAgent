@@ -219,6 +219,8 @@ def test_the_status_segment_compares_the_pin_passed_in() -> None:
         drifting = module._segment_status(url, "0" * 64, 2)  # type: ignore[attr-defined]
         missing = module._segment_status(url, "", 2)  # type: ignore[attr-defined]
     finally:
+        # 先停 serve_forever 线程再关套接字：反序会让线程在已关闭的套接字上 select（WinError 10038）。
+        server.shutdown()
         server.server_close()
 
     assert matching.ok, matching.details
