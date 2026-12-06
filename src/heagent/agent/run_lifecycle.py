@@ -144,18 +144,11 @@ def _deliver_pending_auto_resume(loop: AgentLoop) -> None:
 _STARTUP_MAINTENANCE_TASKS: set[asyncio.Task[None]] = set()
 
 
-def _on_startup_maintenance_done(task: asyncio.Task[None]) -> None:
-    """启动维护任务的完成回调：从集合摘除（集合是唯一持有者，防 GC + 测试排空面）。"""
-    _STARTUP_MAINTENANCE_TASKS.discard(task)
-
-
 async def _startup_maintenance(loop: AgentLoop) -> None:
     """维护三步（后台任务本体）：ledger prune → 陈旧收尾（+auto-resume 处置）→ run prune。
 
-    顺序约束原文（A84，自 init_new_run 随迁）：收尾必须排在 prune_runs_once 之前——prune 只按
-    文件 mtime 判过期，一条既陈旧（idle > run_stale_idle_hours）又超保留期（mtime 早于
-    run_retention_days）的 running 快照若先被 prune，就既拿不到 FAILED 也进不了续跑清单；
-    反过来的话收尾写 FAILED 会刷新 mtime，本次 prune 自然跳过它，下次 prune 才回收。
+    顺序约束（A84）：收尾必须排在 prune_runs_once 之前——完整论证见
+    ``EngineContainer.close_stale_runs_once`` docstring 与 ``docs/frame/engine.md``，不在此复述。
     """
     await loop.engine.prune_ledger_once()  # 全新 run 启动清理一次；resume 不触发（那次 run 启动已清过）
     closed = await loop.engine.close_stale_runs_once()
@@ -190,7 +183,7 @@ def _schedule_startup_maintenance(loop: AgentLoop) -> None:
     """
     task = asyncio.create_task(_startup_maintenance(loop))
     _STARTUP_MAINTENANCE_TASKS.add(task)
-    task.add_done_callback(_on_startup_maintenance_done)
+    task.add_done_callback(_STARTUP_MAINTENANCE_TASKS.discard)
 
 
 async def drain_startup_maintenance() -> None:
@@ -526,11 +519,8 @@ async def init_new_run(
     ``stream`` 仅决定 run_started 事件 details 的载荷（流式带 ``stream`` 标记，
     非流式带 ``session_id``），与两个入口重构前的行为逐字段一致。
     """
-    # 维护三步（ledger prune → 陈旧收尾 → run prune）整体挪出首响路径（T-20261205-1 方案 A）：
-    # 历史上同步跑在本函数开头，实测「http run_started → engine run_started」p90 88s（max 95s，
-    # >60s 的全部落在「新进程首个 run」）——客户端界面在这 60s 里只有一个转圈。后台化后首响只付
-    # init 本体；顺序约束与去重门在后台任务里原样保住（A84），auto-resume 处置随迁
-    # （resume 档挂起清单最坏晚一个投递点取走，不丢）。
+    # 维护三步整体挪出首响路径（T-20261205-1 方案 A）：顺序约束与 auto-resume 处置随迁到
+    # _schedule_startup_maintenance（resume 档挂起清单最坏晚一个投递点取走，不丢）。
     _schedule_startup_maintenance(loop)
     state = AgentState(max_iterations=loop.max_iterations)
     accumulated = TokenUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0)

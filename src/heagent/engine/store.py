@@ -246,14 +246,13 @@ class RunStore:
         * **心跳新鲜即不动**：单轮工具调用可以跑得比阈值久（快照的 ``updated_at`` 只在轮边界
           ``checkpoint`` 刷新），此时进程仍在干活，收尾会把它误标成 ``failed``。
 
-        ``now`` 为 naive 本地时间（与 ``iso_now`` 同口径），仅供测试注入。注入时禁用 mtime 粗筛
-        （见下），退回全量 ``load``。
+        ``now`` 为 naive 本地时间（与 ``iso_now`` 同口径），仅供测试注入。
 
-        粗筛（mtime 先判）：快照文件 mtime 早于 ``close_time - max_idle_hours`` 才值得 ``load``
-        ——写路径恒「``touch`` 后 ``save``」⇒ ``mtime >= updated_at``，mtime 还在空闲窗口内的
-        文件不可能陈旧，免掉全量 Pydantic 反序列化（实测 3649 份 / 166 MB ⇒ 24s，T-20261205-1
-        方案 A 的粗筛半场）。粗筛前提「mtime ≈ updated_at」只在真实时钟下成立，``now`` 注入
-        （测试时钟）与磁盘 mtime 不同基准 ⇒ 注入时整体禁用，走全量 ``load``。
+        粗筛（mtime 先判，T-20261205-1 方案 A）：快照文件 mtime 早于 ``close_time -
+        max_idle_hours`` 才值得 ``load``——写路径恒「``touch`` 后 ``save``」⇒ ``mtime >=
+        updated_at``，mtime 还在空闲窗口内的文件不可能陈旧，免掉全量 Pydantic 反序列化（实测
+        3649 份 / 166 MB ⇒ 24s）。前提「mtime ≈ updated_at」只在真实时钟下成立：``now`` 注入
+        （测试时钟）与磁盘 mtime 不同基准 ⇒ 注入时禁用粗筛、退回全量 ``load``。
         """
         if max_idle_hours < 0:
             raise ValueError(f"max_idle_hours must be >= 0, got {max_idle_hours!r}")
