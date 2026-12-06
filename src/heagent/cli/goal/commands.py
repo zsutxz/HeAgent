@@ -653,7 +653,7 @@ async def _goal_declarative_dispatch(
     elif head == "auto":
         _echo(
             "[goal] auto has been removed: this workflow no longer registers cron jobs; "
-            "use `heagent cron add` for scheduled runs.",
+            "schedule runs with the `cron_add` tool in a session instead.",
             err=True,
         )
         _goal_usage()
@@ -690,7 +690,7 @@ def _goal_usage() -> None:
         "  /goal reset           清除 current 指针（goal 目录保留）\n"
         "  /goal run             连续推进 goal（步数上限由 workflow 的 max_rounds 声明；Ctrl+C 可中断）\n"
         "  /goal resume [回复]   记录用户回答并继续 waiting_user 步骤\n"
-        "  /goal auto            已移除（本工作流不再注册 cron；要定时推进用 `heagent cron add`）",
+        "  /goal auto            已移除（本工作流不再注册 cron；要定时推进用会话内 `cron_add` 工具）",
         err=True,
     )
 
