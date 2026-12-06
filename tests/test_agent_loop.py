@@ -855,6 +855,10 @@ class TestToolActivity:
         assert init.prompt == "resume me"
         assert loop.active_tool == ""
         assert loop.tool_activity == []
+        # 执行权锁的释放责任在循环体（``execute_run`` / ``stream_run``）的 finally；本用例直接
+        # 驱动初始化、不跑循环体，须自行放锁——否则 fd 留到用例结束，同进程再续同一 run 会假失败。
+        if init.execution_lock is not None:
+            await init.execution_lock.aclose()
 
     @pytest.mark.asyncio
     async def test_last_context_tokens_reads_calibration_by_run_model(

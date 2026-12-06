@@ -33,6 +33,7 @@ from heagent.agent.auto_resume import (
 from heagent.engine import RunContext, RunStatus
 from heagent.engine.hooks import SESSION_END, SESSION_START
 from heagent.events.protocol import error_kind_for
+from heagent.pub.exceptions import AgentResumeError
 from heagent.pub.persist import file_lock
 from heagent.pub.safe_logging import safe_log
 from heagent.pub.types import Message, ProviderResponse, Role, TokenUsage, ToolResult
@@ -222,6 +223,41 @@ async def _hold_workspace_lock(loop: AgentLoop) -> AsyncExitStack | None:
     return stack
 
 
+async def _acquire_execution_lock(loop: AgentLoop, run_id: str, *, resuming: bool) -> AsyncExitStack | None:
+    """取「这条 run 的执行权」锁（落点 ``RunStore.execution_lock_path``），**非阻塞**。
+
+    这把锁答的是盘上另外两条信号都答不了的问题：**这条 run 现在有没有人在跑**。
+    ``updated_at`` 只在轮边界刷新（工具 / provider 长调用期间不动），心跳 ``.alive`` 只覆盖
+    工具在途，二者都判不出「另一个进程正在执行同一个 run_id」——而人工 ``resume()`` 撞上
+    这种在途 run 就是**并发双跑同一个 run_id**（两个执行者各自 checkpoint、互相覆写）。
+    锁由执行者持有 ⇒ 它本身就是所有权凭证：不需要猜存活、不需要时序巧合。
+
+    两条口径（方向与 workspace 闸门相反，故意的）：
+
+    - ``resuming=True``（``resume()`` 进来的）：拿不到即 ``AgentResumeError`` **fail-closed**。
+      续跑的唯一正当理由是「这条 run 已经没人跑了」；拿不到锁正是反证。不加超时等待——被挡下
+      的一方等一次完整 ``resume()``（分钟级）没有收益，让用户看到明确失败更好。
+    - ``resuming=False``（全新 run）：``run_id`` 是本次新铸的（``create_run_context``），没有
+      别的执行者能持有它，拿不到只可能是文件系统问题 ⇒ 记一条 WARNING **照常跑**。
+      前台 run 是用户正等着的那件事，绝不因为一把 advisory 锁把它拖下水。
+
+    崩溃语义：advisory 锁随进程退出自动释放 ⇒ 崩溃留下的 run **没有**持有者，人工恢复照旧
+    可以做（用 ``updated_at`` 判活会把 6 小时内的手工崩溃恢复一并拒掉，那是另一个坑）。
+    """
+    stack = AsyncExitStack()
+    try:
+        await stack.enter_async_context(file_lock(loop.engine.run_store.execution_lock_path(run_id), timeout=0))
+    except OSError as exc:
+        await stack.aclose()
+        if resuming:
+            raise AgentResumeError(
+                f"run {run_id} 正被另一执行者持有（前台 run 或另一个进程正在跑它），拒绝并发续跑；等它结束后再试"
+            ) from exc
+        logger.warning("run execution lock unavailable for %s (%s); continuing unguarded", run_id, _exc_brief(exc))
+        return None
+    return stack
+
+
 async def settle_auto_resume_tasks() -> int:
     """等刚投递的后台续跑批次**自然跑完**，返回等到的条数（短命入口专用）。
 
@@ -379,6 +415,9 @@ class _RunInit:
     system_content: str | None
     accumulated: TokenUsage
     prompt: str  # 原始 prompt（恢复时可能已替换为 _resume.prompt）
+    #: 「这条 run 的执行权」锁的持有栈（见 ``_acquire_execution_lock``）；``None`` = 没取到。
+    #: 释放责任在循环体的 ``finally``（``execute_run`` / ``stream_run``），且必须在终态落盘之后。
+    execution_lock: AsyncExitStack | None = None
 
 
 def mask_session_id_on_resume(session_id: str | None, resume: _ResumeState | None) -> str | None:
@@ -475,35 +514,41 @@ async def init_or_resume(
     # run 起点：``run_elapsed_ms`` 的唯一数据源（含 facade 的 _on_run_failed 路径）。
     loop._run_started_perf = _started
     if _resume is not None:
-        resume_details: dict[str, Any] = {"resume": True, "stream": stream}
-        # 自动续跑：details 加 ``trigger="auto"`` 而**不改事件类型**；手工 ``resume()`` 的快照不带该标记。
-        if is_auto_resume(_resume.run_context):
-            resume_details["trigger"] = AUTO_RESUME_TRIGGER
-        resume_details.update(_delegation_details(_resume.run_context))
-        loop._emit("run_started", run_context=_resume.run_context, details=resume_details)
-        # SessionStart 与 init_new_run 同口径（emit 之后触发）：resume 是「同 run_id 上的新一次
-        # 尝试」，SessionEnd 在收尾恒发——半生命周期会让成对 hook（计时/审计）在恢复路径失真。
-        if loop.engine.hooks is not None:
-            await loop.engine.hooks.run_session(SESSION_START, _resume.run_context)
-        # 进主循环前先落一次检查点：下一次落盘要等首个 provider 响应之后，这段窗口内另一个进程只能
-        # 从盘面判断「这条 run 有没有人在跑」——盘上是 RUNNING 且 updated_at 新鲜，自动续跑的锁内
-        # 重判才落 not_closed，陈旧收尾也不会收走它。
-        await checkpoint(loop, _resume.run_context, prompt=_resume.prompt, system=_resume.system, state=_resume.state)
-        return _RunInit(
-            state=_resume.state,
-            run_context=_resume.run_context,
-            system_content=_resume.system,
-            accumulated=TokenUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0),
-            prompt=_resume.prompt,
-        )
-    fresh = await init_new_run(loop, prompt, system, session_id, stream=stream)
-    return _RunInit(
-        state=fresh[0],
-        run_context=fresh[1],
-        system_content=fresh[2],
-        accumulated=fresh[3],
-        prompt=prompt,
-    )
+        # 执行权闸门（H1）：**先取锁、再做任何盘上动作**（emit / SessionStart / 检查点）。
+        # 对一条正被别的执行者跑着的 run，连写都不该发生 —— 这条 run 已经有主了。
+        exec_lock = await _acquire_execution_lock(loop, _resume.run_context.run_id, resuming=True)
+        try:
+            resume_details: dict[str, Any] = {"resume": True, "stream": stream}
+            # 自动续跑：details 加 ``trigger="auto"`` 而**不改事件类型**；手工 ``resume()`` 的快照不带该标记。
+            if is_auto_resume(_resume.run_context):
+                resume_details["trigger"] = AUTO_RESUME_TRIGGER
+            resume_details.update(_delegation_details(_resume.run_context))
+            loop._emit("run_started", run_context=_resume.run_context, details=resume_details)
+            # SessionStart 与 init_new_run 同口径（emit 之后触发）：resume 是「同 run_id 上的新一次
+            # 尝试」，SessionEnd 在收尾恒发——半生命周期会让成对 hook（计时/审计）在恢复路径失真。
+            if loop.engine.hooks is not None:
+                await loop.engine.hooks.run_session(SESSION_START, _resume.run_context)
+            # 进主循环前先落一次检查点：下一次落盘要等首个 provider 响应之后，这段窗口内另一进程的
+            # 自动续跑判据（锁内二次确认 / 陈旧收尾）只能读盘面——盘上是 RUNNING 且 updated_at 新鲜，
+            # 才落 not_closed 且不会被陈旧收尾收走（「有没有人在跑」由执行权锁答，见上面那次取锁）。
+            await checkpoint(
+                loop, _resume.run_context, prompt=_resume.prompt, system=_resume.system, state=_resume.state
+            )
+            return _RunInit(
+                state=_resume.state,
+                run_context=_resume.run_context,
+                system_content=_resume.system,
+                accumulated=TokenUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0),
+                prompt=_resume.prompt,
+                execution_lock=exec_lock,
+            )
+        except BaseException:
+            # 取锁之后、交给循环体之前的失败（hook / 检查点写盘 / 取消）：锁不能跟着泄漏到进程退出
+            # ——泄漏的后果是这条 run 到进程死前都续不了。
+            if exec_lock is not None:
+                await exec_lock.aclose()
+            raise
+    return await init_new_run(loop, prompt, system, session_id, stream=stream)
 
 
 async def init_new_run(
@@ -513,12 +558,12 @@ async def init_new_run(
     session_id: str | None,
     *,
     stream: bool,
-) -> tuple[AgentState, RunContext, str | None, TokenUsage]:
+) -> _RunInit:
     """全新运行的初始化（``run``/``run_stream`` 的「分支①-B」共用）。
 
-    建空白状态与运行上下文 → 恢复会话历史（剔除旧 SYSTEM）→ 拼系统提示词 →
+    建空白状态与运行上下文 → **取执行权锁** → 恢复会话历史（剔除旧 SYSTEM）→ 拼系统提示词 →
     落 SYSTEM+USER 首条消息 → 写初始运行快照 → 发 run_started 事件。
-    返回 ``(state, run_context, system_content, accumulated)``。
+    返回 ``_RunInit``（与恢复分支同一个产物类型，循环体只认它）。
 
     ``stream`` 仅决定 run_started 事件 details 的载荷（流式带 ``stream`` 标记，
     非流式带 ``session_id``），与两个入口重构前的行为逐字段一致。
@@ -530,40 +575,56 @@ async def init_new_run(
     accumulated = TokenUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
     run_context = loop._ensure_run_context(session_id=session_id)
 
-    # 拼装系统提示词（注入 soul/context/skills/facts/profile），先落 SYSTEM——
-    # 严格模板（如 Ollama）要求 SYSTEM 必须是消息数组的第一条。本 run 的
-    # shell 沙箱工作目录（真正生效时）也在此告知模型。
-    system_content = await asyncio.to_thread(
-        loop._build_system,
-        system,
-        prompt=prompt,
-        sandbox_workspace=loop._bound_sandbox_workspace(run_context),
-        container_workdir=loop._bound_container_workdir(run_context),
-    )
-    if system_content:
-        state.messages.append(Message(role=Role.SYSTEM, content=system_content))
+    # 执行权闸门：取在**首条盘上写入之前**，锁与快照同生命周期。``resuming=False`` ⇒ 拿不到只记
+    # WARNING 照常跑（``run_id`` 本次新铸，没有第二个执行者；见 ``_acquire_execution_lock``）。
+    exec_lock = await _acquire_execution_lock(loop, run_context.run_id, resuming=False)
+    try:
+        # 拼装系统提示词（注入 soul/context/skills/facts/profile），先落 SYSTEM——
+        # 严格模板（如 Ollama）要求 SYSTEM 必须是消息数组的第一条。本 run 的
+        # shell 沙箱工作目录（真正生效时）也在此告知模型。
+        system_content = await asyncio.to_thread(
+            loop._build_system,
+            system,
+            prompt=prompt,
+            sandbox_workspace=loop._bound_sandbox_workspace(run_context),
+            container_workdir=loop._bound_container_workdir(run_context),
+        )
+        if system_content:
+            state.messages.append(Message(role=Role.SYSTEM, content=system_content))
 
-    # 若指定会话，恢复历史消息（剔除旧 SYSTEM，避免与新系统提示词重复），
-    # 置于 SYSTEM 之后、新 USER 提示词之前。
-    if loop.session and session_id:
-        prior = await asyncio.to_thread(loop.session.load, session_id)
-        # 内容基线：**无论 prior 是否为空都要记**——空也表达「我读到的是空」，否则并发写者
-        # 在这之后追加的内容会被本次收尾的整份覆盖（这正是台账那条静默丢数据的形状）。
-        state.session_base = list(prior)
-        if prior:
-            state.messages.extend(m for m in prior if m.role != Role.SYSTEM)
-            logger.debug("Restored %d messages from session '%s'", len(prior), session_id)
+        # 若指定会话，恢复历史消息（剔除旧 SYSTEM，避免与新系统提示词重复），
+        # 置于 SYSTEM 之后、新 USER 提示词之前。
+        if loop.session and session_id:
+            prior = await asyncio.to_thread(loop.session.load, session_id)
+            # 内容基线：**无论 prior 是否为空都要记**——空也表达「我读到的是空」，否则并发写者
+            # 在这之后追加的内容会被本次收尾的整份覆盖（这正是台账那条静默丢数据的形状）。
+            state.session_base = list(prior)
+            if prior:
+                state.messages.extend(m for m in prior if m.role != Role.SYSTEM)
+                logger.debug("Restored %d messages from session '%s'", len(prior), session_id)
 
-    state.messages.append(Message(role=Role.USER, content=prompt))
+        state.messages.append(Message(role=Role.USER, content=prompt))
 
-    await start_run_record(loop, run_context, prompt=prompt, system=system_content)
-    details: dict[str, Any] = {"stream": True} if stream else {"session_id": session_id or ""}
-    details.update(_delegation_details(run_context))
-    # 展示态已由 init_or_resume 统一重置（新 run 与恢复路径共用）。
-    loop._emit("run_started", run_context=run_context, details=details)
-    if loop.engine.hooks is not None:
-        await loop.engine.hooks.run_session(SESSION_START, run_context)
-    return state, run_context, system_content, accumulated
+        await start_run_record(loop, run_context, prompt=prompt, system=system_content)
+        details: dict[str, Any] = {"stream": True} if stream else {"session_id": session_id or ""}
+        details.update(_delegation_details(run_context))
+        # 展示态已由 init_or_resume 统一重置（新 run 与恢复路径共用）。
+        loop._emit("run_started", run_context=run_context, details=details)
+        if loop.engine.hooks is not None:
+            await loop.engine.hooks.run_session(SESSION_START, run_context)
+        return _RunInit(
+            state=state,
+            run_context=run_context,
+            system_content=system_content,
+            accumulated=accumulated,
+            prompt=prompt,
+            execution_lock=exec_lock,
+        )
+    except BaseException:
+        # 初始化中途失败（系统提示词装配 / 会话读盘 / 快照写盘 / 取消）：锁不得泄漏到进程退出。
+        if exec_lock is not None:
+            await exec_lock.aclose()
+        raise
 
 
 # ── 非流式主循环体 ──
@@ -655,6 +716,9 @@ async def execute_run(
         try:
             await persist_and_cache(loop, session_id, state, accumulated, run_context)
         finally:
+            # 执行权锁：**终态（含 FAILED）落盘之后**才放，续跑的一方因此不可能早于盘面看到终态。
+            if init.execution_lock is not None:
+                await init.execution_lock.aclose()
             if lock is not None:
                 await lock.aclose()
             _deliver_pending_auto_resume(loop)

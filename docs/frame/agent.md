@@ -17,7 +17,7 @@
 | `AgentLoop` | 核心编排器，循环调用 Provider → 执行 Tool → 直到获得文本回答 |
 | `run(prompt)` | 入口方法，构建初始消息后进入循环 |
 | `run_stream(prompt)` | 流式入口，逐步 yield `StreamEvent`（`text`/`tool_call`/`tool_result`/`done`）；`tool_call` 执行前发出、带 `tool_target`（作用对象摘要），`tool_result` 带 `tool_name`/`tool_error`；命中 `tool_calls` 回退 `send()` 重取该轮调用 |
-| `resume(run_id)` | 从 `RunStore` 加载快照续跑（P3）：COMPLETED 直接返回 `final_answer`，否则用 `metadata['progress_summary']` 重建窗口、同 `run_id` 跨多段 context window；经 `_resume` 注入 `run()` 初始化分支 |
+| `resume(run_id)` | 从 `RunStore` 加载快照续跑（P3）：COMPLETED 直接返回 `final_answer`，否则用 `metadata['progress_summary']` 重建窗口、同 `run_id` 跨多段 context window；经 `_resume` 注入 `run()` 初始化分支。**另一执行者正持有这条 run 时抛 `AgentResumeError`**（执行权锁，见下） |
 | `resume_stream(run_id)` | `resume` 流式版（P5-5）：COMPLETED 产出单个带缓存答案的 `done` 事件；否则同上重建窗口后经 `_resume` 注入 `run_stream()` 流式续跑 |
 | `pause()` / `unpause()` / `is_paused` | 协作式暂停/恢复（`asyncio.Event`）：`pause()` 后循环在下一轮边界挂起（进行中 LLM 调用跑完），`unpause()` 原地继续；`is_paused` 反映请求态。每次 run 结束（完成/失败/取消）在 `_persist_and_cache` 自动复位，不泄漏到下一次 run |
 | `_build_system()` | 构建系统提示词（含人格/上下文/技能/记忆注入，见下方注入顺序） |
@@ -29,6 +29,8 @@
 | `last_run_context` | 最近一次 `run()` 的 `RunContext`（run_id / 迭代 / 审批·沙箱授权元数据） |
 | `active_tool` | **在途**工具批次摘要（如 `file_read → src/a.py`，多调用带 `(+N)`），`activity_label` 拼接：批次执行期间非空、结束或取消即清空，run 开始（含 `resume`）即重置——状态栏 `🔧 …` 段据此显示「卡在哪个工具」 |
 | `tool_activity` | 本次 run 的**调用尝试**活动标签（每次调用一条，run 开始即重置，`resume` 同样重置）——执行前登记，被阻止/命中 ledger 缓存同样留痕；单次模式跑完由 `cli.display.show_tool_activity` 回显 |
+
+**执行权锁（同一 `run_id` 只能有一个执行者，2026-12-06 修审查 H1）**：每次执行（`run()` / `run_stream()` / `resume()` / `resume_stream()`，含后台自动续跑）都在 `init_or_resume` 里**非阻塞**取一把按 run 的锁 `<data_root>/runs/<run_id>.run.lock`（落点由 `RunStore.execution_lock_path` 给、持有期 = 整次执行），由循环体的 `finally` 在**终态落盘之后**释放。它是「这条 run 现在有没有人在跑」的**唯一盘面信号**：`updated_at` 只在轮边界刷新、`.alive` 心跳只覆盖工具在途，两者都答不了「另一进程正在跑同一个 `run_id` 吗」——而这正是人工 resume 撞在途 run 的形状（两个执行者各自 checkpoint、互相覆写同一份快照，不需要时序巧合）。两条口径**方向相反、故意的**：`resume()` 拿不到锁 ⇒ `AgentResumeError` **fail-closed**，且闸门在写任何盘上数据（含 `run_started` 后的首个检查点）**之前**（续跑的正当理由就是「这条 run 已经没人跑了」，拿不到锁正是反证）；全新 run 拿不到锁 ⇒ 一条 WARNING 后**照常跑**（`run_id` 本次新铸、没有第二个执行者能持有它，前台 run 绝不为一把 advisory 锁让路）。崩溃时 advisory 锁随进程退出自动释放 ⇒ 死 run 没有持有者，人工恢复照旧可做（用 `updated_at` 判活会把 6 小时内的手工崩溃恢复一并拒掉，故不取那条路）。自动续跑的善后（`auto_resume._record_failed_before_start`：补 `error` 前缀 + 摘标记）**先探一次同一把锁**，别人持有就一个字都不写——那条快照归在途的 run，往上写 `error` 只会让一条正跑着的 RUNNING 快照看起来「失败过」；已在别处跑完（`COMPLETED`）的快照同样跳过。判据 `tests/test_run_execution_lock.py`。
 
 **`AgentLoop.__init__()` 参数：**
 

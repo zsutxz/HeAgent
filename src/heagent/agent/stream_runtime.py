@@ -247,10 +247,13 @@ async def stream_run(  # noqa: C901
         raise
     finally:
         # ① 落盘与事后产物 → ② 释放 workspace 锁 → ③ 投递挂起的续跑清单（顺序不可换；
-        # 理由见 `run_lifecycle.execute_run` 的同段注释）。
+        # 理由见 `run_lifecycle.execute_run` 的同段注释）。执行权锁在终态落盘之后、workspace
+        # 锁之前放开（与 execute_run 逐字同口径）。
         try:
             await persist_and_cache(loop, session_id, state, accumulated, run_context)
         finally:
+            if init.execution_lock is not None:
+                await init.execution_lock.aclose()
             if lock is not None:
                 await lock.aclose()
             _deliver_pending_auto_resume(loop)

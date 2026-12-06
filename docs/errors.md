@@ -163,7 +163,7 @@ CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义�
 | `E_AGENT_BUDGET_EXCEEDED` | `BudgetExceeded` | 迭代或 token 预算用尽 | 调大 MAX_ITERATIONS / SUBAGENT_MAX_ITERATIONS，或把任务拆小 |
 | `E_AGENT_ITERATION_LIMIT` | `IterationLimitError` | 迭代硬上限用尽（本轮未给出最终回答） | 调大 MAX_ITERATIONS；或把任务拆成多轮 / 委派子 Agent |
 | `E_AGENT_SUBAGENT` | `SubAgentError` | 子 Agent 委派请求不成立（任务与 agent 数量不匹配等） | 核对委派调用参数；单任务走 subagent，多任务走并行委派且两列等长 |
-| `E_AGENT_RESUME` | `AgentResumeError` | 续跑时找不到该 run 的快照 | 用 run 列表里的真实 run_id；快照已被清理时只能重跑 |
+| `E_AGENT_RESUME` | `AgentResumeError` | 续跑前置条件不成立（快照缺失，或该 run 正被另一执行者持有） | 用 run 列表里的真实 run_id；快照已被清理时只能重跑；提示正被占用时等那次执行结束再续 |
 | `E_SESSION` | `SessionError` | 会话文件存取错误（分类层） | 按子类处理；会话文件在 ~/.heagent/projects/<slug>/sessions/ 下 |
 | `E_SESSION_CONFLICT` | `SessionConflictError` | 会话文件在读取后被改动（显式传 expected_version 时的乐观锁冲突） | 重新读取会话再提交；不传 expected_version 即 last-write-wins |
 | `E_SESSION_NOT_FOUND` | `SessionNotFoundError` | 该会话 id 没有对应的会话文件 | 用会话列表 / 服务端返回的真实 id，不要自己拼路径 |

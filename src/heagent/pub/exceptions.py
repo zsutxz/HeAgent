@@ -334,14 +334,14 @@ class SubAgentError(AgentError, ValueError):
 
 
 class AgentResumeError(AgentError, ValueError):
-    """续跑时找不到该 run 的快照。
+    """续跑前置条件不成立：快照缺失，或该 run 正被另一个执行者持有（同一 run 只能有一个执行者）。
 
     与 ``ValueError`` 多继承：此前抛 ``ValueError``，保留内置异常基类让既有调用点无须改动。
     """
 
     code: ClassVar[str] = "E_AGENT_RESUME"
-    description: ClassVar[str] = "续跑时找不到该 run 的快照"
-    suggestion: ClassVar[str] = "用 run 列表里的真实 run_id；快照已被清理时只能重跑"
+    description: ClassVar[str] = "续跑前置条件不成立（快照缺失，或该 run 正被另一执行者持有）"
+    suggestion: ClassVar[str] = "用 run 列表里的真实 run_id；快照已被清理时只能重跑；提示正被占用时等那次执行结束再续"
 
 
 # ── Session 分类 ─────────────────────────────────────────────────

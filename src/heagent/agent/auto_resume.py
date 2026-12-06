@@ -540,13 +540,31 @@ class AutoResumeScanner:
         ``build_resume_state`` 抛 ``AgentResumeError``（快照被并发 prune / 不可解析）时根本没有 run
         生命周期，``_mark_auto_resume`` 却已把标记落盘 ⇒ 不补这一手，盘上会留「带自动标记但不带
         前缀」的形态，事后人工 ``resume()`` 同一 run 还会被误标成 ``trigger="auto"``。
+
+        **另一执行者持有时一个字都不写**：本方法最常见的触发成因就是「这条 run 已经有人在跑」
+        （人工续跑抢先拿到执行权锁，``run_lifecycle._acquire_execution_lock`` 抛 ``AgentResumeError``），
+        那时盘上那份快照归在途的 run 所有——往上写 ``error`` 只会让一条正跑着的 RUNNING 快照
+        看起来「失败过」。探针与执行者用同一把锁（``RunStore.execution_lock_path``），非阻塞、拿到即放；
+        拿不到就整段跳过（可见性不缺：调用方已先落了一条 ``resume_failed`` 日志，原因在 ``error=`` 里）。
         """
+        try:
+            async with file_lock(self._container.run_store.execution_lock_path(run_id), timeout=0):
+                pass
+        except OSError as exc:
+            logger.debug(
+                "auto-resume cleanup skipped: run %s is held by another executor (%s)", run_id, _exc_brief(exc)
+            )
+            return
         try:
             snapshot = await self._container.run_store.load(run_id)
         except Exception as exc:  # 善后读盘失败只记一条，不掩盖原始失败
             _log_run_skip("cleanup_failed", run_id, exc)
             return
         if snapshot is None or not is_auto_resume(snapshot.context):
+            return
+        if snapshot.context.status is RunStatus.COMPLETED:
+            # 这条 run 已在别处跑完（我们只输在起跑线上）：善后无事可做，往成功快照里写 `error`
+            # 只会伪造一次失败。
             return
         snapshot.context.metadata.pop(AUTO_RESUME_METADATA_KEY, None)
         error = snapshot.error or ""

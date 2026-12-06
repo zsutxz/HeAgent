@@ -12,7 +12,9 @@ messages / results / final_answer / error。AgentLoop 在 ``run()`` 中经 ``sta
 另提供 :meth:`RunStore.prune`：按保留期清理过期快照，并**随记录一并回收配套 ``.lock``**
 （``persist.py`` 刻意不删除锁文件以规避 unlink 竞态，本方法是 runs 侧唯一的合法清理时机）
 以及该 run 的产物目录（``<run_id>/``，如 rollout）。清理由 ``EngineContainer.prune_runs_once``
-在全新 run 启动时触发一次（与 ledger 同构）。
+在全新 run 启动时触发一次（与 ledger 同构）。**执行权锁** ``<run_id>.run.lock``
+（:meth:`RunStore.execution_lock_path`，标记「谁正在执行这条 run」）同样随记录回收，
+但不进「无主锁」那一遍——unlink 一条正被持有的锁会让互斥失效。
 
 另提供 :meth:`RunStore.heartbeat`：工具在途期间刷新 ``<run_id>.alive`` 心跳文件。快照的
 ``updated_at`` 只在轮边界 ``checkpoint()`` 刷新，一次工具 / provider 调用跑过
@@ -58,6 +60,9 @@ _PRUNE_PROGRESS_INTERVAL = 500
 _LOCK_SUFFIX = ".lock"
 # 心跳文件后缀：在途工具期间由 ``heartbeat()`` 刷新 mtime（见模块 docstring）。
 _HEARTBEAT_SUFFIX = ".alive"
+# 执行权锁后缀：谁在执行这条 run 谁持有它（见 ``execution_lock_path``）。刻意**不同于**
+# ``_LOCK_SUFFIX``（``<run_id>.json.lock`` 是单次写入的短临界区），两者语义与持有期都不同。
+_EXEC_LOCK_SUFFIX = ".run.lock"
 
 
 class RunSnapshot(BaseModel):
@@ -219,6 +224,9 @@ class RunStore:
             return False
         await asyncio.to_thread(path.unlink)
         await self._remove_heartbeat(run_id)
+        # 执行权锁随记录走（与 ``prune`` 同一口径）：记录都没了，这把锁再没人会去抢，
+        # 而它**不**参与 prune 的无主锁清扫（unlink 活锁会让互斥失效），只能在这里收。
+        await asyncio.to_thread(self.execution_lock_path(run_id).unlink, True)
         return True
 
     async def close_stale_running(
@@ -373,23 +381,20 @@ class RunStore:
             if lock_path.name in lock_names:
                 to_unlink.append(lock_path)
             run_id = entry.path.name[: -len(".json")]
+            exec_lock_path = self.execution_lock_path(run_id)
+            if exec_lock_path.name in lock_names:
+                # 执行权锁随记录走：它的生命周期上限就是这条 run 的生命周期，记录都过期了
+                # 不可能还有执行者（保留期以天计，远大于一次 run 的时长）。
+                to_unlink.append(exec_lock_path)
             directory = self._base / run_id
             # 仅当目录确实是 self._base 的直接子目录时才删——run_id 来自目录内文件名，
             # 该断言防「名字里带路径分隔符 / 符号链接」导致的越界删除。
             if run_id in dir_names and directory.parent == self._base:
                 to_rmtree.append(directory)
-        # 第二遍：无主锁（记录已不存在）仅在自身也过期时回收。
+        # 第二遍：无主锁（记录已不存在）仅在自身也过期时回收；执行权锁不进这一遍。
         swept = {p.name for p in to_unlink}
         record_names = {e.path.name for e in records}
-        for i, entry in enumerate(locks):
-            if i > 0 and i % _PRUNE_PROGRESS_INTERVAL == 0:
-                logger.info("run store prune: scanned %d/%d locks", i, len(locks))
-            record_name = entry.path.name[: -len(_LOCK_SUFFIX)]  # <run_id>.json.lock → <run_id>.json
-            if record_name in record_names or entry.path.name in swept:
-                continue
-            if entry.mtime >= cutoff:
-                continue
-            to_unlink.append(entry.path)
+        to_unlink.extend(self._expired_orphan_locks(locks, record_names=record_names, swept=swept, cutoff=cutoff))
         # 第三遍：心跳文件（记录还在的由 checkpoint / close_stale_running 自己收尾）。
         to_unlink.extend(self._expired_heartbeats(heartbeats, record_names=record_names, swept=swept, cutoff=cutoff))
 
@@ -401,6 +406,27 @@ class RunStore:
         if total >= _PRUNE_PROGRESS_INTERVAL:
             logger.info("run store prune: done — deleted %d of %d entries", deleted, total)
         return deleted
+
+    def _expired_orphan_locks(
+        self, locks: list[DirEntry], *, record_names: set[str], swept: set[str], cutoff: float
+    ) -> list[Path]:
+        """挑出该回收的无主锁：记录已不存在且锁自身也过期（与 :meth:`_expired_heartbeats` 同一分工）。"""
+        doomed: list[Path] = []
+        for i, entry in enumerate(locks):
+            if i > 0 and i % _PRUNE_PROGRESS_INTERVAL == 0:
+                logger.info("run store prune: scanned %d/%d locks", i, len(locks))
+            if entry.path.name.endswith(_EXEC_LOCK_SUFFIX):
+                # 执行权锁**不进**无主锁回收：``record_name`` 的推导（去掉 ``.lock``）对它不成立，
+                # 更关键的是 unlink 一条正被持有的锁会让「A 等旧 inode、B 拿新文件」同时成立
+                # （互斥失效）。它的唯一回收时机是第一遍「随记录一起」。
+                continue
+            record_name = entry.path.name[: -len(_LOCK_SUFFIX)]  # <run_id>.json.lock → <run_id>.json
+            if record_name in record_names or entry.path.name in swept:
+                continue
+            if entry.mtime >= cutoff:
+                continue
+            doomed.append(entry.path)
+        return doomed
 
     def _expired_heartbeats(
         self, heartbeats: list[DirEntry], *, record_names: set[str], swept: set[str], cutoff: float
@@ -445,6 +471,24 @@ class RunStore:
     def _heartbeat_path(self, run_id: str) -> Path:
         """run_id → 心跳文件路径（``<base>/<run_id>.alive``）。"""
         return self._base / f"{run_id}{_HEARTBEAT_SUFFIX}"
+
+    def execution_lock_path(self, run_id: str) -> Path:
+        """run_id → **执行权锁**路径（``<base>/<run_id>.run.lock``）。
+
+        语义：**谁在执行这条 run，谁就持有这把锁**，持有期 = 整次 ``run()`` / ``resume()``
+        （不是单次写的短临界区，那是 :func:`heagent.pub.persist.file_lock` 在 ``<run_id>.json.lock``
+        上做的事，两者不可混用同一文件）。它是「这条 run 有没有人在跑」的**唯一盘面信号**：
+        ``updated_at`` 只在轮边界刷新、心跳只覆盖工具在途，二者都答不了「另一进程正在跑它吗」。
+
+        落点选 runs 目录而不是工作区 ``.heagent/``：这条事实的共享范围恰好等于「共享同一份
+        快照的进程们」，而快照就在 ``self._base``；cwd 锚定的锁根在「同项目不同 cwd」下会
+        各锁各的。
+
+        写入方是 agent 侧（``run_lifecycle.init_or_resume``），本类只提供落点与回收口径——
+        ``engine/`` 不认识 resume，也不需要知道谁在持锁。文件名直接拼 ``run_id``：它已被
+        ``RunContext.run_id`` 的 pattern 约束为单段安全字符。
+        """
+        return self._base / f"{run_id}{_EXEC_LOCK_SUFFIX}"
 
     def _heartbeat_is_fresh(self, run_id: str, *, now: datetime, max_idle_hours: float) -> bool:
         """心跳文件是否新鲜（与 ``close_stale_running`` 同阈值口径）。"""

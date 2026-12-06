@@ -1,6 +1,10 @@
 """RunsScreen — 运行历史面板。
 
 Tree 渲染运行树（RunStore.build_run_tree），选中节点查看详情/恢复运行。
+
+**「恢复运行」刻意不做状态前置过滤**：盘上的 ``RUNNING`` 分不清「另一个执行者正在跑」与
+「崩溃残留」，按状态禁用按钮会把后者（人工恢复的主要场景）一并挡掉。真正的判据在执行权锁：
+``resume()`` 拿不到锁时显性失败（``AgentResumeError``），本屏幕把它原样显示给用户。
 """
 
 from __future__ import annotations
