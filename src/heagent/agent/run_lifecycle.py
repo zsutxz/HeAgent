@@ -141,6 +141,67 @@ def _deliver_pending_auto_resume(loop: AgentLoop) -> None:
     _schedule_auto_resume(pending, mode=effective_mode(loop._runtime), loop=loop)
 
 
+_STARTUP_MAINTENANCE_TASKS: set[asyncio.Task[None]] = set()
+
+
+def _on_startup_maintenance_done(task: asyncio.Task[None]) -> None:
+    """启动维护任务的完成回调：从集合摘除（集合是唯一持有者，防 GC + 测试排空面）。"""
+    _STARTUP_MAINTENANCE_TASKS.discard(task)
+
+
+async def _startup_maintenance(loop: AgentLoop) -> None:
+    """维护三步（后台任务本体）：ledger prune → 陈旧收尾（+auto-resume 处置）→ run prune。
+
+    顺序约束原文（A84，自 init_new_run 随迁）：收尾必须排在 prune_runs_once 之前——prune 只按
+    文件 mtime 判过期，一条既陈旧（idle > run_stale_idle_hours）又超保留期（mtime 早于
+    run_retention_days）的 running 快照若先被 prune，就既拿不到 FAILED 也进不了续跑清单；
+    反过来的话收尾写 FAILED 会刷新 mtime，本次 prune 自然跳过它，下次 prune 才回收。
+    """
+    await loop.engine.prune_ledger_once()  # 全新 run 启动清理一次；resume 不触发（那次 run 启动已清过）
+    closed = await loop.engine.close_stale_runs_once()
+    if closed:
+        # 档位在这里才求值：``off`` 档不碰 ``loop`` 的挂起清单。
+        mode = effective_mode(loop._runtime)
+        if mode == "resume":
+            # **只挂起，不投递**：触发本次维护的正是当前这个前台 run，当场投递就会让后台续跑与
+            # 它并发。投递点在 run 终结侧（``_deliver_pending_auto_resume``）。
+            loop._pending_auto_resume.extend(c for c in closed if c not in loop._pending_auto_resume)
+        else:
+            # ``report`` 档仍当场投递（只列不跑、零执行 ⇒ 没有 workspace 锁风险）。
+            _schedule_auto_resume(closed, mode=mode, loop=loop)
+    await loop.engine.prune_runs_once()
+
+
+def _schedule_startup_maintenance(loop: AgentLoop) -> None:
+    """把维护三步投到后台，**恒不 await、恒不抛**——首响路径不再为它们停留（T-20261205-1 方案 A）。
+
+    与 ``_schedule_auto_resume`` 同形（create_task + 模块级集合持有 + done callback 摘除）。三条口径：
+
+    - **顺序约束在任务内部原样保住**（A84）：close_stale 先于 prune_runs，见
+      :func:`_startup_maintenance`。
+    - **auto-resume 处置随迁**：``resume`` 档只挂起（投递点仍在 run 终结侧），``report`` 档当场
+      ``_schedule_auto_resume``。语义变化只有一处：维护在后台跑 ⇒ ``resume`` 档的挂起清单可能
+      在**本 run 终结之后**才挂入 ⇒ 本 run 的终局投递可能不含本批清单，由下一次投递点取走
+      ——不会丢，只可能晚；``report`` 档不受影响（当场投递）。
+    - **进程退出前未跑完 = 本进程放弃本轮维护**：去重门未置位 ⇒ 下个进程重做；不做关停排空
+      （等维护跑完再退会拖住关停 60s+，得不偿失）。
+
+    测试衔接面：:func:`drain_startup_maintenance`。
+    """
+    task = asyncio.create_task(_startup_maintenance(loop))
+    _STARTUP_MAINTENANCE_TASKS.add(task)
+    task.add_done_callback(_on_startup_maintenance_done)
+
+
+async def drain_startup_maintenance() -> None:
+    """等在途启动维护任务全部结束（测试与关停衔接面）。
+
+    快照式循环：等期间新投递的维护任务也会被等到（集合空即返）。
+    """
+    while _STARTUP_MAINTENANCE_TASKS:
+        await asyncio.gather(*list(_STARTUP_MAINTENANCE_TASKS), return_exceptions=True)
+
+
 async def _hold_workspace_lock(loop: AgentLoop) -> AsyncExitStack | None:
     """``resume`` 档下让前台 run **非阻塞**地持有 workspace 闸门；返 ``None`` = 这次没持锁。
 
@@ -465,25 +526,12 @@ async def init_new_run(
     ``stream`` 仅决定 run_started 事件 details 的载荷（流式带 ``stream`` 标记，
     非流式带 ``session_id``），与两个入口重构前的行为逐字段一致。
     """
-    await loop.engine.prune_ledger_once()  # 全新 run 启动清理一次；resume 不触发（那次 run 启动已清过）
-    # 同上去重：崩溃进程遗留的陈旧 running 快照收尾为 FAILED。清单是自动续跑的**唯一**来源 ⇒
-    # 交给后台投递、绝不 await，也不得阻塞或吞掉下面的 run_started。
-    # 收尾必须排在 prune_runs_once 之前：prune 只按文件 mtime 判过期，一条既陈旧
-    # （idle > run_stale_idle_hours）又超保留期（mtime 早于 run_retention_days）的 running 快照
-    # 若先被 prune，就既拿不到 FAILED 也进不了续跑清单；反过来的话收尾写 FAILED 会刷新 mtime，
-    # 本次 prune 自然跳过它，下次 prune 才回收。
-    closed = await loop.engine.close_stale_runs_once()
-    if closed:
-        # 档位在这里才求值：``off`` 档不碰 ``loop`` 的挂起清单。
-        mode = effective_mode(loop._runtime)
-        if mode == "resume":
-            # **只挂起，不投递**：触发本次 sweep 的正是当前这个前台 run，当场投递就会让后台续跑与
-            # 它并发。投递点在 run 终结侧（``_deliver_pending_auto_resume``）。
-            loop._pending_auto_resume.extend(c for c in closed if c not in loop._pending_auto_resume)
-        else:
-            # ``report`` 档仍当场投递（只列不跑、零执行 ⇒ 没有 workspace 风险）。
-            _schedule_auto_resume(closed, mode=mode, loop=loop)
-    await loop.engine.prune_runs_once()  # 与 ledger 清理同去重门：run 快照/锁/产物目录按 run_retention_days 回收
+    # 维护三步（ledger prune → 陈旧收尾 → run prune）整体挪出首响路径（T-20261205-1 方案 A）：
+    # 历史上同步跑在本函数开头，实测「http run_started → engine run_started」p90 88s（max 95s，
+    # >60s 的全部落在「新进程首个 run」）——客户端界面在这 60s 里只有一个转圈。后台化后首响只付
+    # init 本体；顺序约束与去重门在后台任务里原样保住（A84），auto-resume 处置随迁
+    # （resume 档挂起清单最坏晚一个投递点取走，不丢）。
+    _schedule_startup_maintenance(loop)
     state = AgentState(max_iterations=loop.max_iterations)
     accumulated = TokenUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
     run_context = loop._ensure_run_context(session_id=session_id)

@@ -60,6 +60,10 @@ async def _seed_and_sweep(tmp_path: Any) -> tuple[EngineContainer, str]:
     await store.start(ctx, prompt="p", system="s")
     messages = [Message(role=Role.USER, content="hi")]
     await store.checkpoint(ctx, prompt="p", system="s", messages=messages, results=[])
+    # sweep 的 mtime 粗筛（方案 A）以「mtime ≈ updated_at」为前提：回拨 updated_at 时同步老化 mtime。
+    age = (datetime.now() - datetime.fromisoformat(ctx.updated_at)).total_seconds()
+    stamp = time.time() - age
+    os.utime(store._path(ctx.run_id), (stamp, stamp))
     engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
     closed = await engine.close_stale_runs_once()
     assert len(closed) == 1
@@ -175,6 +179,10 @@ async def _seed_two_and_sweep(tmp_path: Any) -> tuple[EngineContainer, list[str]
         await store.checkpoint(
             ctx, prompt="p", system="s", messages=[Message(role=Role.USER, content="hi")], results=[]
         )
+        # sweep 的 mtime 粗筛（方案 A）以「mtime ≈ updated_at」为前提：回拨 updated_at 时同步老化 mtime。
+        age = (datetime.now() - datetime.fromisoformat(ctx.updated_at)).total_seconds()
+        stamp = time.time() - age
+        os.utime(store._path(ctx.run_id), (stamp, stamp))
     engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
     closed = await engine.close_stale_runs_once()
     assert len(closed) == 2

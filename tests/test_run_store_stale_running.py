@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import time
@@ -21,6 +22,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from heagent.agent.loop import AgentLoop
+from heagent.agent.run_lifecycle import drain_startup_maintenance
 from heagent.agent.tool_execution import _run_heartbeat_tick
 from heagent.config import get_settings, reset_settings
 from heagent.engine import EngineContainer
@@ -49,6 +51,21 @@ async def _seed(store: RunStore, ctx: RunContext, *, messages=None, results=None
             results=results or [],
             final_answer="done",
         )
+    # 粗筛（T-20261205-1 方案 A）以快照文件 mtime 为先判，前提「mtime ≈ updated_at」由生产写路径
+    # 保证（touch 后 save）。测试回拨 updated_at 时同步老化 mtime，否则走 now=None 路径
+    # （容器/loop 级用例）的粗筛会把种子当新鲜文件跳过。now 注入的 store 级用例不粗筛，老化无害。
+    _age_file_to_updated_at(store, ctx)
+
+
+def _age_file_to_updated_at(store: RunStore, ctx: RunContext) -> None:
+    """把快照文件 mtime 老化到与 ``ctx.updated_at`` 同龄（真实时钟基准）。"""
+    try:
+        age = (datetime.now() - datetime.fromisoformat(ctx.updated_at)).total_seconds()
+    except (TypeError, ValueError):
+        return  # updated_at 本身不可解析（正是本文件某用例的种子）：无「同龄」可言，保持原 mtime
+    if age > 0:
+        stamp = time.time() - age
+        os.utime(store._path(ctx.run_id), (stamp, stamp))
 
 
 class TestCloseStaleRunning:
@@ -361,6 +378,7 @@ class TestCloseStaleRunsOnce:
         monkeypatch.setattr(store, "prune", _prune_spy)
 
         await loop.run("hi")
+        await drain_startup_maintenance()  # 维护已后台化（方案 A）：先等它跑完再断言调用序
 
         # ① 收尾清单拿得到（反序时记录已被删 ⇒ 清单为空）
         assert swept and swept[0] == [ctx.run_id]
@@ -432,5 +450,61 @@ class TestCloseStaleRunsOnce:
         monkeypatch.setattr(loop.engine, "close_stale_runs_once", _spy)
 
         await loop.run("hi")
+        await drain_startup_maintenance()  # 维护已后台化（方案 A）：先等任务跑完再断言
 
         assert len(calls) == 1
+
+
+# ---- T-20261205-1 方案 A：mtime 粗筛 + 后台化不挡首响 ----
+
+
+@pytest.mark.asyncio
+async def test_mtime_prefilter_only_loads_candidates(tmp_path, monkeypatch) -> None:
+    """粗筛：mtime 还在空闲窗口内的快照免 load；只有候选才进收尾（now=None 生产路径）。"""
+    store = RunStore(base_dir=str(tmp_path / "runs"))
+    aged, fresh = _stale_ctx(), RunContext()
+    await _seed(store, aged)
+    await _seed(store, fresh)
+    loads: list[str] = []
+    real_load = store.load
+
+    async def _load_spy(run_id: str):
+        loads.append(run_id)
+        return await real_load(run_id)
+
+    monkeypatch.setattr(store, "load", _load_spy)
+    assert await store.close_stale_running(max_idle_hours=6) == [aged.run_id]
+    assert loads == [aged.run_id]  # 新鲜文件免 load（mtime 在窗口内），只有候选才反序列化
+
+
+@pytest.mark.asyncio
+async def test_startup_maintenance_does_not_block_first_response(tmp_path, monkeypatch) -> None:
+    """后台化判据：sweep 被闸住时 engine run_started 照常发出 ⇒ 维护不在首响路径上。"""
+    monkeypatch.chdir(tmp_path)
+    store = RunStore(base_dir=str(tmp_path / "runs"))
+    gate = asyncio.Event()
+    real_sweep = store.close_stale_running
+
+    async def _gated_sweep(**kwargs):
+        await gate.wait()
+        return await real_sweep(**kwargs)
+
+    monkeypatch.setattr(store, "close_stale_running", _gated_sweep)
+    loop = AgentLoop(_StubProvider(), max_iterations=2)
+    loop.engine.run_store = store
+
+    task = asyncio.create_task(loop.run("hi"))
+    try:
+        deadline = time.monotonic() + 5
+        seen = False
+        while time.monotonic() < deadline:
+            if any(e.event_type == "run_started" for e in loop.engine.events.recent_events):
+                seen = True
+                break
+            await asyncio.sleep(0.02)
+        assert seen, "5s 内未见到 engine run_started"
+        assert not gate.is_set(), "run_started 已发而 sweep 仍被闸着 ⇒ 维护不在首响路径上"
+    finally:
+        gate.set()
+        await asyncio.wait_for(task, timeout=10)
+        await drain_startup_maintenance()

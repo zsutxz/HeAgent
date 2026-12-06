@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import time
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -51,6 +53,10 @@ def _stale_ctx(*, iteration: int = 2, idle_hours: float = 48.0) -> RunContext:
 async def _seed(store: RunStore, ctx: RunContext, messages: list[Message] | None = None) -> None:
     await store.start(ctx, prompt="p", system="s")
     await store.checkpoint(ctx, prompt="p", system="s", messages=list(messages or []), results=[])
+    # sweep 的 mtime 粗筛（方案 A）以「mtime ≈ updated_at」为前提：回拨 updated_at 时同步老化 mtime。
+    age = (datetime.now() - datetime.fromisoformat(ctx.updated_at)).total_seconds()
+    stamp = time.time() - age
+    os.utime(store._path(ctx.run_id), (stamp, stamp))
 
 
 async def _swept_engine(tmp_path: Any, count: int = 2, *, in_flight: bool = False) -> tuple[EngineContainer, list[str]]:

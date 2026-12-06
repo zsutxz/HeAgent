@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -102,6 +104,10 @@ async def _seed(store: RunStore, ctx: RunContext) -> str:
         messages=[Message(role=Role.USER, content="hi")],
         results=[],
     )
+    # sweep 的 mtime 粗筛（方案 A）以「mtime ≈ updated_at」为前提：回拨 updated_at 时同步老化 mtime。
+    age = (datetime.now() - datetime.fromisoformat(ctx.updated_at)).total_seconds()
+    stamp = time.time() - age
+    os.utime(store._path(ctx.run_id), (stamp, stamp))
     return ctx.run_id
 
 
@@ -537,6 +543,10 @@ async def test_resume_mode_logs_one_summary_of_resumed_and_rejected(tmp_path: Pa
         messages=_in_flight_messages("call-1"),
         results=[],
     )
+    # Plan A pre-filter premise: age file mtime to match updated_at (same as _seed helper).
+    _age = (datetime.now() - datetime.fromisoformat(in_flight_ctx.updated_at)).total_seconds()
+    _stamp = time.time() - _age
+    os.utime(store._path(in_flight_ctx.run_id), (_stamp, _stamp))
 
     engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
     closed = await engine.close_stale_runs_once()
@@ -596,6 +606,10 @@ async def test_resume_mode_logs_summary_even_when_every_candidate_is_skipped(tmp
         messages=_in_flight_messages("call-9"),
         results=[],
     )
+    # Plan A pre-filter premise: age file mtime to match updated_at (same as _seed helper).
+    _age = (datetime.now() - datetime.fromisoformat(in_flight_ctx.updated_at)).total_seconds()
+    _stamp = time.time() - _age
+    os.utime(store._path(in_flight_ctx.run_id), (_stamp, _stamp))
 
     engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
     closed = await engine.close_stale_runs_once()

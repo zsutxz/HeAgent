@@ -107,6 +107,11 @@ async def _seed_stale(store: RunStore) -> str:
     ctx = _stale_ctx()
     await store.start(ctx, prompt="p", system="s")
     await store.checkpoint(ctx, prompt="p", system="s", messages=[Message(role=Role.USER, content="hi")], results=[])
+    # sweep 的 mtime 粗筛（T-20261205-1 方案 A）以「mtime ≈ updated_at」为前提：回拨 updated_at
+    # 的同时老化文件 mtime，否则粗筛把种子当新鲜文件跳过、sweep 永远空手。
+    age = (datetime.now() - datetime.fromisoformat(ctx.updated_at)).total_seconds()
+    stamp = time.time() - age
+    os.utime(store._path(ctx.run_id), (stamp, stamp))
     return ctx.run_id
 
 
@@ -227,7 +232,7 @@ reset_settings()
 
 
 class _Stub:
-    """首发回答前报到（此时 ``init_new_run`` 的 sweep 已跑完），可选卡在 ``release`` 上。"""
+    """首发回答前报到（sweep 已后台化到维护任务里，此刻通常仍在后台跑），可选卡在 ``release`` 上。"""
 
     def __init__(self, ready: str, release: str | None) -> None:
         self._ready = ready
@@ -416,6 +421,8 @@ async def test_off_mode_produces_no_auto_resume_output(
 
         provider.release.set()
         assert await asyncio.wait_for(task, timeout=20) == "ok"
+        # sweep 已后台化（方案 A）：「照常收尾」发生在后台任务里，等它跑完再验终态。
+        await run_lifecycle.drain_startup_maintenance()
 
     assert _lines(caplog, "run_auto_resume") == []
     snapshot = await store.load(run_id)
@@ -446,6 +453,26 @@ async def test_workspace_busy_requeues_and_the_next_delivery_resumes(
 
     try:
         with caplog.at_level(logging.WARNING):
+            # Plan A backgrounding: pending is populated by the background maintenance task; make the
+            # test premise deterministic by holding the provider until pending is populated.
+            # 只门第一次调用：续跑段（克隆共享同一 provider 实例）发生在投递清空 pending 之后，
+            # 逐次等待会在那里空转到超时。
+            _real_send = loop.provider.send
+            _pending_seen = False
+
+            async def _send_after_pending(messages: Any, *, tools: Any = None) -> Any:
+                nonlocal _pending_seen
+                if not _pending_seen:
+                    deadline = time.monotonic() + 10
+                    while not loop._pending_auto_resume:
+                        if time.monotonic() > deadline:
+                            raise AssertionError("pending not populated within 10s")
+                        await asyncio.sleep(0.01)
+                    _pending_seen = True
+                return await _real_send(messages, tools=tools)
+
+            monkeypatch.setattr(loop.provider, "send", _send_after_pending)
+
             # 「外部占着 workspace」：另一入口正在跑前台 run 的等价形态
             async with file_lock(workspace_lock, timeout=0):
                 assert await loop.run("hi") == "ok"
@@ -491,6 +518,25 @@ async def test_a_failed_trigger_run_still_delivers_the_pending_batch(
     run_id = await _seed_stale(store)
     engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
     loop = AgentLoop(_FailingProvider(), engine=engine, context_dir=str(tmp_path), max_iterations=3)
+
+    # Plan A backgrounding: pending is populated by the background maintenance task; make the
+    # test premise deterministic by holding the provider until pending is populated.
+    # 只门第一次调用：续跑段（克隆共享同一 provider 实例）发生在投递清空 pending 之后，
+    # 逐次等待会在那里空转到超时；等待后照旧 raise RuntimeError("boom")，语义与原 provider 一致。
+    _pending_seen = False
+
+    async def _send_after_pending(messages: Any, *, tools: Any = None) -> Any:
+        nonlocal _pending_seen
+        if not _pending_seen:
+            deadline = time.monotonic() + 10
+            while not loop._pending_auto_resume:
+                if time.monotonic() > deadline:
+                    raise AssertionError("pending not populated within 10s")
+                await asyncio.sleep(0.01)
+            _pending_seen = True
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(loop.provider, "send", _send_after_pending)
 
     try:
         with caplog.at_level(logging.WARNING):

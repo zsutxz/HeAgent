@@ -17,6 +17,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
+import time
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -98,6 +100,10 @@ async def _seed_stale(store: RunStore) -> str:
     ctx = _stale_ctx()
     await store.start(ctx, prompt="p", system="s")
     await store.checkpoint(ctx, prompt="p", system="s", messages=[Message(role=Role.USER, content="hi")], results=[])
+    # sweep 的 mtime 粗筛（方案 A）以「mtime ≈ updated_at」为前提：回拨 updated_at 时同步老化 mtime。
+    age = (datetime.now() - datetime.fromisoformat(ctx.updated_at)).total_seconds()
+    stamp = time.time() - age
+    os.utime(store._path(ctx.run_id), (stamp, stamp))
     return ctx.run_id
 
 
@@ -318,6 +324,26 @@ async def test_delivery_happens_after_the_workspace_lock_is_released(
     monkeypatch.setattr(run_lifecycle, "_hold_workspace_lock", _fake_hold)
     monkeypatch.setattr(run_lifecycle, "_deliver_pending_auto_resume", _fake_deliver)
 
+    # Plan A backgrounding: pending is populated by the background maintenance task; make the
+    # test premise deterministic by holding the provider until pending is populated.
+    # 只门第一次调用：续跑段（克隆共享同一 provider 实例）发生在投递清空 pending 之后，
+    # 逐次等待会在那里空转到超时。
+    _real_send = loop.provider.send
+    _pending_seen = False
+
+    async def _send_after_pending(messages: Any, *, tools: Any = None) -> Any:
+        nonlocal _pending_seen
+        if not _pending_seen:
+            deadline = time.monotonic() + 10
+            while not loop._pending_auto_resume:
+                if time.monotonic() > deadline:
+                    raise AssertionError("pending not populated within 10s")
+                await asyncio.sleep(0.01)
+            _pending_seen = True
+        return await _real_send(messages, tools=tools)
+
+    monkeypatch.setattr(loop.provider, "send", _send_after_pending)
+
     await loop.run("hi")
 
     assert observed["pending"], "前提：sweep 真的挂起了清单（否则本用例什么都没验到）"
@@ -367,6 +393,27 @@ async def test_stream_run_delivers_after_release_too(tmp_path: Path, monkeypatch
 
     monkeypatch.setattr(sr, "_hold_workspace_lock", _fake_hold)
     monkeypatch.setattr(sr, "_deliver_pending_auto_resume", _fake_deliver)
+
+    # Plan A backgrounding: pending is populated by the background maintenance task; make the
+    # test premise deterministic by holding the stream until pending is populated.
+    # 只门第一次调用：续跑段（克隆共享同一 provider 实例）发生在投递清空 pending 之后，
+    # 逐次等待会在那里空转到超时。
+    _real_stream = loop.provider.stream
+    _pending_seen = False
+
+    async def _stream_after_pending(messages: Any, *, tools: Any = None) -> Any:
+        nonlocal _pending_seen
+        if not _pending_seen:
+            deadline = time.monotonic() + 10
+            while not loop._pending_auto_resume:
+                if time.monotonic() > deadline:
+                    raise AssertionError("pending not populated within 10s")
+                await asyncio.sleep(0.01)
+            _pending_seen = True
+        async for ev in _real_stream(messages, tools=tools):
+            yield ev
+
+    monkeypatch.setattr(loop.provider, "stream", _stream_after_pending)
 
     events = [event async for event in loop.run_stream("hi")]
 

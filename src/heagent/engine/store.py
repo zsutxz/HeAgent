@@ -29,7 +29,7 @@ import asyncio
 import json
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -246,13 +246,27 @@ class RunStore:
         * **心跳新鲜即不动**：单轮工具调用可以跑得比阈值久（快照的 ``updated_at`` 只在轮边界
           ``checkpoint`` 刷新），此时进程仍在干活，收尾会把它误标成 ``failed``。
 
-        ``now`` 为 naive 本地时间（与 ``iso_now`` 同口径），仅供测试注入。
+        ``now`` 为 naive 本地时间（与 ``iso_now`` 同口径），仅供测试注入。注入时禁用 mtime 粗筛
+        （见下），退回全量 ``load``。
+
+        粗筛（mtime 先判）：快照文件 mtime 早于 ``close_time - max_idle_hours`` 才值得 ``load``
+        ——写路径恒「``touch`` 后 ``save``」⇒ ``mtime >= updated_at``，mtime 还在空闲窗口内的
+        文件不可能陈旧，免掉全量 Pydantic 反序列化（实测 3649 份 / 166 MB ⇒ 24s，T-20261205-1
+        方案 A 的粗筛半场）。粗筛前提「mtime ≈ updated_at」只在真实时钟下成立，``now`` 注入
+        （测试时钟）与磁盘 mtime 不同基准 ⇒ 注入时整体禁用，走全量 ``load``。
         """
         if max_idle_hours < 0:
             raise ValueError(f"max_idle_hours must be >= 0, got {max_idle_hours!r}")
         close_time = now or datetime.now()
         closed: list[str] = []
-        for run_id in await self.list_runs():
+        # now 注入 = 测试时钟 ⇒ 粗筛禁用；生产（now=None）恒粗筛：一次 stat 扫描替代全量 load。
+        mtime_cutoff = (close_time - timedelta(hours=max_idle_hours)).timestamp() if now is None else None
+        candidates = (
+            await asyncio.to_thread(self._stale_candidates_by_mtime, mtime_cutoff)
+            if mtime_cutoff is not None
+            else await self.list_runs()
+        )
+        for run_id in candidates:
             snapshot = await self.load(run_id)
             if snapshot is None:
                 continue
@@ -290,6 +304,22 @@ class RunStore:
             closed.append(run_id)
             logger.warning("closed stale running run %s (idle %.1fh)", run_id, idle_hours)
         return closed
+
+    def _stale_candidates_by_mtime(self, cutoff: float) -> list[str]:
+        """mtime 粗筛的候选清单（同步盘扫，调用方放进线程跑）：mtime 早于 cutoff 的 run_id，升序。
+
+        与 :meth:`list_runs` 同序（升序）⇒ 收尾清单的「发现序」口径不变；文件已消失（与
+        prune 的竞态窗口）直接剔除，与「load 返回 None 跳过」同处置。
+        """
+        out: list[str] = []
+        for path in sorted(self._base.glob("*.json")):
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
+                continue
+            if mtime < cutoff:
+                out.append(path.stem)
+        return out
 
     async def prune(self, *, retention_days: int, min_interval_seconds: int = 0) -> int:
         """按保留期清理过期 run 快照，返回**删除项数**。``retention_days <= 0`` 时禁用（返回 0）。
