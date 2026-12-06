@@ -1,7 +1,7 @@
 """会话持久化 — 将对话历史保存/恢复为 JSON 文件。
 
 存储路径：``<data_root>/sessions/{session_id}.json``（运行态数据根，默认
-``~/.heagent/projects/<项目slug>/``；构造参数 ``base_dir`` 仍可覆盖——RunStore 式相对兜底不动）。
+``~/.heagent/projects/<项目slug>/``；不传 ``base_dir`` 即取此落点，传了则覆盖）。
 每个文件包含：session_id、时间戳、version、消息列表的序列化数据（以及可选的 title）。
 
 接入路径：``cli.py`` 交互模式创建 → ``AgentLoop`` 持有；``run()`` 入口按 ``session_id``
@@ -36,6 +36,7 @@ from heagent.pub.audit import fingerprint_file, record_operation
 from heagent.pub.exceptions import SessionConflictError, SessionNotFoundError, SessionUnreadableError
 from heagent.pub.persist import atomic_update_text, atomic_write_text, prune_entries_by_mtime, reap_dangling_locks
 from heagent.pub.types import Message, Role
+from heagent.pub.workspace import WorkspacePaths
 
 logger = logging.getLogger(__name__)
 
@@ -487,8 +488,8 @@ class SessionStore:
     version 字段递增，防止并发写覆盖。
     """
 
-    def __init__(self, base_dir: str = ".heagent/sessions") -> None:
-        self._base = Path(base_dir)
+    def __init__(self, base_dir: str | None = None) -> None:
+        self._base = Path(base_dir) if base_dir is not None else WorkspacePaths.from_root(Path.cwd()).sessions
         # list_metadata 的 (文件名, mtime_ns, size) → 元数据 备忘录。键含内容指纹
         # （原子替换写必换 mtime/size），故无需主动失效也正确；本店写点（save/create/
         # rename/delete）仍显式按名清除，收敛「同 tick 同尺寸改名」的碰撞窗口。溢出按

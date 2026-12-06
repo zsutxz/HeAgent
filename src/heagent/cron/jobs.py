@@ -15,6 +15,7 @@ from pathlib import Path
 from pydantic import BaseModel, ValidationError
 
 from heagent.pub.persist import atomic_update_text
+from heagent.pub.workspace import WorkspacePaths
 
 logger = logging.getLogger(__name__)
 
@@ -65,8 +66,8 @@ class JobStoreError(ValueError):
 class JobStore:
     """JSON 文件持久化的定时任务存储。"""
 
-    def __init__(self, path: str = ".heagent/cron/jobs.json") -> None:
-        self._path = Path(path)
+    def __init__(self, path: str | None = None) -> None:
+        self._path = Path(path) if path is not None else WorkspacePaths.from_root(Path.cwd()).cron_file
         self._corruption_count: int = 0  # 最近一次 _load_all 跳过的损坏条目数
 
     @property

@@ -10,7 +10,7 @@
 2. **diff 回执** —— :func:`render_diff` 生成 ``+N -M`` 与有界 hunk 预览：模型能自证
    「我到底改了什么」，用户能在回执里直接审阅，不必再补一次 ``git_diff``。
 3. **落盘前快照** —— :func:`snapshot_before_write` 复制旧字节到
-   ``<workspace>/.heagent/tmp/edit-snapshots/`` 并追加 ``manifest.jsonl`` 台账，为误改
+   ``<data_root>/tmp/edit-snapshots/`` 并追加 ``manifest.jsonl`` 台账，为误改
    提供回滚依据（best-effort：快照失败绝不阻断一次合法编辑）。
 
 ⚠ 非安全边界（与 CLAUDE.md 立场一致）：行尾保真与快照都只是**可用性**护栏——快照目录

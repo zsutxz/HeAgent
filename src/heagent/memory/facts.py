@@ -1,6 +1,6 @@
 """事实记忆 — 持久化的事实存储，支持跨会话召回。
 
-存储格式：.heagent/memory/MEMORY.md（Markdown 列表）
+存储格式：``<data_root>/memory/MEMORY.md``（Markdown 列表）
 去重策略：新事实与已有事实进行关键词交集比较，重叠率 > 70% 视为重复。
 
 接入路径：``cli.py`` 实例化 → ``AgentLoop`` 持有 → 经 ``system_prompt`` 注入 SYSTEM；
@@ -21,6 +21,7 @@ from heagent.memory.compact import (
     word_overlap_duplicate,
 )
 from heagent.pub.persist import atomic_update_text
+from heagent.pub.workspace import WorkspacePaths
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -48,8 +49,8 @@ def _strip_bom(raw: str) -> str:
 class FactStore:
     """追加式事实记忆存储，带关键词去重。"""
 
-    def __init__(self, path: str = ".heagent/memory/MEMORY.md") -> None:
-        self._path = Path(path)
+    def __init__(self, path: str | None = None) -> None:
+        self._path = Path(path) if path is not None else WorkspacePaths.from_root(Path.cwd()).memory_file
         #: 压缩统计累积（供 dream 闭包做窗口归属：run 前 drain 丢旧账，run 后 drain 即本次窗口）。
         #: compact 在 to_thread 里执行、drain 在事件循环侧，故配锁。
         self._compactions: list[CompactStats] = []

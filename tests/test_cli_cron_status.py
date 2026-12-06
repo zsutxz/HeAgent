@@ -568,3 +568,17 @@ class TestCronStatusCli:
         CliRunner().invoke(list_cmd, ["--jobs-file", str(path)])
         CliRunner().invoke(status_cmd, ["--jobs-file", str(path), "--json"])
         assert path.read_bytes() == before
+
+
+def test_jobs_file_help_names_the_real_default_location() -> None:
+    """``--jobs-file`` 的缺省说明要与 ``_default_jobs_file`` 的真实落点一致。
+
+    运行态迁到用户目录后默认文件在运行态数据根下；帮助文案若还写 ``<cwd>/.heagent/cron``，
+    用户会照着它去项目树里找一个永远不存在的文件。
+    """
+    for command in (status_cmd, list_cmd):
+        result = CliRunner().invoke(command, ["--help"])
+
+        assert result.exit_code == 0, result.output
+        assert "data root" in result.output
+        assert ".heagent/cron" not in result.output

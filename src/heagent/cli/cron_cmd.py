@@ -53,6 +53,10 @@ TIME_NOTE = (
 )
 
 
+#: ``--jobs-file`` 的缺省说明，两个子命令共用；真实落点见 :func:`_default_jobs_file`。
+_JOBS_FILE_HELP = "Jobs file to read (default: cron/jobs.json under the project's HeAgent data root)"
+
+
 @click.group("cron")
 def cron_cmd() -> None:
     """Inspect scheduled cron jobs (read-only; does not start the scheduler)."""
@@ -65,7 +69,7 @@ def cron_cmd() -> None:
     "jobs_file",
     default=None,
     type=click.Path(dir_okay=False, path_type=Path),
-    help="Jobs file to read (default: <cwd>/.heagent/cron/jobs.json)",
+    help=_JOBS_FILE_HELP,
 )
 def status_cmd(as_json: bool, jobs_file: Path | None) -> None:
     """Show per-job state: last/last-success runs, last error, next run.
@@ -82,7 +86,7 @@ def status_cmd(as_json: bool, jobs_file: Path | None) -> None:
     "jobs_file",
     default=None,
     type=click.Path(dir_okay=False, path_type=Path),
-    help="Jobs file to read (default: <cwd>/.heagent/cron/jobs.json)",
+    help=_JOBS_FILE_HELP,
 )
 def list_cmd(as_json: bool, jobs_file: Path | None) -> None:
     """List jobs in one line each (same exit codes as ``status``)."""

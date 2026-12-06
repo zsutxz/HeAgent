@@ -1,7 +1,7 @@
 """单次 loop run 的持久化快照（store）。
 
 本模块属于 ``engine/`` 运行时治理层（见 ``docs/frame/engine.md`` 4.12）。``RunStore`` 把一次 run
-的完整可恢复状态写到 ``.heagent/runs/<run_id>.json``：context / prompt / system /
+的完整可恢复状态写到 ``<data_root>/runs/<run_id>.json``：context / prompt / system /
 messages / results / final_answer / error。AgentLoop 在 ``run()`` 中经 ``start()`` 起始、
 迭代中经 ``checkpoint()`` 持续落盘，使崩溃 / resume 成为可能。
 
@@ -19,7 +19,7 @@ messages / results / final_answer / error。AgentLoop 在 ``run()`` 中经 ``sta
 ``RUN_STALE_IDLE_HOURS`` 时快照就是陈旧的——心跳是「该 run 所属进程还活着」的唯一磁盘信号，
 :meth:`RunStore.close_stale_running` 据此不误收在跑的 run。
 
-> 注意：与 ``context/session.py``（``.heagent/sessions/``，跨轮**对话历史**）用途不同——
+> 注意：与 ``context/session.py``（``<data_root>/sessions/``，跨轮**对话历史**）用途不同——
 > RunStore 是**单次 run 的可恢复快照**（见 docs/frame/context.md 4.5 / docs/frame/engine.md 4.12）。
 """
 
@@ -48,6 +48,7 @@ from heagent.pub.persist import (
     touch_prune_stamp,
 )
 from heagent.pub.types import Message, ToolResult  # noqa: TC001
+from heagent.pub.workspace import WorkspacePaths
 
 logger = logging.getLogger(__name__)
 
@@ -97,9 +98,9 @@ RunNode.model_rebuild()
 class RunStore:
     """JSON 文件后端的 run 快照存储。"""
 
-    def __init__(self, base_dir: str = ".heagent/runs") -> None:
-        # 快照根目录；按需在 save() 时创建。
-        self._base = Path(base_dir)
+    def __init__(self, base_dir: str | None = None) -> None:
+        # 快照根目录；缺省 = 当前项目运行态数据根下的 runs/（``WorkspacePaths.runs``），按需在 save() 时创建。
+        self._base = Path(base_dir) if base_dir is not None else WorkspacePaths.from_root(Path.cwd()).runs
         # 跨进程文件锁开关（经 EngineContainer.enable_file_locks 注入）。
         self._enable_locks: bool = False
 

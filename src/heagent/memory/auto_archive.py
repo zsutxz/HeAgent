@@ -15,7 +15,7 @@
 
 现行口径（每一条都有 ``tests/memory/test_auto_archive.py`` 的判据）：
 
-- **落点**：单一 append-only ``.heagent/memory/archive/MEMORY-archive.md``；每批一个小节，标题带
+- **落点**：单一 append-only ``<data_root>/memory/archive/MEMORY-archive.md``；每批一个小节，标题带
   **真实** UTC 时间戳（归档动作发生的时间）。没有真实日期可分，就不声称有。
 - **触发**：MEMORY.md 的 fact 总字节 > ``memory_archive_trigger_bytes``（``0`` = 禁用）。
 - **保留**：从**最新**条目往前装、能装进 ``memory_archive_trigger_bytes`` 的**尾部后缀**；
@@ -40,6 +40,7 @@ from pathlib import Path
 
 from heagent.config import Settings, get_settings
 from heagent.pub.persist import atomic_update_text, stamp_is_recent, touch_prune_stamp
+from heagent.pub.workspace import WorkspacePaths
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +56,7 @@ _ARCHIVE_NAME = "MEMORY-archive.md"
 
 _ARCHIVE_HEADER = """# MEMORY.md 归档留底（不参与注入）
 
-> `FactStore` 只读 `.heagent/memory/MEMORY.md`，本文件**不进 system prompt**，仅供检索与回溯。
+> `FactStore` 只读 `<data_root>/memory/MEMORY.md`，本文件**不进 system prompt**，仅供检索与回溯。
 > 每个小节 = 一批由 `heagent.memory.auto_archive` 从 MEMORY.md 移出的条目；小节标题里的时间戳是
 > **归档动作的真实时间**，不是条目的创建时间。
 > 条目本身不带时间戳（`FactStore` 的格式只有 `- <text>`）⇒ **文件顺序是唯一的先后凭据**：
@@ -127,7 +128,7 @@ def _replace_if_unchanged(path: Path, before: str, after: str) -> bool:
 
 
 def maybe_archive_old_facts(
-    memory_path: Path | str = ".heagent/memory/MEMORY.md",
+    memory_path: Path | str | None = None,
     settings: Settings | None = None,
 ) -> dict[str, int]:
     """在启动时检查并归档 MEMORY.md 里「中间的老条目」（跨进程节流、fail-soft）。
@@ -148,6 +149,9 @@ def maybe_archive_old_facts(
     if settings.memory_archive_trigger_bytes <= 0:
         return {"archived": 0, "kept": 0, "skipped": True}
 
+    if memory_path is None:
+        # 缺省 = loop 实际读写的那份 MEMORY.md（当前项目运行态数据根下）。
+        memory_path = WorkspacePaths.from_root(Path.cwd()).memory_file
     memory_path = Path(memory_path)
     stamp_path = memory_path.parent / _STAMP_NAME
     if stamp_is_recent(stamp_path, settings.memory_archive_min_interval_seconds):

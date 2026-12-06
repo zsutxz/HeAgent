@@ -114,7 +114,7 @@ class LoggingObserver:
     - **故障隔离**：走 :func:`~heagent.pub.safe_logging.safe_log`——日志设施故障
       只该降级成「少一条日志」，不得让 ``EventBus.emit`` 的调用方失败。
 
-    ⚠ 脱敏是启发式，**非安全边界**；``.heagent/runs/`` 的 run 快照与 rollout
+    ⚠ 脱敏是启发式，**非安全边界**；``<data_root>/runs/`` 的 run 快照与 rollout
     按设计保存完整 prompt（见 ``safe_logging`` 模块 docstring）。
     """
 

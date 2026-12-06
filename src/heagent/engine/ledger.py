@@ -2,7 +2,7 @@
 
 本模块属于 ``engine/`` 运行时治理层（见 ``docs/frame/engine.md`` 4.12）。``ExecutionLedger`` 以
 **幂等键**为粒度防止同一工作被重复执行，并把进行中的执行以**租约**（lease）占位，避免并发
-重复。记录写到 ``.heagent/ledger/<sha1(key)>.json``。
+重复。记录写到 ``<data_root>/ledger/<sha1(key)>.json``。
 
 两类使用场景：
 
@@ -54,6 +54,7 @@ from heagent.pub.persist import (
     touch_prune_stamp,
 )
 from heagent.pub.safe_logging import safe_log
+from heagent.pub.workspace import WorkspacePaths
 
 logger = logging.getLogger(__name__)
 
@@ -133,9 +134,9 @@ def _lease_deadline(lease_seconds: int) -> str:
 class ExecutionLedger:
     """JSON 文件后端、防重复执行的幂等账本。"""
 
-    def __init__(self, base_dir: str = ".heagent/ledger") -> None:
-        # 账本根目录；按需在 _save() 时创建。
-        self._base = Path(base_dir)
+    def __init__(self, base_dir: str | None = None) -> None:
+        # 账本根目录；缺省 = 当前项目运行态数据根下的 ledger/（``WorkspacePaths.ledger``），按需在 _save() 时创建。
+        self._base = Path(base_dir) if base_dir is not None else WorkspacePaths.from_root(Path.cwd()).ledger
         # 进程内互斥：串行化 acquire/complete/fail/heartbeat 的「读-改-写」，避免并发
         # 同 key（如 LLM 重发 dup tool_call.id 经 gather）的 TOCTOU 互斥失效。
         # 仅进程内有效；跨进程共享同一 ledger 目录须 OS 级文件锁兜底。

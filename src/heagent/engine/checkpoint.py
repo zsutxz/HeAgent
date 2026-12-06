@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from heagent.engine.workflow_events import WorkflowEvent
 from heagent.pub.persist import atomic_write_text, load_json_model
+from heagent.pub.workspace import WorkspacePaths
 
 #: ``last_event`` 的封闭词汇表：取值只能是 ``WorkflowEvent`` 的一员或空串。
 #: 空串 = 旧 checkpoint 未记录该字段（只追加口径），不是非法值。
@@ -132,8 +133,9 @@ class WorkflowCheckpointError(ValueError):
 class WorkflowCheckpointStore:
     """文件落盘的 checkpoint 存储，保证幂等性确定可复现。"""
 
-    def __init__(self, base_dir: str = ".heagent/checkpoints", *, workflow_path: str | None = None) -> None:
-        self._base = Path(base_dir)
+    def __init__(self, base_dir: str | None = None, *, workflow_path: str | None = None) -> None:
+        # 缺省 = 当前项目运行态数据根下的 checkpoints/（``WorkspacePaths.checkpoints``）。
+        self._base = Path(base_dir) if base_dir is not None else WorkspacePaths.from_root(Path.cwd()).checkpoints
         self._workflow_path = Path(workflow_path) if workflow_path is not None else self._base.parent / "workflow.json"
         self._lock = asyncio.Lock()
 

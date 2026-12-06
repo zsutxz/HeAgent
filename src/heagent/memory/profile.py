@@ -1,6 +1,6 @@
 """用户画像 — 分节管理的 USER.md 用户信息存储。
 
-存储路径：.heagent/user/USER.md
+存储路径：``<data_root>/user/USER.md``
 使用 Markdown 二级标题（## Section）作为分节标记。
 支持更新单个节而不影响其他节。
 
@@ -14,6 +14,7 @@ import logging
 from pathlib import Path
 
 from heagent.pub.persist import atomic_update_text, atomic_write_text
+from heagent.pub.workspace import WorkspacePaths
 
 logger = logging.getLogger(__name__)
 
@@ -21,8 +22,8 @@ logger = logging.getLogger(__name__)
 class ProfileStore:
     """用户画像存储管理器，支持分节更新。"""
 
-    def __init__(self, path: str = ".heagent/user/USER.md") -> None:
-        self._path = Path(path)
+    def __init__(self, path: str | None = None) -> None:
+        self._path = Path(path) if path is not None else WorkspacePaths.from_root(Path.cwd()).profile_file
 
     def load(self) -> str:
         """加载完整的用户画像内容。

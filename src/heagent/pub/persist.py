@@ -6,12 +6,12 @@
 
 V2 新增：可选的跨进程文件锁（``lock=True``），通过 ``.lock`` 文件实现平台自适应
 排他锁（POSIX ``fcntl.flock`` / Windows ``msvcrt.locking``），防止多进程并发写
-``.heagent/`` 时数据损坏。锁默认关闭以保持单进程场景零开销。
+运行态数据时损坏。锁默认关闭以保持单进程场景零开销。
 
 另提供 prune 的**批量 I/O 内核**（``scan_dir`` / ``delete_entries``）：``store`` 与
 ``ledger`` 两处过期清理共用同一实现，避免「只改一边」漂移；批量语义是性能前提——
 万级文件下逐条 ``await asyncio.to_thread(path.stat)`` 的线程跳转成本远超 I/O 本身
-（实测 .heagent/runs 2 万条目：逐条 4.8s → 批量 ~0.1s）。
+（实测 2 万条目的 runs 目录：逐条 4.8s → 批量 ~0.1s）。
 
 ``prune_entries_by_mtime`` 是**文件级产物**（sessions / logs / edit-snapshots）回收的唯一序列
 （三类产物只差后缀过滤，拆开实现任一处漏改即静默分叉）。store / ledger 的
@@ -87,7 +87,7 @@ def prune_stamp_path(base: Path, *, stamp_root: Path | None = None) -> Path:
     """prune 节流标记的路径：``<stamp_root 或 base 的父目录>/.<base 名>.prune-stamp``。
 
     默认放在被扫描目录**之外**（父目录），避免它出现在 prune 自己的扫描结果里、也不污染
-    ``.heagent/runs/`` 这类会被外部工具 glob 的目录。``stamp_root`` 用于把标记收进
+    ``<data_root>/runs/`` 这类会被外部工具 glob 的目录。``stamp_root`` 用于把标记收进
     ``.heagent/`` —— 工作区级目标（如 ``logs/``）的父目录就是仓库根，默认落点会在仓库根
     留下一个未跟踪文件（实测踩到：``git status`` 出现 ``.logs.prune-stamp``）。
     """

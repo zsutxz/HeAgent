@@ -20,10 +20,14 @@ def test_root_is_the_only_path_input(tmp_path: Path) -> None:
         WorkspacePaths(root=tmp_path, sessions=tmp_path / "outside")
 
 
-def test_default_engine_keeps_legacy_relative_stores() -> None:
+def test_default_engine_without_a_workspace_root_stores_under_the_runtime_data_root() -> None:
+    """不传 ``workspace_root`` 时装配退到存储的缺省落点：仍是运行态数据根，不是 cwd 相对的 ``.heagent/``。"""
+    paths = WorkspacePaths.from_root(Path.cwd())
+
     engine = EngineContainer.default(sandbox_backend="passthrough")
-    assert engine.run_store._base == Path(".heagent/runs")
-    assert engine.ledger._base == Path(".heagent/ledger")
+
+    assert engine.run_store._base == paths.runs  # noqa: SLF001 - 落点本身就是被断言的事实
+    assert engine.ledger._base == paths.ledger  # noqa: SLF001
 
 
 def test_handler_keeps_injected_workspace_after_chdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
