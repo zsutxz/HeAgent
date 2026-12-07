@@ -67,7 +67,7 @@ class Finding(BaseModel):
 
 
 #: provider 条目名（与 ``providers/composition.py`` 的 ``named`` 键一致）。
-KNOWN_ENTRIES: tuple[str, ...] = ("deepseek", "claude", "openai", "kimi", "glm", "ollama")
+KNOWN_ENTRIES: tuple[str, ...] = ("deepseek", "claude", "openai", "kimi", "ollama")
 
 #: 各条目判「已配置」的依据。
 _ENTRY_CREDENTIAL_FIELDS: dict[str, tuple[str, ...]] = {
@@ -75,7 +75,6 @@ _ENTRY_CREDENTIAL_FIELDS: dict[str, tuple[str, ...]] = {
     "claude": ("anthropic_api_key", "anthropic_api_keys"),
     "openai": ("openai_responses_api_key",),
     "kimi": ("kimi_api_key",),
-    "glm": ("glm_api_key",),
     "ollama": ("ollama_enabled",),
 }
 
@@ -86,7 +85,6 @@ _ENTRY_HINT_KEY: dict[str, str] = {
     "claude": "ANTHROPIC_API_KEY",
     "openai": "OPENAI_RESPONSES_API_KEY",
     "kimi": "KIMI_API_KEY",
-    "glm": "GLM_API_KEY",
     "ollama": "OLLAMA_ENABLED",
 }
 
@@ -138,7 +136,7 @@ def _check_credentials(settings: Settings) -> list[Finding]:
             severity=Severity.ERROR,
             message="No provider credential is configured; every run will fail at startup.",
             fix=(
-                "set one of DEEPSEEK_API_KEY / KIMI_API_KEY / GLM_API_KEY / OPENAI_RESPONSES_API_KEY / "
+                "set one of DEEPSEEK_API_KEY / KIMI_API_KEY / OPENAI_RESPONSES_API_KEY / "
                 "ANTHROPIC_API_KEY in .env, or enable the local model (OLLAMA_ENABLED=true + OLLAMA_MODEL); "
                 "OPENAI_API_KEY alone no longer builds a provider entry"
             ),
@@ -246,6 +244,11 @@ _RETIRED_WS_EXTERNAL_KEYS: frozenset[str] = frozenset(
 )
 
 
+#: 已退役的 provider 键（GLM 条目取消后 `.env` 里残留时只提示、不阻断——``Settings`` 的
+#: ``extra="ignore"`` 保证它们不会炸启动，但「配了却不生效」必须可见）。
+_RETIRED_PROVIDER_KEYS: frozenset[str] = frozenset({"GLM_API_KEY", "GLM_BASE_URL", "GLM_MODEL"})
+
+
 def _check_env_file(report: ConfigReport) -> list[Finding]:
     findings: list[Finding] = []
     env = report.env_file
@@ -302,7 +305,27 @@ def _check_env_file(report: ConfigReport) -> list[Finding]:
                 ),
             )
         )
-    remaining = [item.key for item in report.unknown_keys if item.key not in _RETIRED_WS_EXTERNAL_KEYS]
+    remaining = [
+        item.key
+        for item in report.unknown_keys
+        if item.key not in _RETIRED_WS_EXTERNAL_KEYS and item.key not in _RETIRED_PROVIDER_KEYS
+    ]
+    retired_provider = sorted({item.key for item in report.unknown_keys if item.key in _RETIRED_PROVIDER_KEYS})
+    if retired_provider:
+        findings.append(
+            Finding(
+                code="doctor.retired_provider_key",
+                severity=Severity.INFO,
+                message=(
+                    f"{', '.join(retired_provider)} belonged to the GLM provider entry, which was removed; "
+                    "the keys are ignored."
+                ),
+                fix=(
+                    "delete the GLM_* lines (supported entries: deepseek / claude / openai / kimi / ollama); "
+                    "the web_search zhipu engine uses WEB_SEARCH_API_KEY, not GLM_API_KEY"
+                ),
+            )
+        )
     if remaining:
         findings.append(
             Finding(

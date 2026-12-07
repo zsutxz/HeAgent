@@ -34,9 +34,9 @@ def _write_md(path: Path, frontmatter: str, body: str = "") -> Path:
 
 
 def test_read_parses_pairs_lowercases_keys_and_strips_values(tmp_path: Path) -> None:
-    md = _write_md(tmp_path / "setting.md", "ACTIVE_PROVIDER:  glm \nMAX_ITERATIONS: 40")
+    md = _write_md(tmp_path / "setting.md", "ACTIVE_PROVIDER:  kimi \nMAX_ITERATIONS: 40")
 
-    assert read_setting_md(md) == {"active_provider": "glm", "max_iterations": "40"}
+    assert read_setting_md(md) == {"active_provider": "kimi", "max_iterations": "40"}
 
 
 def test_read_unwraps_paired_quotes_and_strips_inline_comments(tmp_path: Path) -> None:
@@ -153,16 +153,16 @@ def _write_env(path: Path, lines: list[str]) -> Path:
 
 def test_migration_state_b_moves_env_renames_legacy_and_is_idempotent(tmp_path: Path) -> None:
     legacy = _write_env(
-        tmp_path / ".env", ["# 注释", "GLM_API_KEY = glm-key", "LOG_LEVEL=INFO # 安静", "DUP=1", "DUP=2"]
+        tmp_path / ".env", ["# 注释", "KIMI_API_KEY = kimi-key", "LOG_LEVEL=INFO # 安静", "DUP=1", "DUP=2"]
     )
     setting = tmp_path / "setting.md"
 
     assert ensure_user_settings_migrated(setting, legacy_env_file=legacy) is True
     assert setting.is_file()
-    assert read_setting_md(setting) == {"glm_api_key": "glm-key", "log_level": "INFO", "dup": "2"}  # 后者胜
+    assert read_setting_md(setting) == {"kimi_api_key": "kimi-key", "log_level": "INFO", "dup": "2"}  # 后者胜
     assert not legacy.exists()
     migrated = tmp_path / ".env.migrated"
-    assert migrated.is_file() and "GLM_API_KEY" in migrated.read_text(encoding="utf-8")
+    assert migrated.is_file() and "KIMI_API_KEY" in migrated.read_text(encoding="utf-8")
     assert "自动迁移" in setting.read_text(encoding="utf-8")
 
     assert ensure_user_settings_migrated(setting, legacy_env_file=legacy) is False  # 幂等

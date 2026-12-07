@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 _CLEAN: dict[str, object] = {
     "deepseek_api_key": None,
     "kimi_api_key": None,
-    "glm_api_key": None,
     "anthropic_api_key": None,
     "anthropic_api_keys": "",
     "openai_responses_api_key": None,
@@ -109,10 +108,17 @@ class TestLimitsAndRouting:
 
     def test_routing_pool_without_credentials(self, tmp_path: Path) -> None:
         settings = _settings(
-            routing_pools='{"glm": {"tiers": {"fast": "glm-5-flash"}}}',
-            glm_api_key=None,
+            routing_pools='{"openai": {"tiers": {"fast": "gpt-5.6-terra"}}}',
+            openai_responses_api_key=None,
         )
         assert "doctor.routing_pool_without_credentials" in _codes(_run(settings, _report(tmp_path)))
+
+    def test_removed_glm_entry_is_reported_as_unknown(self, tmp_path: Path) -> None:
+        """GLM 条目已取消：残留 `ROUTING_POOLS={"glm": …}` 按未知条目报出（doctor.routing_pools_invalid）。"""
+        settings = _settings(routing_pools='{"glm": {"tiers": {"fast": "glm-5-flash"}}}')
+        findings = _run(settings, _report(tmp_path))
+        messages = [f.message for f in findings if f.code == "doctor.routing_pools_invalid"]
+        assert messages and "unknown provider entry 'glm'" in messages[0]
 
     def test_routing_pool_with_credentials_is_clean(self, tmp_path: Path) -> None:
         settings = _settings(
@@ -144,6 +150,15 @@ class TestEnvFile:
         findings = _run(_settings(), report)
         item = next((f for f in findings if f.code == "doctor.env_missing"), None)
         assert item is not None and item.severity is Severity.INFO
+
+    def test_retired_glm_keys_are_named_not_called_typos(self, tmp_path: Path) -> None:
+        """GLM 条目取消后残留的 GLM_* 行 → INFO 具名提示，不再混进「拼错的未知键」告警。"""
+        report = _report(tmp_path, "DEEPSEEK_API_KEY=sk-a\nGLM_API_KEY=sk-glm\nGLM_MODEL=glm-5.3\n")
+        findings = _run(_settings(), report)
+        item = next((f for f in findings if f.code == "doctor.retired_provider_key"), None)
+        assert item is not None and item.severity is Severity.INFO
+        assert "GLM_API_KEY" in item.message and "GLM_MODEL" in item.message
+        assert "doctor.env_unknown_keys" not in _codes(findings)
 
 
 def _retired_unknown_keys() -> tuple[object, ...]:

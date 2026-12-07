@@ -28,7 +28,6 @@ _API_KEY_ENV_VARS = (
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_API_KEYS",
     "KIMI_API_KEY",
-    "GLM_API_KEY",
     "OPENAI_RESPONSES_API_KEY",
     "OLLAMA_API_KEY",
 )
@@ -93,8 +92,8 @@ class TestObserve:
         assert report.overdue == ()
 
     def test_new_key_is_never_overdue_on_first_sight(self) -> None:
-        report = rot.observe(("GLM_API_KEY",), remind_days=1, today=date(2026, 1, 1))
-        assert report.recorded == ("GLM_API_KEY",)
+        report = rot.observe(("KIMI_API_KEY",), remind_days=1, today=date(2026, 1, 1))
+        assert report.recorded == ("KIMI_API_KEY",)
         assert report.overdue == ()
 
     def test_zero_days_disables_recording_and_reporting(self) -> None:
@@ -126,9 +125,9 @@ class TestObserve:
         assert json.loads(path.read_text(encoding="utf-8"))["first_seen"] == {"KIMI_API_KEY": "2026-01-01"}
 
     def test_malformed_single_entry_does_not_wipe_the_rest(self) -> None:
-        _seed({"KIMI_API_KEY": "not-a-date", "GLM_API_KEY": "2026-01-01"})
+        _seed({"KIMI_API_KEY": "not-a-date", "DEEPSEEK_API_KEY": "2026-01-01"})
         report = rot.observe((), remind_days=90, today=date(2026, 4, 11))
-        assert [entry.name for entry in report.overdue] == ["GLM_API_KEY"]
+        assert [entry.name for entry in report.overdue] == ["DEEPSEEK_API_KEY"]
 
 
 class TestSecretNames:
@@ -144,7 +143,6 @@ class TestSecretNames:
             _settings(
                 deepseek_api_key="sk-ds",
                 kimi_api_key="sk-kimi",
-                glm_api_key="sk-glm",
                 openai_responses_api_key="sk-resp",
                 anthropic_api_key="sk-ant",
             )
@@ -152,7 +150,6 @@ class TestSecretNames:
         assert set(names) == {
             "DEEPSEEK_API_KEY",
             "KIMI_API_KEY",
-            "GLM_API_KEY",
             "OPENAI_RESPONSES_API_KEY",
             "ANTHROPIC_API_KEY",
         }
@@ -207,10 +204,10 @@ class TestHousekeepingWiring:
 class TestReminderThreshold:
     def test_threshold_comes_from_settings(self) -> None:
         today = date(2026, 1, 1) + timedelta(days=30)
-        _seed({"GLM_API_KEY": "2026-01-01"})
-        settings = _settings(glm_api_key="sk-glm", key_rotation_remind_days=30)
+        _seed({"DEEPSEEK_API_KEY": "2026-01-01"})
+        settings = _settings(deepseek_api_key="sk-ds", key_rotation_remind_days=30)
         report = hk.report_key_rotation(settings, today=today)
-        assert [entry.name for entry in report.overdue] == ["GLM_API_KEY"]
+        assert [entry.name for entry in report.overdue] == ["DEEPSEEK_API_KEY"]
 
     def test_default_threshold_is_90_days(self) -> None:
         assert Settings.model_fields["key_rotation_remind_days"].get_default(call_default_factory=True) == 90

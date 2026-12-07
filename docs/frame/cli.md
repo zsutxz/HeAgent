@@ -54,7 +54,7 @@
 | 入口命令 | `python -m heagent [PROMPT]` |
 | 单次模式 | 传入 PROMPT 参数，执行后退出 |
 | 交互模式 | 不传参数，进入 REPL 聊天循环 |
-| Provider 构建 | 按 deepseek → claude → openai → kimi → glm → ollama 的顺序检测 `DEEPSEEK_API_KEY` / `ANTHROPIC_API_KEY` / `OPENAI_RESPONSES_API_KEY` / `KIMI_API_KEY` / `GLM_API_KEY`；本地 Ollama 经 `OLLAMA_ENABLED=true` 显式启用 |
+| Provider 构建 | 按 deepseek → claude → openai → kimi → ollama 的顺序检测 `DEEPSEEK_API_KEY` / `ANTHROPIC_API_KEY` / `OPENAI_RESPONSES_API_KEY` / `KIMI_API_KEY`；本地 Ollama 经 `OLLAMA_ENABLED=true` 显式启用 |
 | 工具注册 | 导入 `heagent.tools.builtins` 触发 `@tool` 注册 |
 | 模块初始化 | 自动创建 SkillStore、FactStore、ProfileStore、SoulStore、SessionStore、ContextCompressor、JobStore |
 | Cron 调度 | 交互模式下启动 CronScheduler 后台任务 |

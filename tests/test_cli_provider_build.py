@@ -38,7 +38,6 @@ def _clear_all_api_keys(monkeypatch: pytest.MonkeyPatch) -> None:
         "OPENAI_RESPONSES_API_KEY",
         "ANTHROPIC_API_KEY",
         "KIMI_API_KEY",
-        "GLM_API_KEY",
     ):
         monkeypatch.delenv(key, raising=False)
 
@@ -103,17 +102,17 @@ class TestBuildProviderDeclarativeRouting:
     """声明式路由池：ROUTING_POOLS 声明档位/角色/关键词，调整池无需改代码。"""
 
     def test_pool_declared_by_config(self, hermetic) -> None:
-        """glm 条目按 JSON 规格构建为 flash/pro 池，/model 可直接驱动。"""
+        """kimi 条目按 JSON 规格构建为 flash/pro 池，/model 可直接驱动。"""
         provider = _build_provider(
             Settings(
-                glm_api_key="sk-glm",
-                routing_pools='{"glm": {"tiers": {"fast": "glm-5.3-flash", "pro": "glm-5.3"}}}',
+                kimi_api_key="sk-kimi",
+                routing_pools='{"kimi": {"tiers": {"fast": "kimi-k3-flash", "pro": "kimi-k3"}}}',
             ),
             None,
         )
         assert isinstance(provider, RoutingProvider)
         assert set(provider.names) == {"fast", "pro"}
-        assert provider.get_metadata().model == "fast:glm-5.3-flash, pro:glm-5.3"
+        assert provider.get_metadata().model == "fast:kimi-k3-flash, pro:kimi-k3"
         routing, hint = _extract_routing(provider)
         assert routing is provider
         assert hint is None
@@ -122,9 +121,9 @@ class TestBuildProviderDeclarativeRouting:
         """池内名、角色映射、默认档全部来自配置（此处三档 + 别名）。"""
         provider = _build_provider(
             Settings(
-                glm_api_key="sk-glm",
+                kimi_api_key="sk-kimi",
                 routing_pools=(
-                    '{"glm": {"tiers": {"small": "glm-5.3-air", "mid": "glm-5.3", "big": "glm-5.3-max"},'
+                    '{"kimi": {"tiers": {"small": "kimi-k3-air", "mid": "kimi-k3", "big": "kimi-k3-max"},'
                     ' "roles": {"fast": "small", "mid": "mid", "pro": "big"}, "default": "small"}}'
                 ),
             ),
@@ -132,15 +131,15 @@ class TestBuildProviderDeclarativeRouting:
         )
         assert isinstance(provider, RoutingProvider)
         assert set(provider.names) == {"small", "mid", "big"}
-        assert provider.get_metadata().model == "small:glm-5.3-air, mid:glm-5.3, big:glm-5.3-max"
+        assert provider.get_metadata().model == "small:kimi-k3-air, mid:kimi-k3, big:kimi-k3-max"
 
     def test_configured_keywords_drive_pro_route(self, hermetic) -> None:
         """配置里的关键词真的参与决策：命中自定义词 → pro，否则 fast。"""
         provider = _build_provider(
             Settings(
-                glm_api_key="sk-glm",
+                kimi_api_key="sk-kimi",
                 routing_pools=(
-                    '{"glm": {"tiers": {"fast": "glm-5.3-flash", "pro": "glm-5.3"},'
+                    '{"kimi": {"tiers": {"fast": "kimi-k3-flash", "pro": "kimi-k3"},'
                     ' "keywords": {"pro": "totally-custom-token"}}}'
                 ),
             ),
@@ -156,21 +155,21 @@ class TestBuildProviderDeclarativeRouting:
             provider = _build_provider(
                 Settings(
                     kimi_api_key="sk-kimi",
-                    glm_api_key="sk-glm",
-                    routing_pools='{"glm": {"tiers": {"fast": "glm-5.3-flash", "pro": "glm-5.3"}}}',
+                    openai_responses_api_key="sk-gpt",
+                    routing_pools=_OPENAI_POOL,
                 ),
-                "glm-5",
+                "gpt-5.5",
             )
         assert isinstance(provider, SwitchableProvider)
-        assert isinstance(provider.providers["glm"], RoutingProvider)
-        assert any("ignored for glm" in record.message for record in caplog.records)
+        assert isinstance(provider.providers["openai"], RoutingProvider)
+        assert any("ignored for openai" in record.message for record in caplog.records)
 
     def test_base_url_override_from_config(self, hermetic) -> None:
         provider = _build_provider(
             Settings(
-                glm_api_key="sk-glm",
+                kimi_api_key="sk-kimi",
                 routing_pools=(
-                    '{"glm": {"tiers": {"fast": "a", "pro": "b"}, "base_url": "https://proxy.example.com/v1"}}'
+                    '{"kimi": {"tiers": {"fast": "a", "pro": "b"}, "base_url": "https://proxy.example.com/v1"}}'
                 ),
             ),
             None,
@@ -190,9 +189,9 @@ class TestBuildProviderDeclarativeRouting:
 
     def test_invalid_json_ignored_keeps_plain_entry(self, hermetic, caplog) -> None:
         with caplog.at_level("WARNING"):
-            provider = _build_provider(Settings(glm_api_key="sk-glm", routing_pools="{not json"), None)
+            provider = _build_provider(Settings(kimi_api_key="sk-kimi", routing_pools="{not json"), None)
         assert isinstance(provider, OpenAIProvider)
-        assert provider.get_metadata().model == "glm-5.3"
+        assert provider.get_metadata().model == "kimi-k3"
         assert any("ROUTING_POOLS" in record.message for record in caplog.records)
 
     def test_invalid_spec_ignored(self, hermetic, caplog) -> None:
@@ -200,13 +199,13 @@ class TestBuildProviderDeclarativeRouting:
         with caplog.at_level("WARNING"):
             provider = _build_provider(
                 Settings(
-                    glm_api_key="sk-glm",
-                    routing_pools='{"glm": {"tiers": {"fast": "glm-5.3-flash"}, "roles": {"pro": "nope"}}}',
+                    kimi_api_key="sk-kimi",
+                    routing_pools='{"kimi": {"tiers": {"fast": "kimi-k3-flash"}, "roles": {"pro": "nope"}}}',
                 ),
                 None,
             )
         assert isinstance(provider, OpenAIProvider)
-        assert any("ROUTING_POOLS[glm] invalid" in record.message for record in caplog.records)
+        assert any("ROUTING_POOLS[kimi] invalid" in record.message for record in caplog.records)
 
     def test_unknown_entry_ignored(self, hermetic, caplog) -> None:
         with caplog.at_level("WARNING"):
@@ -222,12 +221,12 @@ class TestBuildProviderDeclarativeRouting:
             provider = _build_provider(
                 Settings(
                     kimi_api_key="sk-kimi",
-                    routing_pools='{"glm": {"tiers": {"fast": "glm-5.3-flash", "pro": "glm-5.3"}}}',
+                    routing_pools=_OPENAI_POOL,
                 ),
                 None,
             )
         assert isinstance(provider, OpenAIProvider)  # 只剩 kimi（非路由）
-        assert any("GLM_API_KEY" in record.message for record in caplog.records)
+        assert any("OPENAI_RESPONSES_API_KEY" in record.message for record in caplog.records)
 
     def test_gpt_pool_from_config_uses_responses_api(self, hermetic) -> None:
         provider = _build_provider(
@@ -245,25 +244,27 @@ class TestBuildProviderDeclarativeRouting:
         assert all(isinstance(child, OpenAIResponsesProvider) for child in provider._providers.values())
 
 
-class TestBuildProviderGlm:
-    """GLM（智谱）条目构建：OpenAI 兼容端点，照 kimi 模式入池。"""
+class TestGlmEntryRemoved:
+    """GLM（智谱）provider 条目已取消：字段、装配分支与池名一并消失，残留配置显性告警。"""
 
-    def test_glm_only_returns_plain_openai_provider(self, hermetic) -> None:
-        provider = _build_provider(Settings(glm_api_key="sk-glm"), None)
+    def test_no_glm_settings_fields(self) -> None:
+        assert [name for name in Settings.model_fields if name.startswith("glm_")] == []
+
+    def test_glm_key_alone_builds_no_entry(self, hermetic, monkeypatch) -> None:
+        """只配 GLM_API_KEY（无其他凭据）→ 装配直接拒绝，不再有 glm 条目。"""
+        monkeypatch.setenv("GLM_API_KEY", "sk-glm")
+        with pytest.raises(ProviderConfigError):
+            composition_build_provider(Settings(), None)
+
+    def test_glm_routing_pool_is_rejected_as_unknown_entry(self, hermetic, caplog) -> None:
+        """ROUTING_POOLS 里残留 glm → 按未知条目告警并丢弃（kimi 照常可用）。"""
+        with caplog.at_level("WARNING"):
+            provider = _build_provider(
+                Settings(kimi_api_key="sk-kimi", routing_pools='{"glm": {"tiers": {"fast": "glm-5.3-flash"}}}'),
+                None,
+            )
         assert isinstance(provider, OpenAIProvider)
-        assert provider.get_metadata().model == "glm-5.3"
-
-    def test_glm_with_kimi_returns_switchable(self, hermetic) -> None:
-        provider = _build_provider(Settings(kimi_api_key="sk-kimi", glm_api_key="sk-glm"), None)
-        assert isinstance(provider, SwitchableProvider)
-        assert set(provider.names) == {"kimi", "glm"}
-        glm_meta = provider.providers["glm"].get_metadata()
-        assert glm_meta.model == "glm-5.3"
-
-    def test_model_flag_overrides_glm_default(self, hermetic) -> None:
-        provider = _build_provider(Settings(glm_api_key="sk-glm"), "glm-5.3-air")
-        assert isinstance(provider, OpenAIProvider)
-        assert provider.get_metadata().model == "glm-5.3-air"
+        assert any("unknown provider entry 'glm'" in record.message for record in caplog.records)
 
 
 class TestBuildProviderOllama:

@@ -3,7 +3,7 @@
 组合根规则住本模块，与 cron/loop 运行时装配按变化原因分居。本模块**零终端呈现**：致命配置错误抛
 ``ProviderConfigError``，呈现（``click.echo(err=True)`` + ``SystemExit(1)``）由入口层薄壳
 ``heagent.cli.wiring`` 完成——规则在 providers 层、呈现在入口层。named 插入序契约：deepseek → claude →
-openai → kimi → glm → ollama；单条目直返，多条目默认 ``active_provider`` 覆盖，未配置/
+openai → kimi → ollama；单条目直返，多条目默认 ``active_provider`` 覆盖，未配置/
 未命中时**先插入者赢**——由 ``tests/test_cli_provider_build.py`` 钉住。
 
 分层：本模块是 providers 层（共享层），不 import 入口层；``Settings`` 仅 TYPE_CHECKING
@@ -48,14 +48,12 @@ class ProviderConfigError(ValueError):
 # provider 条目的默认 base_url（未配置对应 *_BASE_URL 时使用）。
 _DEEPSEEK_BASE_URL = "https://api.deepseek.com/v1"
 _KIMI_BASE_URL = "https://api.moonshot.cn/v1"
-_GLM_BASE_URL = "https://open.bigmodel.cn/api/paas/v4"
 _OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
 
 # 路由池声明了某条目、但该条目凭据缺失时的告警提示（键与 ROUTING_POOL_ENTRIES 对齐）。
 _ENTRY_CREDENTIAL_HINTS = {
     "deepseek": "DEEPSEEK_API_KEY",
     "kimi": "KIMI_API_KEY",
-    "glm": "GLM_API_KEY",
     "ollama": "OLLAMA_ENABLED",
     "openai": "OPENAI_RESPONSES_API_KEY",
     "claude": "ANTHROPIC_API_KEY",
@@ -184,7 +182,6 @@ def _build_provider(settings: Settings, model: str | None) -> BaseProvider:
     anthropic_key = _secret(settings, "anthropic_api_key")
     responses_key = _secret(settings, "openai_responses_api_key")
     kimi_key = _secret(settings, "kimi_api_key")
-    glm_key = _secret(settings, "glm_api_key")
     ollama_key = _secret(settings, "ollama_api_key")
 
     def _entry(
@@ -196,7 +193,7 @@ def _build_provider(settings: Settings, model: str | None) -> BaseProvider:
     ) -> None:
         """把一个 provider 条目放进池。
 
-        ``specs`` / ``model`` / ``continuity`` 与调用形状在 6 个条目里完全相同，故就地绑定，
+        ``specs`` / ``model`` / ``continuity`` 与调用形状在 5 个条目里完全相同，故就地绑定，
         只留各条目的差异（守卫、默认模型、默认 base_url、构建器）。keyword-only 是刻意的：
         ``default_model`` 与 ``default_base_url`` 极易位置传参互换（后者可为 None）。
         """
@@ -240,11 +237,6 @@ def _build_provider(settings: Settings, model: str | None) -> BaseProvider:
         build = _openai_builder(settings, key=kimi_key, base_url=url)
         _entry("kimi", default_model=settings.kimi_model, default_base_url=url, build=build)
 
-    if glm_key:
-        url = settings.glm_base_url or _GLM_BASE_URL
-        build = _openai_builder(settings, key=glm_key, base_url=url)
-        _entry("glm", default_model=settings.glm_model, default_base_url=url, build=build)
-
     if settings.ollama_enabled:
         if not settings.ollama_model:
             raise ProviderConfigError(
@@ -267,7 +259,7 @@ def _build_provider(settings: Settings, model: str | None) -> BaseProvider:
     if not named:
         raise ProviderConfigError(
             "Error: No API key configured. Set DEEPSEEK_API_KEY, KIMI_API_KEY, "
-            "GLM_API_KEY, OPENAI_RESPONSES_API_KEY or ANTHROPIC_API_KEY "
+            "OPENAI_RESPONSES_API_KEY or ANTHROPIC_API_KEY "
             "in environment, or enable the local Ollama entry with OLLAMA_ENABLED=true.",
         )
 

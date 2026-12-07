@@ -39,7 +39,6 @@ REQUIRED_SETTING_KEYS: frozenset[str] = frozenset(
         "anthropic_api_key",
         "anthropic_api_keys",
         "kimi_api_key",
-        "glm_api_key",
         "openai_responses_api_key",
         "ollama_enabled",
         "ollama_model",
@@ -63,7 +62,6 @@ _CREDENTIAL_FIELDS: tuple[str, ...] = (
     "anthropic_api_key",
     "anthropic_api_keys",
     "kimi_api_key",
-    "glm_api_key",
     "openai_responses_api_key",
 )
 
@@ -72,7 +70,7 @@ _CREDENTIAL_FIELDS: tuple[str, ...] = (
 #: ``tests/test_config_validation.py::test_credentials_message_matches_composition_contract`` 反向钉死。
 NO_CREDENTIALS_MESSAGE = (
     "Error: No API key configured. Set DEEPSEEK_API_KEY, KIMI_API_KEY, "
-    "GLM_API_KEY, OPENAI_RESPONSES_API_KEY or ANTHROPIC_API_KEY "
+    "OPENAI_RESPONSES_API_KEY or ANTHROPIC_API_KEY "
     "in environment, or enable the local Ollama entry with OLLAMA_ENABLED=true."
 )
 
@@ -295,7 +293,7 @@ REQUIRED_CHECKS: tuple[RequiredCheck, ...] = (
         gate=lambda settings: True,
         judge=_judge_provider_credentials,
         options=(
-            "put one credential in .env: DEEPSEEK_API_KEY / KIMI_API_KEY / GLM_API_KEY / "
+            "put one credential in .env: DEEPSEEK_API_KEY / KIMI_API_KEY / "
             "OPENAI_RESPONSES_API_KEY / ANTHROPIC_API_KEY",
             "or use a local model: OLLAMA_ENABLED=true + OLLAMA_MODEL=<name>",
         ),

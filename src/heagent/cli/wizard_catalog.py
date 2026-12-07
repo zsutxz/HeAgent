@@ -62,7 +62,6 @@ COMMON_KEY_GROUPS: tuple[CommonKeyGroup, ...] = (
             "DEEPSEEK_API_KEY",
             "ANTHROPIC_API_KEY",
             "KIMI_API_KEY",
-            "GLM_API_KEY",
             "OPENAI_RESPONSES_API_KEY",
             "WEB_SEARCH_API_KEY",
             "ACTIVE_PROVIDER",
@@ -76,7 +75,6 @@ COMMON_KEY_GROUPS: tuple[CommonKeyGroup, ...] = (
             "DEFAULT_MODEL",
             "DEEPSEEK_MODEL",
             "KIMI_MODEL",
-            "GLM_MODEL",
             "OPENAI_MODEL",
             "OLLAMA_MODEL",
             "MAX_OUTPUT_TOKENS",
@@ -167,12 +165,6 @@ WIZARD_ITEMS: tuple[WizardItem, ...] = (
         kind=WizardKind.SECRET,
     ),
     WizardItem(
-        key="GLM_API_KEY",
-        label="GLM (智谱) API Key",
-        why="glm 条目用；与 GLM_MODEL 一起决定该条目能否启动。留空 = 不改动",
-        kind=WizardKind.SECRET,
-    ),
-    WizardItem(
         key="OPENAI_RESPONSES_API_KEY",
         label="OpenAI Responses API Key",
         why="只服务 wire_api=responses 的 openai 条目（中转站 / GPT-5.x）；只配 OPENAI_API_KEY 不产生可用条目。"
@@ -188,7 +180,7 @@ WIZARD_ITEMS: tuple[WizardItem, ...] = (
     WizardItem(
         key="ACTIVE_PROVIDER",
         label="默认 Provider 条目",
-        why="启动时默认用哪个条目（deepseek / claude / openai / kimi / glm / ollama）；留空 = 自动选第一个有凭据的",
+        why="启动时默认用哪个条目（deepseek / claude / openai / kimi / ollama）；留空 = 自动选第一个有凭据的",
     ),
     WizardItem(
         key="OLLAMA_ENABLED",
@@ -211,11 +203,6 @@ WIZARD_ITEMS: tuple[WizardItem, ...] = (
         key="KIMI_MODEL",
         label="Kimi 默认模型",
         why="kimi 条目未显式指定模型时用它；--model 可在单次运行覆盖",
-    ),
-    WizardItem(
-        key="GLM_MODEL",
-        label="GLM 默认模型",
-        why="glm 条目未显式指定模型时用它；--model 可在单次运行覆盖",
     ),
     WizardItem(
         key="OPENAI_MODEL",

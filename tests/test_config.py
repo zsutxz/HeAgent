@@ -29,11 +29,6 @@ class TestEnvLoading:
         s = Settings()
         assert s.kimi_api_key == "sk-test-kimi"
 
-    def test_loads_glm_api_key_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("GLM_API_KEY", "sk-test-glm")
-        s = Settings()
-        assert s.glm_api_key == "sk-test-glm"
-
     def test_loads_active_provider(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("ACTIVE_PROVIDER", "kimi")
         s = Settings()
@@ -53,11 +48,6 @@ class TestEnvLoading:
         monkeypatch.setenv("KIMI_MODEL", "moonshot-v1-128k")
         s = Settings()
         assert s.kimi_model == "moonshot-v1-128k"
-
-    def test_glm_model(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("GLM_MODEL", "glm-5.3-air")
-        s = Settings()
-        assert s.glm_model == "glm-5.3-air"
 
     def test_max_iterations(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("MAX_ITERATIONS", "100")
@@ -464,13 +454,13 @@ class TestSandboxEnvAllowlist:
 class TestRoutingPoolMap:
     """ROUTING_POOLS 解析（唯一入口；旧版按 provider 的开关已移除）。"""
 
-    _GLM_POOL = '{"glm": {"tiers": {"fast": "glm-5.3-flash", "pro": "glm-5.3"}}}'
+    _KIMI_POOL = '{"kimi": {"tiers": {"fast": "kimi-k3-flash", "pro": "kimi-k3"}}}'
 
     def test_declarative_pool_parsed(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("ROUTING_POOLS", self._GLM_POOL)
+        monkeypatch.setenv("ROUTING_POOLS", self._KIMI_POOL)
         specs = Settings().routing_pool_map
-        assert set(specs) == {"glm"}
-        assert specs["glm"].tiers == {"fast": "glm-5.3-flash", "pro": "glm-5.3"}
+        assert set(specs) == {"kimi"}
+        assert specs["kimi"].tiers == {"fast": "kimi-k3-flash", "pro": "kimi-k3"}
 
     def test_no_pools_by_default(self) -> None:
         assert Settings(routing_pools="").routing_pool_map == {}
@@ -522,10 +512,10 @@ class TestRoutingPoolMap:
         assert any("unknown provider entry" in record.message for record in caplog.records)
 
     def test_invalid_spec_ignored(self, caplog: pytest.LogCaptureFixture) -> None:
-        settings = Settings(routing_pools='{"glm": {"tiers": {}}}')
+        settings = Settings(routing_pools='{"kimi": {"tiers": {}}}')
         with caplog.at_level("WARNING"):
             assert settings.routing_pool_map == {}
-        assert any("ROUTING_POOLS[glm] invalid" in record.message for record in caplog.records)
+        assert any("ROUTING_POOLS[kimi] invalid" in record.message for record in caplog.records)
 
 
 class TestOpenaiModelSetting:

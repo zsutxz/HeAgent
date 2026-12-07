@@ -41,7 +41,7 @@ GLOBAL_SETTING_FILE: Path = GLOBAL_CONFIG_DIR / "setting.md"
 LEGACY_GLOBAL_ENV_FILE: Path = GLOBAL_CONFIG_DIR / ".env"
 
 # 路由池可绑定的 provider 条目名（与 cli._build_provider 的池内条目名一致）。
-ROUTING_POOL_ENTRIES: frozenset[str] = frozenset({"deepseek", "kimi", "glm", "ollama", "openai", "claude"})
+ROUTING_POOL_ENTRIES: frozenset[str] = frozenset({"deepseek", "kimi", "ollama", "openai", "claude"})
 
 
 def _parse_comma_list(v: str) -> list[str]:
@@ -97,27 +97,24 @@ class Settings(BaseSettings):
         )
 
     # ── 活跃 Provider（交互模式启动时默认使用哪个） ──
-    active_provider: str | None = None  # 启动时默认 provider，如 deepseek / kimi / glm / ollama / openai / anthropic
+    active_provider: str | None = None  # 启动时默认 provider，如 deepseek / kimi / ollama / openai / anthropic
 
     # ── API 密钥（可选，在 Provider 使用时校验） ──
     deepseek_api_key: str | None = None  # DeepSeek API Key
     anthropic_api_key: str | None = None  # Anthropic API Key
     kimi_api_key: str | None = None  # Kimi (Moonshot AI) API Key
-    glm_api_key: str | None = None  # GLM (智谱 AI) API Key
     openai_responses_api_key: str | None = None  # OpenAI Responses API Key（wire_api="responses" 中转站）
 
     # ── API 基础 URL（用于 OpenAI 兼容的第三方服务） ──
     deepseek_base_url: str | None = None  # DeepSeek 默认 https://api.deepseek.com/v1
     anthropic_base_url: str | None = None  # Anthropic 代理地址
     kimi_base_url: str | None = None  # Kimi 默认 https://api.moonshot.cn/v1
-    glm_base_url: str | None = None  # GLM 默认 https://open.bigmodel.cn/api/paas/v4
     openai_responses_base_url: str | None = None  # Responses API 中转站（如 https://www.komapi.top/v1）
 
     # ── 各 Provider 默认模型（--model CLI 参数可覆盖） ──
     default_model: str = "gpt-4o"  # claude 条目的兜底模型
     deepseek_model: str = "deepseek-v4-pro"  # DeepSeek 默认模型
     kimi_model: str = "kimi-k3"  # Kimi (Moonshot) 默认模型
-    glm_model: str = "glm-5.3"  # GLM (智谱) 默认模型
     openai_model: str = "gpt-5.6-terra"  # openai（Responses API）条目默认模型（env: OPENAI_MODEL）
 
     # ── 本地 Ollama（OpenAI 兼容 /v1；无真实 API Key） ──
@@ -618,7 +615,6 @@ class ResolvedRuntimeConfig(Settings):
     deepseek_api_key: str | None = Field(default=None, repr=False, exclude=True)
     anthropic_api_key: str | None = Field(default=None, repr=False, exclude=True)
     kimi_api_key: str | None = Field(default=None, repr=False, exclude=True)
-    glm_api_key: str | None = Field(default=None, repr=False, exclude=True)
     openai_responses_api_key: str | None = Field(default=None, repr=False, exclude=True)
     ollama_api_key: str | None = Field(default=None, repr=False, exclude=True)
     anthropic_api_keys: str = Field(default="", repr=False, exclude=True)

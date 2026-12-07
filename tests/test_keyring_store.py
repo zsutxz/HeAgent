@@ -29,7 +29,6 @@ _API_KEY_ENV_VARS = (
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_API_KEYS",
     "KIMI_API_KEY",
-    "GLM_API_KEY",
     "OPENAI_RESPONSES_API_KEY",
     "OLLAMA_API_KEY",
 )
@@ -195,7 +194,6 @@ class TestProviderAssembly:
             anthropic_api_keys = ""
             openai_responses_api_key = None
             kimi_api_key = None
-            glm_api_key = None
             active_provider = None
             routing_pools = ""
             routing_reasoning_continuity = False

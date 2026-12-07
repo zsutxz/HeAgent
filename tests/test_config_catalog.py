@@ -578,7 +578,6 @@ class TestSecrets:
             "ANTHROPIC_API_KEY",
             "ANTHROPIC_API_KEYS",
             "DEEPSEEK_API_KEY",
-            "GLM_API_KEY",
             "KIMI_API_KEY",
             "OLLAMA_API_KEY",
             "OPENAI_RESPONSES_API_KEY",
@@ -632,20 +631,20 @@ class TestRoutingPoolsView:
     def test_valid_pools_are_reported_as_effective(self, tmp_path: Path) -> None:
         project = _write(
             tmp_path / ".env",
-            ['ROUTING_POOLS={"glm": {"tiers": {"fast": "glm-5.3-flash", "pro": "glm-5.3"}, "default": "pro"}}'],
+            ['ROUTING_POOLS={"deepseek": {"tiers": {"fast": "ds-fast", "pro": "ds-pro"}, "default": "pro"}}'],
         )
         item = _by_key(_report(project))["ROUTING_POOLS"]
         assert item.notes == ()  # type: ignore[union-attr]
         routing = item.routing  # type: ignore[union-attr]
         assert routing is not None and routing.invalid_json is False
-        assert routing.declared_entries == ("glm",)
-        assert [pool.entry for pool in routing.effective] == ["glm"]
-        assert routing.effective[0].tiers == {"fast": "glm-5.3-flash", "pro": "glm-5.3"}
+        assert routing.declared_entries == ("deepseek",)
+        assert [pool.entry for pool in routing.effective] == ["deepseek"]
+        assert routing.effective[0].tiers == {"fast": "ds-fast", "pro": "ds-pro"}
         assert routing.effective[0].default == "pro"
         assert routing.ignored_entries == ()
 
     def test_invalid_json_is_flagged(self, tmp_path: Path) -> None:
-        raw = '{"glm":'  # 注意：dotenv 会吃掉值尾的空白，故样本不带尾空格
+        raw = '{"deepseek":'  # 注意：dotenv 会吃掉值尾的空白，故样本不带尾空格
         project = _write(tmp_path / ".env", [f"ROUTING_POOLS={raw}"])
         item = _by_key(_report(project))["ROUTING_POOLS"]
         assert item.value == raw  # 原始串仍如实展示（值来自 Settings）  # type: ignore[union-attr]

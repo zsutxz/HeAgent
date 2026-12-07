@@ -135,7 +135,7 @@ class TestRunStream:
 
     async def test_routing_pool_metadata_is_not_used_as_model_name(self) -> None:
         """路由池元数据是「fast:…, mid:…」多模型列举 ⇒ 无法归因单次调用，保持空串。"""
-        loop = AgentLoop(AnonymousModelStreamProvider("fast:deepseek-flash, mid:glm-4"))
+        loop = AgentLoop(AnonymousModelStreamProvider("fast:deepseek-flash, mid:kimi-k3"))
         async for _ in loop.run_stream("hi"):
             pass
         events = [e for e in loop.engine.events.recent_events if e.event_type == "provider_call_completed"]

@@ -16,7 +16,6 @@ WHITELIST_GROUPS: tuple[ConfigGroupSpec, ...] = (
             "DEFAULT_MODEL",
             "DEEPSEEK_MODEL",
             "KIMI_MODEL",
-            "GLM_MODEL",
             "OPENAI_MODEL",
             "OLLAMA_MODEL",
         ),

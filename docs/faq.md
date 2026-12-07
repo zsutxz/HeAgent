@@ -21,11 +21,11 @@ DEEPSEEK_API_KEY=sk-...
 ```
 
 凭据条目名（`/provider` 与 `ROUTING_POOLS` 都按这个名字）：`deepseek` / `claude`（Anthropic）/
-`openai`（Responses API）/ `kimi` / `glm` / `ollama`（本地，无需 key）。构建顺序即上述顺序，
+`openai`（Responses API）/ `kimi` / `ollama`（本地，无需 key）。构建顺序即上述顺序，
 多条目时**先插入者赢**（可用 `ACTIVE_PROVIDER` 覆盖默认项）。一个都没配时启动会直接报错退出：
 
 ```text
-Error: No API key configured. Set DEEPSEEK_API_KEY, KIMI_API_KEY, GLM_API_KEY,
+Error: No API key configured. Set DEEPSEEK_API_KEY, KIMI_API_KEY,
 OPENAI_RESPONSES_API_KEY or ANTHROPIC_API_KEY in environment, or enable the local
 Ollama entry with OLLAMA_ENABLED=true.
 ```
@@ -89,7 +89,7 @@ heagent              # 交互模式，输入 /provider 选择
 ACTIVE_PROVIDER=deepseek
 ```
 
-条目构建顺序（也是多条目自动回退顺序）：`deepseek → claude → openai → kimi → glm → ollama`。
+条目构建顺序（也是多条目自动回退顺序）：`deepseek → claude → openai → kimi → ollama`。
 
 ### 启动时问我「选哪个 Provider」，编号 1 是哪来的？
 
@@ -124,7 +124,7 @@ heagent run --model deepseek-v4-pro "写一个二分查找"
 
 ```dotenv
 # 单档位池（fast + pro）：
-ROUTING_POOLS={"glm":{"tiers":{"fast":"glm-5.3-flash","pro":"glm-5.3"},"keywords":{"pro":"分析,证明"}}}
+ROUTING_POOLS={"kimi":{"tiers":{"fast":"kimi-k3-flash","pro":"kimi-k3"},"keywords":{"pro":"分析,证明"}}}
 # 三档位池（显式 roles）：整行替换上面那行，不要同时写两行同名键
 # ROUTING_POOLS={"gpt":{"tiers":{"terra":"gpt-5.6-terra","luna":"gpt-5.6-luna","sol":"gpt-5.6-sol"},"roles":{"fast":"terra","mid":"luna","pro":"sol"},"default":"terra"}}
 ```

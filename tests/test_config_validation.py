@@ -95,7 +95,6 @@ class TestProviderChecks:
             "anthropic_api_key",
             "anthropic_api_keys",
             "kimi_api_key",
-            "glm_api_key",
             "openai_responses_api_key",
         ],
     )

@@ -31,7 +31,6 @@ ANSWERS: dict[str, str] = {
     "DEEPSEEK_API_KEY": "sk-deepseek-test",
     "ANTHROPIC_API_KEY": "",
     "KIMI_API_KEY": "",
-    "GLM_API_KEY": "",
     "OPENAI_RESPONSES_API_KEY": "",
     "WEB_SEARCH_API_KEY": "",
     "ACTIVE_PROVIDER": "deepseek",  # 字段默认未设置 ⇒ 会写入
@@ -40,7 +39,6 @@ ANSWERS: dict[str, str] = {
     "DEFAULT_MODEL": "",
     "DEEPSEEK_MODEL": "",
     "KIMI_MODEL": "",
-    "GLM_MODEL": "",
     "OPENAI_MODEL": "",
     "OLLAMA_MODEL": "",
     "MAX_OUTPUT_TOKENS": "",  # 推荐值为空 ⇒ 不设置

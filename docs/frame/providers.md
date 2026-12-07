@@ -20,13 +20,13 @@ class BaseProvider(Protocol):
 
 ### composition.py — 装配规则真身
 
-- 从 `Settings` 读配置 → 造 provider 栈（6 条目 × 单模型/声明式路由池、named 插入序契约、Ollama 准入）
+- 从 `Settings` 读配置 → 造 provider 栈（5 条目 × 单模型/声明式路由池、named 插入序契约、Ollama 准入）
 - 致命配置错误抛 `ProviderConfigError`；终端呈现（`click.echo(err=True)` + `SystemExit(1)`）由 `cli/wiring.py` 呈现薄壳完成——搬规则不搬呈现
 - `settings` 参数注入；`Settings` 仅 TYPE_CHECKING 引用，运行期零 config 依赖
 
 ### openai.py — OpenAI 兼容 Provider
 
-- 支持自定义 `base_url`（DeepSeek、智谱 AI 等）
+- 支持自定义 `base_url`（DeepSeek、Kimi 等）
 - 消息/工具调用格式转换：HeAgent ↔ OpenAI API
 - **本地 Ollama**：`ollama_enabled=true` 时 CLI 构建 `ollama` 条目（`OpenAIProvider`，`base_url` 指向 Ollama `/v1`）。Ollama 不校验 API Key，故以**显式开关**（而非密钥存在性）判定是否构建——默认关闭，避免默认向 localhost 发请求、也避免「装了没启动」混进回退池；`ollama_model` 未配置时 fail-fast（不猜模型名）
 

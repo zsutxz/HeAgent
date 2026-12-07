@@ -157,7 +157,7 @@ class TestRedactSecrets:
             "TOKENIZER=auto",
             "OPENAI_MODEL=gpt-5.6-terra",
             "git commit -F .heagent/tmp/msg.txt",
-            "routing_pools={'glm': {'tiers': {'fast': 'glm-5.3-flash'}}}",
+            "routing_pools={'kimi': {'tiers': {'fast': 'kimi-k3-flash'}}}",
             "",
         ],
     )

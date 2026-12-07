@@ -142,7 +142,7 @@ _PROVIDER_OPTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "No API key configured",
         (
-            "put one credential in .env: DEEPSEEK_API_KEY / KIMI_API_KEY / GLM_API_KEY / "
+            "put one credential in .env: DEEPSEEK_API_KEY / KIMI_API_KEY / "
             "OPENAI_RESPONSES_API_KEY / ANTHROPIC_API_KEY",
             "or use a local model: OLLAMA_ENABLED=true + OLLAMA_MODEL=<name>",
         ),
@@ -170,7 +170,7 @@ def _report_provider_config_error(message: str) -> None:
         message,
         options=(
             "check the provider entry this message names in .env or ~/.heagent/setting.md",
-            "entry names are deepseek / claude / openai / kimi / glm / ollama (see docs/faq.md)",
+            "entry names are deepseek / claude / openai / kimi / ollama (see docs/faq.md)",
         ),
         anchor=ANCHOR_CLI_ERRORS,
     )

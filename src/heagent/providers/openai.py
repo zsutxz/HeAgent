@@ -1,4 +1,4 @@
-"""OpenAI 兼容 Provider — 支持 OpenAI 及所有兼容 API（DeepSeek、智谱 AI 等）。
+"""OpenAI 兼容 Provider — 支持 OpenAI 及所有兼容 API（DeepSeek、Kimi 等）。
 
 通过自定义 base_url 接入任何 OpenAI 兼容的 LLM 服务。
 消息格式转换：HeAgent Message ↔ OpenAI API message dict。
@@ -154,7 +154,7 @@ def _materialize_tool_calls(tc_acc: dict[int, dict[str, str]]) -> list[ToolCall]
 class OpenAIProvider:
     """OpenAI 及兼容 API 的 Provider 实现。
 
-    通过 base_url 参数可接入 DeepSeek、智谱 AI 等兼容服务。
+    通过 base_url 参数可接入 DeepSeek、Kimi 等兼容服务。
     使用 openai AsyncOpenAI 客户端实现异步调用。
     """
 
