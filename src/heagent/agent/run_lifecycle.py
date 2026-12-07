@@ -410,6 +410,8 @@ class _ResumeState:
     prompt: str  # 原 prompt（恢复时仍需作为系统提示词注入的依据）
     system: str | None  # 原系统提示词
 
+    execution_lock_held: bool = False
+
 
 @dataclass(slots=True)
 class _RunInit:
@@ -525,7 +527,9 @@ async def init_or_resume(
     if _resume is not None:
         # 执行权闸门（H1）：**先取锁、再做任何盘上动作**（emit / SessionStart / 检查点）。
         # 对一条正被别的执行者跑着的 run，连写都不该发生 —— 这条 run 已经有主了。
-        exec_lock = await _acquire_execution_lock(loop, _resume.run_context.run_id, resuming=True)
+        exec_lock = None
+        if not _resume.execution_lock_held:
+            exec_lock = await _acquire_execution_lock(loop, _resume.run_context.run_id, resuming=True)
         try:
             resume_details: dict[str, Any] = {"resume": True, "stream": stream}
             # 自动续跑：details 加 ``trigger="auto"`` 而**不改事件类型**；手工 ``resume()`` 的快照不带该标记。

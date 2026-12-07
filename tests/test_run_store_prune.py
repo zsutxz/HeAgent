@@ -198,20 +198,25 @@ class TestRunStorePrune:
             _record(store, tmp_path, f"old-{i:02d}")
         scans = 0
         deletes = 0
-        real_scan, real_delete = persist_mod.scan_dir, persist_mod.delete_entries
+        real_scan, real_prune = persist_mod.scan_dir, store._prune_entries
 
         def _count_scan(base: Path) -> list[persist_mod.DirEntry]:
             nonlocal scans
             scans += 1
             return real_scan(base)
 
-        def _count_delete(files: list[Path], dirs: list[Path]) -> tuple[int, int]:
+        def _count_delete(
+            records: list[persist_mod.DirEntry],
+            locks: list[persist_mod.DirEntry],
+            heartbeats: list[persist_mod.DirEntry],
+            cutoff: float,
+        ) -> int:
             nonlocal deletes
             deletes += 1
-            return real_delete(files, dirs)
+            return real_prune(records, locks, heartbeats, cutoff)
 
         monkeypatch.setattr("heagent.engine.store.scan_dir", _count_scan)
-        monkeypatch.setattr("heagent.engine.store.delete_entries", _count_delete)
+        monkeypatch.setattr(store, "_prune_entries", _count_delete)
 
         assert await store.prune(retention_days=7) == 100  # 50 记录 + 50 锁
 

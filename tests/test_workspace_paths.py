@@ -191,3 +191,8 @@ def test_project_slug_is_path_derived_and_safe(tmp_path: Path) -> None:
     assert slug == project_slug(str(tmp_path) + ("/" if "/" in str(tmp_path) else "\\"))
     assert set(slug) <= set(string.ascii_letters + string.digits + "._-")
     assert project_slug(tmp_path / "one") != project_slug(tmp_path / "two")
+
+
+def test_project_paths_that_used_to_share_a_slug_have_separate_data(tmp_path: Path) -> None:
+    assert project_slug(tmp_path / "one-two") != project_slug(tmp_path / "one" / "two")
+    assert project_slug(tmp_path / "项目一") != project_slug(tmp_path / "项目二")

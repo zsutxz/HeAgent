@@ -606,6 +606,9 @@ async def file_lock(path: Path, *, timeout: float = 5.0) -> AsyncIterator[None]:
     fd = await asyncio.to_thread(os.open, str(path), os.O_CREAT | os.O_RDWR)
     try:
         await asyncio.to_thread(_acquire_lock, fd, timeout)
+        # On POSIX a waiter may have opened the inode before retirement unlinked it.
+        if not os.path.samestat(os.fstat(fd), path.stat()):
+            raise OSError(f"Lock file was replaced while acquiring {path}")
     except BaseException:
         os.close(fd)
         raise
@@ -619,6 +622,24 @@ async def file_lock(path: Path, *, timeout: float = 5.0) -> AsyncIterator[None]:
         finally:
             os.close(fd)
 
+
+def retire_lock(path: Path, retire: Callable[[], bool]) -> bool:
+    """Run a retirement check under a nonblocking lock and unlink if it approves."""
+    fd = os.open(path, os.O_CREAT | os.O_RDWR)
+    try:
+        _acquire_lock(fd, 0.0)
+        if not os.path.samestat(os.fstat(fd), path.stat()):
+            return False
+        if not retire():
+            return False
+        if sys.platform != "win32":
+            path.unlink()
+            return True
+    finally:
+        os.close(fd)
+    # Windows refuses to unlink while any process has the file open.
+    path.unlink()
+    return True
 
 def load_json_model(path: Path, model_cls: type[T]) -> T | None:
     """容错读：``read_text`` → ``json.loads`` → ``model_cls.model_validate``。

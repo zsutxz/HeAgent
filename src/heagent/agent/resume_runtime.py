@@ -12,18 +12,40 @@ façade 直接短路返回缓存答案；未完成则重建「原 prompt + 进�
 from __future__ import annotations
 
 import logging
+import re
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
-from heagent.agent.run_lifecycle import AgentState, _ResumeState
+from heagent.agent.run_lifecycle import AgentState, _acquire_execution_lock, _ResumeState
 from heagent.context.window_reset import WindowReset
 from heagent.engine import RunStatus
+from heagent.engine.context import RUN_ID_PATTERN
 from heagent.pub.exceptions import AgentResumeError
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from heagent.agent.loop import AgentLoop
     from heagent.engine.store import RunSnapshot
 
 logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def locked_resume_state(
+    loop: AgentLoop, run_id: str
+) -> AsyncIterator[tuple[RunSnapshot, _ResumeState | None]]:
+    # Validate before using the supplied ID as a lock filename.
+    if re.fullmatch(RUN_ID_PATTERN, run_id) is None:
+        raise AgentResumeError(f"No run snapshot found for run_id={run_id!r}")
+    lock = await _acquire_execution_lock(loop, run_id, resuming=True)
+    if lock is None:
+        raise AgentResumeError(f"Could not acquire execution lock for run_id={run_id!r}")
+    async with lock:
+        snapshot, resume = await build_resume_state(loop, run_id)
+        if resume is not None:
+            resume.execution_lock_held = True
+        yield snapshot, resume
 
 
 async def build_resume_state(loop: AgentLoop, run_id: str) -> tuple[RunSnapshot, _ResumeState | None]:

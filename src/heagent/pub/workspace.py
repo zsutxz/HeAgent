@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+from hashlib import sha256
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, field_validator
@@ -23,13 +24,11 @@ def heagent_home() -> Path:
 
 
 def project_slug(root: str | Path) -> str:
-    """项目路径 slug：resolve 后非 ``[A-Za-z0-9._-]`` 字符替换为 ``-``（``E:\\AI\\HeAgent`` → ``E--AI-HeAgent``）。
-
-    ``resolve()`` 在 Windows 返回真实盘符大小写 ⇒ 同一项目的两个进程无论 cwd 与大小写写法如何，
-    都算出同一 slug——这是 runs / 审计 / tasks 投影跨进程同根的**新真源**，改规则 = 状态分叉。
-    """
-    resolved = Path(root).expanduser().resolve()
-    return re.sub(r"[^A-Za-z0-9._-]", "-", str(resolved))
+    """Derive a readable, collision-resistant key from the canonical project path."""
+    resolved = str(Path(root).expanduser().resolve())
+    label = re.sub(r"[^A-Za-z0-9._-]", "-", resolved)[:120]
+    digest = sha256(os.fsencode(resolved)).hexdigest()
+    return f"{label}-{digest}"
 
 
 class WorkspacePaths(BaseModel):

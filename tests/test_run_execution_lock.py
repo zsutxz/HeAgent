@@ -42,7 +42,7 @@ from heagent.agent.auto_resume import (
 from heagent.agent.loop import AgentLoop
 from heagent.engine import EngineContainer, RunStatus
 from heagent.engine.context import RunContext
-from heagent.engine.store import RunStore
+from heagent.engine.store import RunSnapshot, RunStore
 from heagent.providers.base import ProviderMetadata
 from heagent.pub.exceptions import AgentResumeError
 from heagent.pub.persist import file_lock
@@ -146,6 +146,32 @@ class TestResumeOwnership:
         assert ctx.run_id in str(excinfo.value)
         assert provider.calls == []
         assert snapshot_path.read_bytes() == before  # 连检查点都没写
+
+    @pytest.mark.parametrize("stream", [False, True])
+    async def test_resume_locks_before_reading_snapshot(
+        self, tmp_path: Path, fresh_registry: ToolRegistry, monkeypatch: pytest.MonkeyPatch, stream: bool
+    ) -> None:
+        engine, store = _engine(tmp_path)
+        ctx = await _seed(store)
+        original_load = store.load
+        reads = 0
+
+        async def load(run_id: str) -> RunSnapshot | None:
+            nonlocal reads
+            reads += 1
+            with pytest.raises(OSError):
+                async with file_lock(store.execution_lock_path(run_id), timeout=0):
+                    pytest.fail("snapshot read started before acquiring the execution lock")
+            return await original_load(run_id)
+
+        monkeypatch.setattr(store, "load", load)
+        loop = AgentLoop(_StubProvider([_final("recovered")]), registry=fresh_registry, engine=engine)
+        if stream:
+            events = [event async for event in loop.resume_stream(ctx.run_id)]
+            assert events[-1].final_answer == "recovered"
+        else:
+            assert await loop.resume(ctx.run_id) == "recovered"
+        assert reads >= 1
 
     async def test_a_run_nobody_holds_can_still_be_resumed(self, tmp_path: Path, fresh_registry: ToolRegistry) -> None:
         """崩溃留下的 run（无持有者）照旧可恢复——闸门不能退化成「RUNNING 一律拒」。"""
@@ -362,12 +388,7 @@ class TestPruneOwnsTheExecutionLock:
         assert exec_lock.exists()
 
     async def test_a_live_execution_lock_survives_an_expired_record(self, tmp_path: Path) -> None:
-        """记录过期但执行权锁**仍被持有** ⇒ 不许回收（unlink 活锁 = 互斥从这一刻失效）。
-
-        前提「记录过期 ⇒ 不可能还有执行者」只对正常 run 成立：长跑 run 期间快照 mtime 可以很久不动
-        （``prune`` 只 ``stat`` 不看内容，短保留期 / 时钟跳变都会命中）。所以回收前必须探一次锁。
-        反证方向：去掉那次探测 ⇒ 本用例的 ``exec_lock.exists()`` 转红。
-        """
+        """An active run keeps its snapshot, artifacts, heartbeat, and lock."""
         store = RunStore(base_dir=str(tmp_path / "runs"))
         base = tmp_path / "runs"
         base.mkdir(parents=True, exist_ok=True)
@@ -378,8 +399,26 @@ class TestPruneOwnsTheExecutionLock:
         _age(record)
         _age(exec_lock)
 
-        async with file_lock(exec_lock, timeout=0):  # 模拟「还有执行者在跑」
-            assert await store.prune(retention_days=7) == 1  # 只回收了记录本体
+        artifacts = base / "long-run"
+        artifacts.mkdir()
+        heartbeat = base / "long-run.alive"
+        heartbeat.touch()
+        _age(heartbeat)
 
-        assert not record.exists()
-        assert exec_lock.exists(), "活锁被 prune 回收了：互斥从这一刻起失效"
+        async with file_lock(exec_lock, timeout=0):
+            assert await store.prune(retention_days=7) == 0
+            assert not await store.delete("long-run")
+            assert all(path.exists() for path in (record, exec_lock, artifacts, heartbeat))
+
+        assert await store.prune(retention_days=7) == 4
+        assert not any(path.exists() for path in (record, exec_lock, artifacts, heartbeat))
+
+    async def test_expired_orphan_execution_lock_is_reaped_after_release(self, tmp_path: Path) -> None:
+        store = RunStore(base_dir=str(tmp_path / "runs"))
+        lock = store.execution_lock_path("orphan")
+        async with file_lock(lock, timeout=0):
+            _age(lock)
+            assert await store.prune(retention_days=7) == 0
+            assert lock.exists()
+        assert await store.prune(retention_days=7) == 1
+        assert not lock.exists()

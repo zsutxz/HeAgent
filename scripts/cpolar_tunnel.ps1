@@ -267,11 +267,11 @@ $tunnelArg = "$($targetHost):$($targetPort)"
 # ── 保留（固定）TCP 地址 ──
 # 付费档在后台「预留 → 保留 TCP 地址」分配固定 host:port；绑定后公网入口不再漂移。
 # 缓存与 cpolar-address.txt 分开：那个是「本次实际生效的公网地址」，这个是「账号预留的那一个」。
-# 两个文件都落在运行态数据根的 tmp（<HOME>\.heagent\projects\<slug>\tmp；slug 推导与
-# src/heagent/pub/workspace.py 的 project_slug 同构：resolve 后非 [A-Za-z0-9._-] → '-'）。
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$slug = (Get-Item -LiteralPath $repoRoot).FullName -replace '[^A-Za-z0-9._-]', '-'
-$tmpDir = Join-Path (Join-Path $HOME '.heagent') (Join-Path 'projects' (Join-Path $slug 'tmp'))
+$pythonPath = Join-Path $repoRoot '.venv\Scripts\python.exe'
+if (-not (Test-Path -LiteralPath $pythonPath)) { $pythonPath = 'python' }
+$tmpDir = & $pythonPath -X utf8 -c 'import sys; from pathlib import Path; root = Path(sys.argv[1]); sys.path.insert(0, str(root / ''src'')); from heagent.pub.workspace import WorkspacePaths; print(WorkspacePaths.from_root(root).data_root / ''tmp'')' $repoRoot
+if ($LASTEXITCODE -ne 0 -or -not $tmpDir) { Stop-With '[cpolar] Could not resolve the project data directory' 2 }
 $reservedFile = Join-Path $tmpDir 'cpolar-remote-addr.txt'
 if ([string]::IsNullOrWhiteSpace($RemoteAddr) -and (Test-Path -LiteralPath $reservedFile)) {
     $cached = (@(Get-Content -LiteralPath $reservedFile -TotalCount 1 -ErrorAction SilentlyContinue) | Select-Object -First 1)

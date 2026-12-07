@@ -51,7 +51,7 @@ from heagent.agent.message_ports import (
     wait_if_paused,
 )
 from heagent.agent.middleware import MiddlewareFn, Request, compose
-from heagent.agent.resume_runtime import build_resume_state
+from heagent.agent.resume_runtime import locked_resume_state
 from heagent.agent.run_lifecycle import (
     AgentState,
     _delegation_details,  # noqa: F401 ——兼容 re-export（测试从本模块导入）
@@ -309,15 +309,15 @@ class AgentLoop:
         流程：
           1. 从 ``run_store`` 载入持久化快照；找不到即报错（显性失败）。
           2. 若该 run 已 COMPLETED，直接返回缓存的最终答案，无需重跑。
-          3. 否则经 ``resume_runtime.build_resume_state`` 重建「原 prompt + 进度摘要」窗口。
+          3. 否则经 ``resume_runtime.locked_resume_state`` 重建「原 prompt + 进度摘要」窗口。
           4. 用原 run_id、原 system、重建状态注入 ``run()`` 续跑。
           5. 刻意不传 ``session_id``：续跑不拥有会话文件（R3 形态②，见
              ``run_lifecycle.mask_session_id_on_resume``）；续跑内容落在 run 快照与事件流。
         """
-        snapshot, _resume = await build_resume_state(self, run_id)
-        if _resume is None:
-            return snapshot.final_answer or ""
-        return await self.run(snapshot.prompt, system=snapshot.system, _resume=_resume)
+        async with locked_resume_state(self, run_id) as (snapshot, resume):
+            if resume is None:
+                return snapshot.final_answer or ""
+            return await self.run(snapshot.prompt, system=snapshot.system, _resume=resume)
 
     async def resume_stream(self, run_id: str) -> AsyncGenerator[StreamEvent, None]:
         """:meth:`resume` 的流式版。
@@ -327,14 +327,14 @@ class AgentLoop:
         与 :meth:`resume` 同口径：**刻意不传** ``session_id``（续跑不拥有会话文件，R3 形态②，
         见 ``run_lifecycle.mask_session_id_on_resume``）。
         """
-        snapshot, _resume = await build_resume_state(self, run_id)
-        if _resume is None:
-            yield StreamEvent(type="done", final_answer=snapshot.final_answer or "")
-            return
-        agen = self.run_stream(snapshot.prompt, system=snapshot.system, _resume=_resume)
-        async with aclosing(agen):
-            async for event in agen:
-                yield event
+        async with locked_resume_state(self, run_id) as (snapshot, resume):
+            if resume is None:
+                yield StreamEvent(type="done", final_answer=snapshot.final_answer or "")
+                return
+            agen = self.run_stream(snapshot.prompt, system=snapshot.system, _resume=resume)
+            async with aclosing(agen):
+                async for event in agen:
+                    yield event
 
     # ── steering / follow-up / 暂停——委托 message_ports ──
 

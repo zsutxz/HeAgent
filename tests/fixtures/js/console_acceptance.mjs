@@ -15,8 +15,8 @@
  * **不做**的事：不跑真实 LLM 运行（本机没有可用 provider），因此「流式回答」的浏览器观感不在本清单里
  * ——那部分由 node 探针（SSE 文本/工具配对/停止/重连）与 49 的服务端用例覆盖，缺口如实记录在 story 里。
  */
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -107,11 +107,13 @@ mkdirSync(closedWorkspace, { recursive: true });
 
 // 运行态迁用户目录（2026-12-05）：runs / sessions / backups 等落
 // `<HEAGENT_HOME>/projects/<slug>/`（heagent.pub.workspace.data_root），项目树零残留。
-// 探针把 HEAGENT_HOME 密封进临时工作区（startServer 注入），slug 与
-// project_slug() 同规则：resolve 后非 [A-Za-z0-9._-] → '-'（realpathSync 对齐 Python resolve）。
 const HEAGENT_HOME = join(workspace, "heagent-home");
 mkdirSync(HEAGENT_HOME, { recursive: true });
-const dataRootOf = (root) => join(HEAGENT_HOME, "projects", realpathSync(root).replace(/[^A-Za-z0-9._-]/g, "-"));
+const dataRootOf = (root) => execFileSync(PYTHON, [
+  "-X", "utf8", "-c",
+  'import sys; from heagent.pub.workspace import WorkspacePaths; print(WorkspacePaths.from_root(sys.argv[1]).data_root)',
+  root,
+], { encoding: "utf8", env: { ...process.env, HEAGENT_HOME } }).trimEnd();
 
 const MARKER = "sk-live-MARKER-must-never-render";
 writeFileSync(

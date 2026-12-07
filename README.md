@@ -278,7 +278,7 @@ MCP_ENABLED=true
 HOOKS_ENABLED=false
 ```
 
-路径采用**双根模型**：`<项目>/.heagent/` 是项目声明区（用户编辑、随项目走），运行态数据写入用户目录 `~/.heagent/projects/<项目 slug>/`（项目树零残留；slug = 项目路径 resolve 后非 `[A-Za-z0-9._-]` 字符替换为 `-`，如 `E:\AI\HeAgent` → `E--AI-HeAgent`；环境变量 `HEAGENT_HOME` 可重定向家根）。均不应提交密钥或个人状态：
+路径采用**双根模型**：`<项目>/.heagent/` 是项目声明区（用户编辑、随项目走），运行态数据写入用户目录 `~/.heagent/projects/<项目 slug>/`（项目树零残留；slug = 规范路径前缀 + SHA-256；`HEAGENT_HOME` 可重定向家根）。旧目录保留原位，确认归属后可手动迁移。均不应提交密钥或个人状态：
 
 | 位置 | 内容 |
 | --- | --- |

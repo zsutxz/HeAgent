@@ -60,9 +60,8 @@ function Get-AddressFromTunnelLog {
     $live = Get-AddressFromAdminApi
     if (-not [string]::IsNullOrWhiteSpace($live)) { return $live }
     # ① 再读隧道脚本落下的地址文件（宿主 %LOCALAPPDATA% 下的日志不在 agent 可见面里）。
-    #   落点 = 运行态数据根的 tmp（与 WorkspacePaths.data_root 同构：resolve 后非 [A-Za-z0-9._-] → '-'）。
-    $slug = (Get-Item -LiteralPath $script:repoRoot).FullName -replace '[^A-Za-z0-9._-]', '-'
-    $dataTmp = Join-Path $HOME ".heagent\projects\$slug\tmp"
+    $dataTmp = & $script:Python -X utf8 -c 'import sys; from pathlib import Path; root = Path(sys.argv[1]); sys.path.insert(0, str(root / ''src'')); from heagent.pub.workspace import WorkspacePaths; print(WorkspacePaths.from_root(root).data_root / ''tmp'')' $script:repoRoot
+    if ($LASTEXITCODE -ne 0 -or -not $dataTmp) { throw '[selfcheck] Could not resolve the project data directory' }
     $hint = Join-Path $dataTmp 'cpolar-address.txt'
     if (Test-Path -LiteralPath $hint) {
         $value = (@(Get-Content -LiteralPath $hint -TotalCount 1 -ErrorAction SilentlyContinue) | Select-Object -First 1)
@@ -184,6 +183,11 @@ function Invoke-Step {
 $script:repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $script:repoRoot
 
+if ([string]::IsNullOrWhiteSpace($Python)) {
+    $candidate = Join-Path $script:repoRoot '.venv\Scripts\python.exe'
+    if (Test-Path -LiteralPath $candidate) { $Python = $candidate } else { $Python = 'python' }
+}
+$script:Python = $Python
 if ([string]::IsNullOrWhiteSpace($Address)) { $Address = Get-AddressFromTunnelLog }
 if ([string]::IsNullOrWhiteSpace($Address)) {
     # 自带诊断：一条命令就能判「隧道没起 / 日志在别处 / 日志里没有 Forwarding」
@@ -249,11 +253,6 @@ if ([string]::IsNullOrWhiteSpace($Token)) {
     Stop-With '[selfcheck] 缺 token：从 ~\.heagent\setting.md 读不到 ws_auth_token，用 -Token 传入' 2
 }
 
-if ([string]::IsNullOrWhiteSpace($Python)) {
-    $candidate = Join-Path $script:repoRoot '.venv\Scripts\python.exe'
-    if (Test-Path -LiteralPath $candidate) { $Python = $candidate } else { $Python = 'python' }
-}
-$script:Python = $Python
 $hasWebsockets = $false
 try {
     $previous = $ErrorActionPreference

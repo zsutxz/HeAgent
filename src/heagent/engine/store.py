@@ -43,9 +43,9 @@ from heagent.pub.persist import (
     DirEntry,
     atomic_write_text,
     delete_entries,
-    file_lock,
     load_json_model,
     prune_stamp_path,
+    retire_lock,
     scan_dir,
     stamp_is_recent,
     touch_prune_stamp,
@@ -219,34 +219,48 @@ class RunStore:
         return roots
 
     async def delete(self, run_id: str) -> bool:
-        """删除一份已存储的 run 快照；不存在则返回 False。"""
-        path = self._path(run_id)
-        if not await asyncio.to_thread(path.exists):
-            return False
-        await asyncio.to_thread(path.unlink)
-        await self._remove_heartbeat(run_id)
-        # 执行权锁随记录走（与 ``prune`` 同一口径）：记录都没了，这把锁再没人会去抢，
-        # 而它**不**参与 prune 的无主锁清扫（unlink 活锁会让互斥失效），只能在这里收。
-        # 删前先探一次（仅当锁文件真存在）：删一条**正在跑**的 run 时，留着活锁比删掉安全——
-        # 让残留锁文件留给下一轮 prune，别拿互斥换一次清理。
-        exec_lock = self.execution_lock_path(run_id)
-        if await asyncio.to_thread(exec_lock.exists) and await self._execution_lock_is_free(run_id):
-            await asyncio.to_thread(exec_lock.unlink, True)
-        return True
+        """Delete a stored snapshot if it exists and no executor holds the run."""
+        return bool(await asyncio.to_thread(self._retire_run, run_id))
 
-    async def _execution_lock_is_free(self, run_id: str) -> bool:
-        """执行权锁是否**无人持有**（非阻塞探一次，拿到即放）。
+    def _retire_run(self, run_id: str, *, cutoff: float | None = None, orphan: bool = False) -> int:
+        record = self._path(run_id)
+        lock = self.execution_lock_path(run_id)
+        deleted = 0
 
-        两处回收（:meth:`prune` 随记录回收、:meth:`delete`）前一票否决用：``unlink`` 一条正被持有的锁
-        会让「持有者仍锁着旧 inode、下一个执行者 ``open`` 出同路径新文件」同时成立，互斥就此失效
-        —— 而锁被持有恰是「这条 run 还有人在跑」的证据，本就不该删。探不到（被占 / 探测本身失败）
-        一律按「不自由」处理：宁可留一个回收不掉的锁文件到下一轮，也不拿互斥换一次清理。
-        """
+        def remove_record() -> bool:
+            nonlocal deleted
+            if orphan:
+                return not record.exists() and cutoff is not None and lock.stat().st_mtime < cutoff
+            if cutoff is not None and record.stat().st_mtime >= cutoff:
+                return False
+            record.unlink()
+            deleted = 1
+            files = [self._heartbeat_path(run_id)]
+            dirs = []
+            if cutoff is not None:
+                files.append(record.with_name(record.name + _LOCK_SUFFIX))
+                directory = self._base / run_id
+                if (
+                    run_id not in {"", ".", ".."}
+                    and directory.parent == self._base
+                    and not directory.is_symlink()
+                    and directory.is_dir()
+                ):
+                    dirs.append(directory)
+            file_count, dir_count = delete_entries(files, dirs)
+            deleted += file_count + dir_count
+            return True
+
         try:
-            async with file_lock(self.execution_lock_path(run_id), timeout=0):
-                return True
-        except OSError:
-            return False
+            candidate = lock if orphan else record
+            if candidate.is_symlink() or lock.is_symlink() or not candidate.is_file():
+                return 0
+            had_lock = lock.exists()
+            if retire_lock(lock, remove_record) and had_lock:
+                deleted += 1
+        except OSError as exc:
+            logger.debug("run store could not retire %s: %s", run_id, exc)
+        return deleted
 
     async def close_stale_running(
         self,
@@ -384,44 +398,7 @@ class RunStore:
         records = [e for e in entries if not e.is_dir and e.path.name.endswith(".json")]
         locks = [e for e in entries if not e.is_dir and e.path.name.endswith(_LOCK_SUFFIX)]
         heartbeats = [e for e in entries if not e.is_dir and e.path.name.endswith(_HEARTBEAT_SUFFIX)]
-        dir_names = {e.path.name for e in entries if e.is_dir}
-        lock_names = {e.path.name for e in locks}
-
-        to_unlink: list[Path] = []
-        to_rmtree: list[Path] = []
-        # 第一遍：过期记录 + 其配套锁 + 产物目录（每项各计 1）。
-        for i, entry in enumerate(records):
-            if i > 0 and i % _PRUNE_PROGRESS_INTERVAL == 0:
-                logger.info("run store prune: scanned %d/%d records", i, len(records))
-            if entry.mtime >= cutoff:
-                continue
-            to_unlink.append(entry.path)
-            lock_path = entry.path.with_name(entry.path.name + _LOCK_SUFFIX)
-            if lock_path.name in lock_names:
-                to_unlink.append(lock_path)
-            run_id = entry.path.name[: -len(".json")]
-            exec_lock_path = self.execution_lock_path(run_id)
-            if exec_lock_path.name in lock_names and await self._execution_lock_is_free(run_id):
-                # 执行权锁随记录走：它的生命周期上限就是这条 run 的生命周期。但仍**先探一次**——
-                # 只靠「记录过期 ⇒ 不可能还有执行者」这条前提不够：prune 只 ``stat`` 不看内容，
-                # 长跑 run 的 mtime 可能长时间不动（短保留期 / 时钟跳变）⇒ 那时 unlink 活锁会让
-                # 「持有者仍锁旧 inode、下一个执行者 open 出同路径新文件」同时成立，互斥在最糟的
-                # 时刻失效。探不到（有人在跑）就留下，等下一轮 prune。
-                to_unlink.append(exec_lock_path)
-            directory = self._base / run_id
-            # 仅当目录确实是 self._base 的直接子目录时才删——run_id 来自目录内文件名，
-            # 该断言防「名字里带路径分隔符 / 符号链接」导致的越界删除。
-            if run_id in dir_names and directory.parent == self._base:
-                to_rmtree.append(directory)
-        # 第二遍：无主锁（记录已不存在）仅在自身也过期时回收；执行权锁不进这一遍。
-        swept = {p.name for p in to_unlink}
-        record_names = {e.path.name for e in records}
-        to_unlink.extend(self._expired_orphan_locks(locks, record_names=record_names, swept=swept, cutoff=cutoff))
-        # 第三遍：心跳文件（记录还在的由 checkpoint / close_stale_running 自己收尾）。
-        to_unlink.extend(self._expired_heartbeats(heartbeats, record_names=record_names, swept=swept, cutoff=cutoff))
-
-        files_deleted, dirs_deleted = await asyncio.to_thread(delete_entries, to_unlink, to_rmtree)
-        deleted = files_deleted + dirs_deleted
+        deleted = await asyncio.to_thread(self._prune_entries, records, locks, heartbeats, cutoff)
         await asyncio.to_thread(touch_prune_stamp, stamp)
 
         total = len(records) + len(locks) + len(heartbeats)
@@ -429,8 +406,28 @@ class RunStore:
             logger.info("run store prune: done — deleted %d of %d entries", deleted, total)
         return deleted
 
+    def _prune_entries(
+        self, records: list[DirEntry], locks: list[DirEntry], heartbeats: list[DirEntry], cutoff: float
+    ) -> int:
+        record_names = {entry.path.name for entry in records}
+        deleted = 0
+        for i, entry in enumerate(records):
+            if i > 0 and i % _PRUNE_PROGRESS_INTERVAL == 0:
+                logger.info("run store prune: scanned %d/%d records", i, len(records))
+            if entry.mtime < cutoff:
+                deleted += self._retire_run(entry.path.stem, cutoff=cutoff)
+        for entry in locks:
+            if entry.path.name.endswith(_EXEC_LOCK_SUFFIX) and entry.mtime < cutoff:
+                run_id = entry.path.name[: -len(_EXEC_LOCK_SUFFIX)]
+                if f"{run_id}.json" not in record_names:
+                    deleted += self._retire_run(run_id, cutoff=cutoff, orphan=True)
+        files = self._expired_orphan_locks(locks, record_names=record_names, cutoff=cutoff)
+        files.extend(self._expired_heartbeats(heartbeats, record_names=record_names, cutoff=cutoff))
+        files_deleted, _ = delete_entries(files, [])
+        return deleted + files_deleted
+
     def _expired_orphan_locks(
-        self, locks: list[DirEntry], *, record_names: set[str], swept: set[str], cutoff: float
+        self, locks: list[DirEntry], *, record_names: set[str], cutoff: float
     ) -> list[Path]:
         """挑出该回收的无主锁：记录已不存在且锁自身也过期（与 :meth:`_expired_heartbeats` 同一分工）。"""
         doomed: list[Path] = []
@@ -438,12 +435,9 @@ class RunStore:
             if i > 0 and i % _PRUNE_PROGRESS_INTERVAL == 0:
                 logger.info("run store prune: scanned %d/%d locks", i, len(locks))
             if entry.path.name.endswith(_EXEC_LOCK_SUFFIX):
-                # 执行权锁**不进**无主锁回收：``record_name`` 的推导（去掉 ``.lock``）对它不成立，
-                # 更关键的是 unlink 一条正被持有的锁会让「A 等旧 inode、B 拿新文件」同时成立
-                # （互斥失效）。它的唯一回收时机是第一遍「随记录一起」。
                 continue
             record_name = entry.path.name[: -len(_LOCK_SUFFIX)]  # <run_id>.json.lock → <run_id>.json
-            if record_name in record_names or entry.path.name in swept:
+            if record_name in record_names:
                 continue
             if entry.mtime >= cutoff:
                 continue
@@ -451,16 +445,13 @@ class RunStore:
         return doomed
 
     def _expired_heartbeats(
-        self, heartbeats: list[DirEntry], *, record_names: set[str], swept: set[str], cutoff: float
+        self, heartbeats: list[DirEntry], *, record_names: set[str], cutoff: float
     ) -> list[Path]:
-        """挑出该删的心跳文件：记录本轮被删 ⇒ 一并删；记录已不存在 ⇒ 只在自身也过期后回收。"""
+        """Find expired heartbeats with no corresponding snapshot."""
         doomed: list[Path] = []
         for entry in heartbeats:
             record_name = entry.path.name[: -len(_HEARTBEAT_SUFFIX)] + ".json"
-            record_gone = record_name not in record_names or record_name in swept
-            if not record_gone:
-                continue
-            if entry.mtime < cutoff or record_name in swept:
+            if record_name not in record_names and entry.mtime < cutoff:
                 doomed.append(entry.path)
         return doomed
 
