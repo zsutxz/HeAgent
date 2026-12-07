@@ -185,10 +185,18 @@ def is_pool_fallback_error(error: Exception) -> bool:
     """
     status, message = _extract_status_message(error)
     lowered = message.lower()
+    # 措辞集是「model 不可用」的方言表，每条都来自真实端点：OpenAI 兼容 / 分组白名单 / 中转站。
+    # "no route" 来自中转站对**该模型名没开通线路**的 404（"no route available for the requested
+    # model"）——与另三种同义；漏掉的方言会让死档位连一次兄弟档位都不试，整个 run 直接失败。
     model_unavailable = (
         status == _HTTP_NOT_FOUND
         and "model" in lowered
-        and ("not supported" in lowered or "not found" in lowered or "does not exist" in lowered)
+        and (
+            "not supported" in lowered
+            or "not found" in lowered
+            or "does not exist" in lowered
+            or "no route" in lowered
+        )
     )
     return model_unavailable or classify_exception(error) in (ErrorCategory.RATE_LIMITED, ErrorCategory.TRANSIENT)
 

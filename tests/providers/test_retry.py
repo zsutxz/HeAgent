@@ -86,6 +86,19 @@ class TestClassifyException:
         error = _FakeSdkError("The model 'gpt-x' does not exist or you do not have access to it.", 404)
         assert is_pool_fallback_error(error) is True
 
+    def test_relay_no_route_404_is_pool_fallback_eligible(self) -> None:
+        """中转站对未开通线路的模型名回 404 "no route available for the requested model"。
+
+        真机证据：``logs/heagent-20261207-163358.log``（openai 条目池内 fast 档 ⇒ 404 ⇒ 整个 run
+        失败，既不换兄弟档位也不换 provider）。措辞集补漏与 cc28400 同类。
+        """
+        error = _FakeSdkError("no route available for the requested model", 404)
+        assert is_pool_fallback_error(error) is True
+
+    def test_no_route_404_without_model_stays_not_fallback_eligible(self) -> None:
+        """护栏：``no route`` 不作数当且仅当消息里没有 model 字样——措辞集仍只扩 model 相关短语。"""
+        assert is_pool_fallback_error(_FakeSdkError("no route available for this endpoint", 404)) is False
+
     def test_non_model_does_not_exist_404_stays_not_fallback_eligible(self) -> None:
         """不含 model 字样的 404 依旧不回退——措辞集只扩 model 相关短语。"""
         assert is_pool_fallback_error(_FakeSdkError("endpoint does not exist", 404)) is False
