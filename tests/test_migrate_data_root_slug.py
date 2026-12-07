@@ -1,4 +1,4 @@
-"""``scripts/migrate_data_root_slug.py`` 的判据：整批原子（预检不过一件不搬）、多旧根不猜、锁文件不搬。
+"""``scripts/migrate_data_root_slug.py`` 的判据：并集合并（同名目录逐文件、同名文件不覆盖）、幂等、锁不留。
 
 脚本不是包，按路径加载。数据家根经 ``HEAGENT_HOME`` 重定向到 tmp，工作区根与家根分开放。
 """
@@ -33,15 +33,15 @@ def data_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return home
 
 
-def _legacy_root(home: Path, root: Path) -> Path:
-    """本工作区最近一代旧数据根（``historical_project_slugs`` 的第一个）。"""
-    return home / "projects" / historical_project_slugs(root)[0]
+def _roots(home: Path, root: Path) -> tuple[Path, ...]:
+    """本工作区的历史代数据根（新→旧）。"""
+    return tuple(home / "projects" / slug for slug in historical_project_slugs(root))
 
 
-def _seed(path: Path, name: str = "memory/MEMORY.md") -> None:
+def _seed(path: Path, name: str, text: str = "x") -> None:
     target = path / name
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text("x", encoding="utf-8")
+    target.write_text(text, encoding="utf-8")
 
 
 def _run(script: ModuleType, monkeypatch: pytest.MonkeyPatch, *argv: str) -> int:
@@ -49,29 +49,86 @@ def _run(script: ModuleType, monkeypatch: pytest.MonkeyPatch, *argv: str) -> int
     return int(script.main())
 
 
-def test_apply_moves_the_legacy_data_root_and_drops_lock_files(
+def test_apply_merges_everything_and_drops_locks(
     data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """整目录搬到当前 slug；锁文件不是数据，搬完清掉；源目录不再存在。"""
+    """单代旧目录整块并进来；锁文件不是数据（清掉），旧目录搬空后消失。"""
     script = _load_script()
     root = tmp_path / "proj"
-    legacy = _legacy_root(data_home, root)
-    _seed(legacy)
-    _seed(legacy, "runs/old.run.lock")
+    (legacy,) = _roots(data_home, root)[:1]
+    _seed(legacy, "memory/MEMORY.md")
+    _seed(legacy, "runs/old.json")
+    _seed(legacy, "runs/old.run.lock", "")
     target = WorkspacePaths.from_root(root).data_root
 
     assert _run(script, monkeypatch, str(root), "--apply") == 0
 
     assert (target / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "x"
+    assert (target / "runs" / "old.json").exists()
     assert list(target.rglob("*.lock")) == []
     assert not legacy.exists()
+
+
+def test_same_name_directories_are_unioned_file_by_file(
+    data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """两边都有 ``sessions/`` ⇒ 逐文件并集：新目录已有的不动，旧目录独有的搬进来。"""
+    script = _load_script()
+    root = tmp_path / "proj"
+    (legacy,) = _roots(data_home, root)[:1]
+    _seed(legacy, "sessions/old-session.json")
+    target = WorkspacePaths.from_root(root).data_root
+    _seed(target, "sessions/live-session.json")
+
+    assert _run(script, monkeypatch, str(root), "--apply") == 0
+
+    names = {path.name for path in (target / "sessions").iterdir()}
+    assert names == {"live-session.json", "old-session.json"}
+
+
+def test_same_name_files_are_never_overwritten(
+    data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``memory/MEMORY.md`` 两边都有 ⇒ 不覆盖、报 ``[keep]``、返回 2；两边的文件都还在。"""
+    script = _load_script()
+    root = tmp_path / "proj"
+    (legacy,) = _roots(data_home, root)[:1]
+    _seed(legacy, "memory/MEMORY.md", "old")
+    target = WorkspacePaths.from_root(root).data_root
+    _seed(target, "memory/MEMORY.md", "new")
+
+    assert _run(script, monkeypatch, str(root), "--apply") == 2
+
+    assert (target / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "new"
+    assert (legacy / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "old"
+    assert "[keep]" in capsys.readouterr().out
+
+
+def test_all_historical_generations_take_part(
+    data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """多代旧目录并存不是「拒绝」而是「都并进来」：每代独有的内容都不会丢。"""
+    script = _load_script()
+    root = tmp_path / "proj"
+    newer, older = _roots(data_home, root)
+    assert newer != older, "本判据要求 historical_project_slugs 至少两代"
+    _seed(newer, "runs/new.json")
+    _seed(older, "memory/MEMORY.md", "old-generation")
+    target = WorkspacePaths.from_root(root).data_root
+
+    assert _run(script, monkeypatch, str(root), "--apply") == 0
+
+    assert (target / "runs" / "new.json").exists()
+    assert (target / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "old-generation"
+    assert not newer.exists()
+    assert not older.exists()
 
 
 def test_dry_run_moves_nothing(data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     script = _load_script()
     root = tmp_path / "proj"
-    legacy = _legacy_root(data_home, root)
-    _seed(legacy)
+    (legacy,) = _roots(data_home, root)[:1]
+    _seed(legacy, "memory/MEMORY.md")
 
     assert _run(script, monkeypatch, str(root)) == 0
 
@@ -79,41 +136,18 @@ def test_dry_run_moves_nothing(data_home: Path, tmp_path: Path, monkeypatch: pyt
     assert not WorkspacePaths.from_root(root).data_root.exists()
 
 
-def test_non_empty_target_refuses_the_whole_batch(
-    data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """目标非空 ⇒ 拒绝（不合并：合并语义留给人工），源一件不动。"""
+def test_repeat_run_is_idempotent(data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """幂等：搬完再跑一遍没有可搬项，也不报错。"""
     script = _load_script()
     root = tmp_path / "proj"
-    legacy = _legacy_root(data_home, root)
-    _seed(legacy)
-    target = WorkspacePaths.from_root(root).data_root
-    _seed(target, "sessions/live.json")
+    (legacy,) = _roots(data_home, root)[:1]
+    _seed(legacy, "cron/jobs.json")
 
-    assert _run(script, monkeypatch, str(root), "--apply") == 2
-
-    assert (legacy / "memory" / "MEMORY.md").exists()
-    assert (target / "sessions" / "live.json").exists()
-
-
-def test_two_non_empty_legacy_roots_are_not_guessed(
-    data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """多代旧目录都有内容 ⇒ 拒绝：搬错等于把两份数据强行并成一份，代价不可逆。"""
-    script = _load_script()
-    root = tmp_path / "proj"
-    slugs = historical_project_slugs(root)
-    assert len(slugs) >= 2, "本判据要求 historical_project_slugs 至少两代"
-    for slug in slugs:
-        _seed(data_home / "projects" / slug)
-
-    assert _run(script, monkeypatch, str(root), "--apply") == 2
-
-    assert all((data_home / "projects" / slug).exists() for slug in slugs)
+    assert _run(script, monkeypatch, str(root), "--apply") == 0
+    assert _run(script, monkeypatch, str(root), "--apply") == 0
 
 
 def test_no_legacy_root_is_a_no_op(data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """幂等：没有旧目录直接 skip（返回 0），重复跑不报错。"""
     script = _load_script()
     root = tmp_path / "proj"
 

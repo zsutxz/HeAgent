@@ -37,8 +37,10 @@
   路径摘要」，长度上界 57 字符（避免数据根下的 `runs/<run_id>/rollout.jsonl` 撞 Windows `MAX_PATH`）。
   **slug 换代即换数据根**，旧目录不会被自动读取且不报错（表现为记忆清空 / cron 消失 / 台账重置）⇒ 三重兜底：
   `historical_project_slugs` 逐字登记历史代、`WorkspacePaths.data_root` 首次访问告警、`heagent doctor`
-  一条 `doctor.legacy_data_root`；迁移跑 `scripts/migrate_data_root_slug.py <工作区根> --apply`（默认 dry-run，
-  目标非空或多代旧目录并存时整批拒绝，不猜也不合并）。
+  一条 `doctor.legacy_data_root`；迁移跑 `scripts/migrate_data_root_slug.py <工作区根> --apply`（默认 dry-run）：
+  **并集合并、永不覆盖**——目标缺的整块搬、同名目录逐文件并、同名文件（`memory/MEMORY.md`、`cron/jobs.json`
+  这类同一份逻辑数据的两个版本）原样留在旧目录并报 `[keep]`（退出码 2 = 有冲突要人选），锁文件不是数据
+  直接清掉，幂等可重复跑。
 
 ## [0.2.1] - 2026-11-30
 

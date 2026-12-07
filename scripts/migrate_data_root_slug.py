@@ -9,17 +9,20 @@
 memory / user / cron / ledger / console / backups…），而 slug 是工作区根的纯函数。slug 规则一改，
 旧目录立刻变成没人读的死数据——不会报错，表现只是「记忆清空、定时任务消失、幂等账本重置」。
 
-行为与边界：
+**合并口径（并集，永不覆盖）**——脚本不做「哪一份是当前数据」这种判断，因此可以放心先跑 dry-run 再跑
+``--apply``，也不需要人工选边：
 
-- 源 = 数据家根 ``projects/`` 下**本工作区历史代 slug** 目录，逐代识别（``workspace.historical_project_slugs``，
-  新→旧，逐字复刻当时代码）；不用前缀/模糊匹配——那会把别的项目的目录当成本项目的。
-- 目标 = 当前 ``project_slug`` 的数据根。
-- 同时存在**多个**非空旧目录 ⇒ 拒绝（不猜哪一份是当前数据；先手工留一份再重跑）。
-- 目标已存在**且非空** ⇒ 拒绝并整批退出（不做合并——合并语义留给人工，与 ``migrate_state_to_userhome`` 同口径）；
-  目标存在但为空 ⇒ 直接搬进去。
-- ``*.lock`` 一律跳过（互斥锁不是数据）：整目录搬完后清掉目标内的锁文件。
-- 没有旧目录 ⇒ 打印 skip 并返回 0（幂等：重复跑不报错）。
-- dry-run 与 ``--apply`` 的计划打印逐行一致。
+- 目标没有的条目 ⇒ 整块搬过去（目录连内容一起 rename，不复制）；
+- 两边都有的**同名目录** ⇒ 继续往里比，逐文件决定（``sessions/`` / ``runs/`` 天然并集，文件不会撞名）；
+- 两边都有的**同名文件** ⇒ 一律不动，报成 ``[keep]``：``memory/MEMORY.md``、``cron/jobs.json``、
+  ``console/audit.jsonl`` 这类是「同一份逻辑数据的两个版本」，合成哪一份都是改历史，留给人决定；
+- ``*.lock`` **不是数据**（advisory 锁随进程退出即失效，启动时会重建）⇒ 实迁时清掉，免得旧目录只剩锁
+  文件而永远非空；
+- 搬完删空目录（只删空），非空的留下——里面就是 ``[keep]`` 的冲突项；
+- 源 = ``projects/`` 下**本工作区历史代 slug** 目录，逐代全部参与（``workspace.historical_project_slugs``，
+  新→旧逐字复刻当时代码）；不用前缀/模糊匹配——那会把别的项目的目录认成本项目的。
+
+幂等：搬完再跑一遍没有可搬项。退出码：``0`` = 没有冲突；``2`` = 搬完但仍有同名文件并存（需人工选）。
 """
 
 from __future__ import annotations
@@ -31,10 +34,53 @@ from pathlib import Path
 
 from heagent.pub.workspace import WorkspacePaths
 
+_LOCK_SUFFIX = ".lock"
 
-def _populated_legacy_roots(paths: WorkspacePaths) -> list[Path]:
-    """本工作区**历史代** slug 目录里还有内容的那些（新→旧）。"""
-    return [path for path in paths.historical_data_roots if path.is_dir() and any(path.iterdir())]
+
+def _merge_pairs(
+    source: Path, target: Path, moves: list[tuple[Path, Path]], conflicts: list[tuple[Path, Path]]
+) -> None:
+    """递归决定 ``source`` 下每个条目：整块搬 / 深入比 / 留着报冲突。"""
+    for entry in sorted(source.iterdir()):
+        if entry.name.endswith(_LOCK_SUFFIX):
+            continue  # 锁不是数据，实迁时统一清
+        destination = target / entry.name
+        if not (destination.exists() or destination.is_symlink()):
+            moves.append((entry, destination))
+        elif entry.is_dir() and not entry.is_symlink() and destination.is_dir():
+            _merge_pairs(entry, destination, moves, conflicts)
+        else:
+            conflicts.append((entry, destination))
+
+
+def _move(entry: Path, destination: Path) -> bool:
+    """搬一项；目标在计划之后被别处创建了就放弃（不覆盖）。返回是否真的搬了。"""
+    if destination.exists() or destination.is_symlink():
+        return False
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(entry), str(destination))
+    return True
+
+
+def _drop_locks(roots: list[Path]) -> int:
+    """清掉旧数据根里的锁文件（不是数据），返回清掉的个数。"""
+    dropped = 0
+    for root in roots:
+        for lock in sorted(root.rglob(f"*{_LOCK_SUFFIX}")):
+            if lock.is_file():
+                lock.unlink()
+                dropped += 1
+    return dropped
+
+
+def _prune_empty(roots: list[Path]) -> None:
+    """把搬空的目录删掉（只删空目录；非空的是 ``[keep]`` 冲突项，留着）。"""
+    for root in roots:
+        for path in sorted(root.rglob("*"), key=lambda item: len(item.parts), reverse=True):
+            if path.is_dir() and not path.is_symlink() and not any(path.iterdir()):
+                path.rmdir()
+        if root.is_dir() and not any(root.iterdir()):
+            root.rmdir()
 
 
 def main() -> int:
@@ -47,42 +93,49 @@ def main() -> int:
     root = args.workspace_root.expanduser().resolve()
     paths = WorkspacePaths.from_root(root)
     target = paths.data_root
-    sources = _populated_legacy_roots(paths)
-
+    sources = [path for path in paths.historical_data_roots if path.is_dir()]
     if not sources:
         print(f"[skip] 没有旧 slug 数据根；当前数据根 = {target}")
         return 0
 
-    # 多个旧目录都非空 ⇒ 不猜：搬错等于把两份数据强行并成一份，代价不可逆。
-    if len(sources) > 1:
-        for src in sources:
-            print(f"[refuse] 同时存在多个非空旧数据根：{src}", file=sys.stderr)
-        print("[refuse] 不猜哪一份是当前数据：先手工留一份（删或改名其余），再重跑", file=sys.stderr)
-        return 2
+    for source in sources:
+        if target == source or source in target.parents:
+            print(f"[refuse] 目标数据根套在旧数据根里面，拒绝迁移：{source}", file=sys.stderr)
+            return 2
 
-    source = sources[0]
-    if target.exists() and not target.is_dir():
-        print(f"[refuse] 目标已存在且不是目录：{target}", file=sys.stderr)
-        return 2
-    if target.is_dir() and any(target.iterdir()):
-        print(f"[refuse] 目标已存在且非空，拒绝合并：{target}", file=sys.stderr)
-        print("[refuse] 预检未过，一个目录都没搬", file=sys.stderr)
-        return 2
+    moves: list[tuple[Path, Path]] = []
+    conflicts: list[tuple[Path, Path]] = []
+    for source in sources:
+        print(f"[scan] 旧数据根 {source}")
+        _merge_pairs(source, target, moves, conflicts)
 
-    print(f"[{'apply' if args.apply else 'dry'}] {source} -> {target}")
+    for entry, destination in moves:
+        print(f"[{'move' if args.apply else 'dry'}] {entry} -> {destination}")
+    # 冲突项单独成行：这是唯一需要人看一眼的地方（两份同名文件并存，脚本不替你选）。
+    for entry, destination in conflicts:
+        print(f"[keep] 两边都有，未覆盖：{entry}")
     if not args.apply:
-        print("[done] dry-run 完成，加 --apply 实迁")
-        return 0
+        print(
+            f"[done] dry-run：{len(moves)} 项可搬、{len(conflicts)} 项冲突未处理；"
+            f"加 --apply 实迁（目标 = {target}）"
+        )
+        return 2 if conflicts else 0
 
-    if target.exists():
-        target.rmdir()  # 预检已保证：存在即空目录
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(source), str(target))
-    cleared = 0
-    for lock in sorted(target.rglob("*.lock")):  # 整目录搬移会带上锁文件——锁不是数据
-        lock.unlink()
-        cleared += 1
-    print(f"[done] 已迁移 1 个数据根（清掉 {cleared} 个锁文件）：{target}")
+    # 先清锁再搬：锁不是数据，且整块搬目录时它们会跟着进去（搬完再清就得动新数据根，会误伤现役锁）。
+    # 旧代目录里的锁不可能还有持有者——advisory 锁随进程退出即释放，留下的只是文件。
+    dropped = _drop_locks(sources)
+    moved = sum(1 for entry, destination in moves if _move(entry, destination))
+    _prune_empty(sources)
+    skipped = len(moves) - moved
+    print(f"[done] 已搬 {moved} 项、清掉 {dropped} 个锁文件" + (f"、{skipped} 项因目标已存在跳过" if skipped else ""))
+    if conflicts:
+        print(
+            f"[warn] {len(conflicts)} 项两边都有同名文件，原样留在旧目录（见上面的 [keep] 行）："
+            "确认要哪一份后手工删/并，再删空目录",
+            file=sys.stderr,
+        )
+        return 2
+    print("[done] 没有冲突，旧数据根已并空")
     return 0
 
 
