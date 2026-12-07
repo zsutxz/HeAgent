@@ -278,7 +278,7 @@ MCP_ENABLED=true
 HOOKS_ENABLED=false
 ```
 
-路径采用**双根模型**：`<项目>/.heagent/` 是项目声明区（用户编辑、随项目走），运行态数据写入用户目录 `~/.heagent/projects/<项目 slug>/`（项目树零残留；slug = 规范路径前缀 + SHA-256；`HEAGENT_HOME` 可重定向家根）。旧目录保留原位，确认归属后可手动迁移。均不应提交密钥或个人状态：
+路径采用**双根模型**：`<项目>/.heagent/` 是项目声明区（用户编辑、随项目走），运行态数据写入用户目录 `~/.heagent/projects/<项目 slug>/`（项目树零残留；slug = 规范路径前缀 40 字符 + 该路径 SHA-256 的前 16 位十六进制；`HEAGENT_HOME` 可重定向家根）。**slug 规则改过**：旧规则建的目录不会被自动读取（不报错，只是记忆 / 会话 / cron / 台账看起来全空），`heagent doctor` 会点名旧目录，`python scripts/migrate_data_root_slug.py <工作区根> --apply` 把它搬到当前数据根（不带 `--apply` 先看计划）。均不应提交密钥或个人状态：
 
 | 位置 | 内容 |
 | --- | --- |
@@ -290,7 +290,7 @@ HOOKS_ENABLED=false
 | `~/.heagent/projects/<slug>/runs/`、`…/ledger/` | 运行快照、rollout 与工具幂等记录 |
 | `~/.heagent/projects/<slug>/cron/` | Cron 状态 |
 
-会话、日志、编辑快照、run、ledger 和沙箱目录有保留期清理策略；技能、记忆与 Cron 不会自动删除。旧版写在项目 `.heagent/` 下的运行态数据已废弃，可用 `scripts/migrate_state_to_userhome.py`（默认 dry-run，`--apply` 实迁，迁 memory、sessions 与 user 画像；任一目标非空则整批拒绝、一件不搬）迁移，其余旧目录人工清理。
+会话、日志、编辑快照、run、ledger 和沙箱目录有保留期清理策略；技能、记忆与 Cron 不会自动删除。旧版写在项目 `.heagent/` 下的运行态数据已废弃，可用 `scripts/migrate_state_to_userhome.py`（默认 dry-run，`--apply` 实迁，迁 memory、sessions 与 user 画像；任一目标非空则整批拒绝、一件不搬）迁移，其余旧目录人工清理。**换过 slug 规则的那一代**（数据家根下的旧项目目录）用 `scripts/migrate_data_root_slug.py <工作区根> --apply` 搬过来，同口径：多代旧目录并存或目标非空都整批拒绝。
 
 ## 安全说明
 

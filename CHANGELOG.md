@@ -19,7 +19,7 @@
 - **运行态数据根迁用户目录（双根模型）**：`<项目>/.heagent/` 收缩为项目声明区（skills / commands / agents /
   CONTEXT.md / SOUL.md 等用户编辑物），运行态数据（runs / sessions / memory / user / cron / ledger /
   checkpoints / sandboxes / tmp / console / backups / audit / tasks）改落 `~/.heagent/projects/<项目 slug>/`
-  （slug = 项目路径 resolve 后非 `[A-Za-z0-9._-]` 字符替换为 `-`；env `HEAGENT_HOME` 可重定向家根），
+  （slug = 规范路径的可读前缀 40 字符 + 该路径 SHA-256 的前 16 位十六进制；env `HEAGENT_HOME` 可重定向家根），
   项目树零残留。存量迁移：`scripts/migrate_state_to_userhome.py`（默认 dry-run，`--apply` 实迁，只迁
   memory 与 sessions）；runs / backups / audit 等旧项目树数据废弃，旧目录人工清理。
   用户可见文档（README / faq / framework / frame 分册 / sandbox / testing）与
@@ -29,6 +29,16 @@
   `docs/errors.md` 第四节、`docs/frame/network.md`、`docs/framework.md` 安全口径与 `README.md`、`AGENTS.md` 同步。
 - **`heagent tls rotate-key` 与 `doctor` 的指纹提示区分两类客户端**：认 pin 的客户端走双 pin 过渡并重发安装包，
   内置 CA 的客户端不受影响；提示语不再一律写「需要重发安装包」。
+
+### Fixed
+
+- **项目 slug 碰撞修复 + 数据根代际迁移**：旧规则把非 `[A-Za-z0-9._-]` 一律折成 `-`，`D:\my project` 与
+  `D:\my\project` 会落进同一数据根（两份数据互相覆盖），真实使用中已命中。slug 现为「规范路径可读前缀 +
+  路径摘要」，长度上界 57 字符（避免数据根下的 `runs/<run_id>/rollout.jsonl` 撞 Windows `MAX_PATH`）。
+  **slug 换代即换数据根**，旧目录不会被自动读取且不报错（表现为记忆清空 / cron 消失 / 台账重置）⇒ 三重兜底：
+  `historical_project_slugs` 逐字登记历史代、`WorkspacePaths.data_root` 首次访问告警、`heagent doctor`
+  一条 `doctor.legacy_data_root`；迁移跑 `scripts/migrate_data_root_slug.py <工作区根> --apply`（默认 dry-run，
+  目标非空或多代旧目录并存时整批拒绝，不猜也不合并）。
 
 ## [0.2.1] - 2026-11-30
 

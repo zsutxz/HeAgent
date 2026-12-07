@@ -327,7 +327,7 @@ heagent run --continue "接着上面的说"        # 最近一次会话
 heagent run --resume <session-id> "…"       # 指定会话
 ```
 
-会话文件在运行态数据区 `~/.heagent/projects/<项目 slug>/sessions/`（slug = 项目路径 resolve 后非 `[A-Za-z0-9._-]` 字符替换为 `-`），受 `SESSION_RETENTION_DAYS`（默认 30 天）清理。
+会话文件在运行态数据区 `~/.heagent/projects/<项目 slug>/sessions/`（slug = 规范路径的**可读前缀** + 完整路径的 SHA-256 前缀共 16 位十六进制，如 `E--AI-HeAgent-50877a51e192ae3b`；改过 slug 规则之前建的目录不会被自动读取，`heagent doctor` 会点名，`scripts/migrate_data_root_slug.py <工作区根> --apply` 搬过来），受 `SESSION_RETENTION_DAYS`（默认 30 天）清理。
 
 ### `/goal` 怎么用，产物在哪？
 
