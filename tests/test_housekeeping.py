@@ -168,10 +168,13 @@ async def test_run_housekeeping_prunes_all_four_targets(tmp_path: Path) -> None:
     assert not session_file.exists()
     assert not snapshot_run.exists()
     assert not orphan.exists()
-    # 节流标记必须落在 .heagent/ 下，不能在仓库根留未跟踪文件（logs/ 的父目录即仓库根）。
+    # 节流标记落运行态数据根：既不在仓库根留未跟踪文件（logs/ 的父目录即仓库根），也不写回项目树。
+    data_root = WorkspacePaths.from_root(tmp_path).data_root
     assert not (tmp_path / ".logs.prune-stamp").exists()
-    assert (tmp_path / ".heagent" / ".logs.prune-stamp").exists()
-    assert (tmp_path / ".heagent" / ".sandboxes.prune-stamp").exists()
+    assert not (tmp_path / ".heagent" / ".logs.prune-stamp").exists()
+    assert not (tmp_path / ".heagent" / ".sandboxes.prune-stamp").exists()
+    assert (data_root / ".logs.prune-stamp").exists()
+    assert (data_root / ".sandboxes.prune-stamp").exists()
 
 
 async def test_run_housekeeping_is_throttled_across_calls(tmp_path: Path) -> None:

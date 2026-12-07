@@ -254,6 +254,44 @@ def test_a_failed_snapshot_keeps_its_error_and_no_answer(tmp_path: Path) -> None
     assert detail.error == "provider exploded"
 
 
+def test_a_disk_error_never_carries_a_host_path(tmp_path: Path) -> None:
+    """盘上回填与内存径同一脱敏出口：快照里存的 ``str(exc)`` 原文带着宿主绝对路径，到不了客户端。"""
+    _write_snapshot(tmp_path, "run-leak", status="failed", error=f"open failed: {tmp_path / 'secret' / 'key.txt'}")
+
+    detail = load_run_detail(tmp_path, "run-leak")
+    assert detail is not None
+    assert detail.error == "open failed: <path>", detail.error
+    assert str(tmp_path) not in detail.error
+
+
+def test_the_rollout_error_fallback_is_sanitized_too(tmp_path: Path) -> None:
+    """快照把 error 写空、原因取自 rollout 时同样过脱敏——回退路径不是绕过出口的后门。"""
+    _write_snapshot(tmp_path, "run-leak-2", status="failed", error=None)
+    _write_rollout(
+        tmp_path,
+        "run-leak-2",
+        [RunEvent(kind="run_failed", run_id="run-leak-2", details={"error": f"EACCES reading {tmp_path / 'a.log'}"})],
+    )
+
+    detail = load_run_detail(tmp_path, "run-leak-2")
+    assert detail is not None
+    assert detail.error == "EACCES reading <path>", detail.error
+
+
+def test_a_rollout_only_failure_does_not_leak_a_host_path(tmp_path: Path) -> None:
+    """快照已被清掉、只剩 rollout 时，失败原因同样掩码绝对路径。"""
+    _write_rollout(
+        tmp_path,
+        "run-leak-3",
+        [RunEvent(kind="run_failed", run_id="run-leak-3", details={"error": f"boom at {tmp_path / 'x'}"})],
+    )
+
+    detail = load_run_detail(tmp_path, "run-leak-3")
+    assert detail is not None
+    assert detail.status is RunStatus.FAILED
+    assert detail.error == "boom at <path>", detail.error
+
+
 def test_a_running_snapshot_is_not_dressed_up_as_finished(tmp_path: Path) -> None:
     """盘上仍是 ``running``（进程崩溃留下的陈旧快照）⇒ 如实报 running，不猜终态。"""
     _write_snapshot(tmp_path, "run-c", status="running")

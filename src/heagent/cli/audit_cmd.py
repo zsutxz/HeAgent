@@ -17,8 +17,8 @@
 - ``1``：``verify`` 发现断链（行号见输出）；
 - ``2``：参数或文件不可用（``--since`` 解析失败 / 审计文件读不了）。
 
-分层：入口层（``heagent/cli/``），只依赖 click + 标准库 + ``heagent.pub.audit`` /
-``heagent.pub.workspace``；不导入 ``agent`` / ``engine``——查审计不需要运行栈。
+分层：入口层（``heagent/cli/``），只依赖 click + 标准库 + ``heagent.pub.audit``；不导入 ``agent`` / ``engine``
+——查审计不需要运行栈。
 """
 
 from __future__ import annotations
@@ -30,14 +30,12 @@ from typing import Any
 import click
 
 from heagent.pub.audit import (
-    AUDIT_DIRNAME,
-    AUDIT_FILENAME,
     filter_entries,
     parse_since,
     read_entries,
+    resolve_audit_path,
     verify_chain_segments,
 )
-from heagent.pub.workspace import WorkspacePaths
 
 #: 退出码（见模块 docstring）。
 EXIT_OK = 0
@@ -49,11 +47,10 @@ DETAIL_WIDTH = 100
 
 
 def _audit_path(path: Path | None) -> Path:
-    """``--path`` 优先，否则取当前工作区数据根的审计文件（与 executor 写面同一落点）。"""
+    """``--path`` 优先，否则走写面的同一推导（``resolve_audit_path``）取当前工作区的审计文件。"""
     if path is not None:
         return path
-    data_root = WorkspacePaths.from_root(Path.cwd()).data_root
-    return data_root / AUDIT_DIRNAME / AUDIT_FILENAME
+    return resolve_audit_path(root=Path.cwd())
 
 
 def _load(path: Path, *, since: str | None, tool: str | None) -> list[dict[str, Any]]:

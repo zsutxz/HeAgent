@@ -35,7 +35,14 @@ from heagent.engine.context import RUN_ID_PATTERN
 from heagent.engine.store import RunSnapshot
 from heagent.events.protocol import ASSISTANT_MESSAGE_KIND
 from heagent.events.sink import read_rollout
-from heagent.network.http_protocol import RunDetailResponse, RunEventKind, RunEventPayload, RunStatus, clip_text
+from heagent.network.http_protocol import (
+    RunDetailResponse,
+    RunEventKind,
+    RunEventPayload,
+    RunStatus,
+    clip_text,
+    sanitize_message,
+)
 from heagent.pub.safe_logging import safe_log
 from heagent.pub.workspace import WorkspacePaths
 
@@ -210,6 +217,15 @@ def _rollout_error(root: Path, run_id: str) -> str:
     return ""
 
 
+def _client_safe_error(message: str) -> str:
+    """盘上错误文案的读侧出口：与内存径同一脱敏（单行、有界、掩码宿主绝对路径），空串保持为空。
+
+    快照与 rollout 存的是 ``str(exc)`` 原文。回退链靠「空串」判断要不要往下取原因，所以
+    fallback 必须是空串——换成通用文案会让回退链误以为已经有原因。
+    """
+    return clip_text(sanitize_message(message, fallback=""))
+
+
 def _snapshot_path(root: Path, run_id: str) -> Path | None:
     """``<data_root>/runs/<run_id>.json``；run_id 不安全或路径越界时返回 ``None``。
 
@@ -253,11 +269,12 @@ def load_run_detail(root: Path, run_id: str) -> RunDetailResponse | None:
             snapshot = None
         if snapshot is not None:
             status = _SNAPSHOT_STATUS.get(str(snapshot.context.status), RunStatus.FAILED)
-            error = clip_text(snapshot.error or "") if status is not RunStatus.COMPLETED else ""
+            error = (snapshot.error or "") if status is not RunStatus.COMPLETED else ""
             if status is RunStatus.FAILED and not error:
                 # 快照把 error 写空（如 ``None``）而盘上 rollout 有真实原因时回退补齐；rollout 也
                 # 读不出 ⇒ 保持空串——宁可诚实留空也不给假原因（不编造）。
                 error = _rollout_error(root, run_id)
+            error = _client_safe_error(error)
             return RunDetailResponse(
                 run_id=run_id,
                 status=status,
@@ -280,7 +297,7 @@ def load_run_detail(root: Path, run_id: str) -> RunDetailResponse | None:
         run_id=run_id,
         status=terminal,
         answer=last.text if terminal is RunStatus.COMPLETED else "",
-        error=last.message if terminal is not RunStatus.COMPLETED and not synthetic else "",
+        error=_client_safe_error(last.message) if terminal is not RunStatus.COMPLETED and not synthetic else "",
         live=False,
     )
 

@@ -67,7 +67,7 @@ async def prune_logs(
     每次启动都会新建 ``heagent-<时间戳>.log``，而日志含完整 prompt / 工具 JSON（单个可达
     数十 MB），不回收会随使用无限增长。``retention_days <= 0`` 禁用。
 
-    ``stamp_root`` 用来把节流标记收进 ``.heagent/``：``logs/`` 的父目录是仓库根，默认落点
+    ``stamp_root`` 用来把节流标记收进运行态数据根：``logs/`` 的父目录是仓库根，默认落点
     会在仓库根留下未跟踪文件（``.logs.prune-stamp``）。序列实现在
     ``prune_entries_by_mtime``（与 sessions / edit-snapshots 共用，仅后缀不同）。
     """
@@ -180,12 +180,12 @@ async def prune_sandbox_dirs(
     有界与可观测：单趟删除数受 ``max_per_pass`` 限制（截断时记 warning）；删除失败的条目
     记 warning 并留待下次启动，不影响其余；``retained_active`` / ``skipped_malformed``
     计数在 debug 日志中可见。``min_interval_seconds`` 复用 ``PRUNE_MIN_INTERVAL_SECONDS``
-    节流（自己的标记文件，落在 ``.heagent/.sandboxes.prune-stamp``）。
+    节流（自己的标记文件，落在数据根 ``.sandboxes.prune-stamp``）。
     """
     if retention_days <= 0:
         return 0
     base = sandbox_sessions_root(workspace)
-    stamp = prune_stamp_path(base, stamp_root=stamp_root if stamp_root is not None else workspace / ".heagent")
+    stamp = prune_stamp_path(base, stamp_root=stamp_root)
     if await asyncio.to_thread(stamp_is_recent, stamp, min_interval_seconds):
         return 0
     cutoff = (now if now is not None else time.time()) - retention_days * 86_400
@@ -277,8 +277,9 @@ async def run_housekeeping(
             log_dir or Path(conf.log_dir),
             conf.log_retention_days,
             min_interval_seconds=interval,
-            # 节流标记收进 .heagent/：logs/ 的父目录就是仓库根，会给 git status 留未跟踪文件。
-            stamp_root=root / ".heagent",
+            # 节流标记落运行态数据根（项目树零残留）。logs/ 的父目录就是仓库根，
+            # 用默认落点会给 git status 留未跟踪文件。
+            stamp_root=WorkspacePaths.from_root(root).data_root,
         )
     except Exception:
         logger.warning("log retention cleanup failed", exc_info=True)

@@ -260,3 +260,18 @@ def test_list_renders_human_readable_lines(tmp_path: Path) -> None:
     assert "tool" in result.output
     assert "shell" in result.output
     assert "7ms" in result.output
+
+
+def test_the_default_audit_path_follows_the_write_side_derivation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """读侧缺省路径必须跟着写侧的唯一推导走：写侧落点变了，读侧不另算一份（两份推导会分叉）。"""
+    from heagent.cli import audit_cmd
+    from heagent.pub import audit
+
+    relocated = tmp_path / "relocated-state"
+    monkeypatch.setattr(audit, "state_dir_for", lambda root=None: relocated)
+    monkeypatch.chdir(tmp_path)
+
+    assert audit_cmd._audit_path(None) == relocated / audit.AUDIT_DIRNAME / audit.AUDIT_FILENAME
+    assert audit_cmd._audit_path(tmp_path / "explicit.jsonl") == tmp_path / "explicit.jsonl"

@@ -88,7 +88,7 @@ def prune_stamp_path(base: Path, *, stamp_root: Path | None = None) -> Path:
 
     默认放在被扫描目录**之外**（父目录），避免它出现在 prune 自己的扫描结果里、也不污染
     ``<data_root>/runs/`` 这类会被外部工具 glob 的目录。``stamp_root`` 用于把标记收进
-    ``.heagent/`` —— 工作区级目标（如 ``logs/``）的父目录就是仓库根，默认落点会在仓库根
+    运行态数据根 —— 工作区级目标（如 ``logs/``）的父目录就是仓库根，默认落点会在仓库根
     留下一个未跟踪文件（实测踩到：``git status`` 出现 ``.logs.prune-stamp``）。
     """
     root = stamp_root if stamp_root is not None else base.parent
