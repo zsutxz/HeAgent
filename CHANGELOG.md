@@ -32,9 +32,11 @@
 
 ### Fixed
 
-- **项目 slug 碰撞修复 + 数据根代际迁移**：旧规则把非 `[A-Za-z0-9._-]` 一律折成 `-`，`D:\my project` 与
-  `D:\my\project` 会落进同一数据根（两份数据互相覆盖），真实使用中已命中。slug 现为「规范路径可读前缀 +
-  路径摘要」，长度上界 57 字符（避免数据根下的 `runs/<run_id>/rollout.jsonl` 撞 Windows `MAX_PATH`）。
+- **数据根目录名（slug）定稿：可读路径、无摘要后缀**，配套代际迁移。slug = 规范路径把非 `[A-Za-z0-9._-]`
+  折成 `-` 后截 120 的可读目录名（`E:\AI\HeAgent` → `E--AI-HeAgent`）。**已知取舍**：折名不是单射
+  （`E:\AI\HeAgent` 与 `E:\AI-HeAgent`、`D:\my project` 与 `D:\my\project` 同名），两个项目会共用同一
+  数据根 ⇒ 已登记项目之间撞名由 `heagent doctor` 的 `slug_collision` 确定性报出（比对注册表里全部项目
+  路径），要并存就用 `HEAGENT_HOME` 分流或改名其一。
   **slug 换代即换数据根**，旧目录不会被自动读取且不报错（表现为记忆清空 / cron 消失 / 台账重置）⇒ 三重兜底：
   `historical_project_slugs` 逐字登记历史代、`WorkspacePaths.data_root` 首次访问告警、`heagent doctor`
   一条 `doctor.legacy_data_root`；迁移跑 `scripts/migrate_data_root_slug.py <工作区根> --apply`（默认 dry-run）：

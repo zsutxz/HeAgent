@@ -706,6 +706,56 @@ def _check_data_root() -> list[Finding]:
     ]
 
 
+def _check_slug_collision() -> list[Finding]:
+    """两个**已登记**项目的目录折名（``project_slug``）相同 ⇒ 它们共用同一个数据根。
+
+    slug 去掉摘要后缀之后（2026-12-07 用户裁定「目录名要可读」）折名不是单射：``E:\\AI\\HeAgent`` 与
+    ``E:\\AI-HeAgent``、``D:\\my project`` 与 ``D:\\my\\project`` 折完一模一样，两份运行态状态会互相覆盖。
+    这条检查是唯一的确定性兜底——比对注册表里全部项目路径（不猜、不做启发式），撞了就点名两个路径。
+
+    注册表读不出来时静默跳过：注册表坏了有自己的面（`http_console` 的 `project_registry_unreadable`），
+    这里不越权重复报。
+    """
+    from heagent.pub.projects import default_project_registry  # noqa: PLC0415
+    from heagent.pub.workspace import WorkspacePaths, project_slug  # noqa: PLC0415
+
+    paths = WorkspacePaths.from_root(Path.cwd())
+    try:
+        entries = default_project_registry(paths.root).list()
+    except Exception as exc:  # noqa: BLE001 - 注册表不可读不是本检查的主题，降级为 debug
+        logger.debug("slug collision check skipped: registry unreadable (%s)", type(exc).__name__)
+        return []
+
+    by_slug: dict[str, set[str]] = {}
+    for entry in entries:
+        try:
+            canonical = str(Path(entry.path).expanduser().resolve())
+        except OSError:  # 路径都无法解析的项目不参与比对（另有人管「目录不存在」）
+            continue
+        by_slug.setdefault(project_slug(canonical), set()).add(canonical)
+
+    findings: list[Finding] = []
+    for slug, roots in sorted(by_slug.items()):
+        if len(roots) < 2:
+            continue
+        listed = " / ".join(sorted(roots))
+        findings.append(
+            Finding(
+                code="doctor.slug_collision",
+                severity=Severity.WARNING,
+                message=(
+                    f"{len(roots)} registered projects collapse to the same data root name {slug!r}: {listed}. "
+                    "They would share one data root (memory / sessions / cron / ledger / console)."
+                ),
+                fix=(
+                    "rename one of the directories, or give one of them its own data home "
+                    f"(HEAGENT_HOME), so the collapsed names differ"
+                ),
+            )
+        )
+    return findings
+
+
 def run_checks(settings: Settings, report: ConfigReport, *, registered_tools: set[str]) -> list[Finding]:
     """跑全部检查。每项独立 try/except：单项崩了只记 info，不影响其余。"""
     checks: tuple[tuple[str, Callable[[], list[Finding]]], ...] = (
@@ -721,6 +771,7 @@ def run_checks(settings: Settings, report: ConfigReport, *, registered_tools: se
         ("sandbox", lambda: _check_sandbox(settings)),
         ("skills", _check_skills),
         ("data_root", _check_data_root),
+        ("slug_collision", _check_slug_collision),
     )
     findings: list[Finding] = []
     for name, check in checks:

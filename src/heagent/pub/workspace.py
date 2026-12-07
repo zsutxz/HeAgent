@@ -5,10 +5,11 @@
 - ``data_root`` = ``~/.heagent/projects/<slug>/`` = **运行态数据区**（runs / sessions / memory /
   backups / audit / console 等），项目树零残留，参照 Claude Code 的 ``~/.claude/projects/`` 布局。
 
-**slug 有代际**：``data_root`` 是工作区根的纯函数，改 slug 规则就等于换数据根——旧目录立刻变成没人
-读的死数据（不报错，表现为记忆清空 / cron 消失 / 台账重置）。因此每一代规则都要在
+**slug 是数据根的名字**：``data_root`` 是工作区根的纯函数，改 slug 规则就等于换数据根——旧目录立刻变成
+没人读的死数据（不报错，表现为记忆清空 / cron 消失 / 台账重置）。因此每一代规则都要在
 :func:`historical_project_slugs` 里逐字留一条，:attr:`WorkspacePaths.data_root` 首次访问时据此探一次
-并告警，迁移走 ``scripts/migrate_data_root_slug.py``。
+并告警，迁移走 ``scripts/migrate_data_root_slug.py``。当前规则 = **可读路径、无摘要后缀**（2026-12-07
+用户裁定），代价是「折名相同的两个项目共用数据根」，由 ``doctor.slug_collision`` 兜底报出。
 """
 
 from __future__ import annotations
@@ -23,14 +24,15 @@ from pydantic import BaseModel, ConfigDict, field_validator
 
 logger = logging.getLogger(__name__)
 
-#: slug 的可读前缀上限与路径摘要长度。两者共同决定数据根**路径长度的上界**：
-#: 40 + 1 + 16 = 57 字符，给数据根下的 ``runs/<run_id>/rollout.jsonl``（run_id ≤ 128）留足余量——
-#: Windows 未开 LongPathsEnabled 时整条路径上限 260，撞上就是 mkdir 阶段的 ``OSError``
-#: （``docs/frame/goal.md`` 的 worktree 正因同类上限刻意留在项目树、不随运行态走）。
-_SLUG_LABEL_LIMIT = 40
-_SLUG_DIGEST_CHARS = 16
-#: 2026-12-07 首次引入摘要那一代的可读前缀长度（历史形态，只用于复刻旧 slug 以便识别旧数据根）。
-_INTERIM_SLUG_LABEL_LIMIT = 120
+#: slug 的可读前缀上限：目录名 = 规范路径把非 ``[A-Za-z0-9._-]`` 折成 ``-`` 后的前 120 字符，**不带摘要后缀**
+#: （2026-12-07 用户裁定「目录名要可读，后缀删掉」）。上限只为挡住「整条路径当目录名」撞单段名称长度上限，
+#: 不参与唯一性——代价见 :func:`project_slug` 的「已知取舍」段与 ``doctor.slug_collision``。
+_SLUG_LABEL_LIMIT = 120
+
+#: 历史两代（都带摘要，已废弃）只用于**识别旧数据根**：① 前缀 40 + 16 位摘要；② 前缀 120 + 全量 sha256。
+_INTERIM_SLUG_LABEL_LIMIT = 40
+_INTERIM_SLUG_DIGEST_CHARS = 16
+_INTERIM_FULL_SLUG_LABEL_LIMIT = 120
 
 #: 已探过的数据根（按当前 slug 记）：``data_root`` 是热路径（每个 store 属性都经过它），
 #: 探活不能每次访问都做 ⇒ 每进程每个根只探一次。负结果同样记（旧目录不存在的常态零开销）。
@@ -58,21 +60,23 @@ def _slug_label(resolved: str, limit: int) -> str:
 
 
 def project_slug(root: str | Path) -> str:
-    """项目路径 → 数据家根下的目录名（``<可读前缀>-<路径摘要>``）。
+    """项目路径 → 数据家根下的目录名（**可读路径，无摘要后缀**）。
 
-    两条判据，缺一即状态分叉或两份数据互相覆盖：
+    ``resolve()`` 吸收相对写法与大小写差异（Windows 返回真实盘符大小写）⇒ 同一项目的两个进程无论 cwd
+    如何都落到同一个数据根。非 ``[A-Za-z0-9._-]`` 一律折成 ``-``，便于人眼在 ``~/.heagent/projects/``
+    下一眼认出是哪个项目。
 
-    - **同一项目必得同一 slug**：``resolve()`` 吸收相对写法与大小写差异（Windows 返回真实盘符
-      大小写）⇒ 同一项目的两个进程无论 cwd 如何都落到同一个数据根。
-    - **不同项目必得不同 slug**：只有字符替换时 ``D:\\my project`` 与 ``D:\\my\\project`` 会撞进
-      同一数据根（分隔符被折成 ``-`` 正是碰撞源）；摘要取自**规范路径全文**，碰撞不再可能由
-      「字符替换」制造。
+    **已知取舍（2026-12-07 用户裁定：目录名要可读，删掉摘要后缀）**：折名不是单射——
+    ``D:\\my project`` 与 ``D:\\my\\project``（分隔符被折成 ``-``）、``E:\\AI\\HeAgent`` 与
+    ``E:\\AI-HeAgent``（折完一模一样）会落进**同一个**数据根，两份状态互相覆盖。因此：
 
-    长度有界是硬要求（见 ``_SLUG_LABEL_LIMIT``）：数据根下还要拼 ``runs/<run_id>/rollout.jsonl``。
+    - 已登记项目之间撞名，由 ``heagent doctor`` 的 ``doctor.slug_collision`` 报出（比对注册表里全部
+      项目路径的折名，确定性判据，不做启发式猜测）；
+    - 真要并存，用 ``HEAGENT_HOME`` 给其中一个分流，或给其中一个目录改名。
+
+    长度截断（``_SLUG_LABEL_LIMIT``）只为避免「整条路径当目录名」撞单段名称上限，同样不参与唯一性。
     """
-    resolved = _canonical(root)
-    digest = sha256(os.fsencode(resolved)).hexdigest()[:_SLUG_DIGEST_CHARS]
-    return f"{_slug_label(resolved, _SLUG_LABEL_LIMIT)}-{digest}"
+    return _slug_label(_canonical(root), _SLUG_LABEL_LIMIT)
 
 
 def historical_project_slugs(root: str | Path) -> tuple[str, ...]:
@@ -83,14 +87,14 @@ def historical_project_slugs(root: str | Path) -> tuple[str, ...]:
     规则都必须在这里留一条，且逐字复刻当时代码（含当时的截断长度与摘要取法）——近似匹配会把
     别的项目的目录当成本项目的。
 
-    现有两代：① 2026-12-07 之前的「全路径字符替换」（无摘要）；② 同日首次引入摘要时的
-    「前缀 120 + 全量 sha256（64 hex）」。返回顺序即迁移偏好（新的一代在前）。
+    现有两代（都已废弃）：① 当日先引入的「前缀 40 + 16 位摘要」；② 「前缀 120 + 全量 sha256」。
+    返回顺序即迁移扫描顺序（新的一代在前）。
     """
     resolved = _canonical(root)
     full_digest = sha256(os.fsencode(resolved)).hexdigest()
     historical = (
-        f"{_slug_label(resolved, _INTERIM_SLUG_LABEL_LIMIT)}-{full_digest}",
-        re.sub(r"[^A-Za-z0-9._-]", "-", resolved),
+        f"{_slug_label(resolved, _INTERIM_SLUG_LABEL_LIMIT)}-{full_digest[:_INTERIM_SLUG_DIGEST_CHARS]}",
+        f"{_slug_label(resolved, _INTERIM_FULL_SLUG_LABEL_LIMIT)}-{full_digest}",
     )
     current = project_slug(resolved)
     return tuple(slug for slug in historical if slug != current)

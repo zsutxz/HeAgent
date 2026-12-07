@@ -278,7 +278,7 @@ MCP_ENABLED=true
 HOOKS_ENABLED=false
 ```
 
-路径采用**双根模型**：`<项目>/.heagent/` 是项目声明区（用户编辑、随项目走），运行态数据写入用户目录 `~/.heagent/projects/<项目 slug>/`（项目树零残留；slug = 规范路径前缀 40 字符 + 该路径 SHA-256 的前 16 位十六进制；`HEAGENT_HOME` 可重定向家根）。**slug 规则改过**：旧规则建的目录不会被自动读取（不报错，只是记忆 / 会话 / cron / 台账看起来全空），`heagent doctor` 会点名旧目录，`python scripts/migrate_data_root_slug.py <工作区根> --apply` 把它搬到当前数据根（不带 `--apply` 先看计划）。均不应提交密钥或个人状态：
+路径采用**双根模型**：`<项目>/.heagent/` 是项目声明区（用户编辑、随项目走），运行态数据写入用户目录 `~/.heagent/projects/<项目 slug>/`（项目树零残留；slug = 规范路径把非 `[A-Za-z0-9._-]` 折成 `-` 的**可读目录名**，如 `E--AI-HeAgent`，不带摘要后缀——折名不保证唯一，两个项目折成同名会共用数据根，`heagent doctor` 的 `slug_collision` 会点名；`HEAGENT_HOME` 可重定向家根）。**slug 规则改过**：旧规则建的目录不会被自动读取（不报错，只是记忆 / 会话 / cron / 台账看起来全空），`heagent doctor` 会点名旧目录，`python scripts/migrate_data_root_slug.py <工作区根> --apply` 把它搬到当前数据根（不带 `--apply` 先看计划）。均不应提交密钥或个人状态：
 
 | 位置 | 内容 |
 | --- | --- |

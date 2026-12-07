@@ -193,25 +193,32 @@ def test_project_slug_is_path_derived_and_safe(tmp_path: Path) -> None:
     assert project_slug(tmp_path / "one") != project_slug(tmp_path / "two")
 
 
-def test_project_paths_that_used_to_share_a_slug_have_separate_data(tmp_path: Path) -> None:
-    assert project_slug(tmp_path / "one-two") != project_slug(tmp_path / "one" / "two")
-    assert project_slug(tmp_path / "项目一") != project_slug(tmp_path / "项目二")
+def test_collapsing_slug_is_the_pinned_tradeoff(tmp_path: Path) -> None:
+    """**已知取舍，不是 bug**（2026-12-07 用户裁定「目录名要可读，删掉摘要后缀」）。
+
+    ``one-two`` 与 ``one/two`` 折名相同 ⇒ 共用同一数据根。判据钉住「相等」而不是「不等」，正是为了让
+    日后想改回摘要的人先看到这条裁定；撞名的可见性由 ``doctor.slug_collision`` 兜底（比对注册表里全部
+    项目路径），而不是靠 slug 唯一。
+    """
+    assert project_slug(tmp_path / "one-two") == project_slug(tmp_path / "one" / "two")
+    assert project_slug(tmp_path / "项目一") == project_slug(tmp_path / "项目二")
 
 
-def test_project_slug_length_is_bounded(tmp_path: Path) -> None:
-    """数据根目录名有长度上界：它下面还要拼 ``runs/<run_id>/rollout.jsonl``（Windows MAX_PATH 260）。"""
+def test_project_slug_is_the_plain_readable_path(tmp_path: Path) -> None:
+    """当前 slug = 规范路径折名，**无摘要后缀**；长度只有上限（免撞单段名称上限），不含哈希尾巴。"""
+    import re
+
     deep = tmp_path / ("d" * 40) / ("e" * 40) / ("f" * 40)
     slug = project_slug(deep)
-    # 上界 = 可读前缀 40 + 分隔符 1 + 路径摘要 16；改前是「整条路径 + 64 位摘要」，深路径能到 185。
-    assert len(slug) <= 57, f"slug 长度 {len(slug)} 超上界：数据根下还要拼 runs/<run_id>/"
-    # 截断只吃可读前缀：摘要取自完整路径 ⇒ 长路径下相邻项目仍然互不覆盖。
-    assert project_slug(deep / "one") != project_slug(deep / "two")
+    assert len(slug) <= 120, f"slug 长度 {len(slug)} 超上限"
+    assert slug == re.sub(r"[^A-Za-z0-9._-]", "-", str(deep.resolve()))[:120]
+    assert re.search(r"-[0-9a-f]{16}$", slug) is None, "slug 不该带摘要后缀"
 
 
 def test_historical_slugs_reproduce_every_previous_rule(tmp_path: Path) -> None:
     """每一代旧 slug 都要**逐字**复刻（近似匹配会把别的项目的目录认成本项目的）。
 
-    现有两代：① 全路径字符替换（无摘要）；② 前缀 120 + 全量 sha256。
+    现有两代，都带摘要：① 前缀 40 + 16 位摘要；② 前缀 120 + 全量 sha256。
     """
     import hashlib
     import os
@@ -221,11 +228,12 @@ def test_historical_slugs_reproduce_every_previous_rule(tmp_path: Path) -> None:
 
     root = tmp_path / "proj"
     resolved = str(root.resolve())
-    legacy = re.sub(r"[^A-Za-z0-9._-]", "-", resolved)
-    interim = f"{legacy[:120]}-{hashlib.sha256(os.fsencode(resolved)).hexdigest()}"
+    label = re.sub(r"[^A-Za-z0-9._-]", "-", resolved)
+    digest = hashlib.sha256(os.fsencode(resolved)).hexdigest()
 
-    assert historical_project_slugs(root) == (interim, legacy)
+    assert historical_project_slugs(root) == (f"{label[:40]}-{digest[:16]}", f"{label[:120]}-{digest}")
     assert project_slug(root) not in historical_project_slugs(root)
+    assert project_slug(root) == label[:120]
 
 
 def test_stale_data_root_is_reported_once(

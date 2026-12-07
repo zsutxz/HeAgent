@@ -191,6 +191,53 @@ class TestDataRoot:
         assert doc._check_data_root() == []  # noqa: SLF001
 
 
+class TestSlugCollision:
+    """slug 去掉摘要后缀后折名不是单射：撞名的两个**已登记**项目会共用一个数据根。"""
+
+    def _register_both(self, tmp_path: Path) -> tuple[Path, Path]:
+        from heagent.pub.projects import default_project_registry
+
+        first = tmp_path / "my project"
+        second = tmp_path / "my" / "project"
+        first.mkdir(parents=True)
+        second.mkdir(parents=True)
+        registry = default_project_registry(tmp_path / "proj")
+        registry.register(first)
+        registry.register(second)
+        return first.resolve(), second.resolve()
+
+    def test_colliding_registered_projects_are_reported(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("HEAGENT_HOME", str(tmp_path / "home"))
+        workspace = tmp_path / "proj"
+        workspace.mkdir()
+        monkeypatch.chdir(workspace)
+        first, second = self._register_both(tmp_path)
+
+        findings = doc._check_slug_collision()  # noqa: SLF001 - 被断言的正是这条检查
+
+        item = next(f for f in findings if f.code == "doctor.slug_collision")
+        assert item.severity is Severity.WARNING
+        assert str(first) in item.message and str(second) in item.message
+        assert "HEAGENT_HOME" in item.fix
+
+    def test_distinct_projects_report_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from heagent.pub.projects import default_project_registry
+
+        monkeypatch.setenv("HEAGENT_HOME", str(tmp_path / "home"))
+        workspace = tmp_path / "proj"
+        workspace.mkdir()
+        monkeypatch.chdir(workspace)
+        for name in ("alpha", "beta"):
+            (tmp_path / name).mkdir()
+            default_project_registry(workspace).register(tmp_path / name)
+
+        assert doc._check_slug_collision() == []  # noqa: SLF001
+
+
 def _retired_unknown_keys() -> tuple[object, ...]:
     """构造两条退役键的 ``unknown_keys`` 条目（doctor 只读 key+source，其余字段不参与）。"""
     from heagent.config.catalog import ConfigSource, UnknownKeyReport
