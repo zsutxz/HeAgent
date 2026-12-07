@@ -422,3 +422,25 @@ class TestPruneOwnsTheExecutionLock:
             assert lock.exists()
         assert await store.prune(retention_days=7) == 1
         assert not lock.exists()
+
+    async def test_a_held_orphan_short_lock_is_not_reaped(self, tmp_path: Path) -> None:
+        """无主**配套短锁**（``<run_id>.json.lock``）也走持锁回收：被持有 ⇒ 保留到下一轮。
+
+        与执行权锁同一条纪律（``persist.retire_lock``）：从「扫描出候选」到「执行 unlink」之间，若有人
+        正拿着这把短锁在写记录，无证明的 unlink 会让「持有者锁着旧 inode」与「下一个写入者 open 出
+        同路径新文件」同时成立 ⇒ 互斥从那一刻失效。所以「记录已不存在 + 自身已过期」这两条筛选之后，
+        还必须加一条「此刻没有持有者」。
+        """
+        store = RunStore(base_dir=str(tmp_path / "runs"))
+        base = tmp_path / "runs"
+        base.mkdir(parents=True, exist_ok=True)
+        orphan_lock = base / "gone.json.lock"
+        orphan_lock.write_bytes(b"\n")
+        _age(orphan_lock)
+
+        async with file_lock(orphan_lock, timeout=0):  # 有人正拿着这把短锁
+            assert await store.prune(retention_days=7) == 0
+            assert orphan_lock.exists(), "被持有的短锁绝不能被回收"
+
+        assert await store.prune(retention_days=7) == 1
+        assert not orphan_lock.exists()

@@ -12,7 +12,7 @@
 # 地址默认四级回读（与 cpolar_tunnel.ps1 / cpolar_publish.py 同序）：本地管理面
 # `http://127.0.0.1:9200/api/tunnels`（隧道活着必列 public_url，权威；兼容 4040）→
 # `<数据根>/tmp/cpolar-address.txt`（隧道脚本落的 = 三脚本地址共享契约；数据根 =
-# ~\.heagent\projects\<slug>\，与 WorkspacePaths.data_root 同构）→ 付费档预留地址
+# ~\.heagent\projects\<slug>\，由 WorkspacePaths.data_root 直接派生、不内联复刻 slug）→ 付费档预留地址
 # `<数据根>/tmp/cpolar-remote-addr.txt` → %LOCALAPPDATA%\cpolar\tunnel*.log 的 Forwarding 行；
 # 也可 -Address 显式给；token 默认读用户级 ~\.heagent\setting.md 的 ws_auth_token。
 # 用法：powershell -ExecutionPolicy Bypass -File scripts\cpolar_selftest.ps1

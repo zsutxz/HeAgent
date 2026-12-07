@@ -35,6 +35,16 @@ logger = logging.getLogger(__name__)
 async def locked_resume_state(
     loop: AgentLoop, run_id: str
 ) -> AsyncIterator[tuple[RunSnapshot, _ResumeState | None]]:
+    """在**执行权锁内**重建 resume 状态（``AgentLoop.resume`` / ``resume_stream`` 的唯一入口）。
+
+    锁的持有期 = 本上下文管理器，调用方必须把整次 ``run()`` / 生成器消费留在 ``async with`` 里：
+    生成器被提前放弃又不 ``aclose`` 时锁会一直挂到 GC（``resume_stream`` 内部用 ``aclosing``，
+    HTTP / CLI 两个消费点同样如此）。持锁后 ``_ResumeState.execution_lock_held`` 置位，
+    ``run_lifecycle.init_or_resume`` 据此**不再二次取锁**——同一进程对同一文件再 flock 一次会
+    锁到自己，用户看到的会是「正被另一执行者持有」这种假故障。
+
+    取锁是 fail-closed（``resuming=True``）：拿不到即 ``AgentResumeError``，不等待。
+    """
     # 先把 run_id 当**文件名**用的风险挡掉：它在 HTTP / GUI 面是外部输入。
     if re.fullmatch(RUN_ID_PATTERN, run_id) is None:
         raise AgentResumeError(f"No run snapshot found for run_id={run_id!r}")

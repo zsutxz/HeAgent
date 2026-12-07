@@ -6,7 +6,7 @@
 # 分工（三份 cpolar 脚本，地址口径只有一套）：
 #   本脚本                  = 唯一「起隧道」实现（authtoken / -remote-addr 预留地址 / 三源回读），
 #                             并把结果落到 <数据根>\tmp\cpolar-address.txt（host:port）——**地址唯一落点**
-#                             （数据根 = ~\.heagent\projects\<slug>\，与 WorkspacePaths.data_root 同构）；
+#                             （数据根 = ~\.heagent\projects\<slug>\，由 WorkspacePaths.data_root 派生、不内联复刻 slug）；
 #   cpolar_selftest.ps1     = 只读该文件（管理面 → 地址文件 → 预留地址 → 日志 兜底），跑六项外部判据；
 #   cpolar_publish.py       = 只读该文件，把地址回填进手机 App 的 prefs（--apply / --watch），
 #                             自己不拼 cpolar 参数、不解析日志当唯一来源。

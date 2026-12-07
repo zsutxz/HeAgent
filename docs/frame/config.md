@@ -89,7 +89,7 @@
 | `sandbox_docker_digest` | `""` | 运行期 digest pin：非空时首 run 前 inspect 校验本地 tag 的 repo digest，不符显性拒绝；构建后 `docker image inspect` 取值填入 |
 | `sandbox_mode` | `workspace-write` | 权限档位：`read-only`（只放行只读工具，未知工具 fail-closed）/ `workspace-write` / `danger-full-access`（跳过围栏与凭证 deny 预检）；非法值回退并告警 |
 | `sandbox_network` | False | 是否允许子进程出站；False 时 firejail 追加 `--net=none`、docker 追加 `--network=none`（即容器档默认隔离态，D2），True 时 docker 走 bridge（显式开启），其余后端记「网络隔离未生效」 |
-| `run_retention_days` | 7 | `<data_root>/runs/`（`~/.heagent/projects/<slug>/runs/`）运行快照（`<run_id>.json` + 配套 `.lock` + `<run_id>/` 产物目录）保留天数；全新 run 启动时清理一次（0=禁用）。`pub/persist.py` 刻意保留 `.lock`（规避 unlink 竞态），本项是 runs 侧唯一回收时机 |
+| `run_retention_days` | 7 | `<data_root>/runs/`（`~/.heagent/projects/<slug>/runs/`）运行快照（`<run_id>.json` + 配套 `.lock` + `<run_id>/` 产物目录）保留天数；全新 run 启动时清理一次（0=禁用）。`pub/persist.py` 刻意保留 `.lock`（规避 unlink 竞态），本项是 runs 侧唯一回收时机、且**回收前先持锁**（`retire_lock`：拿不到即保留到下一轮） |
 | `ledger_retention_days` | 7 | `<data_root>/ledger/` 幂等记录保留天数；全新 run 启动时清理一次（0=禁用） |
 | `prune_min_interval_seconds` | 900 | 过期清理的**跨进程节流**：距上次清理不足此间隔就跳过扫描（0=每次都扫）。短命 CLI 进程靠它省掉「每次启动重扫万级目录」 |
 | `run_stale_idle_hours` | 6.0 | 陈旧 `running` 快照的收尾阈值：`updated_at` 距今超过此小时数**且**心跳 `<run_id>.alive` 也不新鲜，才在本进程首个新 run 启动时收尾为 FAILED（0=禁用收尾）。自动续跑（下两键）只在收尾清单非空时才被触发 |

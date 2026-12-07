@@ -71,6 +71,15 @@ _HEARTBEAT_SUFFIX = ".alive"
 _EXEC_LOCK_SUFFIX = ".run.lock"
 
 
+def _always_retire() -> bool:
+    """``persist.retire_lock`` 的判定回调：恒批准。
+
+    调用前已把「该不该删」筛完（记录不存在 / 已过期），这里只需要 ``retire_lock`` 额外给的
+    那一条证明——**此刻没有持有者**。判定与 unlink 因此落在同一临界区里。
+    """
+    return True
+
+
 class RunSnapshot(BaseModel):
     """一次 run 的持久化快照（完整可恢复状态）。"""
 
@@ -421,6 +430,11 @@ class RunStore:
           远大于一次 run 的写入间隔。
         * **失败不中断**：单条 ``stat``/``unlink``/``rmtree`` 失败仅 ``debug`` 日志后继续；
           每 ``_PRUNE_PROGRESS_INTERVAL`` 条打一次进度 info（万级文件时不静默）。
+        * **逐条持锁的代价（自觉权衡，别改回批量删）**：回收一条过期 run 要拿一次执行权锁
+          （:func:`~heagent.pub.persist.retire_lock`），因此本路径从「扫一遍 + 一次批量删」变成
+          「每条若干次系统调用」。万级 ``runs/`` 目录下比批量版慢，换来的是「不误删在跑 run」；
+          想提速先看 ``tests/test_run_execution_lock.py::TestPruneOwnsTheExecutionLock`` 的判据为什么
+          存在——无锁批量删会让「持锁回滚」这条不变量整体失效。
         """
         if retention_days <= 0:
             return 0
@@ -457,28 +471,41 @@ class RunStore:
                 run_id = entry.path.name[: -len(_EXEC_LOCK_SUFFIX)]
                 if f"{run_id}.json" not in record_names:
                     deleted += self._retire_run(run_id, cutoff=cutoff, orphan=True)
-        files = self._expired_orphan_locks(locks, record_names=record_names, cutoff=cutoff)
-        files.extend(self._expired_heartbeats(heartbeats, record_names=record_names, cutoff=cutoff))
+        deleted += self._retire_orphan_locks(locks, record_names=record_names, cutoff=cutoff)
+        # 心跳不是锁（没有持有者概念）⇒ 不进持锁回收，仍走批量删。
+        files = self._expired_heartbeats(heartbeats, record_names=record_names, cutoff=cutoff)
         files_deleted, _ = delete_entries(files, [])
         return deleted + files_deleted
 
-    def _expired_orphan_locks(
-        self, locks: list[DirEntry], *, record_names: set[str], cutoff: float
-    ) -> list[Path]:
-        """挑出该回收的无主锁：记录已不存在且锁自身也过期（与 :meth:`_expired_heartbeats` 同一分工）。"""
-        doomed: list[Path] = []
+    def _retire_orphan_locks(self, locks: list[DirEntry], *, record_names: set[str], cutoff: float) -> int:
+        """回收**无主**的配套短锁（``<run_id>.json.lock``），返回回收数。
+
+        筛选条件与旧实现相同（记录已不存在 **且** 锁自身也过期），唯一区别是**回收动作持锁**：
+        经 :func:`~heagent.pub.persist.retire_lock` 先非阻塞拿锁、拿到才 ``unlink``，拿不到即保留
+        等下一轮。理由是同一模块的 :meth:`_retire_run` 已经这么做，两套口径没有语义依据——而
+        「扫描出候选」到「执行删除」之间，若有人用同一 ``run_id`` 重建记录并开始写，无证明的
+        ``unlink`` 会让「持有者仍锁着旧 inode」与「下一个写入者 open 出同路径新文件」同时成立，
+        互斥就此失效（与 :func:`~heagent.pub.persist.reap_dangling_locks` 的口径也一致）。
+
+        双门槛本身已让候选很少：记录名在 ``record_names`` 里的一律跳过（写方在「有锁无记录」的
+        首次写入窗口里，锁 mtime 必然新鲜，也过不了年龄门槛）。持锁回收是为那一个剩余窗口兜底。
+        """
+        retired = 0
         for i, entry in enumerate(locks):
             if i > 0 and i % _PRUNE_PROGRESS_INTERVAL == 0:
                 logger.info("run store prune: scanned %d/%d locks", i, len(locks))
             if entry.path.name.endswith(_EXEC_LOCK_SUFFIX):
-                continue
+                continue  # 执行权锁由 _retire_run 的 orphan 分支持锁回收（判定条件不同）
             record_name = entry.path.name[: -len(_LOCK_SUFFIX)]  # <run_id>.json.lock → <run_id>.json
-            if record_name in record_names:
+            if record_name in record_names or entry.mtime >= cutoff:
                 continue
-            if entry.mtime >= cutoff:
-                continue
-            doomed.append(entry.path)
-        return doomed
+            try:
+                if retire_lock(entry.path, _always_retire):
+                    retired += 1
+            except OSError:
+                # 被持有（或有主）⇒ 保留到下一轮：后台清理宁可少删一次。
+                logger.debug("run store prune: orphan lock %s is held; keeping it", entry.path)
+        return retired
 
     def _expired_heartbeats(
         self, heartbeats: list[DirEntry], *, record_names: set[str], cutoff: float
