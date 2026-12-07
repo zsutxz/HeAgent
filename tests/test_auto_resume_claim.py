@@ -7,7 +7,7 @@
    ``already_resumed`` 并跳过（没有这一层就是 A79 的原始症状：两条进程各跑一遍）；
 3. **两进程真并发**：两个 ``subprocess`` 同时抢同一 run，恰好一次 ``resume()`` 被执行。
 
-锁**按 run** 一文件（``.heagent/auto_resume-<run_id>.lock``）：判据 4 把这条粒度钉住，免得后人
+锁**按 run** 一文件（``<数据根>/auto_resume-<run_id>.lock``）：判据 4 把这条粒度钉住，免得后人
 改成「整批一把锁」—— 那会让「A 进程正在续 run-1」把 B 进程所有 run 的续跑一起挡掉。
 
 为什么两进程用例要自己造闸门：``resume()`` 若立即返回，后来者拿到锁时标记已在盘上，落
@@ -36,6 +36,7 @@ from heagent.engine.context import RunContext
 from heagent.engine.store import RunStore
 from heagent.pub.persist import file_lock as real_file_lock
 from heagent.pub.types import Message, Role
+from heagent.pub.workspace import WorkspacePaths
 
 if TYPE_CHECKING:
     import pytest
@@ -81,11 +82,6 @@ class _StubLoop:
         return "ok"
 
 
-def _lock_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """把锁根钉到 tmp 目录（默认是仓库根的 ``.heagent/``，测试不该在仓里留锁文件）。"""
-    monkeypatch.setattr(ar, "AUTO_RESUME_LOCK_DIR", tmp_path / "locks")
-
-
 # ── 判据 1：另一进程占着锁 ⇒ 本进程落 cross_process_claimed ──
 
 
@@ -94,7 +90,6 @@ async def test_a_held_lock_makes_the_second_process_skip(
 ) -> None:
     """另一个持有者占着同一 run 的锁 ⇒ ``cross_process_claimed``、零执行、汇总行留痕。"""
     engine, run_id = await _seed_and_sweep(tmp_path)
-    _lock_dir(tmp_path, monkeypatch)
     monkeypatch.setattr(ar, "AUTO_RESUME_LOCK_TIMEOUT", 0.2)
 
     calls: list[str] = []
@@ -135,7 +130,6 @@ async def test_the_marker_written_by_another_process_wins_the_race(
 ) -> None:
     """判定通过后被别人抢写标记 ⇒ 锁内重读落 ``already_resumed``，不重复执行。"""
     engine, run_id = await _seed_and_sweep(tmp_path)
-    _lock_dir(tmp_path, monkeypatch)
 
     calls: list[str] = []
     scanner = ar.AutoResumeScanner(_config(), engine, lambda: _StubLoop(calls))
@@ -197,7 +191,6 @@ async def test_a_claimed_run_does_not_burn_the_process_budget(tmp_path: Any, mon
     （E81 三审 F1，epic R1 主场景的确定后果）。
     """
     engine, closed = await _seed_two_and_sweep(tmp_path)
-    _lock_dir(tmp_path, monkeypatch)
     monkeypatch.setattr(ar, "AUTO_RESUME_LOCK_TIMEOUT", 0.2)
     first, second = closed
 
@@ -225,9 +218,7 @@ async def test_a_claimed_run_does_not_burn_the_process_budget(tmp_path: Any, mon
     assert ar.resumed_run_ids() == frozenset({second})
 
 
-async def test_a_failing_resume_is_not_reported_as_a_lock_conflict(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_a_failing_resume_is_not_reported_as_a_lock_conflict(tmp_path: Any) -> None:
     """``resume()`` 自己抛 ``OSError`` ⇒ ``resume_failed`` + 摘标记 + 加前缀，不记成 ``cross_process_claimed``。
 
     ``OSError`` 在「抢锁」与「执行」两处都会出现、处置相反，分流靠「锁是否已拿到」。没有本用例时
@@ -235,7 +226,6 @@ async def test_a_failing_resume_is_not_reported_as_a_lock_conflict(
     于是盘上留带标记的坏档、事后人工 ``resume()`` 被误标 ``trigger="auto"``（E81 三审 A-2）。
     """
     engine, run_id = await _seed_and_sweep(tmp_path)
-    _lock_dir(tmp_path, monkeypatch)
 
     class _DiskFullLoop:
         async def resume(self, rid: str) -> str:
@@ -255,17 +245,38 @@ async def test_a_failing_resume_is_not_reported_as_a_lock_conflict(
     assert ar.resumed_run_ids() == frozenset({run_id})
 
 
-# ── 判据 4：锁**按 run** 一文件（粒度决定的机器判据） ──
+# ── 判据 4：锁**按 run** 一文件（粒度决定的机器判据）、落在工作区的数据根 ──
 
 
-def test_the_claim_lock_is_scoped_per_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_claim_lock_is_scoped_per_run(tmp_path: Path) -> None:
     """不同 run 落到不同锁文件：一条慢续跑不该把别的 run 一起挡掉。"""
-    _lock_dir(tmp_path, monkeypatch)
     first, second = ar._claim_lock_path("run-a"), ar._claim_lock_path("run-b")
 
     assert first != second
-    assert first.parent == second.parent == tmp_path / "locks"
+    assert first.parent == second.parent == WorkspacePaths.from_root(Path.cwd()).data_root
     assert "run-a" in first.name
+
+
+def test_lock_files_follow_the_workspace_data_root_whatever_the_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """锁文件是工作区根的纯函数：落在该工作区的运行态数据根，项目树里一个都不留。
+
+    反证方向：落点若按进程 cwd 算，显式传根的入口与从工作区根启动的入口会算出两个文件
+    （键相同、闸门对不上）⇒ 第一条断言转红；落点若还在 ``<root>/.heagent`` ⇒ 第二条转红。
+    """
+    root = tmp_path / "proj"
+    (root / "sub").mkdir(parents=True)
+    data_root = WorkspacePaths.from_root(root).data_root
+
+    monkeypatch.chdir(root / "sub")  # 故意不从工作区根启动
+    from_subdir = ar.workspace_lock_path(str(root)).resolve()
+    monkeypatch.chdir(root)
+
+    assert from_subdir == ar.workspace_lock_path(str(root)).resolve(), "同一个工作区根算出了两把闸门锁"
+    assert from_subdir.parent == data_root
+    assert ar._claim_lock_path("run-x").parent == data_root
+    assert not (root / ".heagent").exists()
 
 
 # ── 判据 3：两进程真并发 ⇒ 恰好一次执行 ──
@@ -285,7 +296,7 @@ from heagent.engine.store import RunStore
 
 runs_dir, run_id, exec_log, gate, release, out, ws_root = sys.argv[1:8]
 
-# 子进程里才有意义的两项：超时压到 1s（败者快速失败）+ 锁根 = 共享的 cwd。
+# 子进程里才有意义的一项：超时压到 1s（败者快速失败）。
 ar.AUTO_RESUME_LOCK_TIMEOUT = 1.0
 
 
@@ -333,8 +344,8 @@ asyncio.run(main())
 async def test_two_processes_resume_the_run_exactly_once(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """两个真进程同时抢同一 run：恰好一次 ``resume()``，另一方 ``cross_process_claimed``。"""
     _engine, run_id = await _seed_and_sweep(tmp_path)
-    lock_root = tmp_path / "ws"
-    lock_root.mkdir()
+    shared_cwd = tmp_path / "ws"
+    shared_cwd.mkdir()
     driver = tmp_path / "driver.py"
     driver.write_text(_DRIVER, encoding="utf-8")
 
@@ -357,7 +368,7 @@ async def test_two_processes_resume_the_run_exactly_once(tmp_path: Any, monkeypa
                 str(out),
                 str(tmp_path / f"ws-{out.stem}"),  # 每个进程各自一个 workspace ⇒ 闸门不参与
             ],
-            cwd=str(lock_root),  # 锁根 = cwd（两进程共享 ⇒ 看得见同一把锁）
+            cwd=str(shared_cwd),  # 同一 cwd + 同一数据家根 ⇒ 两进程算到同一把锁
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

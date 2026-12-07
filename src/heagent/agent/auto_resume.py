@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 from heagent.engine import RunStatus
 from heagent.pub.persist import file_lock
 from heagent.pub.types import AutoResumeReport, AutoResumeVerdict, Message, ResumeCandidate, Role
+from heagent.pub.workspace import WorkspacePaths
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -51,11 +52,6 @@ AUTO_RESUME_MAX_PER_PROCESS = 1
 #: 三档的合法取值，与 ``Settings.run_auto_resume_mode`` 的 ``Literal`` 同域。
 AUTO_RESUME_MODES: tuple[str, ...] = ("off", "report", "resume")
 
-#: 跨进程占位的锁根。**cwd 锚定**（与 ``goal/mutex.py`` 的 ``.heagent/goal.lock`` 同口径）：
-#: 同一 workspace 里的 CLI 与 GUI/daemon 从同一个 cwd 启动 ⇒ 算到同一个目录、互相看得见。
-#: 两个 cwd 不同但共享同一 runs 目录的进程**不共享**这把锁 —— 该边界由「一个 workspace 一个
-#: 运行时状态区」这条既有约定兜底，不在本模块猜 runs 目录（``RunStore`` 没有公开的路径访问器）。
-AUTO_RESUME_LOCK_DIR = Path(".heagent")
 #: 抢锁超时（秒）。被挡下的一方快速失败并落 ``cross_process_claimed``：续跑是后台动作，让第二个
 #: 进程等一次完整 ``resume()``（可能是分钟级）没有收益，下一批 sweep 自然会再扫到同一条。
 AUTO_RESUME_LOCK_TIMEOUT = 5.0
@@ -331,8 +327,20 @@ def _superseded_by(snapshot: RunSnapshot) -> str | None:
 # ── 跨进程占位锁 ──
 
 
+def _lock_dir(workspace_root: str | Path | None = None) -> Path:
+    """跨进程锁根 = 工作区的运行态数据根（``workspace_root`` 缺省取进程 cwd）。
+
+    锁跟着它保护的快照走（与 ``RunStore.execution_lock_path`` 同口径）：锁文件是工作区根的纯函数，
+    共享同一数据根的进程无论从哪个 cwd 启动都算到同一把锁；项目树里不留锁文件。
+    """
+    root = Path(workspace_root).expanduser().resolve() if workspace_root else Path.cwd().resolve()
+    return WorkspacePaths.from_root(root).data_root
+
+
 def _claim_lock_path(run_id: str) -> Path:
-    """跨进程占位锁文件：**按 run** 一文件（``.heagent/auto_resume-<run_id>.lock``）。
+    """跨进程占位锁文件：**按 run** 一文件（``<数据根>/auto_resume-<run_id>.lock``）。
+
+    数据根按进程 cwd 推导（:func:`_lock_dir`）。
 
     按 run 而不是「整批一把锁」：临界区含分钟级的 ``resume()``，整批一把锁会让「A 进程正在续
     run-1」把 B 进程**所有** run 的续跑一起挡掉，而它们互不相干；按 run 分文件后被挡下的只有同一个 run。
@@ -343,24 +351,24 @@ def _claim_lock_path(run_id: str) -> Path:
 
     锁文件**刻意不删**（同 ``file_lock`` 的 unlink 竞态；advisory 锁随进程退出自动释放，不留死锁）。
     """
-    return AUTO_RESUME_LOCK_DIR / f"auto_resume-{run_id}.lock"
+    return _lock_dir() / f"auto_resume-{run_id}.lock"
 
 
 def workspace_lock_path(workspace_root: str | Path | None = None) -> Path:
-    """workspace 闸门锁文件：**唯一推导点** ``.heagent/workspace-<sha256(root)[:16]>.lock``。
+    """workspace 闸门锁文件：**唯一推导点** ``<数据根>/workspace-<sha256(root)[:16]>.lock``。
 
     前台 run（``run_lifecycle._hold_workspace_lock``）与续跑批次（``AutoResumeScanner._resume_all``）
     **必须**算出同一个文件名，否则闸门形同不存在 —— 故推导只此一处，别在调用点各写一份 ``sha256``。
     进文件名的是摘要而非路径本体：Windows 路径含 ``:`` / 空格，整条路径还会撑爆文件名长度上限。
 
     ``workspace_root`` 缺省 = 当前进程 cwd（「workspace = 进程 cwd」的既有约定），两侧不传也算到
-    同一把锁。两条边界：① **跨机器**的两个进程（NFS 等）不共享此锁（advisory 锁靠本地文件系统语义）；
-    ② 锁文件住 cwd 相对的 ``AUTO_RESUME_LOCK_DIR``，故**同机不同 cwd** 的两个入口虽然键相同却是
-    两把文件，闸门对它们不生效 —— 改它要连带改锁根策略。
+    同一把锁。落点由**同一个** ``workspace_root`` 推导（:func:`_lock_dir`）⇒ 锁文件是它的纯函数，
+    与各自 cwd 无关：显式传根的入口与从工作区根启动的入口算到同一个文件。
+    一条边界：**跨机器**的两个进程（NFS 等）不共享此锁（advisory 锁靠本地文件系统语义）。
     """
-    root = Path(workspace_root).resolve() if workspace_root else Path.cwd().resolve()
+    root = Path(workspace_root).expanduser().resolve() if workspace_root else Path.cwd().resolve()
     digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:16]
-    return AUTO_RESUME_LOCK_DIR / f"workspace-{digest}.lock"
+    return _lock_dir(root) / f"workspace-{digest}.lock"
 
 
 # ── 扫描器 ──

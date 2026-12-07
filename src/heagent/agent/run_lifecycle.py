@@ -49,14 +49,22 @@ logger = logging.getLogger(__name__)
 _AUTO_RESUME_TASKS: set[asyncio.Task[Any]] = set()
 
 
-def _on_auto_resume_done(task: asyncio.Task[Any]) -> None:
+def _reap_background_task(holder: set[asyncio.Task[Any]], label: str, task: asyncio.Task[Any]) -> None:
     """后台任务收尾：摘掉引用；未取回的异常只记一条（后台任务不得静默炸在无人处）。"""
-    _AUTO_RESUME_TASKS.discard(task)
+    holder.discard(task)
     if task.cancelled():
         return
     exc = task.exception()
     if exc is not None:
-        logger.warning("auto-resume task failed (%s)", _exc_brief(exc))
+        logger.warning("%s failed (%s)", label, _exc_brief(exc))
+
+
+def _on_auto_resume_done(task: asyncio.Task[Any]) -> None:
+    _reap_background_task(_AUTO_RESUME_TASKS, "auto-resume task", task)
+
+
+def _on_startup_maintenance_done(task: asyncio.Task[Any]) -> None:
+    _reap_background_task(_STARTUP_MAINTENANCE_TASKS, "startup maintenance task", task)
 
 
 def _pending_auto_resume_tasks() -> list[asyncio.Task[Any]]:
@@ -184,13 +192,14 @@ def _schedule_startup_maintenance(loop: AgentLoop) -> None:
     """
     task = asyncio.create_task(_startup_maintenance(loop))
     _STARTUP_MAINTENANCE_TASKS.add(task)
-    task.add_done_callback(_STARTUP_MAINTENANCE_TASKS.discard)
+    task.add_done_callback(_on_startup_maintenance_done)
 
 
 async def drain_startup_maintenance() -> None:
     """等在途启动维护任务全部结束（测试与关停衔接面）。
 
-    快照式循环：等期间新投递的维护任务也会被等到（集合空即返）。
+    快照式循环：等期间新投递的维护任务也会被等到（集合空即返）。任务异常已由 done callback
+    取回并记 WARNING，这里只等结束、不再取回。
     """
     while _STARTUP_MAINTENANCE_TASKS:
         await asyncio.gather(*list(_STARTUP_MAINTENANCE_TASKS), return_exceptions=True)

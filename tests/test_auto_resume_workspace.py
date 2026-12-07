@@ -128,7 +128,6 @@ async def test_resume_starts_only_after_the_triggering_run_finishes(
 
     反证方向（见 plan 的注入表）：把投递点挪回 ``init_new_run`` ⇒ 本用例的「窗口内 0 条」断言转红。
     """
-    monkeypatch.setattr(ar, "AUTO_RESUME_LOCK_DIR", tmp_path / "locks")
     monkeypatch.setenv("RUN_AUTO_RESUME_ENABLED", "true")
     monkeypatch.setenv("RUN_AUTO_RESUME_MODE", "resume")
     reset_settings()
@@ -170,11 +169,8 @@ async def test_resume_starts_only_after_the_triggering_run_finishes(
 
 
 @pytest.mark.asyncio
-async def test_workspace_busy_skips_the_whole_batch(
-    tmp_path: Path, caplog: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_workspace_busy_skips_the_whole_batch(tmp_path: Path, caplog: Any) -> None:
     """同一 workspace 的锁被前台占着 ⇒ 整批一条都不执行，全部记 ``workspace_busy``。"""
-    monkeypatch.setattr(ar, "AUTO_RESUME_LOCK_DIR", tmp_path / "locks")
     store = RunStore(base_dir=str(tmp_path / "runs"))
     await _seed_stale(store)
     engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
@@ -211,9 +207,8 @@ async def test_workspace_busy_skips_the_whole_batch(
 
 
 @pytest.mark.asyncio
-async def test_different_workspaces_do_not_block_each_other(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_different_workspaces_do_not_block_each_other(tmp_path: Path) -> None:
     """锁键含 workspace 分量 ⇒ 持 ``root_a`` 的锁不影响 ``root_b`` 的续跑。"""
-    monkeypatch.setattr(ar, "AUTO_RESUME_LOCK_DIR", tmp_path / "locks")
     store = RunStore(base_dir=str(tmp_path / "runs"))
     await _seed_stale(store)
     engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
@@ -243,7 +238,6 @@ async def test_report_and_off_do_not_take_the_workspace_lock(
     tmp_path: Path, caplog: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``report`` 档只列不跑（被持锁也照常出清单行）；``off`` 档不挂起、不取锁。"""
-    monkeypatch.setattr(ar, "AUTO_RESUME_LOCK_DIR", tmp_path / "locks")
     monkeypatch.setenv("RUN_AUTO_RESUME_ENABLED", "true")
     monkeypatch.setenv("RUN_AUTO_RESUME_MODE", "off")
     reset_settings()
@@ -255,7 +249,7 @@ async def test_report_and_off_do_not_take_the_workspace_lock(
     assert closed == [run_id]
 
     # report 档：被持锁也照常产出清单（它零执行、根本不碰 workspace 闸门），且不新建锁文件
-    locks_dir = tmp_path / "locks"
+    locks_dir = ar.workspace_lock_path(str(tmp_path)).parent
     report_scanner = ar.AutoResumeScanner(_config(mode="report"), engine, lambda: None)
     with caplog.at_level(logging.WARNING):
         async with file_lock(ar.workspace_lock_path(str(tmp_path)), timeout=0):
@@ -293,7 +287,6 @@ async def test_delivery_happens_after_the_workspace_lock_is_released(
     顺序错误当场可判 —— 而顺序错误在生产上的后果是：批次第一步撞上自己人的锁 ⇒ 整批
     `workspace_busy`，`resume` 档在正常流程里永不发生。
     """
-    monkeypatch.setattr(ar, "AUTO_RESUME_LOCK_DIR", tmp_path / "locks")
     monkeypatch.setenv("RUN_AUTO_RESUME_ENABLED", "true")
     monkeypatch.setenv("RUN_AUTO_RESUME_MODE", "resume")
     reset_settings()
@@ -361,7 +354,6 @@ async def test_stream_run_delivers_after_release_too(tmp_path: Path, monkeypatch
     import 的 ⇒ 在 `run_lifecycle` 上打的桩对流式路径无效。CLI 交互与 GUI 走的正是 `run_stream`，
     只测 `run()` 等于把交互主路径留在判据之外。
     """
-    monkeypatch.setattr(ar, "AUTO_RESUME_LOCK_DIR", tmp_path / "locks")
     monkeypatch.setenv("RUN_AUTO_RESUME_ENABLED", "true")
     monkeypatch.setenv("RUN_AUTO_RESUME_MODE", "resume")
     reset_settings()

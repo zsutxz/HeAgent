@@ -7,7 +7,7 @@
   → ``init_new_run`` 的 sweep → 形态 B 挂起 → ``execute_run`` 的 ``finally`` 投递 → claim 锁 →
   ``resume()``；断言**逐 run 公告恰一条**、汇总行 `executed=` 对得上、种子快照终态 ``completed``、
   ``resumed_from_iteration`` 保留、``auto_resume`` 标记已摘（80.4 不变量）、runs 目录不多出 run。
-- **B 跨两个真进程**：共享 runs 目录 + 共享 cwd 锁根（`AUTO_RESUME_LOCK_DIR` 是 cwd 锚定的相对路径）
+- **B 跨两个真进程**：共享 runs 目录 + 共享锁根（同一 cwd、同一数据家根 `HEAGENT_HOME` ⇒ 同一运行态数据根）
   + 同一 workspace；后起的那条进程再扫一遍 ⇒ 全局仍**恰一条**公告、种子不被二次续跑。这条覆盖的
   正是 A79 的原始症状（两个进程各跑一遍）。
 - **C/D 两档零执行**：`report` 在真链路上只出一条清单行、种子仍 `failed`；`off` 一条 `run_auto_resume`
@@ -138,9 +138,8 @@ async def _wait_for(predicate: Any, *, timeout: float = 20.0) -> None:
     raise AssertionError(f"等待超时（{timeout}s）")
 
 
-def _use_mode(monkeypatch: pytest.MonkeyPatch, mode: str, lock_root: Path) -> None:
-    """把锁根钉到 tmp（默认是仓库根的 ``.heagent/``）并按档位置环境。"""
-    monkeypatch.setattr(ar, "AUTO_RESUME_LOCK_DIR", lock_root)
+def _use_mode(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    """按档位置环境（锁根 = 工作区数据根，测试里随 ``HEAGENT_HOME`` 落 tmp）。"""
     monkeypatch.setenv("RUN_AUTO_RESUME_ENABLED", "true" if mode != "off" else "false")
     monkeypatch.setenv("RUN_AUTO_RESUME_MODE", mode)
     reset_settings()
@@ -154,7 +153,7 @@ async def test_the_whole_chain_resumes_the_stale_run_once(
     tmp_path: Path, caplog: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """真配置 → 真 run → 真 sweep → 形态 B 挂起 → 投递 → claim → resume：全程只续一次。"""
-    _use_mode(monkeypatch, "resume", tmp_path / "locks")
+    _use_mode(monkeypatch, "resume")
     store = RunStore(base_dir=str(tmp_path / "runs"))
     run_id = await _seed_stale(store)
     engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
@@ -289,8 +288,8 @@ asyncio.run(main())
 @pytest.mark.asyncio
 async def test_a_second_real_process_does_not_resume_the_run_again(tmp_path: Path) -> None:
     """两个真进程共享 runs 目录与锁根：先起的那条续一次，后起的那条零续跑。"""
-    lock_root = tmp_path / "cwd"
-    lock_root.mkdir()
+    shared_cwd = tmp_path / "cwd"
+    shared_cwd.mkdir()
     runs_dir = tmp_path / "runs"
     workspace = tmp_path / "ws"
     workspace.mkdir()
@@ -318,7 +317,7 @@ async def test_a_second_real_process_does_not_resume_the_run_again(tmp_path: Pat
                 str(tmp_path / f"{tag}.ready"),
                 release,
             ],
-            cwd=str(lock_root),  # 锁根 = cwd（两进程共享 ⇒ 看得见同一把锁）
+            cwd=str(shared_cwd),  # 同一 cwd + 同一数据家根 ⇒ 两进程算到同一把锁
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -373,7 +372,7 @@ async def test_report_mode_lists_the_candidate_and_leaves_it_alone(
     tmp_path: Path, caplog: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``report`` 档在真链路里只出一条清单行、零执行：种子仍是 ``failed``、无标记。"""
-    _use_mode(monkeypatch, "report", tmp_path / "locks")
+    _use_mode(monkeypatch, "report")
     store = RunStore(base_dir=str(tmp_path / "runs"))
     run_id = await _seed_stale(store)
     engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
@@ -404,7 +403,7 @@ async def test_off_mode_produces_no_auto_resume_output(
     tmp_path: Path, caplog: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``off`` 档在真链路里一条 ``run_auto_resume`` 都没有，也不往挂起清单里放东西。"""
-    _use_mode(monkeypatch, "off", tmp_path / "locks")
+    _use_mode(monkeypatch, "off")
     store = RunStore(base_dir=str(tmp_path / "runs"))
     run_id = await _seed_stale(store)
     engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
@@ -443,7 +442,7 @@ async def test_workspace_busy_requeues_and_the_next_delivery_resumes(
     既有 workspace 用例自带 ``requeue`` 回调，**不经过**生产装配 ⇒ 把闭包改成空操作时全仓仍绿，
     后果是「闸门忙一次，本进程再也不续」（扫描器 docstring 自己写着「不回灌 = 永远不续」）。
     """
-    _use_mode(monkeypatch, "resume", tmp_path / "locks")
+    _use_mode(monkeypatch, "resume")
     store = RunStore(base_dir=str(tmp_path / "runs"))
     run_id = await _seed_stale(store)
     engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
@@ -513,7 +512,7 @@ async def test_a_failed_trigger_run_still_delivers_the_pending_batch(
     tmp_path: Path, caplog: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """前台 run 抛错时 `finally` 仍投递：种子已 FAILED，下一进程 sweep 只认 RUNNING ⇒ 不投递就是永久滞留。"""
-    _use_mode(monkeypatch, "resume", tmp_path / "locks")
+    _use_mode(monkeypatch, "resume")
     store = RunStore(base_dir=str(tmp_path / "runs"))
     run_id = await _seed_stale(store)
     engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)

@@ -508,3 +508,28 @@ async def test_startup_maintenance_does_not_block_first_response(tmp_path, monke
         gate.set()
         await asyncio.wait_for(task, timeout=10)
         await drain_startup_maintenance()
+
+
+@pytest.mark.asyncio
+async def test_a_crashed_startup_maintenance_task_is_reported_not_swallowed(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """维护任务炸了必须留一条 WARNING：它恒不被 await，没人取回异常就等于静默丢失。"""
+    from heagent.agent import run_lifecycle
+
+    async def _explode(_loop: AgentLoop) -> None:
+        raise RuntimeError("maintenance exploded")
+
+    monkeypatch.setattr(run_lifecycle, "_startup_maintenance", _explode)
+    with caplog.at_level(logging.WARNING, logger="heagent.agent.run_lifecycle"):
+        run_lifecycle._schedule_startup_maintenance(None)  # type: ignore[arg-type]
+        await drain_startup_maintenance()
+
+    assert not run_lifecycle._STARTUP_MAINTENANCE_TASKS
+    reported = [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelno == logging.WARNING and "startup maintenance task failed" in r.getMessage()
+    ]
+    assert len(reported) == 1, caplog.text
+    assert "maintenance exploded" in reported[0]
