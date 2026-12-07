@@ -106,7 +106,7 @@ class TestFileLocking:
         """RunStore 经 enable_file_locks=True 后 save() 传 lock=True。"""
         from heagent.engine.context import RunContext
 
-        # 用独立目录避免 .heagent/runs 的历史数据污染
+        # 用独立目录：只看本用例自己写下的快照
         runs_dir = str(tmp_path / "test_runs")
         container = EngineContainer(enable_file_locks=True)
         container.run_store = container.run_store.__class__(base_dir=runs_dir)

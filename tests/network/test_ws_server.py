@@ -594,7 +594,8 @@ def test_build_ws_server_config_autofind_starts_from_ws_port(monkeypatch: pytest
         taken = blocker.getsockname()[1]
         monkeypatch.setenv("HTTP_PORT_AUTO_FIND_ATTEMPTS", "5")
         config = build_ws_server_config(Settings(ws_port=taken))
-        assert config.port == taken + 1
+        # 顺延从 taken+1 起试：并行跑时下一格可能被别的 worker 的临时端口占着 ⇒ 只钉「落在尝试窗口内」。
+        assert taken < config.port <= taken + 5
 
 
 def test_build_server_config_no_longer_carries_ws_knob() -> None:

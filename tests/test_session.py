@@ -702,7 +702,7 @@ def _users(*texts: str) -> list[Message]:
 class TestConcurrentWriteMerge:
     """台账条目「同一会话文件的两个写者会整份覆盖对方的历史」的**修复**判据。
 
-    场景：CLI 与网页入口共享同一 ``.heagent/sessions``，两边各自 ``load → … → save``，后写者用
+    场景：CLI 与网页入口共享数据根下的同一份 sessions 目录，两边各自 ``load → … → save``，后写者用
     整份消息列表替换掉对方的整轮对话（静默数据丢失）。``save(base=...)`` 给定时改为**保守合并**
     ——只在「三方的非 SYSTEM 投影构成同一前缀」时把两段接起来；任何无法安全判定的形态都退回
     last-write-wins（最坏情况与改造前逐字一致）并记 WARNING。

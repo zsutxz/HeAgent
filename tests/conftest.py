@@ -1,16 +1,16 @@
 """pytest 共享配置。
 
-测试环境禁用 ledger / run 两层自动清理（``LEDGER_RETENTION_DAYS=0`` +
-``RUN_RETENTION_DAYS=0``）：``AgentLoop.run()`` 在每次全新 run 启动时都会触发
-``prune_ledger_once`` + ``prune_runs_once``，而测试里 default engine 的
-``.heagent/ledger`` / ``.heagent/runs`` 是**相对 cwd** 解析的——不关掉就会
-（a）删开发机上的真实记录、（b）万级文件扫描把 run 启动拖到数秒（实测
-``.heagent/runs`` 1.2 万条快照时单次扫描 >2s，会撞爆 pause/resume 测试里的
-``wait_for(..., timeout=2)``）。
+测试环境关闭各层自动清理（保留期 / 陈旧收尾 / 节流间隔相关的 env 置 0）：``AgentLoop.run()``
+在每次全新 run 启动时都会触发 ledger / run 清理与陈旧 running 收尾扫描，启动入口还会跑一次
+运行态产物回收；关掉后清理不介入断言。
 
-生产默认 retention=7；测试经 env 关闭，穿越 ``reset_settings()``（env 持久，
-单例重载仍读到 0）。直接测 prune 的用例手动覆盖 ``engine.ledger_retention_days`` /
-``engine.run_retention_days`` 或 ``monkeypatch.setenv``，不受此影响。
+保护开发机真实数据的不是这组开关：运行态存储（runs / ledger / sessions / memory 等）落运行态
+数据根 ``~/.heagent/projects/<slug>/``，由 autouse 夹具 ``_seal_heagent_home`` 密封到 tmp。
+仍随 cwd 走的是 ``logs/``（测试 cwd = 仓库根），``LOG_RETENTION_DAYS=0`` 是它的防线。
+
+测试经 env 关闭，穿越 ``reset_settings()``（env 持久，单例重载仍读到 0）。直接测清理的用例
+手动覆盖 ``engine.ledger_retention_days`` / ``engine.run_retention_days`` 或
+``monkeypatch.setenv``，不受此影响。
 """
 
 from __future__ import annotations
@@ -31,13 +31,12 @@ from heagent.tools.registry import ToolRegistry
 # setdefault 不覆盖用户已在环境/.env 中显式设置的值。
 os.environ.setdefault("LEDGER_RETENTION_DAYS", "0")
 os.environ.setdefault("RUN_RETENTION_DAYS", "0")
-# 陈旧 running 收尾扫描同样关掉：close_stale_runs_once 与 prune 同挂点（新 run 启动时），
-# 不关的话测试会扫开发机真实 .heagent/runs（万级快照）把 run 启动拖到秒级。
+# 陈旧 running 收尾扫描同样关掉（``close_stale_runs_once`` 与 prune 同挂点：新 run 启动时）。
 os.environ.setdefault("RUN_STALE_IDLE_HOURS", "0")
-# 清理节流也关掉：测试里新建容器若读到真实 .heagent 的节流标记就会静默不清理，断言会假失败。
+# 清理节流同样关掉（同一立场：清理不介入断言）。
 os.environ.setdefault("PRUNE_MIN_INTERVAL_SECONDS", "0")
 # 运行时产物保留期（日志 / 会话 / 编辑快照 / 沙箱会话目录）同样关掉：测试会真的调 CLI 入口，
-# 不关的话就会去扫/删开发机上的真实 logs/、.heagent/sessions、edit-snapshots、.heagent/sandboxes。
+# 不关的话会去扫/删仓库根下真实的 logs/（它相对 cwd 解析；后三类已落在密封的 tmp 家根下）。
 os.environ.setdefault("LOG_RETENTION_DAYS", "0")
 os.environ.setdefault("SESSION_RETENTION_DAYS", "0")
 os.environ.setdefault("EDIT_SNAPSHOT_RETENTION_DAYS", "0")

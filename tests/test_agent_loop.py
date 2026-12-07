@@ -951,8 +951,8 @@ def _manual_resume_state(loop: AgentLoop) -> _ResumeState:
 def _tmp_engine(tmp_path: Path) -> EngineContainer:
     """给下面两条用例一个**指向临时目录**的 engine。
 
-    默认 engine 的 run store 是相对 cwd 的 ``.heagent/runs``（开发机上万条快照）——
-    一次 ``run()`` 收尾就多写两条快照进真实运行区，测试不该有这种副作用。
+    默认 engine 的 run store 落在按 cwd 推导的运行态数据根（测试里由 ``_seal_heagent_home``
+    密封到 tmp）；这两条用例要一个落点完全由自己掌握的 store，故显式指到 ``tmp_path``。
     """
     from heagent.engine import EngineContainer as _EngineContainer
     from heagent.engine.store import RunStore
