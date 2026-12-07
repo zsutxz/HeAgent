@@ -152,3 +152,71 @@ def test_no_legacy_root_is_a_no_op(data_home: Path, tmp_path: Path, monkeypatch:
     root = tmp_path / "proj"
 
     assert _run(script, monkeypatch, str(root), "--apply") == 0
+
+
+def test_a_held_lock_refuses_the_whole_batch(
+    data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """旧数据根里还有**被持有**的锁 ⇒ 整批不搬（退出码 2）。
+
+    回收锁文件必须先证无人持有（``persist.retire_lock`` 的唯一合法形态）：直接 unlink 会让「持有者锁着
+    旧 inode」与「下一个执行者拿到同路径新文件」同时成立，互斥当场失效。搬走一个还有进程在写的目录更糟
+    ——数据分裂。所以「有锁被持有」必须是**拒绝**而不是「跳过那把锁继续搬」。
+    """
+    import os as _os
+
+    from heagent.pub.persist import _acquire_lock
+
+    script = _load_script()
+    root = tmp_path / "proj"
+    (legacy,) = _roots(data_home, root)[:1]
+    _seed(legacy, "memory/MEMORY.md")
+    held = legacy / "runs" / "live.run.lock"
+    held.parent.mkdir(parents=True, exist_ok=True)
+    held.write_bytes(b"\n")
+    target = WorkspacePaths.from_root(root).data_root
+
+    fd = _os.open(str(held), _os.O_RDWR)
+    try:
+        _acquire_lock(fd, 0.0)
+        assert _run(script, monkeypatch, str(root), "--apply") == 2
+    finally:
+        _os.close(fd)
+
+    assert not (target / "memory" / "MEMORY.md").exists(), "有锁被持有 ⇒ 一条都不搬"
+    assert (legacy / "memory" / "MEMORY.md").exists()
+    assert held.exists(), "被持有的锁绝不能被删"
+    assert "[refuse]" in capsys.readouterr().err
+
+
+def test_target_side_symlink_is_never_followed(
+    data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """目标侧同名是符号链接目录 ⇒ 不往里递归，落 ``[keep]``（与 ``_prune_empty`` 同一立场）。
+
+    穿透会把旧数据搬进**链接目标**，而目标不在本项目的数据面里。本机无法创建真实符号链接
+    （WinError 1314），故用 ``Path.is_symlink`` 桩把判据钉在**代码动作**上，而不是依赖平台能力。
+    """
+    from pathlib import Path as _Path
+
+    script = _load_script()
+    root = tmp_path / "proj"
+    (legacy,) = _roots(data_home, root)[:1]
+    _seed(legacy, "sessions/old-session.json")
+    target = WorkspacePaths.from_root(root).data_root
+    linked = target / "sessions"
+    linked.mkdir(parents=True)  # 真目录 + 桩出来的「链接身份」：判据只看代码有没有跟随
+    real_is_symlink = _Path.is_symlink
+
+    def fake_is_symlink(self: _Path) -> bool:
+        if self == linked:
+            return True
+        return real_is_symlink(self)
+
+    monkeypatch.setattr(_Path, "is_symlink", fake_is_symlink)
+
+    assert _run(script, monkeypatch, str(root), "--apply") == 2
+
+    assert not (linked / "old-session.json").exists(), "目标侧链接目录绝不能被穿透"
+    assert (legacy / "sessions" / "old-session.json").exists(), "冲突项原样留在旧目录"
+    assert "[keep]" in capsys.readouterr().out

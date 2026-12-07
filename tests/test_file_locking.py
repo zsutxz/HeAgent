@@ -212,6 +212,54 @@ class TestReapDanglingLocks:
         assert reap_dangling_locks(tmp_path) == 0
 
 
+class TestLockReplacedDetection:
+    """取到锁与用锁之间锁文件「被换掉 / 被删掉」必须归 ``LockReplacedError``。
+
+    两种形态是同一事实的两面：手里这把锁锁的**不是当前路径上的锁**。它不能落回通用 ``OSError``
+    ——调用方按 ``OSError`` 会把「没人跑、只是回收方删了锁」误报成「正被另一执行者持有」
+    （``run_lifecycle._acquire_execution_lock`` 打给用户的文案正是这一句），归因完全相反。
+
+    这里桩的是**代码动作**（``stat`` / ``samestat``）而不是平台能力：Windows 在持有句柄期间删不掉
+    文件，真造这两个形态跨不了平台（与 ``test_symlinked_lock_is_never_reaped`` 同一手法）。
+    """
+
+    @pytest.mark.asyncio
+    async def test_replaced_lock_inode_is_reported(self, tmp_path, monkeypatch):
+        import heagent.pub.persist as persist_mod
+        from heagent.pub.persist import LockReplacedError, file_lock
+
+        monkeypatch.setattr(persist_mod.os.path, "samestat", lambda left, right: False)
+
+        with pytest.raises(LockReplacedError, match="replaced"):
+            async with file_lock(tmp_path / "x.json.lock", timeout=0):
+                pass
+
+    @pytest.mark.asyncio
+    async def test_removed_lock_file_is_reported_as_the_same_cause(self, tmp_path, monkeypatch):
+        """锁文件被回收方 unlink 且无人重建 ⇒ ``path.stat()`` 抛 ``FileNotFoundError``。
+
+        这一形态此前落到通用 ``OSError``（判据空白），修法是把 ``stat`` 的失败也归成
+        ``LockReplacedError``——否则用户看到的是「正被另一执行者持有」，而事实恰恰相反。
+        """
+        from pathlib import Path as _Path
+
+        from heagent.pub.persist import LockReplacedError, file_lock
+
+        lock_path = tmp_path / "x.json.lock"
+        real_stat = _Path.stat
+
+        def fake_stat(self: _Path, *args, **kwargs):
+            if self == lock_path:
+                raise FileNotFoundError(str(self))
+            return real_stat(self, *args, **kwargs)
+
+        monkeypatch.setattr(_Path, "stat", fake_stat)
+
+        with pytest.raises(LockReplacedError, match="removed"):
+            async with file_lock(lock_path, timeout=0):
+                pass
+
+
 class TestReapDanglingLocksSymlinkGuard:
     """孤儿锁回收的符号链接护栏（2026-09-27 复审发现）。"""
 

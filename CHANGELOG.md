@@ -41,8 +41,17 @@
   `historical_project_slugs` 逐字登记历史代、`WorkspacePaths.data_root` 首次访问告警、`heagent doctor`
   一条 `doctor.legacy_data_root`；迁移跑 `scripts/migrate_data_root_slug.py <工作区根> --apply`（默认 dry-run）：
   **并集合并、永不覆盖**——目标缺的整块搬、同名目录逐文件并、同名文件（`memory/MEMORY.md`、`cron/jobs.json`
-  这类同一份逻辑数据的两个版本）原样留在旧目录并报 `[keep]`（退出码 2 = 有冲突要人选），锁文件不是数据
-  直接清掉，幂等可重复跑。
+  这类同一份逻辑数据的两个版本）原样留在旧目录并报 `[keep]`（退出码 2 = 有冲突要人选），锁文件不是数据、
+  按「先持锁再删」回收（见下条），幂等可重复跑。
+- **锁文件回收补齐「先持锁再删」纪律**（`pub/persist.py` + `scripts/migrate_data_root_slug.py`）：
+  `file_lock` 取到锁后复核路径上的 inode——「锁文件被换掉」与「被删掉」（`path.stat()` 抛
+  `FileNotFoundError`）统一归 `LockReplacedError`，此前后者落通用 `OSError`，调用方会把「没人跑、只是
+  回收方删了锁」误报成「正被另一执行者持有」；`retire_lock` 的 docstring 与实现对齐（拿不到锁是抛
+  `OSError`，`False` 专指「锁拿到了但判定不批准」）。迁移脚本清旧锁从「直接 unlink」改为逐把走
+  `retire_lock`，**任一锁仍被持有即整批拒绝搬迁**（退出码 2，提示先停掉 heagent 进程）——此前会删掉
+  仍在跑的旧版进程的现役锁、并搬走它正在写的目录；同批补符号链接护栏（目标侧同名链接目录不穿透，落 `[keep]`），
+  以及在 `project_slug` 常量注释里记下「120 是单段名称上限、不是全路径上界」（slug 顶满 + run_id 顶满时
+  `data_root/runs/<run_id>/rollout.jsonl` 约 298 > Windows 传统 260）。
 
 ## [0.2.1] - 2026-11-30
 

@@ -27,6 +27,13 @@ logger = logging.getLogger(__name__)
 #: slug 的可读前缀上限：目录名 = 规范路径把非 ``[A-Za-z0-9._-]`` 折成 ``-`` 后的前 120 字符，**不带摘要后缀**
 #: （2026-12-07 用户裁定「目录名要可读，后缀删掉」）。上限只为挡住「整条路径当目录名」撞单段名称长度上限，
 #: 不参与唯一性——代价见 :func:`project_slug` 的「已知取舍」段与 ``doctor.slug_collision``。
+#:
+#: ⚠ 这**不是全路径上界**。摘要后缀年代按「40 + 1 + 16 = 57」反推过 Windows 传统 260 的余量，取消后缀后
+#: 那条论证随之失效，现按 120 实测重算（``C:\Users\<user>\.heagent\projects\`` = 31 字符）：
+#: ``data_root/runs/<run_id>/rollout.jsonl`` = 31 + 120 + 5 + len(run_id) + 14 ⇒ 默认 ``uuid4().hex``
+#: （32）为 **202**（安全）；顶到 ``RUN_ID_PATTERN`` 上限（128，见 ``engine/context.py``）为 **298** > 260
+#: ⇒ 未开 ``LongPathsEnabled`` 的 Windows 会在 mkdir 阶段 ``OSError``。触发条件是「深项目路径 + 超长
+#: run_id」同时成立（run_id 默认由服务端铸造为 32 字符），按已知取舍接受，不为此再压可读长度。
 _SLUG_LABEL_LIMIT = 120
 
 #: 历史两代（都带摘要，已废弃）只用于**识别旧数据根**：① 前缀 40 + 16 位摘要；② 前缀 120 + 全量 sha256。
@@ -75,6 +82,8 @@ def project_slug(root: str | Path) -> str:
     - 真要并存，用 ``HEAGENT_HOME`` 给其中一个分流，或给其中一个目录改名。
 
     长度截断（``_SLUG_LABEL_LIMIT``）只为避免「整条路径当目录名」撞单段名称上限，同样不参与唯一性。
+    它**不是全路径上界**：120 字符的 slug 配 128 字符 run_id 时 ``data_root/runs/<run_id>/rollout.jsonl``
+    会越过 Windows 传统 260（未开 ``LongPathsEnabled`` 时 mkdir 抛 ``OSError``），算式见常量注释。
     """
     return _slug_label(_canonical(root), _SLUG_LABEL_LIMIT)
 

@@ -290,7 +290,7 @@ HOOKS_ENABLED=false
 | `~/.heagent/projects/<slug>/runs/`、`…/ledger/` | 运行快照、rollout 与工具幂等记录 |
 | `~/.heagent/projects/<slug>/cron/` | Cron 状态 |
 
-会话、日志、编辑快照、run、ledger 和沙箱目录有保留期清理策略；技能、记忆与 Cron 不会自动删除。旧版写在项目 `.heagent/` 下的运行态数据已废弃，可用 `scripts/migrate_state_to_userhome.py`（默认 dry-run，`--apply` 实迁，迁 memory、sessions 与 user 画像；任一目标非空则整批拒绝、一件不搬）迁移，其余旧目录人工清理。**换过 slug 规则的那一代**（数据家根下的旧项目目录）用 `scripts/migrate_data_root_slug.py <工作区根> --apply` 搬过来：并集合并、永不覆盖，同名目录逐文件并、同名文件（如 `memory/MEMORY.md`）原样留下并打 `[keep]` 报出，退出码 2 就是有冲突要你选。
+会话、日志、编辑快照、run、ledger 和沙箱目录有保留期清理策略；技能、记忆与 Cron 不会自动删除。旧版写在项目 `.heagent/` 下的运行态数据已废弃，可用 `scripts/migrate_state_to_userhome.py`（默认 dry-run，`--apply` 实迁，迁 memory、sessions 与 user 画像；任一目标非空则整批拒绝、一件不搬）迁移，其余旧目录人工清理。**换过 slug 规则的那一代**（数据家根下的旧项目目录）用 `scripts/migrate_data_root_slug.py <工作区根> --apply` 搬过来：并集合并、永不覆盖，同名目录逐文件并、同名文件（如 `memory/MEMORY.md`）原样留下并打 `[keep]` 报出，退出码 2 = 需要你介入（有重名文件要选，或旧目录里的锁仍被别的进程持有 ⇒ 整批不搬，先停掉 heagent 进程再跑）。
 
 ## 安全说明
 

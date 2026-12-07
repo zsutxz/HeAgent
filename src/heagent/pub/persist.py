@@ -523,7 +523,11 @@ class RollbackFailedError(Exception):
 
 
 class LockReplacedError(OSError):
-    """锁文件在「取到锁」与「用锁」之间被换成了另一个 inode（回收方 ``unlink`` 后有人重建）。
+    """锁文件在「取到锁」与「用锁」之间被换掉或被删掉（回收方 ``unlink`` 后有人重建 / 无人重建）。
+
+    两种形态归同一个异常，因为对持有者而言是同一件事：手里这把锁锁的**不是当前路径上的锁**。
+    新 inode 存在 ⇒ 「被换成另一个 inode」；文件连同 inode 一起没了（``path.stat()`` 抛
+    ``FileNotFoundError``）⇒ 「被删掉」。
 
     继承 ``OSError`` 是刻意的：所有「拿不到锁」的既有处置（fail-closed / 跳过该 run）一字不改。
     单独成类的理由只有归因——「锁被占」与「锁文件被换掉」的成因完全相反（前者是别人正在跑，
@@ -618,7 +622,15 @@ async def file_lock(path: Path, *, timeout: float = 5.0) -> AsyncIterator[None]:
         # 取到锁还不够：POSIX 上等待者可能在我们（或回收方）unlink 之前就打开了旧 inode，
         # 此时手里这把锁锁的是**已被删除的文件**——同一路径下已有别人新建的文件与新的持有者，
         # 两侧同时「持有锁」正是互斥失效的形状。inode 对不上即按失败处理（fail-closed）。
-        if not os.path.samestat(os.fstat(fd), path.stat()):
+        #
+        # 「被换掉」与「被删掉」是同一个事实的两面，必须归同一个异常：前者还有新 inode 可比，
+        # 后者连文件都没了（``path.stat()`` 抛 ``FileNotFoundError``）。落回通用 ``OSError`` 会让
+        # 调用方把「没人跑、只是被回收方删了锁」误报成「正被另一执行者持有」（归因相反）。
+        try:
+            current = path.stat()
+        except OSError as exc:
+            raise LockReplacedError(f"Lock file was removed while acquiring {path}") from exc
+        if not os.path.samestat(os.fstat(fd), current):
             raise LockReplacedError(f"Lock file was replaced while acquiring {path}")
     except BaseException:
         os.close(fd)
@@ -643,19 +655,28 @@ def retire_lock(path: Path, retire: Callable[[], bool]) -> bool:
 
     两条必须守住的口径：
 
-    - **拿不到就放弃**（``timeout=0``）：调用方是后台 prune / 删除路径，没有等一次完整 run 的
-      收益；返回 ``False`` 即「这条锁有主，什么都别删」。
+    - **拿不到就抛 ``OSError``，不是返回 ``False``**（``timeout=0``）：调用方是后台 prune / 删除
+      路径，没有等一次完整 run 的收益。``False`` 专指「锁拿到了，但 ``retire`` 判定不批准」——
+      两者成因相反（有主 / 没主但不该删），调用方必须分开处置：``RunStore._retire_run`` 把异常
+      按「一条都不删」收口，迁移脚本把异常记成「这把锁仍被持有」。
     - **判定在锁里做**：``retire`` 回调负责「记录真的过期了吗 / 记录真的没了吗」，它拿到的是
       「此刻没有人持有这把锁」这个事实，所以判定与 unlink 之间不存在窗口。
 
     平台差异只有一处：POSIX 能在持锁状态下 unlink；Windows 上只要有人打开着文件就删不掉，
     只能先放锁再删——那里由 OS 兜底（删不掉就抛错），成功与否如实返回。``samestat`` 复核放在
-    判定之前：open 到 flock 之间文件可能已被换掉，那说明这次锁的不是当前那个 inode，一律不动。
+    判定之前：open 到 flock 之间文件可能已被换掉（新 inode）或已经被删掉（``path.stat()`` 抛
+    ``FileNotFoundError``），两种都说「这次锁的不是当前那个 inode」⇒ 一律不动、返回 ``False``
+    （不声称回收：谁删的不确定，少记一次计数无害）。
     """
     fd = os.open(path, os.O_CREAT | os.O_RDWR)
     try:
         _acquire_lock(fd, 0.0)
-        if not os.path.samestat(os.fstat(fd), path.stat()):
+        try:
+            current = path.stat()
+        except OSError:
+            logger.debug("retire_lock: %s vanished between open and lock; leaving it alone", path)
+            return False
+        if not os.path.samestat(os.fstat(fd), current):
             logger.debug("retire_lock: %s replaced between open and lock; leaving it alone", path)
             return False
         if not retire():
