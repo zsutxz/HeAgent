@@ -144,16 +144,36 @@ def _seal_global_skill_roots(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
 
 @pytest.fixture(autouse=True)
 def _seal_heagent_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """密封运行态数据家根（``HEAGENT_HOME`` → tmp）：不密封则任何经引擎 / 控制台的测试都会把
-    runs / sessions / backups / audit 写进本机真实 ``~/.heagent/projects/<slug>/``。
+    """密封家根：``HEAGENT_HOME`` → tmp，并把 **import 期固化**的 ``GLOBAL_*`` 符号逐处指过去。
+
+    不密封则任何经引擎 / 控制台的测试都会把 runs / sessions / backups / audit 写进本机真实
+    ``~/.heagent/projects/<slug>/``。
 
     运行态迁用户目录后，``WorkspacePaths.data_root`` 的缺省是 ``heagent_home()``——它**每次调用**
-    读 env，密封即时生效、不用重建对象。与 :func:`_isolate_dotenv_files` /
-    :func:`_seal_global_skill_roots` 同一立场：测试永不碰本机真实 ``~/.heagent``。
-    ``GLOBAL_CONFIG_DIR`` 在 import 期已固化，不受 env 密封影响（技能全局根由上面那个
-    fixture 另行密封）。
+    读 env，密封即时生效、不用重建对象。
+
+    ``config.GLOBAL_CONFIG_DIR`` / ``GLOBAL_SETTING_FILE`` / ``LEGACY_GLOBAL_ENV_FILE`` 是 import 期
+    常量（``heagent_home()`` 在那时求值），env 密封改不到它们；而 ``cli/init`` / ``cli/interactive``
+    是把它们 import 成模块符号用的——``heagent init`` 会 ``mkdir`` 真实 ``~/.heagent``，交互式 REPL
+    会读写真实 ``~/.heagent/history``（``atexit`` 回写）⇒ 逐模块 ``monkeypatch.setattr``，否则
+    「测试永不碰本机真实 ``~/.heagent``」只是句愿望。技能全局根另有
+    :func:`_seal_global_skill_roots`（替换的是 ``skill_store`` 那份符号），用户层 ``setting.md`` 与
+    项目 ``.env`` 由 :func:`_isolate_dotenv_files` 密封。
     """
-    monkeypatch.setenv("HEAGENT_HOME", str(tmp_path / "heagent-home"))
+    home = tmp_path / "heagent-home"
+    monkeypatch.setenv("HEAGENT_HOME", str(home))
+    from heagent.cli import init as cli_init  # noqa: PLC0415 - 延迟导入：避免拉重 CLI 栈
+    from heagent.cli import interactive as cli_interactive  # noqa: PLC0415
+
+    for module in (cli_init, cli_interactive):
+        # 逐名 setattr：两个模块 import 的名字集不同（interactive 只用 GLOBAL_CONFIG_DIR）。
+        for name, target in (
+            ("GLOBAL_CONFIG_DIR", home),
+            ("GLOBAL_SETTING_FILE", home / "setting.md"),
+            ("LEGACY_GLOBAL_ENV_FILE", home / ".env"),
+        ):
+            if hasattr(module, name):
+                monkeypatch.setattr(module, name, target)
 
 
 @pytest.fixture(autouse=True)

@@ -43,6 +43,7 @@ from heagent.pub.persist import (
     DirEntry,
     atomic_write_text,
     delete_entries,
+    file_lock,
     load_json_model,
     prune_stamp_path,
     scan_dir,
@@ -226,8 +227,26 @@ class RunStore:
         await self._remove_heartbeat(run_id)
         # 执行权锁随记录走（与 ``prune`` 同一口径）：记录都没了，这把锁再没人会去抢，
         # 而它**不**参与 prune 的无主锁清扫（unlink 活锁会让互斥失效），只能在这里收。
-        await asyncio.to_thread(self.execution_lock_path(run_id).unlink, True)
+        # 删前先探一次（仅当锁文件真存在）：删一条**正在跑**的 run 时，留着活锁比删掉安全——
+        # 让残留锁文件留给下一轮 prune，别拿互斥换一次清理。
+        exec_lock = self.execution_lock_path(run_id)
+        if await asyncio.to_thread(exec_lock.exists) and await self._execution_lock_is_free(run_id):
+            await asyncio.to_thread(exec_lock.unlink, True)
         return True
+
+    async def _execution_lock_is_free(self, run_id: str) -> bool:
+        """执行权锁是否**无人持有**（非阻塞探一次，拿到即放）。
+
+        两处回收（:meth:`prune` 随记录回收、:meth:`delete`）前一票否决用：``unlink`` 一条正被持有的锁
+        会让「持有者仍锁着旧 inode、下一个执行者 ``open`` 出同路径新文件」同时成立，互斥就此失效
+        —— 而锁被持有恰是「这条 run 还有人在跑」的证据，本就不该删。探不到（被占 / 探测本身失败）
+        一律按「不自由」处理：宁可留一个回收不掉的锁文件到下一轮，也不拿互斥换一次清理。
+        """
+        try:
+            async with file_lock(self.execution_lock_path(run_id), timeout=0):
+                return True
+        except OSError:
+            return False
 
     async def close_stale_running(
         self,
@@ -382,9 +401,12 @@ class RunStore:
                 to_unlink.append(lock_path)
             run_id = entry.path.name[: -len(".json")]
             exec_lock_path = self.execution_lock_path(run_id)
-            if exec_lock_path.name in lock_names:
-                # 执行权锁随记录走：它的生命周期上限就是这条 run 的生命周期，记录都过期了
-                # 不可能还有执行者（保留期以天计，远大于一次 run 的时长）。
+            if exec_lock_path.name in lock_names and await self._execution_lock_is_free(run_id):
+                # 执行权锁随记录走：它的生命周期上限就是这条 run 的生命周期。但仍**先探一次**——
+                # 只靠「记录过期 ⇒ 不可能还有执行者」这条前提不够：prune 只 ``stat`` 不看内容，
+                # 长跑 run 的 mtime 可能长时间不动（短保留期 / 时钟跳变）⇒ 那时 unlink 活锁会让
+                # 「持有者仍锁旧 inode、下一个执行者 open 出同路径新文件」同时成立，互斥在最糟的
+                # 时刻失效。探不到（有人在跑）就留下，等下一轮 prune。
                 to_unlink.append(exec_lock_path)
             directory = self._base / run_id
             # 仅当目录确实是 self._base 的直接子目录时才删——run_id 来自目录内文件名，

@@ -30,7 +30,7 @@
 | `active_tool` | **在途**工具批次摘要（如 `file_read → src/a.py`，多调用带 `(+N)`），`activity_label` 拼接：批次执行期间非空、结束或取消即清空，run 开始（含 `resume`）即重置——状态栏 `🔧 …` 段据此显示「卡在哪个工具」 |
 | `tool_activity` | 本次 run 的**调用尝试**活动标签（每次调用一条，run 开始即重置，`resume` 同样重置）——执行前登记，被阻止/命中 ledger 缓存同样留痕；单次模式跑完由 `cli.display.show_tool_activity` 回显 |
 
-**执行权锁（同一 `run_id` 只能有一个执行者，2026-12-06 修审查 H1）**：每次执行（`run()` / `run_stream()` / `resume()` / `resume_stream()`，含后台自动续跑）都在 `init_or_resume` 里**非阻塞**取一把按 run 的锁 `<data_root>/runs/<run_id>.run.lock`（落点由 `RunStore.execution_lock_path` 给、持有期 = 整次执行），由循环体的 `finally` 在**终态落盘之后**释放。它是「这条 run 现在有没有人在跑」的**唯一盘面信号**：`updated_at` 只在轮边界刷新、`.alive` 心跳只覆盖工具在途，两者都答不了「另一进程正在跑同一个 `run_id` 吗」——而这正是人工 resume 撞在途 run 的形状（两个执行者各自 checkpoint、互相覆写同一份快照，不需要时序巧合）。两条口径**方向相反、故意的**：`resume()` 拿不到锁 ⇒ `AgentResumeError` **fail-closed**，且闸门在写任何盘上数据（含 `run_started` 后的首个检查点）**之前**（续跑的正当理由就是「这条 run 已经没人跑了」，拿不到锁正是反证）；全新 run 拿不到锁 ⇒ 一条 WARNING 后**照常跑**（`run_id` 本次新铸、没有第二个执行者能持有它，前台 run 绝不为一把 advisory 锁让路）。崩溃时 advisory 锁随进程退出自动释放 ⇒ 死 run 没有持有者，人工恢复照旧可做（用 `updated_at` 判活会把 6 小时内的手工崩溃恢复一并拒掉，故不取那条路）。自动续跑的善后（`auto_resume._record_failed_before_start`：补 `error` 前缀 + 摘标记）**先探一次同一把锁**，别人持有就一个字都不写——那条快照归在途的 run，往上写 `error` 只会让一条正跑着的 RUNNING 快照看起来「失败过」；已在别处跑完（`COMPLETED`）的快照同样跳过。判据 `tests/test_run_execution_lock.py`。
+**执行权锁（同一 `run_id` 只能有一个执行者，2026-12-06 修审查 H1）**：每次执行（`run()` / `run_stream()` / `resume()` / `resume_stream()`，含后台自动续跑）都在 `init_or_resume` 里**非阻塞**取一把按 run 的锁 `<data_root>/runs/<run_id>.run.lock`（落点由 `RunStore.execution_lock_path` 给、持有期 = 整次执行），由循环体的 `finally` 在**终态落盘之后**释放。它是「这条 run 现在有没有人在跑」在 **`resume` 面**的唯一盘面信号（陈旧收尾与自动续跑的**候选**判定仍按 mtime / 心跳 / 快照元数据，见下方「跨进程唯一执行者」与 `frame/engine.md` 的 `store.py` 行）：`updated_at` 只在轮边界刷新、`.alive` 心跳只覆盖工具在途，两者都答不了「另一进程正在跑同一个 `run_id` 吗」——而这正是人工 resume 撞在途 run 的形状（两个执行者各自 checkpoint、互相覆写同一份快照，不需要时序巧合）。两条口径**方向相反、故意的**：`resume()` 拿不到锁 ⇒ `AgentResumeError` **fail-closed**，且闸门在写任何盘上数据（含 `run_started` 后的首个检查点）**之前**（续跑的正当理由就是「这条 run 已经没人跑了」，拿不到锁正是反证）；全新 run 拿不到锁 ⇒ 一条 WARNING 后**照常跑**（`run_id` 本次新铸、没有第二个执行者能持有它，前台 run 绝不为一把 advisory 锁让路）。崩溃时 advisory 锁随进程退出自动释放 ⇒ 死 run 没有持有者，人工恢复照旧可做（用 `updated_at` 判活会把 6 小时内的手工崩溃恢复一并拒掉，故不取那条路）。自动续跑的善后（`auto_resume._record_failed_before_start`：补 `error` 前缀 + 摘标记）**持锁覆盖整段读改写**——不是「探一下就放」，那会在探测与写盘之间留一个窗口，让对方刚好在那个窗口取的 checkpoint 被旧快照整份覆写；别人持有就一个字都不写（那条快照归在途的 run，往上写 `error` 只会让一条正跑着的 RUNNING 快照看起来「失败过」），已在别处跑完（`COMPLETED`）的快照同样跳过。同一条口径的对外表现：`resume()` 因执行权锁被拒时，自动续跑把该 run 记成 `cross_process_claimed`（并发现实，与占位锁被拒同族）而**不是** `resume_failed`（失败面）。判据 `tests/test_run_execution_lock.py`。
 
 **`AgentLoop.__init__()` 参数：**
 
@@ -115,7 +115,7 @@ run_auto_resume mode=resume candidates=<n> executed=[<run_id>@<iter> …] skippe
 **拒绝面（`reason` 枚举）**：`in_flight_tool:<tool>` / `cancelled` / `superseded_by:<run_id>` / `already_completed` /
 `already_attempted`（本进程已占位）/ `max_per_process` / `snapshot_missing` / `judge_error` /
 `resume_failed` / `cancelled_by_shutdown`（批次被取消或关停打断时「当前那一条」的 skip 原因）/
-`cross_process_claimed`（另一进程正占着这条 run 的续跑锁）/
+`cross_process_claimed`（另一进程正占着这条 run 的续跑锁，**或**另一执行者正持有它的执行权锁——两种都是「这条 run 已有人管」，不是失败）/
 `workspace_busy`（**整批**被 workspace 闸门挡下：同 workspace 上已有前台 run 在跑）/
 `not_closed`（快照仍 RUNNING，sweep 尚未收尾）/ `already_resumed`（盘上留着自动续跑标记或重放起点）——
 后两项只由 judge_closed_auto_resume（已收尾快照重算）产出，`workspace_busy` 只由
@@ -127,7 +127,7 @@ workspace 闸门 = 一把按 workspace 推导的锁 `auto_resume.workspace_lock_
 **互斥是单向的**：批次不会撞进正在跑的前台 run，但前台 run 可在批次持锁时照常开跑，二者并发改同一 workspace 的那一半由「延后投递」缩小、不消除。`report` 档仍在 sweep 当场扫（只列不跑、不取锁），`off` 档不挂起不取锁 ⇒ 两档零行为变化。
 锁根 = 工作区的运行态数据根（`auto_resume._lock_dir(root)`）：锁文件是 workspace 根的纯函数，共享同一数据根的入口无论从哪个 cwd 启动都算到同一把锁，项目树里不留锁文件（与 `RunStore.execution_lock_path` 同口径）。跨机器的两个进程不共享此锁，边界见 `workspace_lock_path` 的 docstring。
 
-**跨进程唯一执行者**：`_ATTEMPTED_RUN_IDS` 与 `AUTO_RESUME_MAX_PER_PROCESS` 只在**本进程**内生效（CLI + GUI/daemon 同时启动会各自扫到同一个可续 run、各续一次），故「二次判定 → 写标记 → `resume()`」整段再套一把跨进程锁：`auto_resume._claim_lock_path(run_id)` = **按 run 一文件** `<data_root>/auto_resume-<run_id>.lock`（数据根按进程 cwd 推导，同 `_lock_dir`）。粒度按 run 而非整批：临界区含分钟级的 `resume()`，整批一把锁会让一条慢续跑把别的 run 一起挡在门外。
+**跨进程唯一执行者**：`_ATTEMPTED_RUN_IDS` 与 `AUTO_RESUME_MAX_PER_PROCESS` 只在**本进程**内生效（CLI + GUI/daemon 同时启动会各自扫到同一个可续 run、各续一次），故「二次判定 → 写标记 → `resume()`」整段再套一把跨进程锁：`auto_resume._claim_lock_path(run_id, workspace_root)` = **按 run 一文件** `<数据根>/auto_resume-<run_id>.lock`（数据根按**工作区根**推导，缺省 = 进程 cwd，与闸门锁同一个 `_lock_dir`）。**必须传工作区根**：占位锁要跟它保护的 `<数据根>/runs/<run_id>.json` 同根，从子目录启动的进程（cwd ≠ 根）若退回 cwd 就会落进另一个数据根、按 run 的互斥对它失效。粒度按 run 而非整批：临界区含分钟级的 `resume()`，整批一把锁会让一条慢续跑把别的 run 一起挡在门外。
 锁是 `pub.persist.file_lock` 的 advisory 锁 ⇒ 随进程退出自动释放、crash 不留死锁；锁文件**刻意不删**（与 `file_lock`/`goal_mutex` 同款 unlink 竞态论证）。抢不到（`AUTO_RESUME_LOCK_TIMEOUT = 5.0` 秒）即落 `cross_process_claimed`（一条 WARNING + 该 run 进 `skipped`），**不排队**——被挡方是后台任务，下一批 sweep 自然再扫到同一条。
 **锁内必须用 `judge_closed_auto_resume` 二次确认，不能用 `judge_auto_resume`**：后者靠「不在 sweep 清单里」承载三信号、不读盘上痕迹，拿它做二次确认会漏判「另一进程刚写完标记」⇒ 同一 run 被续两遍；锁内只有盘面可依，正好是前者的口径（`already_resumed`/`not_closed`/`in_flight_tool` 都由快照自己证明）。进程内那两件（占位集合 + 每进程上限）**保留**，文件锁不是它们的替代品。
 

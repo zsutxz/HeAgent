@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from heagent.engine import RunStatus
+from heagent.pub.exceptions import AgentResumeError
 from heagent.pub.persist import file_lock
 from heagent.pub.types import AutoResumeReport, AutoResumeVerdict, Message, ResumeCandidate, Role
 from heagent.pub.workspace import WorkspacePaths
@@ -337,10 +338,13 @@ def _lock_dir(workspace_root: str | Path | None = None) -> Path:
     return WorkspacePaths.from_root(root).data_root
 
 
-def _claim_lock_path(run_id: str) -> Path:
+def _claim_lock_path(run_id: str, workspace_root: str | Path | None = None) -> Path:
     """跨进程占位锁文件：**按 run** 一文件（``<数据根>/auto_resume-<run_id>.lock``）。
 
-    数据根按进程 cwd 推导（:func:`_lock_dir`）。
+    数据根按 ``workspace_root`` 推导（:func:`_lock_dir`；缺省 = 进程 cwd）。**调用方必须传它保护的那条
+    快照所在的工作区根**：占位锁与它保护的 ``<数据根>/runs/<run_id>.json`` 必须同根，否则从子目录启动
+    的进程（``cwd`` ≠ 工作区根）会把占位锁落进另一个数据根，按 run 的跨进程互斥对它就失效了
+    —— 闸门锁（:func:`workspace_lock_path`）一直按工作区根推导，两把锁的落点口径必须一致。
 
     按 run 而不是「整批一把锁」：临界区含分钟级的 ``resume()``，整批一把锁会让「A 进程正在续
     run-1」把 B 进程**所有** run 的续跑一起挡掉，而它们互不相干；按 run 分文件后被挡下的只有同一个 run。
@@ -351,7 +355,7 @@ def _claim_lock_path(run_id: str) -> Path:
 
     锁文件**刻意不删**（同 ``file_lock`` 的 unlink 竞态；advisory 锁随进程退出自动释放，不留死锁）。
     """
-    return _lock_dir() / f"auto_resume-{run_id}.lock"
+    return _lock_dir(workspace_root) / f"auto_resume-{run_id}.lock"
 
 
 def workspace_lock_path(workspace_root: str | Path | None = None) -> Path:
@@ -552,17 +556,32 @@ class AutoResumeScanner:
         **另一执行者持有时一个字都不写**：本方法最常见的触发成因就是「这条 run 已经有人在跑」
         （人工续跑抢先拿到执行权锁，``run_lifecycle._acquire_execution_lock`` 抛 ``AgentResumeError``），
         那时盘上那份快照归在途的 run 所有——往上写 ``error`` 只会让一条正跑着的 RUNNING 快照
-        看起来「失败过」。探针与执行者用同一把锁（``RunStore.execution_lock_path``），非阻塞、拿到即放；
-        拿不到就整段跳过（可见性不缺：调用方已先落了一条 ``resume_failed`` 日志，原因在 ``error=`` 里）。
+        看起来「失败过」。
+
+        **锁覆盖整段读改写，不是「探一下就放」**：探针式（拿到即放）会在探测与 ``save`` 之间留一个窗口
+        —— 对方恰好在这个窗口取锁开跑并 checkpoint，本方的 ``save`` 就会用探测时读到的旧快照把对方
+        刚落的进度整份覆写，正是执行权锁要消灭的形状。故取锁后一直持有到写完盘（与执行者用同一把锁
+        ``RunStore.execution_lock_path``，非阻塞、拿不到即整段跳过）。
         """
+        stack = AsyncExitStack()
         try:
-            async with file_lock(self._container.run_store.execution_lock_path(run_id), timeout=0):
-                pass
+            await stack.enter_async_context(file_lock(self._container.run_store.execution_lock_path(run_id), timeout=0))
         except OSError as exc:
             logger.debug(
                 "auto-resume cleanup skipped: run %s is held by another executor (%s)", run_id, _exc_brief(exc)
             )
             return
+        # 善后本身失败不该盖住原始失败：``_apply_failed_before_start`` 内部已逐处记条，释放失败也只记 debug。
+        try:
+            await self._apply_failed_before_start(run_id)
+        finally:
+            try:
+                await stack.aclose()
+            except Exception:  # 释放失败不改变善后结论（advisory 锁随进程退出释放）
+                logger.debug("auto-resume cleanup: releasing execution lock failed for %s", run_id, exc_info=True)
+
+    async def _apply_failed_before_start(self, run_id: str) -> None:
+        """持有执行权锁期间真正做的善后：摘标记 + 补 ``error`` 前缀（见 :meth:`_record_failed_before_start`）。"""
         try:
             snapshot = await self._container.run_store.load(run_id)
         except Exception as exc:  # 善后读盘失败只记一条，不掩盖原始失败
@@ -582,6 +601,38 @@ class AutoResumeScanner:
             await self._container.run_store.save(snapshot)
         except Exception as exc:
             _log_run_skip("cleanup_failed", run_id, exc)
+
+    async def _execution_lock_is_held(self, run_id: str) -> bool:
+        """这条 run 的执行权锁是否被**别人**持有（非阻塞探一次，拿到即放）。
+
+        只服务一件事：把「并发现实」与「真失败」分开。``resume()`` 抛 ``AgentResumeError`` 既可能是
+        快照缺失（真失败，要补 error 前缀），也可能是「另一执行者正跑这条 run」
+        （``run_lifecycle._acquire_execution_lock`` 的 fail-closed）。两者记同一个 ``resume_failed``
+        会让正常并发看起来像故障。探测拿到锁 ⇒ 无人持有 ⇒ ``False``。
+
+        探针本身**不写盘**（只 ``open`` + 锁 + 释放）：不能借用 :meth:`_record_failed_before_start`
+        那条路径，它的语义是「持锁写善后」，调用方这里是「先别写、只判」。
+        """
+        try:
+            async with file_lock(self._container.run_store.execution_lock_path(run_id), timeout=0):
+                return False
+        except OSError:
+            return True
+
+    async def _handle_resume_refusal(self, report: AutoResumeReport, run_id: str, exc: BaseException) -> None:
+        """``resume()`` 抛 ``AgentResumeError`` 之后的分流：并发现实 vs 真失败。
+
+        两种成因共用一个异常类型：快照缺失（真失败，要补 ``error`` 前缀）与「另一执行者正跑这条
+        run」（``run_lifecycle._acquire_execution_lock`` 的 fail-closed）。后者**一个字都不写**
+        ——往在途快照写 ``error`` 或摘标记都会覆写对方的 checkpoint——只把 reason 记成
+        ``cross_process_claimed``（与占位锁被拒同族），不烧额度、不记失败（否则正常并发在汇总行
+        里长得像故障）。抽成方法只为把这条分流从 ``_resume_candidates`` 的分支密度里拿出来。
+        """
+        if await self._execution_lock_is_held(run_id):
+            _log_run_skip(REASON_CROSS_PROCESS_CLAIMED, run_id, exc)
+            report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_CROSS_PROCESS_CLAIMED))
+            return
+        await self._record_resume_failure(report, run_id, exc)
 
     async def _record_resume_failure(self, report: AutoResumeReport, run_id: str, exc: BaseException) -> None:
         """``resume()`` / 标记落盘失败的回流：一条逐 run 失败日志 + error 前缀善后 + 记 skip。
@@ -696,7 +747,7 @@ class AutoResumeScanner:
             try:
                 # 跨进程占位：锁覆盖「二次判定 → 写标记 → ``resume()``」整段，抢不到的一方在
                 # ``timeout`` 后落 ``cross_process_claimed`` 并跳过本 run。
-                async with file_lock(_claim_lock_path(run_id), timeout=AUTO_RESUME_LOCK_TIMEOUT):
+                async with file_lock(_claim_lock_path(run_id, self._workspace_root), timeout=AUTO_RESUME_LOCK_TIMEOUT):
                     held = True
                     confirmed = await self._confirm_under_lock(run_id)
                     if confirmed is None or not confirmed.resumable:
@@ -746,6 +797,9 @@ class AutoResumeScanner:
                 # 抢锁超时（``file_lock`` 到点抛 ``OSError``）：另一进程正占着这条 run 的续跑。
                 _log_run_skip(REASON_CROSS_PROCESS_CLAIMED, run_id, exc)
                 report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_CROSS_PROCESS_CLAIMED))
+                continue
+            except AgentResumeError as exc:
+                await self._handle_resume_refusal(report, run_id, exc)
                 continue
             except Exception as exc:
                 await self._record_resume_failure(report, run_id, exc)

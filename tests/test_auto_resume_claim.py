@@ -271,11 +271,15 @@ def test_lock_files_follow_the_workspace_data_root_whatever_the_cwd(
 
     monkeypatch.chdir(root / "sub")  # 故意不从工作区根启动
     from_subdir = ar.workspace_lock_path(str(root)).resolve()
+    # 占位锁（按 run 一文件）同样必须按**工作区根**推导：cwd ≠ 根时若退回 cwd，落点会跑到
+    # 另一个数据根（`-proj-sub`），按 run 的跨进程互斥对从子目录启动的进程就失效了。
+    claim_from_subdir = ar._claim_lock_path("run-x", str(root)).resolve()
     monkeypatch.chdir(root)
 
     assert from_subdir == ar.workspace_lock_path(str(root)).resolve(), "同一个工作区根算出了两把闸门锁"
     assert from_subdir.parent == data_root
-    assert ar._claim_lock_path("run-x").parent == data_root
+    assert claim_from_subdir.parent == data_root, "占位锁没跟着工作区根走（cwd 一变就换了一处数据根）"
+    assert ar._claim_lock_path("run-x").parent == data_root  # 缺省 = cwd（此处 cwd 就是根）
     assert not (root / ".heagent").exists()
 
 
@@ -294,10 +298,22 @@ import heagent.agent.auto_resume as ar
 from heagent.engine.container import EngineContainer
 from heagent.engine.store import RunStore
 
-runs_dir, run_id, exec_log, gate, release, out, ws_root = sys.argv[1:8]
+runs_dir, run_id, exec_log, gate, release, out, claim_root, gate_lock = sys.argv[1:9]
 
 # 子进程里才有意义的一项：超时压到 1s（败者快速失败）。
 ar.AUTO_RESUME_LOCK_TIMEOUT = 1.0
+# 本用例只验**按 run** 的 claim 锁：workspace 闸门给每个进程各自的文件把它隔离掉
+# （闸门自身由 test_auto_resume_workspace.py 覆盖）。claim 锁则按**共享**的 claim_root 推导
+# ⇒ 两进程算到同一把锁——这正是被测的那把。
+
+
+def _own_gate_lock(root=None):
+    """闸门锁指到本进程自己的文件：闸门由 test_auto_resume_workspace.py 覆盖。"""
+    del root  # 忽略参数：不同进程算到不同锁（本用例不测它）
+    return Path(gate_lock)
+
+
+ar.workspace_lock_path = _own_gate_lock
 
 
 class _GatedLoop:
@@ -316,9 +332,8 @@ async def main() -> None:
     store = RunStore(base_dir=runs_dir)
     engine = EngineContainer(run_store=store, run_stale_idle_hours=6.0)
     config = SimpleNamespace(run_auto_resume_enabled=True, run_auto_resume_mode="resume")
-    # workspace 闸门（E81-S07）另有判据：本用例只验**按 run** 的跨进程 claim 锁 ⇒
-    # 各进程给**不同** workspace_root，把 workspace 闸门隔离开。
-    scanner = ar.AutoResumeScanner(config, engine, _GatedLoop, workspace_root=ws_root)
+    # claim 锁按 workspace_root 推导 ⇒ 传**共享**的 claim_root，两进程才落到同一把锁上。
+    scanner = ar.AutoResumeScanner(config, engine, _GatedLoop, workspace_root=claim_root)
 
     Path(gate + ".ready").write_text("ready", encoding="utf-8")
     while not Path(gate).exists():
@@ -346,6 +361,7 @@ async def test_two_processes_resume_the_run_exactly_once(tmp_path: Any, monkeypa
     _engine, run_id = await _seed_and_sweep(tmp_path)
     shared_cwd = tmp_path / "ws"
     shared_cwd.mkdir()
+    claim_root = tmp_path / "proj-root"  # 两进程共享：claim 锁的推导锚
     driver = tmp_path / "driver.py"
     driver.write_text(_DRIVER, encoding="utf-8")
 
@@ -366,9 +382,10 @@ async def test_two_processes_resume_the_run_exactly_once(tmp_path: Any, monkeypa
                 str(gate),
                 str(release),
                 str(out),
-                str(tmp_path / f"ws-{out.stem}"),  # 每个进程各自一个 workspace ⇒ 闸门不参与
+                str(claim_root),  # claim 锁的锚：两进程**共享**（被测的就是它）
+                str(tmp_path / f"gate-{out.stem}.lock"),  # 闸门锁：每个进程各自一个 ⇒ 不参与
             ],
-            cwd=str(shared_cwd),  # 同一 cwd + 同一数据家根 ⇒ 两进程算到同一把锁
+            cwd=str(shared_cwd),  # 同一 cwd + 同一数据家根（按地址的库与配置同源）
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

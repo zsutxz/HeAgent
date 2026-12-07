@@ -30,11 +30,15 @@ import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from heagent.agent.auto_resume import REASON_RESUME_FAILED, AutoResumeScanner
+from heagent.agent.auto_resume import (
+    AUTO_RESUME_METADATA_KEY,
+    REASON_CROSS_PROCESS_CLAIMED,
+    AutoResumeScanner,
+)
 from heagent.agent.loop import AgentLoop
 from heagent.engine import EngineContainer, RunStatus
 from heagent.engine.context import RunContext
@@ -241,6 +245,9 @@ class TestAutoResumeCleanupRespectsTheOwner:
 
         没有这道判据时：``_record_failed_before_start`` 会在善后里给快照补 ``auto-resume attempted:``
         前缀并摘标记——把一条正被跑着的快照改写成「失败过」。
+
+        ``reason`` 记的是 ``cross_process_claimed``（并发现实）而**不是** ``resume_failed``：锁被
+        别人持有是正常并发结果，记成失败会让汇总行 ``skipped=[id:resume_failed]`` 看起来像故障。
         """
         engine, store = _engine(tmp_path)
         ctx = await _seed(store, status=RunStatus.FAILED)
@@ -258,10 +265,51 @@ class TestAutoResumeCleanupRespectsTheOwner:
 
         snapshot = await store.load(ctx.run_id)
         assert report.executed == []
-        assert [candidate.reason for candidate in report.skipped] == [REASON_RESUME_FAILED]
+        assert [candidate.reason for candidate in report.skipped] == [REASON_CROSS_PROCESS_CLAIMED]
         assert snapshot is not None
         assert snapshot.error == "boom"  # 没补 `auto-resume attempted:` 前缀
         assert snapshot.context.status is RunStatus.FAILED  # 状态也没动
+
+    async def test_the_cleanup_holds_the_execution_lock_across_the_whole_read_modify_write(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """善后全程持锁：``save`` 那一刻执行权锁必须**仍被本任务持有**。
+
+        反证方向：把实现退回「探针拿到即放」⇒ ``save`` 时锁已释放、同一任务能再取到 ⇒
+        记 ``False``、断言转红。这条窗口不能靠「最终内容对不对」测（探针式最终内容也一样），
+        只能在**写盘那一瞬**量锁的状态。
+        """
+        engine, store = _engine(tmp_path)
+        ctx = await _seed(store, status=RunStatus.FAILED)
+        scanner = AutoResumeScanner(
+            SimpleNamespace(run_auto_resume_enabled=True, run_auto_resume_mode="resume"),
+            engine,
+            lambda: AgentLoop(_StubProvider([_final("never runs")]), registry=None, engine=engine),
+            workspace_root=str(tmp_path),
+        )
+
+        # 现场：``_mark_auto_resume`` 已落标记、``resume()`` 进主循环前失败。
+        seeded = await store.load(ctx.run_id)
+        assert seeded is not None
+        seeded.context.metadata[AUTO_RESUME_METADATA_KEY] = True
+        await store.save(seeded)
+
+        held_during_save: list[bool] = []
+        original_save = store.save
+
+        async def _spy_save(snapshot: Any) -> str:
+            # 同一任务里再取同一把锁：取不到 ⇒ 主路径仍持有它（善后是持锁写盘）。
+            try:
+                async with file_lock(store.execution_lock_path(ctx.run_id), timeout=0):
+                    held_during_save.append(False)
+            except OSError:
+                held_during_save.append(True)
+            return await original_save(snapshot)
+
+        monkeypatch.setattr(store, "save", _spy_save)
+        await scanner._record_failed_before_start(ctx.run_id)
+
+        assert held_during_save == [True], "善后写盘时执行权锁必须仍被持有（探针式会在 save 前放锁）"
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -312,3 +360,26 @@ class TestPruneOwnsTheExecutionLock:
 
         assert record.exists()
         assert exec_lock.exists()
+
+    async def test_a_live_execution_lock_survives_an_expired_record(self, tmp_path: Path) -> None:
+        """记录过期但执行权锁**仍被持有** ⇒ 不许回收（unlink 活锁 = 互斥从这一刻失效）。
+
+        前提「记录过期 ⇒ 不可能还有执行者」只对正常 run 成立：长跑 run 期间快照 mtime 可以很久不动
+        （``prune`` 只 ``stat`` 不看内容，短保留期 / 时钟跳变都会命中）。所以回收前必须探一次锁。
+        反证方向：去掉那次探测 ⇒ 本用例的 ``exec_lock.exists()`` 转红。
+        """
+        store = RunStore(base_dir=str(tmp_path / "runs"))
+        base = tmp_path / "runs"
+        base.mkdir(parents=True, exist_ok=True)
+        record = base / "long-run.json"
+        record.write_text("{}", encoding="utf-8")
+        exec_lock = store.execution_lock_path("long-run")
+        exec_lock.write_text("", encoding="utf-8")
+        _age(record)
+        _age(exec_lock)
+
+        async with file_lock(exec_lock, timeout=0):  # 模拟「还有执行者在跑」
+            assert await store.prune(retention_days=7) == 1  # 只回收了记录本体
+
+        assert not record.exists()
+        assert exec_lock.exists(), "活锁被 prune 回收了：互斥从这一刻起失效"
