@@ -290,7 +290,7 @@ HOOKS_ENABLED=false
 | `~/.heagent/projects/<slug>/runs/`、`…/ledger/` | 运行快照、rollout 与工具幂等记录 |
 | `~/.heagent/projects/<slug>/cron/` | Cron 状态 |
 
-会话、日志、编辑快照、run、ledger 和沙箱目录有保留期清理策略；技能、记忆与 Cron 不会自动删除。旧版写在项目 `.heagent/` 下的运行态数据已废弃，可用 `scripts/migrate_state_to_userhome.py`（默认 dry-run，`--apply` 实迁，只迁 memory 与 sessions）迁移，其余旧目录人工清理。
+会话、日志、编辑快照、run、ledger 和沙箱目录有保留期清理策略；技能、记忆与 Cron 不会自动删除。旧版写在项目 `.heagent/` 下的运行态数据已废弃，可用 `scripts/migrate_state_to_userhome.py`（默认 dry-run，`--apply` 实迁，迁 memory、sessions 与 user 画像；任一目标非空则整批拒绝、一件不搬）迁移，其余旧目录人工清理。
 
 ## 安全说明
 

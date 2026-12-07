@@ -1,4 +1,4 @@
-"""一次性迁移：项目运行态 ``memory`` + ``sessions`` 迁往用户目录数据根（2026-12-05 双根布局裁定）。
+"""一次性迁移：项目运行态 ``memory`` + ``sessions`` + ``user`` 迁往用户目录数据根（2026-12-05 双根布局裁定）。
 
 用法::
 
@@ -7,9 +7,11 @@
 
 行为与边界：
 
-- 源 = ``<root>/.heagent/memory`` 与 ``<root>/.heagent/sessions``；目标 = ``<数据家根>/projects/<slug>/{memory,sessions}``
+- 源 = ``<root>/.heagent`` 下的 ``memory`` / ``sessions`` / ``user``；目标 = ``<数据家根>/projects/<slug>/{memory,sessions,user}``
   （数据家根 = ``~/.heagent``，可用环境变量 ``HEAGENT_HOME`` 重定向；slug 推导与 WorkspacePaths 同一函数）。
-- 目标已存在**且非空** ⇒ 拒绝并整批退出（显性失败，不做合并——合并语义留给人工）。
+- ``user`` = 项目级用户画像（``USER.md``）：运行期只从数据根读，不迁则画像不再注入。
+- 目标已存在**且非空** ⇒ 拒绝并整批退出：先对全部目标预检，任一冲突则一件都不搬（显性失败，
+  不做合并——合并语义留给人工），拒绝信息逐项列出被拒与未迁。
 - ``*.lock`` 文件一律跳过（互斥锁不是数据）；其余整目录搬移（``shutil.move`` 保留时间戳）。
 - 其余运行态目录（runs/backups/audit/console 等）**不在本脚本范围**：按裁定就地废弃，旧目录由人工清理。
 - 脚本只做搬运，不建目录、不写 WorkspacePaths 之外的东西；dry-run 与 --apply 的计划打印逐行一致。
@@ -24,7 +26,7 @@ from pathlib import Path
 
 from heagent.pub.workspace import WorkspacePaths
 
-_MOVED = ("memory", "sessions")
+_MOVED = ("memory", "sessions", "user")
 
 
 def _plan(root: Path, paths: WorkspacePaths) -> list[tuple[Path, Path]]:
@@ -41,10 +43,23 @@ def _plan(root: Path, paths: WorkspacePaths) -> list[tuple[Path, Path]]:
     return items
 
 
+def _blocked(plan: list[tuple[Path, Path]]) -> dict[Path, str]:
+    """预检：返回 ``{目标: 拒绝原因}``。合并语义留给人工 ⇒ 目标已存在且非空（或不是目录）即拒绝。"""
+    blocked: dict[Path, str] = {}
+    for _, dst in plan:
+        if not dst.exists():
+            continue
+        if not dst.is_dir():
+            blocked[dst] = "目标已存在且不是目录"
+        elif any(dst.iterdir()):
+            blocked[dst] = "目标非空，拒绝合并"
+    return blocked
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("workspace_root", type=Path, help="项目根（其 .heagent 下的 memory/sessions 迁出）")
+    parser.add_argument("workspace_root", type=Path, help="项目根（其 .heagent 下的 memory/sessions/user 迁出）")
     parser.add_argument("--apply", action="store_true", help="实迁（缺省 dry-run 只打印计划）")
     args = parser.parse_args()
 
@@ -52,18 +67,27 @@ def main() -> int:
     paths = WorkspacePaths.from_root(root)
     plan = _plan(root, paths)
     if not plan:
-        print(f"[skip] {root}/.heagent 下没有可迁的 memory/sessions 数据")
+        print(f"[skip] {root}/.heagent 下没有可迁的 {'/'.join(_MOVED)} 数据")
         return 0
 
+    # 预检在搬移之前、对整份计划做：有冲突就整批退出，不留「搬了一半」的现场。
+    blocked = _blocked(plan)
     for src, dst in plan:
-        print(f"[{'apply' if args.apply else 'dry'}] {src} -> {dst}")
+        if dst in blocked:
+            print(f"[refuse] {blocked[dst]}：{dst}", file=sys.stderr)
+        elif blocked:
+            print(f"[untouched] 整批拒绝，未迁：{src} -> {dst}", file=sys.stderr)
+        else:
+            print(f"[{'apply' if args.apply else 'dry'}] {src} -> {dst}")
+    if blocked:
+        print(f"[refuse] 预检未过，整批退出（0/{len(plan)} 个目录已迁）", file=sys.stderr)
+        return 2
+
+    for src, dst in plan:
         if not args.apply:
             continue
         if dst.exists():
-            if any(dst.iterdir()):
-                print(f"[refuse] 目标非空，拒绝合并：{dst}", file=sys.stderr)
-                return 2
-            dst.rmdir()
+            dst.rmdir()  # 预检已保证：存在即空目录
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src), str(dst))
         for lock in sorted(dst.rglob("*.lock")):  # 整目录搬移会带上锁文件——落盘后清掉（互斥锁不是数据）
