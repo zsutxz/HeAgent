@@ -8,8 +8,8 @@ name: Docs
 on:
   push:
     # 三个都列，避免「默认分支名与触发分支名不一致 ⇒ 部署永远不触发」这类静默失效：
-    # 远端默认分支是 `feat/module-integration`（`origin/HEAD` 指向它，`ci.yml` 的一等分支也是它），
-    # `master` 是本地主分支，`main` 保留给将来改名。
+    # 远端默认分支是 `master`（GitHub 侧已确认），`feat/module-integration` 是历史开发分支、
+    # `main` 保留给将来改名。
     branches: [main, master, feat/module-integration]
     paths:
       - docs/** # 文档正文
