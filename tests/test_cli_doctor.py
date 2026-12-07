@@ -161,6 +161,36 @@ class TestEnvFile:
         assert "doctor.env_unknown_keys" not in _codes(findings)
 
 
+class TestDataRoot:
+    """旧 slug 数据根残留：换 slug 等于换数据根，静默失联只能靠这条诊断打破。"""
+
+    def test_legacy_slug_data_root_is_reported(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        from heagent.pub.workspace import WorkspacePaths
+
+        monkeypatch.setenv("HEAGENT_HOME", str(tmp_path / "home"))
+        workspace = tmp_path / "proj"
+        workspace.mkdir()
+        monkeypatch.chdir(workspace)
+        legacy = WorkspacePaths.from_root(workspace).historical_data_roots[0]
+        (legacy / "memory").mkdir(parents=True)
+        (legacy / "memory" / "MEMORY.md").write_text("x", encoding="utf-8")
+
+        findings = doc._check_data_root()  # noqa: SLF001 - 被断言的正是这条检查
+
+        item = next(f for f in findings if f.code == "doctor.legacy_data_root")
+        assert item.severity is Severity.WARNING
+        assert str(legacy) in item.message
+        assert "migrate_data_root_slug.py" in item.fix
+
+    def test_clean_data_root_reports_nothing(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("HEAGENT_HOME", str(tmp_path / "home"))
+        workspace = tmp_path / "proj"
+        workspace.mkdir()
+        monkeypatch.chdir(workspace)
+
+        assert doc._check_data_root() == []  # noqa: SLF001
+
+
 def _retired_unknown_keys() -> tuple[object, ...]:
     """构造两条退役键的 ``unknown_keys`` 条目（doctor 只读 key+source，其余字段不参与）。"""
     from heagent.config.catalog import ConfigSource, UnknownKeyReport

@@ -4,16 +4,37 @@
 - ``root/.heagent`` = **项目声明区**（skills / commands / agents / CONTEXT.md 等），用户编辑、随项目走；
 - ``data_root`` = ``~/.heagent/projects/<slug>/`` = **运行态数据区**（runs / sessions / memory /
   backups / audit / console 等），项目树零残留，参照 Claude Code 的 ``~/.claude/projects/`` 布局。
+
+**slug 有代际**：``data_root`` 是工作区根的纯函数，改 slug 规则就等于换数据根——旧目录立刻变成没人
+读的死数据（不报错，表现为记忆清空 / cron 消失 / 台账重置）。因此每一代规则都要在
+:func:`historical_project_slugs` 里逐字留一条，:attr:`WorkspacePaths.data_root` 首次访问时据此探一次
+并告警，迁移走 ``scripts/migrate_data_root_slug.py``。
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 from hashlib import sha256
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, field_validator
+
+logger = logging.getLogger(__name__)
+
+#: slug 的可读前缀上限与路径摘要长度。两者共同决定数据根**路径长度的上界**：
+#: 40 + 1 + 16 = 57 字符，给数据根下的 ``runs/<run_id>/rollout.jsonl``（run_id ≤ 128）留足余量——
+#: Windows 未开 LongPathsEnabled 时整条路径上限 260，撞上就是 mkdir 阶段的 ``OSError``
+#: （``docs/frame/goal.md`` 的 worktree 正因同类上限刻意留在项目树、不随运行态走）。
+_SLUG_LABEL_LIMIT = 40
+_SLUG_DIGEST_CHARS = 16
+#: 2026-12-07 首次引入摘要那一代的可读前缀长度（历史形态，只用于复刻旧 slug 以便识别旧数据根）。
+_INTERIM_SLUG_LABEL_LIMIT = 120
+
+#: 已探过的数据根（按当前 slug 记）：``data_root`` 是热路径（每个 store 属性都经过它），
+#: 探活不能每次访问都做 ⇒ 每进程每个根只探一次。负结果同样记（旧目录不存在的常态零开销）。
+_LEGACY_PROBED: set[str] = set()
 
 
 #: 用户级 HeAgent 家目录锚点（唯一推导点；``config.GLOBAL_CONFIG_DIR`` 也从这里取）。
@@ -23,12 +44,99 @@ def heagent_home() -> Path:
     return Path(override).expanduser() if override else Path.home() / ".heagent"
 
 
+def _canonical(root: str | Path) -> str:
+    """规范路径字符串（``resolve()`` 吸收相对写法与大小写，Windows 返回真实盘符大小写）。"""
+    return str(Path(root).expanduser().resolve())
+
+
+def _slug_label(resolved: str, limit: int) -> str:
+    """可读前缀：非 ``[A-Za-z0-9._-]`` 一律折成 ``-`` 后截断到 ``limit``。
+
+    只服务人眼（日志 / 手工排查），**不参与**唯一性——截掉的部分仍完整参与摘要。
+    """
+    return re.sub(r"[^A-Za-z0-9._-]", "-", resolved)[:limit]
+
+
 def project_slug(root: str | Path) -> str:
-    """Derive a readable, collision-resistant key from the canonical project path."""
-    resolved = str(Path(root).expanduser().resolve())
-    label = re.sub(r"[^A-Za-z0-9._-]", "-", resolved)[:120]
-    digest = sha256(os.fsencode(resolved)).hexdigest()
-    return f"{label}-{digest}"
+    """项目路径 → 数据家根下的目录名（``<可读前缀>-<路径摘要>``）。
+
+    两条判据，缺一即状态分叉或两份数据互相覆盖：
+
+    - **同一项目必得同一 slug**：``resolve()`` 吸收相对写法与大小写差异（Windows 返回真实盘符
+      大小写）⇒ 同一项目的两个进程无论 cwd 如何都落到同一个数据根。
+    - **不同项目必得不同 slug**：只有字符替换时 ``D:\\my project`` 与 ``D:\\my\\project`` 会撞进
+      同一数据根（分隔符被折成 ``-`` 正是碰撞源）；摘要取自**规范路径全文**，碰撞不再可能由
+      「字符替换」制造。
+
+    长度有界是硬要求（见 ``_SLUG_LABEL_LIMIT``）：数据根下还要拼 ``runs/<run_id>/rollout.jsonl``。
+    """
+    resolved = _canonical(root)
+    digest = sha256(os.fsencode(resolved)).hexdigest()[:_SLUG_DIGEST_CHARS]
+    return f"{_slug_label(resolved, _SLUG_LABEL_LIMIT)}-{digest}"
+
+
+def historical_project_slugs(root: str | Path) -> tuple[str, ...]:
+    """本工作区**历史上**用过的 slug（新→旧），只用于识别 / 迁移旧数据根。
+
+    改 slug 规则等于换数据根：不在这里补一条，既有 ``memory`` / ``sessions`` / ``cron`` /
+    ``ledger`` / ``console`` 就会**静默失联**（照旧躺在没人读的目录里）。当前规则之外的每一代
+    规则都必须在这里留一条，且逐字复刻当时代码（含当时的截断长度与摘要取法）——近似匹配会把
+    别的项目的目录当成本项目的。
+
+    现有两代：① 2026-12-07 之前的「全路径字符替换」（无摘要）；② 同日首次引入摘要时的
+    「前缀 120 + 全量 sha256（64 hex）」。返回顺序即迁移偏好（新的一代在前）。
+    """
+    resolved = _canonical(root)
+    full_digest = sha256(os.fsencode(resolved)).hexdigest()
+    historical = (
+        f"{_slug_label(resolved, _INTERIM_SLUG_LABEL_LIMIT)}-{full_digest}",
+        re.sub(r"[^A-Za-z0-9._-]", "-", resolved),
+    )
+    current = project_slug(resolved)
+    return tuple(slug for slug in historical if slug != current)
+
+
+def _warn_stale_data_roots(paths: WorkspacePaths, data_root: Path) -> None:
+    """一次性告警：本工作区存在**旧 slug** 数据根，而当前数据根用不上它。
+
+    为什么必须出声：换 slug 等于换数据根，旧目录里的 memory / sessions / cron / ledger / console
+    不会被任何人读回，对外表现为「记忆清空、定时任务消失、幂等账本重置、审计归零」，且**全程无报错**
+    ——静默失联只能靠这一条告警打破。判据 = 旧目录里有内容；当前数据根不存在时是「本次会从空目录起步」，
+    已存在时是「两份并存，只读当前那份」。
+
+    探活每进程每根只做一次（``_LEGACY_PROBED`` 按 ``data_root`` 去重）：``data_root`` 是每个 store
+    属性都要经过的热路径，旧 slug 的推导因此只在**第一次**访问时进行。
+    """
+    key = str(data_root)
+    if key in _LEGACY_PROBED:
+        return
+    _LEGACY_PROBED.add(key)
+    populated: list[Path] = []
+    for candidate in paths.historical_data_roots:
+        try:
+            if candidate.is_dir() and any(candidate.iterdir()):
+                populated.append(candidate)
+        except OSError:  # 权限 / 竞态：判不出就当没有（告警是尽力而为，不能反噬主路径）
+            continue
+    if not populated:
+        return
+    old = ", ".join(str(path) for path in populated)
+    if data_root.exists():
+        logger.warning(
+            "旧 slug 数据根与当前数据根并存：运行期只读 %s；%s 里的记忆 / 会话 / cron / 台账 / 审计不再被读取"
+            "（确认内容后可删，或先跑 python scripts/migrate_data_root_slug.py %s --apply 合并）",
+            data_root,
+            old,
+            paths.root,
+        )
+        return
+    logger.warning(
+        "检测到旧 slug 数据根 %s，而当前数据根 %s 不存在：本次运行从空目录开始——记忆 / 会话 / cron / "
+        "台账 / 审计都不会被读回（不是故障，是数据根换了名字）。迁移：python scripts/migrate_data_root_slug.py %s --apply",
+        old,
+        data_root,
+        paths.root,
+    )
 
 
 class WorkspacePaths(BaseModel):
@@ -57,14 +165,29 @@ class WorkspacePaths(BaseModel):
         return cls(root=Path(root), data_home=Path(data_home) if data_home is not None else None)
 
     @property
+    def projects_home(self) -> Path:
+        """数据家根下的 ``projects/``：本工作区各代 slug 目录的共同父目录。"""
+        home = self.data_home if self.data_home is not None else heagent_home()
+        return home / "projects"
+
+    @property
     def data_root(self) -> Path:
         """运行态数据根 ``~/.heagent/projects/<slug>/``：runs / sessions / memory 等产物的真实落点。
 
         ``data_home`` 覆盖缺省家根（测试注入 tmp 家根）；``data_home=None`` 时每次调用求
         ``heagent_home()``——env 重定向即时生效，不用重建对象。
+
+        首次访问时探一次 ``historical_data_roots`` 并告警（不改行为，只为打破「旧数据根静默失联」；
+        探活结果按进程缓存，见 ``_warn_stale_data_roots``）。
         """
-        home = self.data_home if self.data_home is not None else heagent_home()
-        return home / "projects" / project_slug(self.root)
+        data_root = self.projects_home / project_slug(self.root)
+        _warn_stale_data_roots(self, data_root)
+        return data_root
+
+    @property
+    def historical_data_roots(self) -> tuple[Path, ...]:
+        """旧 slug 规则下的数据根（新→旧）：**只**用于识别与迁移，不参与任何运行期读写。"""
+        return tuple(self.projects_home / slug for slug in historical_project_slugs(self.root))
 
     @property
     def state_dir(self) -> Path:

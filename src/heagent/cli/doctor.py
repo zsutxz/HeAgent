@@ -321,7 +321,8 @@ def _check_env_file(report: ConfigReport) -> list[Finding]:
                     "the keys are ignored."
                 ),
                 fix=(
-                    "delete the GLM_* lines (supported entries: deepseek / claude / openai / kimi / ollama); "
+                    "delete the GLM_* lines (supported entries: "
+                    f"{' / '.join(KNOWN_ENTRIES)}); "
                     "the web_search zhipu engine uses WEB_SEARCH_API_KEY, not GLM_API_KEY"
                 ),
             )
@@ -661,6 +662,50 @@ def _check_skills() -> list[Finding]:
     ]
 
 
+def _check_data_root() -> list[Finding]:
+    """旧 slug 数据根残留（2026-12-07 ``project_slug`` 换规则的一次性体检）。
+
+    换 slug 等于换数据根：旧目录里的 ``memory`` / ``sessions`` / ``cron`` / ``ledger`` / ``console``
+    不会被任何人读回，运行期表现为「记忆清空、定时任务消失、幂等账本重置」且**不报错**。
+    运行期已有一条一次性的启动 WARNING（`WorkspacePaths.data_root`），doctor 这一条负责让它
+    可被主动查到 —— 启动告警只在当日第一次访问数据根时出现，容易被日志轮转盖掉。
+    """
+    from heagent.pub.workspace import WorkspacePaths  # noqa: PLC0415
+
+    paths = WorkspacePaths.from_root(Path.cwd())
+    stale = [path for path in paths.historical_data_roots if path.is_dir() and any(path.iterdir())]
+    if not stale:
+        return []
+    current = paths.data_root
+    listed = ", ".join(str(path) for path in stale)
+    if current.exists():
+        return [
+            Finding(
+                code="doctor.legacy_data_root",
+                severity=Severity.WARNING,
+                message=(
+                    f"Old-slug data root(s) still exist alongside the current one ({current}): {listed}. "
+                    "Only the current directory is read, so the old one is dead data."
+                ),
+                fix=(
+                    f"check the contents and delete them, or merge first with "
+                    f"python scripts/migrate_data_root_slug.py {paths.root} --apply"
+                ),
+            )
+        ]
+    return [
+        Finding(
+            code="doctor.legacy_data_root",
+            severity=Severity.WARNING,
+            message=(
+                f"An old-slug data root exists ({listed}) but the current one does not ({current}): "
+                "memory / sessions / cron / ledger / console would all be read as empty."
+            ),
+            fix=f"python scripts/migrate_data_root_slug.py {paths.root} --apply (dry-run without --apply)",
+        )
+    ]
+
+
 def run_checks(settings: Settings, report: ConfigReport, *, registered_tools: set[str]) -> list[Finding]:
     """跑全部检查。每项独立 try/except：单项崩了只记 info，不影响其余。"""
     checks: tuple[tuple[str, Callable[[], list[Finding]]], ...] = (
@@ -675,6 +720,7 @@ def run_checks(settings: Settings, report: ConfigReport, *, registered_tools: se
         ("tools", lambda: _check_tools(settings, registered_tools)),
         ("sandbox", lambda: _check_sandbox(settings)),
         ("skills", _check_skills),
+        ("data_root", _check_data_root),
     )
     findings: list[Finding] = []
     for name, check in checks:

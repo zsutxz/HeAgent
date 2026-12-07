@@ -196,3 +196,72 @@ def test_project_slug_is_path_derived_and_safe(tmp_path: Path) -> None:
 def test_project_paths_that_used_to_share_a_slug_have_separate_data(tmp_path: Path) -> None:
     assert project_slug(tmp_path / "one-two") != project_slug(tmp_path / "one" / "two")
     assert project_slug(tmp_path / "项目一") != project_slug(tmp_path / "项目二")
+
+
+def test_project_slug_length_is_bounded(tmp_path: Path) -> None:
+    """数据根目录名有长度上界：它下面还要拼 ``runs/<run_id>/rollout.jsonl``（Windows MAX_PATH 260）。"""
+    deep = tmp_path / ("d" * 40) / ("e" * 40) / ("f" * 40)
+    slug = project_slug(deep)
+    # 上界 = 可读前缀 40 + 分隔符 1 + 路径摘要 16；改前是「整条路径 + 64 位摘要」，深路径能到 185。
+    assert len(slug) <= 57, f"slug 长度 {len(slug)} 超上界：数据根下还要拼 runs/<run_id>/"
+    # 截断只吃可读前缀：摘要取自完整路径 ⇒ 长路径下相邻项目仍然互不覆盖。
+    assert project_slug(deep / "one") != project_slug(deep / "two")
+
+
+def test_historical_slugs_reproduce_every_previous_rule(tmp_path: Path) -> None:
+    """每一代旧 slug 都要**逐字**复刻（近似匹配会把别的项目的目录认成本项目的）。
+
+    现有两代：① 全路径字符替换（无摘要）；② 前缀 120 + 全量 sha256。
+    """
+    import hashlib
+    import os
+    import re
+
+    from heagent.pub.workspace import historical_project_slugs
+
+    root = tmp_path / "proj"
+    resolved = str(root.resolve())
+    legacy = re.sub(r"[^A-Za-z0-9._-]", "-", resolved)
+    interim = f"{legacy[:120]}-{hashlib.sha256(os.fsencode(resolved)).hexdigest()}"
+
+    assert historical_project_slugs(root) == (interim, legacy)
+    assert project_slug(root) not in historical_project_slugs(root)
+
+
+def test_stale_data_root_is_reported_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """旧 slug 数据根有内容、当前数据根不存在 ⇒ 恰好一条 WARNING（每进程每根只探一次）。
+
+    这是「换 slug 等于换数据根」唯一会被看见的时刻：不告警就表现为记忆清空 / 定时任务消失。
+    """
+    from heagent.pub import workspace as workspace_mod
+
+    monkeypatch.setattr(workspace_mod, "_LEGACY_PROBED", set())
+    paths = WorkspacePaths(root=tmp_path / "proj", data_home=tmp_path / "home")
+    legacy = paths.historical_data_roots[0]
+    (legacy / "memory").mkdir(parents=True)
+    (legacy / "memory" / "MEMORY.md").write_text("x", encoding="utf-8")
+
+    with caplog.at_level("WARNING", logger="heagent.pub.workspace"):
+        assert paths.data_root == paths.projects_home / project_slug(paths.root)
+        paths.data_root  # 热路径：第二次访问不再重复告警
+    hits = [record for record in caplog.records if "旧 slug 数据根" in record.getMessage()]
+    assert len(hits) == 1
+    assert str(legacy) in hits[0].getMessage()
+    assert "migrate_data_root_slug.py" in hits[0].getMessage()
+
+
+def test_no_stale_warning_without_a_legacy_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """常态（只有当前数据根）一条告警都不出：探活结果按进程缓存，负结果同样缓存。"""
+    from heagent.pub import workspace as workspace_mod
+
+    monkeypatch.setattr(workspace_mod, "_LEGACY_PROBED", set())
+    paths = WorkspacePaths(root=tmp_path / "proj", data_home=tmp_path / "home")
+
+    with caplog.at_level("WARNING", logger="heagent.pub.workspace"):
+        paths.data_root
+
+    assert [record for record in caplog.records if "旧 slug 数据根" in record.getMessage()] == []
