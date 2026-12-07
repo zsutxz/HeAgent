@@ -326,8 +326,7 @@ class TestWiringAndSettings:
         assert len(calls) == 1
 
     def test_default_retention_is_seven_days(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # conftest 为测试隔离设了 RUN_RETENTION_DAYS=0（见 tests/conftest.py），
-        # 故断言「出厂默认」前需先清掉该 env（对齐 test_config 的 ledger 写法）。
+        # 断言「出厂默认」前先清掉该 env，免得开发机环境里显式设置的值混进来（对齐 test_config 的 ledger 写法）。
         monkeypatch.delenv("RUN_RETENTION_DAYS", raising=False)
         reset_settings()
 

@@ -409,8 +409,7 @@ class TestCloseStaleRunsOnce:
         assert snapshot.context.status is RunStatus.RUNNING  # 未被动过
 
     def test_default_threshold_is_six_hours(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # conftest 为测试隔离设了 RUN_STALE_IDLE_HOURS=0（见 tests/conftest.py），
-        # 故断言「出厂默认」前需先清掉该 env（对齐 test_run_store_prune 的 retention 写法）。
+        # 断言「出厂默认」前先清掉该 env，免得开发机环境里的显式设置混进来（写法同 run 保留期那条用例）。
         monkeypatch.delenv("RUN_STALE_IDLE_HOURS", raising=False)
         reset_settings()
 

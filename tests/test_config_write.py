@@ -272,8 +272,8 @@ class TestValueValidation:
             ("MAX_OUTPUT_TOKENS", "1000000000"),
             ("MAX_CONTEXT_TOKENS", "1000000000"),
             # 同族批次（保留期 / 间隔 / 预算 / 条数）：这 16 个键此前同样只有下界。每族取代表键。
-            # 注意**不能用** `*_RETENTION_DAYS` / `PRUNE_MIN_INTERVAL_SECONDS`：`tests/conftest.py`
-            # 用 `os.environ.setdefault` 把它们钉成 0，于是写通道按 F1 规则先判 `field_not_writable`
+            # 注意**不能用** `LOG/SESSION/EDIT_SNAPSHOT/SANDBOX_DIR_RETENTION_DAYS` 这四个产物保留期：
+            # `tests/conftest.py` 用 `os.environ.setdefault` 把它们钉成 0，于是写通道按 F1 规则先判
             # （那条规则本身是对的）。这几个键的守卫由上方的 catalog 用例覆盖，端到端另见
             # `test_a_retention_ceiling_applies_once_it_is_not_environment_provided`。
             ("SKILL_CURATOR_STALE_DAYS", "1000000000"),  # days 族
