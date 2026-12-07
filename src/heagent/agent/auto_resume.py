@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING
 
 from heagent.engine import RunStatus
 from heagent.pub.exceptions import AgentResumeError
-from heagent.pub.persist import file_lock
+from heagent.pub.persist import LockReplacedError, file_lock
 from heagent.pub.types import AutoResumeReport, AutoResumeVerdict, Message, ResumeCandidate, Role
 from heagent.pub.workspace import WorkspacePaths
 
@@ -616,7 +616,11 @@ class AutoResumeScanner:
         try:
             async with file_lock(self._container.run_store.execution_lock_path(run_id), timeout=0):
                 return False
-        except OSError:
+        except OSError as exc:
+            if isinstance(exc, LockReplacedError):
+                # 拿不到不一定是「有人在跑」：回收方在取锁窗口里换掉了锁文件也会走到这里。
+                # 处置不变（按「已有人管」跳过，下一批 sweep 自然重来），只是日志要能分辨。
+                logger.debug("execution lock of %s was replaced while probing (%s)", run_id, _exc_brief(exc))
             return True
 
     async def _handle_resume_refusal(self, report: AutoResumeReport, run_id: str, exc: BaseException) -> None:

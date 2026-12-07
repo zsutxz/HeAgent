@@ -35,12 +35,15 @@ logger = logging.getLogger(__name__)
 async def locked_resume_state(
     loop: AgentLoop, run_id: str
 ) -> AsyncIterator[tuple[RunSnapshot, _ResumeState | None]]:
-    # Validate before using the supplied ID as a lock filename.
+    # 先把 run_id 当**文件名**用的风险挡掉：它在 HTTP / GUI 面是外部输入。
     if re.fullmatch(RUN_ID_PATTERN, run_id) is None:
         raise AgentResumeError(f"No run snapshot found for run_id={run_id!r}")
     lock = await _acquire_execution_lock(loop, run_id, resuming=True)
-    if lock is None:
-        raise AgentResumeError(f"Could not acquire execution lock for run_id={run_id!r}")
+    if lock is None:  # pragma: no cover - resuming=True 只会抛或返回持有栈，这里纯粹为类型收窄
+        # 文案与真正那条失败一致：此处不可达，不该在日志里留下第二种「取不到锁」的说法。
+        raise AgentResumeError(
+            f"run {run_id} 正被另一执行者持有（前台 run 或另一个进程正在跑它），拒绝并发续跑；等它结束后再试"
+        )
     async with lock:
         snapshot, resume = await build_resume_state(loop, run_id)
         if resume is not None:

@@ -34,7 +34,7 @@ from heagent.engine import RunContext, RunStatus
 from heagent.engine.hooks import SESSION_END, SESSION_START
 from heagent.events.protocol import error_kind_for
 from heagent.pub.exceptions import AgentResumeError
-from heagent.pub.persist import file_lock
+from heagent.pub.persist import LockReplacedError, file_lock
 from heagent.pub.safe_logging import safe_log
 from heagent.pub.types import Message, ProviderResponse, Role, TokenUsage, ToolResult
 
@@ -259,6 +259,14 @@ async def _acquire_execution_lock(loop: AgentLoop, run_id: str, *, resuming: boo
     except OSError as exc:
         await stack.aclose()
         if resuming:
+            if isinstance(exc, LockReplacedError):
+                # 归因必须分开：这不是「有人正在跑」，恰恰相反——没人跑，只是回收方在取锁窗口里
+                # 把锁文件换掉了。对用户仍按 fail-closed 拒绝（不赌），但日志要指向真成因。
+                logger.warning(
+                    "run %s 的执行权锁在取锁期间被回收替换（%s）：按 fail-closed 拒绝本次续跑，重试一次即可",
+                    run_id,
+                    _exc_brief(exc),
+                )
             raise AgentResumeError(
                 f"run {run_id} 正被另一执行者持有（前台 run 或另一个进程正在跑它），拒绝并发续跑；等它结束后再试"
             ) from exc

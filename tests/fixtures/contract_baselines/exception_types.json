@@ -1282,6 +1282,13 @@
     },
     {
       "bases": [
+        "OSError"
+      ],
+      "module": "heagent.pub.persist",
+      "name": "LockReplacedError"
+    },
+    {
+      "bases": [
         "Exception"
       ],
       "module": "heagent.pub.persist",

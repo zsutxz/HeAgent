@@ -10,11 +10,16 @@ messages / results / final_answer / error。AgentLoop 在 ``run()`` 中经 ``sta
 按 sorted id 访问，子节点亦排序）。
 
 另提供 :meth:`RunStore.prune`：按保留期清理过期快照，并**随记录一并回收配套 ``.lock``**
-（``persist.py`` 刻意不删除锁文件以规避 unlink 竞态，本方法是 runs 侧唯一的合法清理时机）
-以及该 run 的产物目录（``<run_id>/``，如 rollout）。清理由 ``EngineContainer.prune_runs_once``
-在全新 run 启动时触发一次（与 ledger 同构）。**执行权锁** ``<run_id>.run.lock``
-（:meth:`RunStore.execution_lock_path`，标记「谁正在执行这条 run」）同样随记录回收，
-但不进「无主锁」那一遍——unlink 一条正被持有的锁会让互斥失效。
+（``<run_id>.json.lock`` 是单次写的短临界区锁，``persist.py`` 不主动删它——本方法是 runs 侧
+唯一的合法清理时机）以及该 run 的产物目录（``<run_id>/``，如 rollout）。清理由
+``EngineContainer.prune_runs_once`` 在全新 run 启动时触发一次（与 ledger 同构）。
+
+**执行权锁** ``<run_id>.run.lock``（:meth:`RunStore.execution_lock_path`，标记「谁正在执行这条
+run」）同样随记录回收，但**必须持锁回收**：:func:`heagent.pub.persist.retire_lock` 先非阻塞拿锁，
+拿到（= 此刻确实没有执行者）才允许 unlink 记录 / 产物目录 / 锁本体；拿不到就整条留下，等下一轮。
+不持锁就 unlink 会让「持有者仍锁着旧 inode」与「下一个执行者 open 出同路径新文件」同时成立 ⇒ 互斥
+失效，而失效恰好发生在「这条 run 还有人在跑」的时刻。记录已消失、只剩一把过期执行权锁（崩溃残留 /
+:meth:`RunStore.delete` 之后的遗留）由 ``prune`` 的**无主执行权锁**那一遍按同一把锁回收。
 
 另提供 :meth:`RunStore.heartbeat`：工具在途期间刷新 ``<run_id>.alive`` 心跳文件。快照的
 ``updated_at`` 只在轮边界 ``checkpoint()`` 刷新，一次工具 / provider 调用跑过
@@ -219,15 +224,38 @@ class RunStore:
         return roots
 
     async def delete(self, run_id: str) -> bool:
-        """Delete a stored snapshot if it exists and no executor holds the run."""
+        """删除一份 run 快照；返回「是否真的删掉了」。
+
+        三种情况返回 ``False``，调用方都该按「没删」处理而不是「不存在」：记录不存在、名字是符号链接、
+        或**这条 run 正被某个执行者持有**（持锁回收，见 :meth:`_retire_run`）。第三条是刻意的：
+        删一条在跑的 run 会让持有者的 checkpoint 写回一份「已删除」的快照，比起一次失败的删除糟得多。
+        """
         return bool(await asyncio.to_thread(self._retire_run, run_id))
 
     def _retire_run(self, run_id: str, *, cutoff: float | None = None, orphan: bool = False) -> int:
+        """持执行权锁回收一条 run 的全部盘上痕迹，返回删除项数（0 = 一件都没动）。
+
+        两种形态，差别只在「拿什么当判据」：
+
+        - 默认（``orphan=False``）：``run_id`` 对应记录还在。``cutoff=None`` 是 :meth:`delete` 的
+          显式删除（不看过期时间）；给了 ``cutoff`` 是 ``prune`` 的过期回收 —— 记录在锁外可能刚被
+          checkpoint 刷新，所以**在锁内重新 stat 一次**，仍然过期才动手。
+        - ``orphan=True``：记录已不存在，只剩一把过期执行权锁（崩溃残留 / :meth:`delete` 后的遗留）。
+          判据是「记录确实没了 + 锁自身过期」；锁被持有则什么都不做。
+
+        整套动作在**一把**执行权锁内完成（:func:`heagent.pub.persist.retire_lock`）：
+        「记录过期 / 记录已消失」这两个判据只有在「此刻没有执行者」成立时才有意义，所以判定与
+        ``unlink`` 必须在同一临界区里，否则中间插进来一个执行者就正好踩在互斥的空档上。
+
+        回滚/竞态一律按「不删」收口：``unlink`` 撞上 ``FileNotFoundError``、锁拿不到、名字是符号链接、
+        记录在判定与删除之间被换掉——全部只记 debug 并返回已完成的计数。回收是后台清理，宁可少删一轮。
+        """
         record = self._path(run_id)
         lock = self.execution_lock_path(run_id)
         deleted = 0
 
         def remove_record() -> bool:
+            """在持锁状态下做的真正判定 + 删除；返回「是否批准了这次回收」。"""
             nonlocal deleted
             if orphan:
                 return not record.exists() and cutoff is not None and lock.stat().st_mtime < cutoff
@@ -235,11 +263,13 @@ class RunStore:
                 return False
             record.unlink()
             deleted = 1
+            # 心跳与（prune 时的）配套短锁 + 产物目录：它们只在「记录已经确定要没了」之后才有意义。
             files = [self._heartbeat_path(run_id)]
             dirs = []
             if cutoff is not None:
                 files.append(record.with_name(record.name + _LOCK_SUFFIX))
                 directory = self._base / run_id
+                # run_id 来自目录内文件名：这条断言挡住「名字里带路径分隔符 / 符号链接」导致的越界删除。
                 if (
                     run_id not in {"", ".", ".."}
                     and directory.parent == self._base
@@ -374,8 +404,14 @@ class RunStore:
         * 过期记录 ``<run_id>.json``（mtime 早于 cutoff）**及其配套 ``<run_id>.json.lock``**；
         * 过期记录的产物目录 ``<run_id>/``（如 rollout.jsonl）——避免留下无主产物；
         * **无主锁** ``<run_id>.json.lock``：记录已不存在（如被 :meth:`delete` 单独删除）且
-          锁本身已过期。``persist.py`` 刻意不删除锁文件以规避 unlink 竞态，此处是 runs 侧
-          唯一的合法回收时机（与 ``ledger.prune`` 同约定）。
+          锁本身已过期。``persist.py`` 不主动删锁文件以规避 unlink 竞态，此处是 runs 侧
+          唯一的合法回收时机（与 ``ledger.prune`` 同约定）；
+        * **无主执行权锁** ``<run_id>.run.lock``：记录已不存在且锁自身过期（崩溃残留）。
+
+        前置闸门（决定「这条 run 一项都不删」而不是少删一项）：**执行权锁被持有 ⇒ 整条记录连同
+        产物目录 / 心跳 / 配套锁全部保留**。判据是「有人正在跑它」，而 ``stat`` 出来的 mtime 在长跑
+        run 上可以很久不动（短保留期 / 时钟跳变也会命中），所以过期判定不能替代锁探测——
+        探测口径见 :meth:`_retire_run`。
 
         设计要点：
 
@@ -447,7 +483,11 @@ class RunStore:
     def _expired_heartbeats(
         self, heartbeats: list[DirEntry], *, record_names: set[str], cutoff: float
     ) -> list[Path]:
-        """Find expired heartbeats with no corresponding snapshot."""
+        """挑出该删的心跳文件：记录已不存在（本轮被回收 / 被 ``delete``）且心跳自身也过期。
+
+        记录还在的由 ``checkpoint`` / ``close_stale_running`` 自己收尾；心跳新鲜但记录已没了的情况
+        只可能是「另一个进程刚删了记录」——留着下一轮再判，不抢删。
+        """
         doomed: list[Path] = []
         for entry in heartbeats:
             record_name = entry.path.name[: -len(_HEARTBEAT_SUFFIX)] + ".json"

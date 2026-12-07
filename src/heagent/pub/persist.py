@@ -522,6 +522,15 @@ class RollbackFailedError(Exception):
         self.rollback_error = rollback_error
 
 
+class LockReplacedError(OSError):
+    """锁文件在「取到锁」与「用锁」之间被换成了另一个 inode（回收方 ``unlink`` 后有人重建）。
+
+    继承 ``OSError`` 是刻意的：所有「拿不到锁」的既有处置（fail-closed / 跳过该 run）一字不改。
+    单独成类的理由只有归因——「锁被占」与「锁文件被换掉」的成因完全相反（前者是别人正在跑，
+    后者恰恰是**没人**在跑、只是回收与取锁撞了车），日志里混成一句会把人指向错的排查方向。
+    """
+
+
 def atomic_update_bytes(
     path: Path,
     update: Callable[[bytes | None], tuple[bytes, R]],
@@ -606,9 +615,11 @@ async def file_lock(path: Path, *, timeout: float = 5.0) -> AsyncIterator[None]:
     fd = await asyncio.to_thread(os.open, str(path), os.O_CREAT | os.O_RDWR)
     try:
         await asyncio.to_thread(_acquire_lock, fd, timeout)
-        # On POSIX a waiter may have opened the inode before retirement unlinked it.
+        # 取到锁还不够：POSIX 上等待者可能在我们（或回收方）unlink 之前就打开了旧 inode，
+        # 此时手里这把锁锁的是**已被删除的文件**——同一路径下已有别人新建的文件与新的持有者，
+        # 两侧同时「持有锁」正是互斥失效的形状。inode 对不上即按失败处理（fail-closed）。
         if not os.path.samestat(os.fstat(fd), path.stat()):
-            raise OSError(f"Lock file was replaced while acquiring {path}")
+            raise LockReplacedError(f"Lock file was replaced while acquiring {path}")
     except BaseException:
         os.close(fd)
         raise
@@ -624,11 +635,28 @@ async def file_lock(path: Path, *, timeout: float = 5.0) -> AsyncIterator[None]:
 
 
 def retire_lock(path: Path, retire: Callable[[], bool]) -> bool:
-    """Run a retirement check under a nonblocking lock and unlink if it approves."""
+    """持锁跑一次回收判定，判定通过则连锁文件一起 ``unlink``；返回「这条锁是否被回收」。
+
+    存在的理由：回收锁文件本身要先拿到那把锁。不拿就 unlink，会让「持有者仍锁着旧 inode」与
+    「下一个执行者 open 出同路径新文件」同时成立——互斥从那一刻起失效，而且失效在最糟的时刻
+    （有 run 正在跑）。
+
+    两条必须守住的口径：
+
+    - **拿不到就放弃**（``timeout=0``）：调用方是后台 prune / 删除路径，没有等一次完整 run 的
+      收益；返回 ``False`` 即「这条锁有主，什么都别删」。
+    - **判定在锁里做**：``retire`` 回调负责「记录真的过期了吗 / 记录真的没了吗」，它拿到的是
+      「此刻没有人持有这把锁」这个事实，所以判定与 unlink 之间不存在窗口。
+
+    平台差异只有一处：POSIX 能在持锁状态下 unlink；Windows 上只要有人打开着文件就删不掉，
+    只能先放锁再删——那里由 OS 兜底（删不掉就抛错），成功与否如实返回。``samestat`` 复核放在
+    判定之前：open 到 flock 之间文件可能已被换掉，那说明这次锁的不是当前那个 inode，一律不动。
+    """
     fd = os.open(path, os.O_CREAT | os.O_RDWR)
     try:
         _acquire_lock(fd, 0.0)
         if not os.path.samestat(os.fstat(fd), path.stat()):
+            logger.debug("retire_lock: %s replaced between open and lock; leaving it alone", path)
             return False
         if not retire():
             return False
@@ -637,9 +665,10 @@ def retire_lock(path: Path, retire: Callable[[], bool]) -> bool:
             return True
     finally:
         os.close(fd)
-    # Windows refuses to unlink while any process has the file open.
+    # Windows 拒绝 unlink 仍被任何进程打开着的文件：先关 fd（上面的 finally）再删。
     path.unlink()
     return True
+
 
 def load_json_model(path: Path, model_cls: type[T]) -> T | None:
     """容错读：``read_text`` → ``json.loads`` → ``model_cls.model_validate``。
