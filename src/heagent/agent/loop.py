@@ -254,11 +254,13 @@ class AgentLoop:
     def mark_user_cancelled(self) -> None:
         """记下「这次取消是用户发起的」；取消入口必须在 ``task.cancel()`` **之前**调用。
 
-        同步方法，取消入口（HTTP/WS ``cancel_run``、GUI ``bridge.cancel``、CLI 双 Esc / Ctrl+C）
-        在事件循环里直接调用即可。只影响**当前**这条 run：``run()`` / ``run_stream()`` 入口复位。
+        同步方法，取消入口（HTTP/WS ``cancel_run``、GUI ``bridge.cancel``、CLI 双 Esc / Ctrl+C、
+        单次入口 ``await_in_foreground``）在事件循环里直接调用即可。只影响**当前**这条 run：
+        ``run()`` / ``run_stream()`` 入口复位。
 
         写入磁盘的动作不在这里（这里只置内存标志）：真正落盘是运行栈的取消分支
-        （``run_lifecycle.record_user_cancel``），它持有本 run 的执行权锁、能安全写快照。
+        （``cancel_runtime.record_user_cancel`` 与初始化段的 ``cancel_runtime.record_init_cancel``），
+        它们持有本 run 的执行权锁、能安全写快照。
         """
         self._user_cancel_requested = True
 

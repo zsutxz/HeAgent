@@ -22,18 +22,23 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 from heagent.agent.auto_resume import CANCELLED_METADATA_KEY
 from heagent.pub.safe_logging import safe_log
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable
+
     from heagent.agent.loop import AgentLoop
     from heagent.agent.run_lifecycle import AgentState
     from heagent.engine import RunContext
 
 logger = logging.getLogger(__name__)
+_ResultT = TypeVar("_ResultT")
 
 
 async def record_user_cancel(
@@ -80,3 +85,66 @@ async def record_user_cancel(
         )
         return False
     return True
+
+
+async def record_init_cancel(loop: AgentLoop, run_id: str, exc: BaseException) -> None:
+    """初始化段（主循环的 ``try`` 之前）被用户打断：盘上已有快照的 run 同样带上 ``metadata["cancelled"]``。
+
+    ``init_or_resume`` 先于主循环的 ``try`` 执行，:func:`record_user_cancel` 的取消分支够不着这里；而全新
+    运行的 RUNNING 快照在 init 内部就已写出。取消若落在其后的 await（``SessionStart`` hook / 检查点写盘）
+    上，没有这一步就留下一份无主、无锁、零痕迹的 RUNNING 快照 —— 下次进程启动的崩溃恢复扫描（或 6 小时后
+    的陈旧收尾 + 自动续跑）会把它续起来。
+
+    调用点在仍持有执行权锁时（关锁之前）。口径与主循环的两个分支一致：``KeyboardInterrupt`` 只可能是
+    用户动作 ⇒ 先补置意图；``CancelledError`` 只在意图已置位时写（关停 / drain 的取消不置位 ⇒ 不写）；
+    其余异常原样放行。只改盘上**已有**的快照——快照还没写出时不凭空造一份。写盘 best-effort
+    （理由同 :func:`record_user_cancel`）。
+    """
+    if isinstance(exc, KeyboardInterrupt):
+        loop.mark_user_cancelled()
+    elif not isinstance(exc, asyncio.CancelledError) or not loop.user_cancel_requested:
+        return
+    try:
+        snapshot = await loop.engine.run_store.load(run_id)
+        if snapshot is not None:
+            metadata = dict(snapshot.context.metadata or {})
+            metadata[CANCELLED_METADATA_KEY] = True
+            snapshot.context.metadata = metadata
+            await loop.engine.run_store.save(snapshot)
+    except (GeneratorExit, KeyboardInterrupt):
+        raise
+    except BaseException:  # noqa: BLE001 - 含 CancelledError：写标记失败不得盖住原始中断
+        safe_log(
+            logger,
+            logging.WARNING,
+            "Failed to record the user cancellation of run '%s' during init (it stays resumable)",
+            run_id,
+            exc_info=True,
+        )
+
+
+async def await_in_foreground(loop: AgentLoop, awaitable: Awaitable[_ResultT]) -> _ResultT:
+    """在「只有用户 Ctrl+C 会取消外层任务」的前台入口里等一次 run，保证先置意图再取消。
+
+    ``asyncio.Runner`` 的 SIGINT 处理器把首次 Ctrl+C 转成对主任务的 ``CancelledError``。若直接
+    ``await loop.run(...)``，取消会沿协程栈直达最内层的 await —— 运行栈的 ``except CancelledError``
+    先于外层任何处理跑完，读到的 ``user_cancel_requested`` 还是 ``False``，快照落不下
+    ``metadata["cancelled"]``（A81）。
+
+    把被等协程放进子任务并经 ``asyncio.shield`` 等待：外层被取消时 ``shield`` 只打断等待本身、
+    不连带取消子任务；外层得以先调 ``loop.mark_user_cancelled()``，再显式取消并回收子任务，最后把
+    原始中断原样上抛（不吞退出信号）。若子任务在此之前已自行结束（含自取消），不置用户意图。
+
+    **仅限前台用户入口**（如 ``heagent run``）：凡关停 / drain / 看门狗也会取消外层任务的地方
+    （HTTP / WS / cron / dream / auto-resume）**不得**调用，否则非用户取消会被错记成用户取消。
+    """
+    run_task = asyncio.ensure_future(awaitable)
+    try:
+        return await asyncio.shield(run_task)
+    except (asyncio.CancelledError, KeyboardInterrupt):
+        if not run_task.done():
+            loop.mark_user_cancelled()
+            run_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await run_task
+        raise

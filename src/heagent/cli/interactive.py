@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 import click
 
 import heagent.tools.builtins  # noqa: F401
+from heagent.agent.cancel_runtime import await_in_foreground
 from heagent.cli.composition import (
     _build_dream_scheduler,
     _build_event_sink,
@@ -235,7 +236,8 @@ async def _run_single(
         )
         try:
             async with _single_run_progress(engine, json_output=json_output):
-                result = await loop.run(prompt, system=system)
+                # 首次 Ctrl+C 在 asyncio.Runner 下取消主任务而非抛 KI：经 shield 先置取消意图再转交取消（A81）。
+                result = await await_in_foreground(loop, loop.run(prompt, system=system))
             if sink is not None and json_output:
                 sink.assistant_message(result)
             else:
@@ -467,7 +469,9 @@ async def _run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_
                 for task in (pause_wait, resume_wait):
                     task.cancel()
         try:
-            await run_task
+            # 用 shield 隔断「父任务被取消 ⇒ asyncio 先连带取消 run_task」：否则非 tty 路径里
+            # run_task 先走完取消分支、跳过 finally 的 mark_user_cancelled，快照落不下 cancelled 标记（A81）。
+            await asyncio.shield(run_task)
         except asyncio.CancelledError:
             # Ctrl+C 经 asyncio.Runner 的 SIGINT 处理器同样落在这里（主任务 cancel），与双 Esc 区分开。
             if interrupted_by_esc:

@@ -100,11 +100,13 @@ async def test_parent_cancellation_reaps_the_stream_task(monkeypatch: pytest.Mon
 
 
 async def test_reap_also_applies_when_the_cancel_hits_the_task_await(monkeypatch: pytest.MonkeyPatch) -> None:
-    """非 tty 路径（``active=False``，父任务直接 ``await run_task``）：取消落点不同，
-    回收保证不变。（不断言父任务返回/抛出，那条差异不属于本判据。）"""
+    """非 tty 路径（``active=False``，父任务经 ``shield`` 等待 ``run_task``）：回收保证不变，
+    且流任务收到取消那一刻用户取消意图也必须已置位（A81）——直等 ``run_task`` 会让 asyncio
+    先连带取消子任务、跳过 ``finally`` 的置意图。（不断言父任务返回/抛出，那条差异不属于本判据。）"""
     _, observed, _outcome = await _run_then_cancel(monkeypatch, active=False)
     assert observed["cancelled"] is True
     assert observed["task"].done() is True, "父任务收尾前必须已回收流任务"
+    assert observed["marks_when_cancelled"] == 1, "非 tty 路径流任务收到取消那一刻，取消意图也必须已置位"
 
 
 async def test_run_prompt_without_cancellation_still_returns(monkeypatch: pytest.MonkeyPatch) -> None:

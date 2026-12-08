@@ -238,7 +238,7 @@ async def stream_run(  # noqa: C901
         await record_user_cancel(loop, run_context, prompt=init.prompt, system=system_content, state=state)
         raise
     except KeyboardInterrupt:
-        # ``Ctrl+C`` 直接冒到运行时（单次入口常见）：只可能是用户动作 ⇒ 补置意图后落标记（A81）。
+        # 同步直冒的 ``Ctrl+C``（如二次 Ctrl+C 或非 ``asyncio.Runner`` 宿主）：只可能是用户动作 ⇒ 补置意图后落标记（A81）。
         loop.mark_user_cancelled()
         await record_user_cancel(loop, run_context, prompt=init.prompt, system=system_content, state=state)
         raise

@@ -30,7 +30,7 @@ from heagent.agent.auto_resume import (
     is_auto_resume,
     workspace_lock_path,
 )
-from heagent.agent.cancel_runtime import record_user_cancel
+from heagent.agent.cancel_runtime import record_init_cancel, record_user_cancel
 from heagent.context.history_window import fit_history_window
 from heagent.engine import RunContext, RunStatus
 from heagent.engine.hooks import SESSION_END, SESSION_START
@@ -568,9 +568,10 @@ async def init_or_resume(
                 prompt=_resume.prompt,
                 execution_lock=exec_lock,
             )
-        except BaseException:
+        except BaseException as exc:
             # 取锁之后、交给循环体之前的失败（hook / 检查点写盘 / 取消）：锁不能跟着泄漏到进程退出
-            # ——泄漏的后果是这条 run 到进程死前都续不了。
+            # ——泄漏的后果是这条 run 到进程死前都续不了。用户打断 ⇒ 关锁前先把标记落进盘上旧快照。
+            await record_init_cancel(loop, _resume.run_context.run_id, exc)
             if exec_lock is not None:
                 await exec_lock.aclose()
             raise
@@ -682,8 +683,10 @@ async def init_new_run(
             prompt=prompt,
             execution_lock=exec_lock,
         )
-    except BaseException:
+    except BaseException as exc:
         # 初始化中途失败（系统提示词装配 / 会话读盘 / 快照写盘 / 取消）：锁不得泄漏到进程退出。
+        # 快照已写出后才被打断的用户取消，趁还持着执行权锁先把标记落盘。
+        await record_init_cancel(loop, run_context.run_id, exc)
         if exec_lock is not None:
             await exec_lock.aclose()
         raise
@@ -766,9 +769,8 @@ async def execute_run(
         await record_user_cancel(loop, run_context, prompt=init.prompt, system=system_content, state=state)
         raise
     except KeyboardInterrupt:
-        # 交互中断（``Ctrl+C`` 直接冒到 run 里，单次入口 ``heagent run`` 最常见）——它只可能是用户动作，
-        # 故在这里补置意图再落标记：否则单次入口的 Ctrl+C 会留下一份「零痕迹的 RUNNING 快照」,
-        # 6 小时后被 sweep 收尾、随后被自动续跑（用户裁定：CLI 的 Ctrl+C = 取消且以后别再续）。
+        # 同步直冒的 Ctrl+C（如二次 Ctrl+C 或非 asyncio.Runner 宿主）：只可能是用户动作，
+        # 先补置意图再落标记（单次入口首次 Ctrl+C 经 await_in_foreground 走上面的 CancelledError 分支）。
         loop.mark_user_cancelled()
         await record_user_cancel(loop, run_context, prompt=init.prompt, system=system_content, state=state)
         raise
