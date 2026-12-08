@@ -74,9 +74,7 @@ def _handler(provider: Any, workspace: Path) -> HttpAgentHandler:
     ``sandbox_backend="passthrough"`` 只压住仓库 ``.env`` 的 docker 档（本文件不断言沙箱隔离，
     不要每例探一次 daemon），与会话连续性无关。
     """
-    return HttpAgentHandler(
-        provider, Settings(_env_file=None), workspace_root=workspace, sandbox_backend="passthrough"
-    )
+    return HttpAgentHandler(provider, Settings(_env_file=None), workspace_root=workspace, sandbox_backend="passthrough")
 
 
 def _session_files(handler: HttpAgentHandler) -> list[Path]:
@@ -141,9 +139,7 @@ def test_the_handler_builds_its_own_session_store(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_default_path_resolves_a_session_id(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_the_default_path_resolves_a_session_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """断点一：``__call__`` 必须把 ``None`` 解成一个会话 id 并真的传进 ``run_stream``。
 
     注入反证：把解析结果换成固定 id 后，盘上必须出现同名会话文件——不解析（原样把 ``None``

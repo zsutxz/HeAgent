@@ -282,6 +282,7 @@ _EXCLUDED_FIELDS: dict[str, str] = {
     "sandbox_tool_profiles": "工具级 profile 覆盖表（默认空 = 不覆盖）",
     "max_context_tokens": "上下文窗口（模型能力，非安全轴）",
     "max_output_tokens": "输出预算（模型能力，非安全轴）",
+    "session_history_max_tokens": "会话历史注入 token 预算（上下文裁剪轴，非安全默认轴；同 max_context_tokens 一族）",
     "skill_max_auto_invoke_tokens": "技能 token 预算，名称含 token 但非凭证",
     "skill_max_manual_load_tokens": "技能 token 预算，名称含 token 但非凭证",
     "tokenizer": "分词器选择，名称含 token 但非凭证",

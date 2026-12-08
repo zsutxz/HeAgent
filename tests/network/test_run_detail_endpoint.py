@@ -510,6 +510,7 @@ async def test_the_http_handler_pins_the_loop_to_the_record_id(monkeypatch: pyte
     handler = object.__new__(HttpAgentHandler)  # 不建真运行时：本用例只验「把哪个 id 交下去」
     handler.system = None  # type: ignore[attr-defined]
     handler._sink = None  # type: ignore[attr-defined]  # 补发在 rollout 关闭（无 sink）下必须零副作用
+    handler.session_store = None  # type: ignore[attr-defined]  # A1 起缺省径必读它；store=None ⇒ 缺省径不解析
     record = _RunRecord("record-id-1", "hi", buffer_size=8)
 
     outcome = await handler("hi", RunEventPublisher(record))

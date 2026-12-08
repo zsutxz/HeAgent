@@ -205,10 +205,15 @@ def test_collapsing_slug_is_the_pinned_tradeoff(tmp_path: Path) -> None:
 
 
 def test_project_slug_is_the_plain_readable_path(tmp_path: Path) -> None:
-    """当前 slug = 规范路径折名，**无摘要后缀**；长度只有上限（免撞单段名称上限），不含哈希尾巴。"""
+    """当前 slug = 规范路径折名，**无摘要后缀**；长度只有上限（免撞单段名称上限），不含哈希尾巴。
+
+    深路径段用 ``z/y/x``（非 hex 字符）：用 ``d/e/f`` 时折名尾部恰是 ≥16 个 ``d``——``d`` 是合法
+    hex 字符，「无摘要后缀」正则会命中自家夹具（xdist 的 tmp 目录名形状正好把截断推进 d 串，
+    并行下确定性红、solo 偶绿，2026-12-08 审查 L18）。
+    """
     import re
 
-    deep = tmp_path / ("d" * 40) / ("e" * 40) / ("f" * 40)
+    deep = tmp_path / ("z" * 40) / ("y" * 40) / ("x" * 40)
     slug = project_slug(deep)
     assert len(slug) <= 120, f"slug 长度 {len(slug)} 超上限"
     assert slug == re.sub(r"[^A-Za-z0-9._-]", "-", str(deep.resolve()))[:120]
@@ -253,7 +258,7 @@ def test_stale_data_root_is_reported_once(
 
     with caplog.at_level("WARNING", logger="heagent.pub.workspace"):
         assert paths.data_root == paths.projects_home / project_slug(paths.root)
-        paths.data_root  # 热路径：第二次访问不再重复告警
+        _ = paths.data_root  # 热路径：第二次访问不再重复告警（赋值只为触发访问，ruff B018）
     hits = [record for record in caplog.records if "旧 slug 数据根" in record.getMessage()]
     assert len(hits) == 1
     assert str(legacy) in hits[0].getMessage()
@@ -270,6 +275,6 @@ def test_no_stale_warning_without_a_legacy_directory(
     paths = WorkspacePaths(root=tmp_path / "proj", data_home=tmp_path / "home")
 
     with caplog.at_level("WARNING", logger="heagent.pub.workspace"):
-        paths.data_root
+        _ = paths.data_root  # 访问本身即判据（每进程每根只探一次），ruff B018
 
     assert [record for record in caplog.records if "旧 slug 数据根" in record.getMessage()] == []

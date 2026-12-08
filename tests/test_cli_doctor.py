@@ -206,9 +206,7 @@ class TestSlugCollision:
         registry.register(second)
         return first.resolve(), second.resolve()
 
-    def test_colliding_registered_projects_are_reported(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_colliding_registered_projects_are_reported(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("HEAGENT_HOME", str(tmp_path / "home"))
         workspace = tmp_path / "proj"
         workspace.mkdir()
@@ -222,9 +220,7 @@ class TestSlugCollision:
         assert str(first) in item.message and str(second) in item.message
         assert "HEAGENT_HOME" in item.fix
 
-    def test_distinct_projects_report_nothing(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_distinct_projects_report_nothing(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         from heagent.pub.projects import default_project_registry
 
         monkeypatch.setenv("HEAGENT_HOME", str(tmp_path / "home"))

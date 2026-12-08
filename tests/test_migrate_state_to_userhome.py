@@ -67,6 +67,38 @@ def test_apply_moves_memory_sessions_and_user_into_the_data_root(
     assert data_home in paths.profile_file.parents
 
 
+def test_a_held_lock_refuses_the_whole_batch_before_moving(
+    data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """源目录里有**被持有**的锁 ⇒ 实迁前整批拒绝（退出码 2）、一件不动（2026-12-08 审查 M9）。
+
+    旧脚本搬完再裸 unlink 锁：Windows 上 move 遇打开中的文件直接抛错（半搬现场）；裸 unlink 让
+    「持有者锁旧 inode」与「下一个执行者拿到同路径新文件」同时成立。回收必须先经
+    ``persist.retire_lock``（先非阻塞拿锁），拿不到即整批拒绝——与 ``migrate_data_root_slug`` 同口径。
+    """
+    import os as _os
+
+    from heagent.pub.persist import _acquire_lock
+
+    script = _load_script()
+    root = tmp_path / "proj"
+    _seed_legacy_state(root)
+    held = root / ".heagent" / "memory" / "live.lock"
+    held.write_bytes(b"\n")
+
+    fd = _os.open(str(held), _os.O_RDWR)
+    try:
+        _acquire_lock(fd, 0.0)
+        assert _run(script, monkeypatch, str(root), "--apply") == 2
+    finally:
+        _os.close(fd)
+
+    for name in ("memory", "sessions", "user"):
+        assert (root / ".heagent" / name / f"{name}.dat").is_file(), f"{name} 不该被搬走"
+    assert held.exists(), "被持有的锁绝不能被删"
+    assert "仍被持有" in capsys.readouterr().err
+
+
 def test_apply_refuses_the_whole_batch_before_moving_anything(
     data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -378,12 +378,13 @@ class TestClassification:
         assert whitelist() <= ENV_KEYS
         # 口径（38 + 8）+ 记忆归档 2 键 + 语义压缩 1 键
         # + cron 结果推送 2 键 − 死键 shell_timeout 移除（生产读者为零）
+        # − GLM_MODEL 摘除（aa8cf251，GLM provider 退役；摘键当时计数钉没同步，红了三笔才补上）
         # + 陈旧 running 收尾阈值 RUN_STALE_IDLE_HOURS（close_stale_running 接线）
         # + 日志行格式 LOG_FORMAT / 调试模式 DEBUG_MODE（Epic 65 / R13）
         # + 缓存槽位 3 键：PROVIDER_METADATA_CACHE_SIZE / SKILL_MATCH_CACHE_ENTRIES / SKILL_INDEX_CACHE_ENTRIES
         # + 崩溃后自动续跑 2 键：RUN_AUTO_RESUME_ENABLED / RUN_AUTO_RESUME_MODE（E80，默认关）
         # + 会话历史注入上限 1 键：SESSION_HISTORY_MAX_TOKENS（T-20261208-1 待定①，0=不限）
-        assert len(whitelist()) == 59
+        assert len(whitelist()) == 58
 
     def test_partition_is_complete(self) -> None:
         """AC9：每个字段都落在白名单或某条排除规则里 —— 残留 0（没有「只读但无原因」）。"""

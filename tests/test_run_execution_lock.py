@@ -186,12 +186,30 @@ class TestResumeOwnership:
         assert after.context.status is RunStatus.COMPLETED
 
     async def test_the_lock_is_held_for_the_whole_run_and_released_at_the_end(
-        self, tmp_path: Path, fresh_registry: ToolRegistry
+        self, tmp_path: Path, fresh_registry: ToolRegistry, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """真跑一次 run：执行中锁被持有，终态落盘之后才放开（顺序即语义）。"""
+        """真跑一次 run：执行中锁被持有，**终态落盘那一刻锁仍在手上**，结束后才放开（顺序即语义）。
+
+        放锁挪到 persist 之前的回归，两个端点断言（执行中持有 / 结束后释放）都抓不住——判据必须量
+        「终态 save 那一刻」的锁状态（2026-12-08 审查 L7；「那一刻」手法同 M10 判据）。
+        """
         engine, store = _engine(tmp_path)
         started, release = asyncio.Event(), asyncio.Event()
         loop = AgentLoop(_BlockingProvider(started, release), registry=fresh_registry, engine=engine)
+
+        # save 探针：量「每次落盘那一刻」执行权锁是否仍被持有（终态 save 必须在放锁之前）。
+        save_lock_states: list[bool] = []
+        original_save = store.save
+
+        async def _spy_save(snapshot: object) -> None:
+            try:
+                async with file_lock(store.execution_lock_path(snapshot.context.run_id), timeout=0):  # type: ignore[attr-defined]
+                    save_lock_states.append(False)
+            except OSError:
+                save_lock_states.append(True)
+            return await original_save(snapshot)
+
+        monkeypatch.setattr(store, "save", _spy_save)
 
         task = asyncio.create_task(loop.run("hi"))
         await started.wait()
@@ -206,6 +224,9 @@ class TestResumeOwnership:
 
         release.set()
         await task
+
+        assert save_lock_states, "终态落盘必须真的发生过（探针一次都没拦到 save）"
+        assert all(save_lock_states), "终态 save 那一刻锁必须仍被持有（放锁提前会在这里转红）"
 
         # 终态已在盘上、锁已放开：此刻后到的续跑看到的是 COMPLETED 而不是「在途」
         snapshot = await store.load(run_id)
@@ -388,7 +409,12 @@ class TestPruneOwnsTheExecutionLock:
         assert exec_lock.exists()
 
     async def test_a_live_execution_lock_survives_an_expired_record(self, tmp_path: Path) -> None:
-        """An active run keeps its snapshot, artifacts, heartbeat, and lock."""
+        """活锁永不因记录过期被回收（回收前非阻塞探锁，2026-12-07 L23）。
+
+        证伪方向：去掉 ``prune`` 回收前的 ``file_lock(exec_lock, timeout=0)`` 探测（改回「过期即
+        unlink」）即转红——长跑 run + 短保留期下，A 等旧 inode、B 拿新文件，互斥当场失效。
+        判据本体：持锁期 ``prune == 0`` 且四件套原样；放锁后同一轮 ``prune == 4`` 全收。
+        """
         store = RunStore(base_dir=str(tmp_path / "runs"))
         base = tmp_path / "runs"
         base.mkdir(parents=True, exist_ok=True)

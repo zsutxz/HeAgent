@@ -6,13 +6,18 @@
 lint job 早期阶段），这些约束会**整体失去守卫**：pytest 在收集阶段就 ImportError，红的信息是
 「缺包」，而不是「哪条依赖越线」。
 
-本脚本用两条零依赖路径把同一批约束复算一遍，**不引入第二份规则**：
+本脚本用两条零依赖路径复算其中**五类结构性约束**（反向依赖 / 文件规模 / cli 布局〔含 goal 子包〕 /
+基线完整性 / 文档链接），**不引入第二份规则**。如实声明的边界：其余契约仍归 pytest 承接，且没有任何
+守卫钉住「预检覆盖了哪些契约用例」——新增契约用例会静默落在预检面外（2026-12-08 审查 L17）：
 
 1. **AST 搬运**（:func:`_load_contract_kernel`）：从契约测试里抽出常量表与纯函数内核
    （``FORBIDDEN_RUNTIME_IMPORTS`` / ``MAX_SOURCE_FILE_LINES`` / ``_module_imports`` …）后 exec。
-   规则真源仍在测试里——测试改了规则本脚本跟着改，改到抽不出来就 fail loud（``SystemExit`` 列出缺失名）。
+   规则真源仍在测试里——测试改了规则本脚本跟着改，改到抽不出来就 fail loud（退出码 2，列出缺失名）。
 2. **直接加载**（:func:`_load_docs_link_tests`）：``tests/test_docs_links.py`` 只依赖标准库，
    按路径加载后直接调用它的用例函数，不做第二份实现。
+
+判定循环是手抄复刻（非搬运）：pytest 侧改了循环逻辑（如给扫描面加排除项）本脚本不会跟随，多数
+表现为响亮假红而非假绿。
 
 **判据不成立时一律 fail loud**：基线目录为空、常量抽不到、纯函数抽不到、用例集合为空，都算失败。
 「glob 打不到文件 ⇒ 0 个问题」是这类脚本最容易踩的恒真陷阱（本仓已发生过一次），这里显式拒绝。
@@ -23,7 +28,9 @@ lint job 早期阶段），这些约束会**整体失去守卫**：pytest 在收
     python scripts/static_contract_check.py --json        # 机器可读（门禁 / 上游脚本消费）
     python scripts/static_contract_check.py --self-check  # 注入反证：证明判据有牙
 
-退出码：``0`` 全绿；``1`` 有判据不成立（逐条点名）；``2`` 内核抽取失败（契约测试结构变了）。
+退出码：``0`` 全绿；``1`` 有判据不成立（逐条点名）；``2`` **搬运面失败**——常量 / 纯函数 / 白名单 /
+快照抽不到、登记的包扫不到文件（契约测试或包结构变了，本脚本的搬运表过期）。按码区分的消费方
+不用再把「真源结构变了」误分类成普通违例（2026-12-08 审查 M5）。
 """
 
 from __future__ import annotations
@@ -33,7 +40,9 @@ import ast
 import importlib.util
 import json
 import sys
+import tempfile
 from pathlib import Path
+from typing import NoReturn
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC = REPO_ROOT / "src" / "heagent"
@@ -74,6 +83,16 @@ def _rel(path: Path) -> str:
     return path.relative_to(REPO_ROOT).as_posix()
 
 
+def _fail_loud(message: str) -> NoReturn:
+    """搬运面失败（真源结构变了 / 包结构漂移 / 扫描面空了）：消息上 stderr、退出码 2。
+
+    与「判据不成立」的退出码 1 分开——``raise SystemExit("消息")`` 的字符串形态退出码恒为 1，
+    文档承诺的 2 从未真的出现过（2026-12-08 审查 M5）。
+    """
+    print(message, file=sys.stderr)
+    raise SystemExit(2)
+
+
 def _load_contract_kernel() -> dict:
     """从契约测试里抽出常量与纯函数内核（不 import heagent ⇒ 不触发 pydantic 依赖）。
 
@@ -108,7 +127,7 @@ def _load_contract_kernel() -> dict:
             assigned.add(target)
     missing = [name for name in (*_KERNEL_CONSTANTS, *_KERNEL_FUNCTIONS) if name not in assigned]
     if missing:
-        raise SystemExit(
+        _fail_loud(
             f"从 {_rel(CONTRACT_TEST)} 抽不到这些符号：{missing}——"
             "契约测试结构变了，请同步本脚本的搬运表（静默放行会让判据全部恒真）"
         )
@@ -132,10 +151,21 @@ def _kernel_offenders(kernel: dict, source: str, package: str) -> list[str]:
 
 
 def _check_reverse_imports(kernel: dict) -> list[str]:
-    """逐包复核 ``FORBIDDEN_RUNTIME_IMPORTS``：运行期（含函数体内）不得反向导入上层。"""
+    """逐包复核 ``FORBIDDEN_RUNTIME_IMPORTS``：运行期（含函数体内）不得反向导入上层。
+
+    每个登记的包**必须至少扫到一个文件**：包被改名 / 移动（``git mv network net``）而常量表没跟上时，
+    ``_package_modules`` 扫 0 个文件 ⇒ 这条契约就地空转、整包失去守卫（2026-12-08 审查 M6；
+    pytest 侧同一盲区由 ``test_no_reverse_dependency_on_agent`` 的存在性断言钉住）。
+    """
     problems: list[str] = []
     for package, forbidden in kernel["FORBIDDEN_RUNTIME_IMPORTS"].items():
-        for path in kernel["_package_modules"](package):
+        modules = list(kernel["_package_modules"](package))
+        if not modules:
+            _fail_loud(
+                f"FORBIDDEN_RUNTIME_IMPORTS 的 {package!r} 扫不到任何文件——"
+                "包被改名 / 移动而常量表没跟上，这条契约已空转，拒绝放行"
+            )
+        for path in modules:
             runtime, _typing_only = kernel["_module_imports"](
                 path.read_text(encoding="utf-8"), package=kernel["_package_of"](path)
             )
@@ -143,14 +173,23 @@ def _check_reverse_imports(kernel: dict) -> list[str]:
     return problems
 
 
-def _check_source_file_size(kernel: dict) -> list[str]:
-    """``src/heagent/**/*.py`` 不得超过 ``MAX_SOURCE_FILE_LINES``（范围与契约用例逐字一致）。"""
+def _check_source_file_size(kernel: dict, root: Path = SRC) -> list[str]:
+    """``src/heagent/**/*.py`` 不得超过 ``MAX_SOURCE_FILE_LINES``（范围与契约用例逐字一致）。
+
+    扫描面为空同样是 fail loud：「glob 打不到文件 ⇒ 0 个问题」正是本模块声明要防的恒真陷阱
+    （2026-12-08 审查 L16 顺带补上）。``root`` 参数供 ``--self-check`` 注入反证用。
+    """
     limit = kernel["MAX_SOURCE_FILE_LINES"]
+    paths = sorted(root.rglob("*.py"))
+    if not paths:
+        shown = _rel(root) if root == SRC else str(root)
+        _fail_loud(f"{shown} 下扫不到任何 .py——扫描面空了，拒绝放行")
     problems: list[str] = []
-    for path in sorted(SRC.rglob("*.py")):
+    for path in paths:
         count = len(path.read_text(encoding="utf-8").splitlines())
         if count > limit:
-            problems.append(f"{_rel(path)}: {count} 行 > {limit}")
+            shown = _rel(path) if root == SRC else str(path)
+            problems.append(f"{shown}: {count} 行 > {limit}")
     return problems
 
 
@@ -164,29 +203,77 @@ def _layout_problems(expected: list[str], actual: list[str]) -> list[str]:
 
 
 def _cli_layout_whitelist(tree: ast.Module) -> list[str]:
-    """从 ``test_cli_package_layout_is_pinned`` 的断言里取出 cli 子模块白名单（真源在测试里）。"""
+    """从 ``test_cli_package_layout_is_pinned`` 的断言里取出 cli 子模块白名单（真源在测试里）。
+
+    提取判据 = 该函数里**最长的**全字符串列表字面量（List 或 tuple，30 个子模块远长于同函数里的
+    goal 4 项清单）；并列最长即 fail loud——真源歧义时拒绝猜（2026-12-08 审查 L14：旧判据「第一条
+    字符串列表」会被真断言之前插入的别的列表骗走，或把 List 改成 tuple 后误报 26 条假红）。
+    """
     function_defs = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
     func = next((node for node in function_defs if node.name == _CLI_LAYOUT_TEST), None)
     if func is None:
-        raise SystemExit(f"{_rel(CONTRACT_TEST)} 里找不到 {_CLI_LAYOUT_TEST}——白名单真源没了，拒绝放行")
+        _fail_loud(f"{_rel(CONTRACT_TEST)} 里找不到 {_CLI_LAYOUT_TEST}——白名单真源没了，拒绝放行")
+    best: list[str] | None = None
     for node in ast.walk(func):
         if not isinstance(node, ast.Assert) or not isinstance(node.test, ast.Compare):
             continue
-        for comparator in node.test.comparators:
-            if not isinstance(comparator, ast.List):
+        for comparator in (*node.test.comparators, node.test.left):
+            if not isinstance(comparator, (ast.List, ast.Tuple)):
                 continue
-            values = [ast.literal_eval(element) for element in comparator.elts]
+            try:
+                values = [ast.literal_eval(element) for element in comparator.elts]
+            except (ValueError, SyntaxError):
+                continue
+            if values and all(isinstance(value, str) for value in values):
+                if best is not None and len(values) == len(best):
+                    _fail_loud(f"{_CLI_LAYOUT_TEST} 里有两条等长的字符串列表断言——白名单真源歧义，拒绝猜")
+                if best is None or len(values) > len(best):
+                    best = list(values)
+    if best is None:
+        _fail_loud(f"{_CLI_LAYOUT_TEST} 里找不到字符串列表断言——白名单真源没了，拒绝放行")
+    return best
+
+
+def _goal_layout_whitelist(tree: ast.Module) -> list[str]:
+    """取 ``cli/goal/`` 子包白名单：按 ``assert goal_modules == [...]`` 的变量名定位（真源在测试里）。
+
+    pytest 侧专门钉了 goal 子包（audit H6·2）；预检漏掉它时，往 ``cli/goal/`` 塞新文件会
+    「预检第 0 门绿、pytest 红」（2026-12-08 审查 M7）。
+    """
+    function_defs = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
+    func = next((node for node in function_defs if node.name == _CLI_LAYOUT_TEST), None)
+    if func is None:
+        _fail_loud(f"{_rel(CONTRACT_TEST)} 里找不到 {_CLI_LAYOUT_TEST}——goal 白名单真源没了，拒绝放行")
+    for node in ast.walk(func):
+        if not isinstance(node, ast.Assert) or not isinstance(node.test, ast.Compare):
+            continue
+        left, comparators = node.test.left, node.test.comparators
+        if (
+            isinstance(left, ast.Name)
+            and left.id == "goal_modules"
+            and comparators
+            and isinstance(comparators[0], (ast.List, ast.Tuple))
+        ):
+            values = [ast.literal_eval(element) for element in comparators[0].elts]
             if values and all(isinstance(value, str) for value in values):
                 return list(values)
-    raise SystemExit(f"{_CLI_LAYOUT_TEST} 里找不到字符串列表断言——白名单真源没了，拒绝放行")
+    _fail_loud(f"{_CLI_LAYOUT_TEST} 里找不到 goal_modules 断言——goal 子包白名单真源没了，拒绝放行")
 
 
 def _check_cli_layout() -> list[str]:
-    """``src/heagent/cli/*.py`` 与白名单双向严格相等（新增/改名入口子模块必须先改白名单）。"""
+    """``cli/*.py`` 与 ``cli/goal/*.py`` 各自与白名单双向严格相等（新增/改名入口子模块必须先改白名单）。"""
     tree = ast.parse(CONTRACT_TEST.read_text(encoding="utf-8"))
-    expected = _cli_layout_whitelist(tree)
-    actual = sorted(path.stem for path in (SRC / "cli").glob("*.py") if path.stem != "__init__")
-    return _layout_problems(expected, actual)
+    problems = _layout_problems(
+        _cli_layout_whitelist(tree),
+        sorted(path.stem for path in (SRC / "cli").glob("*.py") if path.stem != "__init__"),
+    )
+    problems.extend(
+        _layout_problems(
+            _goal_layout_whitelist(tree),
+            sorted(path.stem for path in (SRC / "cli" / "goal").glob("*.py") if path.stem != "__init__"),
+        )
+    )
+    return problems
 
 
 def _source_class_index() -> dict[str, set[str]]:
@@ -198,7 +285,7 @@ def _source_class_index() -> dict[str, set[str]]:
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"))
         except SyntaxError as exc:  # 语法坏掉即失败，不跳过（跳过等于少扫一片还判绿）
-            raise SystemExit(f"{_rel(path)} 语法错误：{exc}") from exc
+            _fail_loud(f"{_rel(path)} 语法错误：{exc}")
         index[module] = {node.name for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
     return index
 
@@ -236,12 +323,12 @@ def _baseline_names() -> dict[str, str]:
     """
     spec = importlib.util.spec_from_file_location("_heagent_contract_snapshot", CONTRACT_SNAPSHOT)
     if spec is None or spec.loader is None:
-        raise SystemExit(f"加载不到 {_rel(CONTRACT_SNAPSHOT)}")
+        _fail_loud(f"加载不到 {_rel(CONTRACT_SNAPSHOT)}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     names = getattr(module, "SNAPSHOT_NAMES", None)
     if not isinstance(names, dict) or not names:
-        raise SystemExit(f"{_rel(CONTRACT_SNAPSHOT)} 里抽不到 SNAPSHOT_NAMES——基线清单真源没了，拒绝放行")
+        _fail_loud(f"{_rel(CONTRACT_SNAPSHOT)} 里抽不到 SNAPSHOT_NAMES——基线清单真源没了，拒绝放行")
     return {str(key): str(value) for key, value in names.items()}
 
 
@@ -270,16 +357,14 @@ def _check_baselines() -> list[str]:
     return problems
 
 
-def _load_docs_link_tests() -> dict[str, object]:
+def _load_docs_link_tests(path: Path = DOCS_LINK_TEST) -> dict[str, object]:
     """按路径加载 ``tests/test_docs_links.py``（只依赖标准库 ⇒ 零依赖环境同样可跑）。"""
-    spec = importlib.util.spec_from_file_location("_heagent_docs_link_contract", DOCS_LINK_TEST)
+    spec = importlib.util.spec_from_file_location("_heagent_docs_link_contract", path)
     if spec is None or spec.loader is None:
-        raise SystemExit(f"加载不到 {_rel(DOCS_LINK_TEST)}")
+        _fail_loud(f"加载不到 {_rel(path) if path == DOCS_LINK_TEST else path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return {
-        name: value for name, value in vars(module).items() if name.startswith("test_") and callable(value)
-    }
+    return {name: value for name, value in vars(module).items() if name.startswith("test_") and callable(value)}
 
 
 def _brief(text: str, limit: int = 200) -> str:
@@ -292,17 +377,25 @@ def _brief(text: str, limit: int = 200) -> str:
     return collapsed[:limit] if collapsed else "（无断言信息）"
 
 
-def _check_docs_links() -> list[str]:
-    """直接跑文档链接契约的五个用例（锚点、跨文件链接、todo 池位置、framework 目录树）。"""
-    tests = _load_docs_link_tests()
+def _check_docs_links(path: Path = DOCS_LINK_TEST) -> list[str]:
+    """直接跑文档链接契约的五个用例（锚点、跨文件链接、todo 池位置、framework 目录树）。
+
+    用例抛**非 AssertionError**（长出 fixture 参数 ⇒ TypeError、新增 heagent import ⇒ 裸环境
+    ImportError）也要点名到用例，而不是炸掉整份预检、把前四类已算出的结果全部丢掉
+    （2026-12-08 审查 L15）。``path`` 参数供 ``--self-check`` 注入反证用。
+    """
+    tests = _load_docs_link_tests(path)
     if not tests:
-        return [f"{_rel(DOCS_LINK_TEST)}: 里没有可调用的 test_*——用例集合空了，拒绝放行"]
+        shown = _rel(DOCS_LINK_TEST) if path == DOCS_LINK_TEST else str(path)
+        return [f"{shown}: 里没有可调用的 test_*——用例集合空了，拒绝放行"]
     problems: list[str] = []
     for name, case in sorted(tests.items()):
         try:
             case()
         except AssertionError as exc:
             problems.append(f"{name}: {_brief(str(exc))}")
+        except Exception as exc:  # 用例自身的异常类型也要点名，不炸整份预检
+            problems.append(f"{name}: 用例抛 {type(exc).__name__}：{_brief(str(exc))}")
     return problems
 
 
@@ -355,6 +448,7 @@ def _self_check() -> int:
     gaps_ok = _baseline_gaps({"public_exports.json", "exception_types.json"}, expected_baselines)
     classes_empty = _missing_classes({"classes": []}, {})
     classes_broken = _missing_classes({"classes": ["not-an-object"]}, {})
+    extra_cases = _self_check_teeth(kernel)
     cases = (
         ("反向依赖抓得到 from-包别名形态", forbidden_hit != []),
         ("反向依赖不误伤 pub 合法导入", allowed_hit == []),
@@ -367,10 +461,85 @@ def _self_check() -> int:
         ("基线少一份抓得到", gaps_missing != []),
         ("基线目录有未登记文件抓得到", gaps_extra != []),
         ("基线清单齐备不误报", gaps_ok == []),
+        *extra_cases,
     )
     for label, ok in cases:
         print(f"{'PASS' if ok else 'FAIL'} self-check: {label}")
     return 0 if all(ok for _label, ok in cases) else 1
+
+
+def _self_check_teeth(kernel: dict) -> list[tuple[str, bool]]:
+    """文件规模比较、cli 白名单提取、文档链接用例加载三条「真实执行路径」的注入反证（审查 L16）。
+
+    旧 self-check 只覆盖纯函数助手；这三类的逻辑写反（如 ``count < limit``）时旧自检与门禁全绿。
+    """
+    cases: list[tuple[str, bool]] = []
+
+    # _fail_loud 的退出码契约：搬运面失败必须退出 2（M5）。
+    try:
+        _fail_loud("self-check 注入")
+    except SystemExit as exc:
+        cases.append(("搬运面失败退出码为 2（不是 1）", exc.code == 2))
+    else:
+        cases.append(("搬运面失败退出码为 2（不是 1）", False))
+
+    # 文件规模：超限抓得到、恰在限上不误报、扫描面为空 fail loud。
+    limit = kernel["MAX_SOURCE_FILE_LINES"]
+    with tempfile.TemporaryDirectory() as raw:
+        root = Path(raw)
+        (root / "big.py").write_text("\n" * (limit + 1), encoding="utf-8")
+        (root / "edge.py").write_text("\n" * limit, encoding="utf-8")
+        size_problems = _check_source_file_size(kernel, root=root)
+        cases.append(("文件规模超限抓得到", len(size_problems) == 1 and "big.py" in size_problems[0]))
+        cases.append(("文件规模恰在限上不误报", "edge.py" not in size_problems[0] if size_problems else False))
+        empty = Path(raw) / "empty"
+        empty.mkdir()
+        try:
+            _check_source_file_size(kernel, root=empty)
+        except SystemExit:
+            cases.append(("文件规模扫描面为空 fail loud", True))
+        else:
+            cases.append(("文件规模扫描面为空 fail loud", False))
+
+    # cli 白名单提取：真断言之前的短列表诱饵骗不走；清单从 List 改成 tuple 仍抽得到。
+    real_names = [f"module_{index}" for index in range(30)]
+    listed = ", ".join(f'"{name}"' for name in real_names)
+    plain = (
+        "def test_cli_package_layout_is_pinned() -> None:\n"
+        "    assert actual == ['ghost-decoy']\n"
+        "    assert actual == [\n" + listed + "\n    ]\n"
+    )
+    tupled = (
+        "def test_cli_package_layout_is_pinned() -> None:\n"
+        "    assert actual == ('ghost-decoy',)\n"
+        "    assert actual == (\n" + listed + "\n    )\n"
+    )
+    try:
+        extracted_plain = _cli_layout_whitelist(ast.parse(plain))
+    except SystemExit:
+        extracted_plain = []
+    cases.append(("cli 白名单提取不被短列表诱饵骗走", extracted_plain == real_names))
+    try:
+        extracted_tupled = _cli_layout_whitelist(ast.parse(tupled))
+    except SystemExit:
+        extracted_tupled = []
+    cases.append(("cli 白名单改写为 tuple 仍抽得到", extracted_tupled == real_names))
+
+    # 文档链接：断言失败与非 AssertionError 都点名到用例，不炸整份预检（L15）。
+    with tempfile.TemporaryDirectory() as raw:
+        module = Path(raw) / "synthetic_docs_links.py"
+        module.write_text(
+            "def test_docs_link_boom() -> None:\n"
+            "    assert False, 'injected breakage'\n\n\n"
+            "def test_docs_link_bang() -> None:\n"
+            "    raise TypeError('not an assertion')\n",
+            encoding="utf-8",
+        )
+        link_problems = _check_docs_links(path=module)
+        cases.append(("文档链接断言失败点名到用例", any("boom" in line for line in link_problems)))
+        cases.append(("文档链接非断言异常也点名到用例", any("TypeError" in line for line in link_problems)))
+
+    return cases
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:

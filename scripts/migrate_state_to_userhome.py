@@ -12,7 +12,8 @@
 - ``user`` = 项目级用户画像（``USER.md``）：运行期只从数据根读，不迁则画像不再注入。
 - 目标已存在**且非空** ⇒ 拒绝并整批退出：先对全部目标预检，任一冲突则一件都不搬（显性失败，
   不做合并——合并语义留给人工），拒绝信息逐项列出被拒与未迁。
-- ``*.lock`` 文件一律跳过（互斥锁不是数据）；其余整目录搬移（``shutil.move`` 保留时间戳）。
+- ``*.lock`` 文件不是数据：实迁**前**经 ``persist.retire_lock`` 清掉（先非阻塞拿锁）；任何一把仍被
+  持有 ⇒ 整批拒绝、退出码 2（旧布局可能还有进程在用）。其余整目录搬移（``shutil.move`` 保留时间戳）。
 - 其余运行态目录（runs/backups/audit/console 等）**不在本脚本范围**：按裁定就地废弃，旧目录由人工清理。
 - 脚本只做搬运，不建目录、不写 WorkspacePaths 之外的东西；dry-run 与 --apply 的计划打印逐行一致。
 """
@@ -24,9 +25,37 @@ import shutil
 import sys
 from pathlib import Path
 
+from heagent.pub.persist import retire_lock
 from heagent.pub.workspace import WorkspacePaths
 
 _MOVED = ("memory", "sessions", "user")
+
+
+def _nothing_to_keep() -> bool:
+    """``retire_lock`` 的判定回调：锁文件没有「该不该留」的语义，能持锁就证明可以删。"""
+    return True
+
+
+def _drop_locks(plan: list[tuple[Path, Path]]) -> tuple[int, list[Path]]:
+    """实迁前清掉源目录里的锁文件（互斥锁不是数据），返回（清掉的个数, 仍被持有的）。
+
+    这是项目里回收锁文件的唯一合法形态（``migrate_data_root_slug`` / ``RunStore.prune`` 同口径）：
+    逐把 ``retire_lock``，**先非阻塞拿锁**、拿到才 ``unlink``——搬完再裸 unlink 会带着「持有者锁在
+    旧 inode」的现场把目录搬到新根（Windows 上同卷 rename 照样成功，锁被连根端走），裸 unlink 更是
+    让互斥当场失效。任何一把仍被持有 ⇒ 调用方整批拒绝（0 个目录已迁）。
+    """
+    dropped = 0
+    held: list[Path] = []
+    for src, _dst in plan:
+        for lock in sorted(src.rglob("*.lock")):
+            if not lock.is_file() or lock.is_symlink():
+                continue
+            try:
+                if retire_lock(lock, _nothing_to_keep):
+                    dropped += 1
+            except OSError:
+                held.append(lock)
+    return dropped, held
 
 
 def _plan(root: Path, paths: WorkspacePaths) -> list[tuple[Path, Path]]:
@@ -83,6 +112,20 @@ def main() -> int:
         print(f"[refuse] 预检未过，整批退出（0/{len(plan)} 个目录已迁）", file=sys.stderr)
         return 2
 
+    if args.apply:
+        # 先清锁再搬（互斥锁不是数据）：任何一把仍被持有 ⇒ 整批拒绝——那说明还有进程在用旧布局，
+        # 搬走它正在写的东西会数据分裂（与 migrate_data_root_slug 的「遇占用整批拒绝」同口径）。
+        dropped, held = _drop_locks(plan)
+        if held:
+            listed = "\n  ".join(str(lock) for lock in held)
+            print(
+                f"[refuse] {len(held)} 个锁文件仍被持有，旧布局可能还有进程在用：\n  {listed}\n"
+                "先把所有 heagent 进程停掉再重跑。",
+                file=sys.stderr,
+            )
+            return 2
+        print(f"[lock] 已清掉 {dropped} 个锁文件")
+
     for src, dst in plan:
         if not args.apply:
             continue
@@ -90,8 +133,6 @@ def main() -> int:
             dst.rmdir()  # 预检已保证：存在即空目录
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src), str(dst))
-        for lock in sorted(dst.rglob("*.lock")):  # 整目录搬移会带上锁文件——落盘后清掉（互斥锁不是数据）
-            lock.unlink()
     print(f"[done] {'已迁移' if args.apply else 'dry-run 完成，加 --apply 实迁'}：{len(plan)} 个目录")
     return 0
 

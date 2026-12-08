@@ -104,9 +104,7 @@ def test_same_name_files_are_never_overwritten(
     assert "[keep]" in capsys.readouterr().out
 
 
-def test_all_historical_generations_take_part(
-    data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_all_historical_generations_take_part(data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """多代旧目录并存不是「拒绝」而是「都并进来」：每代独有的内容都不会丢。"""
     script = _load_script()
     root = tmp_path / "proj"
@@ -187,6 +185,125 @@ def test_a_held_lock_refuses_the_whole_batch(
     assert (legacy / "memory" / "MEMORY.md").exists()
     assert held.exists(), "被持有的锁绝不能被删"
     assert "[refuse]" in capsys.readouterr().err
+
+
+def test_second_generation_same_named_dirs_merge_instead_of_skip(
+    data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """多代同名顶层目录：后一代不再整块搬，往「计划终态」里逐文件并（2026-12-08 审查 H1）。
+
+    旧行为：规划按盘上现状判「目标不存在 ⇒ 整块搬」，两代各追加一条同名目的地的整块搬；apply 时
+    后一代整条放弃、不下钻 ⇒ 独有文件静默滞留旧根，conflicts==[] ⇒ 退出 0 +「已并空」假成功。
+    """
+    script = _load_script()
+    root = tmp_path / "proj"
+    newer, older = _roots(data_home, root)
+    _seed(newer, "memory/MEMORY.md", "new-gen")
+    _seed(older, "memory/MEMORY.md", "old")
+    _seed(older, "memory/EXTRA-old.txt")
+    target = WorkspacePaths.from_root(root).data_root
+
+    assert _run(script, monkeypatch, str(root), "--apply") == 2
+
+    # 新一代赢同名文件；旧一代独有文件必须搬进来；同名冲突留在旧目录并点名。
+    assert (target / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "new-gen"
+    assert (target / "memory" / "EXTRA-old.txt").exists()
+    assert (older / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "old"
+    assert "[keep]" in capsys.readouterr().out
+
+
+def test_multi_generation_unique_files_all_merge(
+    data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """多代同名顶层目录且互不撞名 ⇒ 全部并进来、退出 0，旧根真的并空（不假成功）。"""
+    script = _load_script()
+    root = tmp_path / "proj"
+    newer, older = _roots(data_home, root)
+    _seed(newer, "memory/only-new.txt")
+    _seed(older, "memory/only-old.txt")
+    target = WorkspacePaths.from_root(root).data_root
+
+    assert _run(script, monkeypatch, str(root), "--apply") == 0
+
+    assert (target / "memory" / "only-new.txt").exists()
+    assert (target / "memory" / "only-old.txt").exists()
+    assert not newer.exists()
+    assert not older.exists()
+
+
+def test_a_vanished_lock_is_reported_as_unclear_not_held(
+    data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """retire_lock 返回 False（open→lock 窗口内消失/被换掉）≠ 有主：成因文案分开（2026-12-08 审查 L2）。
+
+    一律报成「仍被持有」会把排障引向「找持有进程」的死胡同——实际重跑即可。
+    """
+    script = _load_script()
+    root = tmp_path / "proj"
+    (legacy,) = _roots(data_home, root)[:1]
+    _seed(legacy, "memory/MEMORY.md")
+    _seed(legacy, "runs/gone.run.lock", "")
+
+    def _window_race(path: Path, retire: object) -> bool:
+        return False  # 模拟窗口竞态：消失或被换掉
+
+    monkeypatch.setattr(script, "retire_lock", _window_race)
+
+    assert _run(script, monkeypatch, str(root), "--apply") == 2
+
+    assert "状态不明" in capsys.readouterr().err
+    assert (legacy / "memory" / "MEMORY.md").exists(), "回收未过 ⇒ 一条都不搬"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="junction 是 NTFS 概念（os.path.isjunction）")
+def test_target_side_junction_is_never_followed(
+    data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """目标侧同名是 NTFS junction ⇒ 与符号链接同一立场：不穿透、落 ``[keep]``。
+
+    junction 的 ``Path.is_symlink()`` 返回 False，旧守卫（只查 is_symlink）直接穿透，把旧数据搬进
+    链接目标（2026-12-08 审查 M3）。真实 junction（win32）验证，POSIX 上跳过。
+    """
+    import _winapi
+
+    script = _load_script()
+    root = tmp_path / "proj"
+    (legacy,) = _roots(data_home, root)[:1]
+    _seed(legacy, "sessions/old-session.json")
+    target = WorkspacePaths.from_root(root).data_root
+    outside = tmp_path / "outside" / "elsewhere"
+    outside.mkdir(parents=True)
+    linked = target / "sessions"
+    linked.parent.mkdir(parents=True)
+    _winapi.CreateJunction(str(outside), str(linked))
+
+    assert _run(script, monkeypatch, str(root), "--apply") == 2
+
+    assert not (outside / "old-session.json").exists(), "junction 目标绝不能被穿透"
+    assert (legacy / "sessions" / "old-session.json").exists(), "冲突项原样留在旧目录"
+    assert "[keep]" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="junction 是 NTFS 概念（os.path.isjunction）")
+def test_source_side_junction_is_skipped(
+    data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """旧数据根本身是 junction ⇒ 整目录跳过：搬它会动链接目标里的数据（数据面外）。"""
+    import _winapi
+
+    script = _load_script()
+    root = tmp_path / "proj"
+    legacy = _roots(data_home, root)[0]
+    outside = tmp_path / "outside"
+    outside.mkdir(parents=True)
+    _seed(outside, "memory/MEMORY.md")
+    legacy.parent.mkdir(parents=True)
+    _winapi.CreateJunction(str(outside), str(legacy))
+
+    assert _run(script, monkeypatch, str(root), "--apply") == 0
+
+    assert not WorkspacePaths.from_root(root).data_root.exists(), "junction 源绝不能被搬"
+    assert "[skip]" in capsys.readouterr().out
 
 
 def test_target_side_symlink_is_never_followed(

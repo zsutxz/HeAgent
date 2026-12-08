@@ -254,6 +254,12 @@ def test_no_reverse_dependency_on_agent() -> None:
     迁至 ``goal/workflow_loader.py``（入口层，goal→engine/memory 同向）。
     """
     offenders: list[str] = []
+    # 存在性断言（2026-12-08 审查 M6）：包被改名/移动（git mv network net）而常量表没跟上时，
+    # _package_modules 扫 0 个文件 ⇒ 这条断言空转成恒真。scripts/static_contract_check.py 同口径。
+    for package in FORBIDDEN_RUNTIME_IMPORTS:
+        assert any(_package_modules(package)), (
+            f"FORBIDDEN_RUNTIME_IMPORTS 的 {package} 扫不到任何文件——包被改名/移动而常量表没跟上，这条契约已空转"
+        )
     for package, forbidden in FORBIDDEN_RUNTIME_IMPORTS.items():
         for path in _package_modules(package):
             runtime, _ = _imports(path)

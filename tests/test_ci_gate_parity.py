@@ -54,6 +54,24 @@ CI_ONLY_CHECKS: dict[str, tuple[str, str]] = {
 # 在 PR 上必须跑的分支 job（不得带 `if:` 事件过滤）。
 PR_RUNNING_JOBS = ("test", "coverage", "benchmark", "goal-smoke")
 
+# lint job 的步骤名序列（checkout 无 name，缺省名 = action 路径）。严格相等是**双向**锁定：
+# 上面两张表只锁「本地门 → CI」单方向——CI 侧悄悄加一个扫描步骤（本地无对应门）不会触发任何
+# 现有断言。新增 / 改名 / 删除 lint 步骤必须同步这张表（2026-12-08 审查 M8）。
+KNOWN_LINT_STEPS: tuple[str, ...] = (
+    "actions/checkout",
+    "Set up Python",
+    "Static contract check (dependency-free)",
+    "Install",
+    "Ruff lint",
+    "Ruff format check",
+    "Mypy (strict)",
+    "Bandit (security scan)",
+    "pip-audit (dependency vulns)",
+    "Upload pip-audit report",
+    "Contract snapshot (baselines unchanged)",
+    "Docs build (mkdocs --strict)",
+)
+
 
 def _ci_lines() -> list[str]:
     return CI_WORKFLOW.read_text(encoding="utf-8").splitlines()
@@ -136,6 +154,27 @@ def test_dependency_free_precheck_runs_first() -> None:
     assert precheck_at != -1, "lint job 里没有静态预检步骤"
     assert install_at != -1, "lint job 里没有 Install 步骤"
     assert precheck_at < install_at, "CI 的静态预检必须跑在 `pip install` 之前（装依赖失败时它才有点名机会）"
+
+
+def _step_names(block: str) -> list[str]:
+    """job 的步骤名序列：`- name: X` 取 X，无名 `- uses: Y` 取 action 路径（去 `@版本`），顺序保持。"""
+    names: list[str] = []
+    for line in block.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("- name: "):
+            names.append(stripped.removeprefix("- name: "))
+        elif stripped.startswith("- uses: "):
+            names.append(stripped.removeprefix("- uses: ").split("@", 1)[0])
+    return names
+
+
+def test_lint_job_steps_are_pinned_in_both_directions() -> None:
+    """lint job 的步骤序列与 KNOWN_LINT_STEPS 严格相等：加扫描器 / 改名 / 删步骤都会红。
+
+    上面的映射表只锁「本地门必须在 CI 出现」；这一条补上反向——CI 新增步骤而本地没有对应门，
+    同样是静默漂移（2026-12-08 审查 M8）。
+    """
+    assert tuple(_step_names(_job_block("lint"))) == KNOWN_LINT_STEPS
 
 
 def test_ci_only_checks_stay_in_place() -> None:
