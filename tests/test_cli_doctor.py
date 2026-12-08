@@ -284,7 +284,7 @@ class TestSlugCollision:
         first = tmp_path / "my project"
         second = tmp_path / "my" / "project"
         first.mkdir()
-        second.mkdir()
+        second.mkdir(parents=True)
         monkeypatch.chdir(first)
         paths = WorkspacePaths.from_root(first)
         assert project_slug(first) == project_slug(second)

@@ -29,6 +29,8 @@ from heagent.pub.persist import file_lock, retire_lock
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    import pytest
+
 
 def _age(path: Path, *, days: float = 30) -> None:
     """把 mtime/atime 回拨（prune 的过期判定与锁年龄门槛都看 mtime）。"""
@@ -96,7 +98,7 @@ class TestPruneOwnsTheLock:
         ⇒ 记 ``False``、断言转红。用真实 ``retire_lock`` 包一层记录型回调，量的正是判定/删除那一刻。
         """
         ledger = ExecutionLedger(base_dir=str(tmp_path / "ledger"))
-        record, lock = _expired_record(ledger, "run-1:call-2")
+        record, _lock = _expired_record(ledger, "run-1:call-2")
 
         real_retire_lock = ledger_mod.retire_lock
         held_at_retire: list[bool] = []

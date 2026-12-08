@@ -614,9 +614,7 @@ class RunStore:
                 logger.debug("run store prune: orphan lock %s is held; keeping it", entry.path)
         return retired
 
-    def _expired_heartbeats(
-        self, heartbeats: list[DirEntry], *, record_names: set[str], cutoff: float
-    ) -> list[Path]:
+    def _expired_heartbeats(self, heartbeats: list[DirEntry], *, record_names: set[str], cutoff: float) -> list[Path]:
         """挑出该删的心跳文件：记录已不存在（本轮被回收 / 被 ``delete``）且心跳自身也过期。
 
         记录还在的由 ``checkpoint`` / ``close_stale_running`` 自己收尾；心跳新鲜但记录已没了的情况

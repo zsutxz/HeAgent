@@ -32,9 +32,7 @@ logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def locked_resume_state(
-    loop: AgentLoop, run_id: str
-) -> AsyncIterator[tuple[RunSnapshot, _ResumeState | None]]:
+async def locked_resume_state(loop: AgentLoop, run_id: str) -> AsyncIterator[tuple[RunSnapshot, _ResumeState | None]]:
     """在**执行权锁内**重建 resume 状态（``AgentLoop.resume`` / ``resume_stream`` 的唯一入口）。
 
     锁的持有期 = 本上下文管理器，调用方必须把整次 ``run()`` / 生成器消费留在 ``async with`` 里：
