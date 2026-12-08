@@ -488,7 +488,8 @@ def _settings_stub() -> Any:
 
 
 async def test_the_http_handler_pins_the_loop_to_the_record_id(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``HttpAgentHandler.__call__`` 把 publisher 的 id（= ack 的 ``run_id``）交给 ``new_loop``。"""
+    """``HttpAgentHandler.__call__`` 把 publisher 的 id（= ack 的 ``run_id``）交给 ``new_loop``，
+    并把 loop 的 ``mark_user_cancelled`` 交给 publisher。"""
     from heagent.cli.http_console import HttpAgentHandler
     from heagent.pub.types import StreamEvent
 
@@ -499,12 +500,18 @@ async def test_the_http_handler_pins_the_loop_to_the_record_id(monkeypatch: pyte
         last_usage = None
         provider = None
 
+        def mark_user_cancelled(self) -> None: ...
+
         async def run_stream(self, prompt: str, *, system: Any = None, session_id: Any = None) -> Any:
             yield StreamEvent(type="done", final_answer="ok")
 
+    loops: list[_FakeLoop] = []
+
     def fake_new_loop(self: Any, run_id: str | None = None) -> Any:
+        loop = _FakeLoop()
         seen.append(run_id)
-        return _FakeLoop()
+        loops.append(loop)
+        return loop
 
     monkeypatch.setattr(HttpAgentHandler, "new_loop", fake_new_loop)
     handler = object.__new__(HttpAgentHandler)  # 不建真运行时：本用例只验「把哪个 id 交下去」
@@ -517,6 +524,8 @@ async def test_the_http_handler_pins_the_loop_to_the_record_id(monkeypatch: pyte
 
     assert seen == ["record-id-1"]
     assert outcome.answer == "ok"
+    # A81 接线：handler 起跑后把 loop 的取消入口交给 publisher，服务层在用户取消之前调用它。
+    assert record.on_user_cancel == loops[0].mark_user_cancelled
 
 
 async def test_run_detail_takes_no_inflight_slot_and_reports_running_over_http() -> None:

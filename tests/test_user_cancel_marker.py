@@ -223,6 +223,7 @@ def test_cli_interrupt_and_ctrlc_both_mark_the_intent() -> None:
     assert len(cancels) == 2, f"CLI 的 run_task 取消点应为 2 处，实际 {cancels}"
     _every_cancel_has_its_own_preceding_mark(marks, cancels, where="cli/interactive.py::_run_prompt")
 
+
 @pytest.mark.parametrize(
     "relative",
     ["src/heagent/agent/run_lifecycle.py", "src/heagent/agent/stream_runtime.py"],
