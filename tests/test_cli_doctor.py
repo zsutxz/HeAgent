@@ -329,6 +329,41 @@ class TestSlugCollision:
 
         assert doc._check_slug_collision() == []  # noqa: SLF001
 
+    def test_the_collision_is_named_from_either_project_directory(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A87 的承兑判据：**从两个不同 cwd 各跑一次**，撞名都要被点名。
+
+        两个项目谁都没登记、各自在自己的目录里跑过 run ⇒ 数据根里躺着两份 ``state_root`` 不同的快照。
+        doctor 从任一侧跑都读同一份数据根（同名 slug ⇒ 同一 ``data_root``），因此都能点名两边；
+        只读本 cwd 那份注册表时，任一侧都只有自己 ⇒ 恒绿，正是 A87 记的漏报形态。
+        """
+        from heagent.pub.workspace import WorkspacePaths, project_slug
+
+        monkeypatch.setenv("HEAGENT_HOME", str(tmp_path / "home"))
+        first = tmp_path / "my project"
+        second = tmp_path / "my" / "project"
+        first.mkdir()
+        second.mkdir(parents=True)
+        # 前提：两侧折名落到同一个数据根（否则这条检查根本不该报，用例也就失去意义）。
+        assert project_slug(first) == project_slug(second)
+        runs = WorkspacePaths.from_root(first).runs
+        runs.mkdir(parents=True)
+        for name, owner in (("from-first", first), ("from-second", second)):
+            (runs / f"{name}.json").write_text(
+                json.dumps({"context": {"workspace_root": str(owner.resolve()), "state_root": str(owner.resolve())}}),
+                encoding="utf-8",
+            )
+
+        for cwd in (first, second):
+            monkeypatch.chdir(cwd)
+            findings = doc._check_slug_collision()  # noqa: SLF001 - 被断言的正是这条检查
+            item = next(f for f in findings if f.code == "doctor.slug_collision")
+            assert str(first.resolve()) in item.message
+            assert str(second.resolve()) in item.message
+            # 可见范围的边界要随结论一起给（A87：不能让人以为「没报 = 没有撞名」）。
+            assert "cannot be named from any other directory" in item.fix
+
 
 def _retired_unknown_keys() -> tuple[object, ...]:
     """构造两条退役键的 ``unknown_keys`` 条目（doctor 只读 key+source，其余字段不参与）。"""

@@ -781,7 +781,9 @@ def _check_slug_collision() -> list[Finding]:
                 ),
                 fix=(
                     "rename one of the directories, or give one of them its own data home "
-                    "(HEAGENT_HOME), so the collapsed names differ"
+                    "(HEAGENT_HOME), so the collapsed names differ. This check only sees this data root's "
+                    "registry and run provenance: a project that has neither been registered here nor run here "
+                    "leaves nothing to read, so it cannot be named from any other directory (A87)"
                 ),
             )
         )

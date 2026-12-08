@@ -258,6 +258,9 @@ class RunStore:
         三种情况返回 ``False``，调用方都该按「没删」处理而不是「不存在」：记录不存在、名字是符号链接、
         或**这条 run 正被某个执行者持有**（持锁回收，见 :meth:`_retire_run`）。第三条是刻意的：
         删一条在跑的 run 会让持有者的 checkpoint 写回一份「已删除」的快照，比起一次失败的删除糟得多。
+
+        ``run_id`` 本身先过 ``RUN_ID_PATTERN``：不合形状（``../x``、带分隔符、空串…）即 ``ValueError``，
+        盘面不动。删除面一旦接到 HTTP / WS 上，这个参数就是外部输入（A88）。
         """
         return bool(await asyncio.to_thread(self._retire_run, run_id))
 
@@ -278,7 +281,15 @@ class RunStore:
 
         回滚/竞态一律按「不删」收口：``unlink`` 撞上 ``FileNotFoundError``、锁拿不到、名字是符号链接、
         记录在判定与删除之间被换掉——全部只记 debug 并返回已完成的计数。回收是后台清理，宁可少删一轮。
+
+        ``run_id`` 先过 ``RUN_ID_PATTERN``（2026-12-08 审查 A88）：本方法是 :meth:`delete` 的实现，
+        而删除面迟早会接到 HTTP / WS 上——那时 ``run_id`` 是外部输入，:meth:`_path` 的朴素拼接
+        （``<base>/<run_id>.json``）会让 ``../x`` 这类值越过数据根去 ``unlink`` 别人的文件。
+        名字不合形状一律 ``ValueError``（显式 API 误用要响亮），盘面一个字节都不动；
+        后台清理侧的脏文件名由 :meth:`_prune_entries` 自己先筛，不会撞到这里。
         """
+        if _RUN_ID_RE.fullmatch(run_id) is None:
+            raise ValueError(f"run_id {run_id!r} does not match {RUN_ID_PATTERN}; refusing to touch the disk")
         record = self._path(run_id)
         lock = self.execution_lock_path(run_id)
         deleted = 0
@@ -541,11 +552,18 @@ class RunStore:
             if i > 0 and i % _PRUNE_PROGRESS_INTERVAL == 0:
                 logger.info("run store prune: scanned %d/%d records", i, len(records))
             if entry.mtime < cutoff:
-                deleted += self._retire_run(entry.path.stem, cutoff=cutoff)
+                run_id = entry.path.stem
+                # 盘上文件名未必长得像 run_id（手工 / 旧版工具放进 runs/ 的脏文件）：
+                # ``_retire_run`` 对这类名字 fail-loud，后台清理这一侧按「跳过」处置——
+                # 猜不出它属于哪条 run，也就不该替它拼路径去删东西（A88）。
+                if _RUN_ID_RE.fullmatch(run_id) is None:
+                    logger.debug("run store prune: skipping %s, not a legal run_id", entry.path.name)
+                    continue
+                deleted += self._retire_run(run_id, cutoff=cutoff)
         for entry in locks:
             if entry.path.name.endswith(_EXEC_LOCK_SUFFIX) and entry.mtime < cutoff:
                 run_id = entry.path.name[: -len(_EXEC_LOCK_SUFFIX)]
-                if f"{run_id}.json" not in record_names:
+                if f"{run_id}.json" not in record_names and _RUN_ID_RE.fullmatch(run_id) is not None:
                     deleted += self._retire_run(run_id, cutoff=cutoff, orphan=True)
         deleted += self._retire_orphan_locks(locks, record_names=record_names, cutoff=cutoff)
         deleted += self._retire_orphan_dirs(dirs, record_names=record_names, cutoff=cutoff)
