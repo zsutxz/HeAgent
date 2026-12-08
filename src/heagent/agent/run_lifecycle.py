@@ -30,6 +30,7 @@ from heagent.agent.auto_resume import (
     is_auto_resume,
     workspace_lock_path,
 )
+from heagent.context.history_window import fit_history_window
 from heagent.engine import RunContext, RunStatus
 from heagent.engine.hooks import SESSION_END, SESSION_START
 from heagent.events.protocol import error_kind_for
@@ -403,6 +404,9 @@ class AgentState:
     # 本次 run 起步时**磁盘上**的会话消息（``None`` = 无会话 / 恢复路径）。落盘时作为内容基线
     # 交给 ``SessionStore.save(base=...)``：并发写者新增的消息不再被整份覆盖。
     session_base: list[Message] | None = None
+    # 加载期被**注入窗口**裁掉的历史前缀（``session_history_max_tokens``；空 = 没裁，逐字旧行为）。
+    # 只用于收尾落盘时拼回完整会话：它不进 provider 调用、不进压缩 / 窗口重置的判定，也不进快照。
+    history_prefix: list[Message] = field(default_factory=list)
 
 
 @dataclass
@@ -594,6 +598,8 @@ async def init_new_run(
     _schedule_startup_maintenance(loop)
     state = AgentState(max_iterations=loop.max_iterations)
     accumulated = TokenUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
+    # 历史注入窗口的裁剪摘要（None = 没裁）；事件在 run_started **之后**发，故先攒在这里。
+    trimmed: dict[str, int] | None = None
     run_context = loop._ensure_run_context(session_id=session_id)
 
     # 执行权闸门：取在**首条盘上写入之前**，锁与快照同生命周期。``resuming=False`` ⇒ 拿不到只记
@@ -620,17 +626,51 @@ async def init_new_run(
             # 内容基线：**无论 prior 是否为空都要记**——空也表达「我读到的是空」，否则并发写者
             # 在这之后追加的内容会被本次收尾的整份覆盖（这正是台账那条静默丢数据的形状）。
             state.session_base = list(prior)
-            if prior:
-                state.messages.extend(m for m in prior if m.role != Role.SYSTEM)
-                logger.debug("Restored %d messages from session '%s'", len(prior), session_id)
+            history = [m for m in prior if m.role != Role.SYSTEM]
+            if history:
+                # 注入窗口（``session_history_max_tokens``，0=不限）：只裁**这次**送进 prompt 的历史，
+                # 被裁前缀记进 ``history_prefix``，收尾时原样拼回落盘（存储不因预算变短）。
+                window = fit_history_window(
+                    history,
+                    max_tokens=loop._runtime.session_history_max_tokens,
+                    model=loop.last_model,
+                )
+                dropped = len(history) - len(window)
+                if dropped:
+                    state.history_prefix = history[:dropped]
+                    trimmed = {
+                        "before": len(history),
+                        "after": len(window),
+                        "budget": loop._runtime.session_history_max_tokens,
+                    }
+                    logger.info(
+                        "Session '%s': injecting the last %d of %d restored messages "
+                        "(%d earlier message(s) kept on disk only; SESSION_HISTORY_MAX_TOKENS=%d)",
+                        session_id,
+                        len(window),
+                        len(history),
+                        dropped,
+                        loop._runtime.session_history_max_tokens,
+                    )
+                state.messages.extend(window)
+                logger.debug("Restored %d messages from session '%s'", len(window), session_id)
 
         state.messages.append(Message(role=Role.USER, content=prompt))
 
         await start_run_record(loop, run_context, prompt=prompt, system=system_content)
-        details: dict[str, Any] = {"stream": True} if stream else {"session_id": session_id or ""}
+        # 流式与非流式**都带** ``session_id``：缺省径（WS / ``POST /api/runs`` 不带 id）现在续的是
+        # 「启动工作区最近会话」（T-20261208-1 A1），不记进 ``run_started`` 就没法从日志 / rollout
+        # 判某条 run 落在哪条会话。恢复分支的键集不动（``tests/test_auto_resume_contract.py`` 钉着）。
+        details: dict[str, Any] = {"session_id": session_id or ""}
+        if stream:
+            details = {"stream": True, **details}
         details.update(_delegation_details(run_context))
         # 展示态已由 init_or_resume 统一重置（新 run 与恢复路径共用）。
         loop._emit("run_started", run_context=run_context, details=details)
+        if trimmed is not None:
+            # 上下文事件族（与 ``context_compressed`` 同族）：可机器判读「这次 run 的历史被裁了多少」，
+            # 不必去翻 INFO 日志。未裁剪时**一条都不发**，免得每条 run 都多一行噪声。
+            loop._emit("history_window_trimmed", run_context=run_context, details=trimmed)
         if loop.engine.hooks is not None:
             await loop.engine.hooks.run_session(SESSION_START, run_context)
         return _RunInit(
@@ -786,6 +826,20 @@ async def finish_run(
     loop.last_iteration = state.iteration
 
 
+def _session_messages_for_save(state: AgentState) -> list[Message]:
+    """收尾落盘的会话内容 = 被注入窗口裁掉的历史前缀 + 本次上下文（SYSTEM 仍居首）。
+
+    没有裁剪（``history_prefix`` 空）时**逐字返回** ``state.messages``——绝大多数路径走这条，
+    与历史行为一字不差。裁剪过时必须拼回：否则一次「只为省 prompt」的窗口会让会话文件永久变短
+    （``save(base=...)`` 只做并发合并，不认为「我们少写了前缀」是别人的数据）。
+    """
+    if not state.history_prefix:
+        return state.messages
+    if state.messages and state.messages[0].role is Role.SYSTEM:
+        return [state.messages[0], *state.history_prefix, *state.messages[1:]]
+    return [*state.history_prefix, *state.messages]
+
+
 async def persist_and_cache(
     loop: AgentLoop,
     session_id: str | None,
@@ -796,6 +850,9 @@ async def persist_and_cache(
     """持久化会话 + 缓存事后产物（finally 块共用）。
 
     无论成功/失败均调用：落盘会话消息、缓存 ``last_*`` 属性。
+
+    落盘内容经 :func:`_session_messages_for_save` 生成——本 run 若按 ``SESSION_HISTORY_MAX_TOKENS``
+    裁过注入历史，被裁前缀在这里拼回去，故「只为省 prompt 的窗口」不会让会话文件变短。
     """
     # 复位暂停态：无论完成/失败/取消（finally 块），均解除协作式暂停，
     # 防止「暂停后被打断」的暂停态泄漏到下一次 run。
@@ -804,7 +861,9 @@ async def persist_and_cache(
         try:
             # ``base`` = 本 run 起步时的磁盘内容：别的写者若在我们之后追加了消息，存盘时会
             # 保守合并（两段都保留）而不是整份覆盖。
-            await asyncio.to_thread(loop.session.save, session_id, state.messages, base=state.session_base)
+            await asyncio.to_thread(
+                loop.session.save, session_id, _session_messages_for_save(state), base=state.session_base
+            )
             logger.debug("Saved %d messages to session '%s'", len(state.messages), session_id)
         except RuntimeError as exc:
             # 中断时事件循环可能已关闭：to_thread() 两种 RuntimeError 文案都会出现

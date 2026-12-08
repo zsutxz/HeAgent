@@ -57,6 +57,8 @@ RESOURCE_CEILINGS: dict[str, float] = {
     "MAX_OUTPUT_TOKENS": 1_000_000.0,
     "SKILL_MAX_AUTO_INVOKE_TOKENS": 1_000_000.0,
     "SKILL_MAX_MANUAL_LOAD_TOKENS": 1_000_000.0,
+    # 历史注入预算同属 token 族（默认 32000 ⇒ 上界仍是 1000000，远高于任何真实用法）
+    "SESSION_HISTORY_MAX_TOKENS": 1_000_000.0,
     # count = 100：条数 / 深度（默认值 3）
     "SKILL_MAX_AUTO_INVOKE": 100.0,
     "SUBAGENT_MAX_DEPTH": 100.0,

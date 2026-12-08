@@ -144,6 +144,32 @@ def _web_tool_output(event: Any) -> str:
     return content
 
 
+def resolve_session(sessions: SessionStore, requested: str | None) -> str:
+    """解析一次运行绑定的会话：显式 id 必须存在；缺省复用最近可用会话（跳过损坏文件），无则新建。
+
+    **口径单源**（T-20261208-1 A1）：项目径（``HttpProjectConsole._resolve_session``）与缺省径
+    （``HttpAgentHandler.__call__``）共用本函数——两条径的差别只在「谁把 id 传进来」，解析规则
+    复制第二份会让「最近会话」出现两套定义。
+
+    同步阻塞 IO（列元数据 / 建会话），调用方一律经 ``asyncio.to_thread`` 卸载。
+    """
+    if requested is not None:
+        sid = _guarded_session_id(requested)
+        try:
+            meta = sessions.load_metadata(sid)
+        except SessionUnreadableError as exc:
+            raise ConsoleOperationError(HttpErrorCode.SESSION_UNREADABLE, "session file cannot be parsed") from exc
+        if meta is None:
+            raise ConsoleOperationError(HttpErrorCode.UNKNOWN_SESSION, f"no session {sid!r}")
+        return sid
+    for item in sessions.list_metadata():
+        if not item.unreadable:
+            return item.session_id
+    session_id = uuid.uuid4().hex
+    sessions.create(session_id)
+    return session_id
+
+
 class HttpAgentHandler:
     """单项目的 ``prompt`` → ``AgentLoop.run_stream`` 适配器（网络层只认该可调用对象）。
 
@@ -176,7 +202,10 @@ class HttpAgentHandler:
         self.engine = engine or EngineContainer.default(
             workspace_root=str(paths.root), sandbox_backend=sandbox_backend, settings=settings
         )
-        self.session_store = session_store
+        # 会话存储：缺省径（WS / ``POST /api/runs`` 不带 ``session_id``）靠它续「工作区最近会话」
+        # （T-20261208-1 A1）。未注入时与 skills / facts / profile 同形自建——两处装配
+        # （``cli/http.py``、``cli/interactive.py``）都不传，自建才让缺省径有会话可续。
+        self.session_store = session_store if session_store is not None else SessionStore(str(paths.sessions))
         self.skills = SkillStore(default_skill_roots(paths.root), audit_root=paths.data_root / "audit")
         self.facts = FactStore(str(paths.memory_file))
         self.profile = ProfileStore(str(paths.profile_file))
@@ -229,6 +258,17 @@ class HttpAgentHandler:
         )
         return loop
 
+    async def _resolve_session_id(self, session_id: str | None) -> str | None:
+        """缺省径把 ``None`` 解成「启动工作区最近会话」（T-20261208-1 A1）；显式 id 原样返回。
+
+        只解缺省径：带 ``session_id`` 的调用方（项目径经 ``functools.partial`` 注入）已在
+        自己的解析处校验过存在性，再解一次只会让「最近会话」多出一个定义版本。
+        """
+        store: SessionStore | None = self.session_store
+        if session_id is not None or store is None:
+            return session_id
+        return await asyncio.to_thread(resolve_session, store, None)
+
     async def __call__(
         self,
         prompt: str,
@@ -236,7 +276,13 @@ class HttpAgentHandler:
         *,
         session_id: str | None = None,
     ) -> RunOutcome:
-        """执行流式运行并将 ``StreamEvent`` 映射为协议事件；异常与 ``CancelledError`` 原样上抛由服务层收口。"""
+        """执行流式运行并将 ``StreamEvent`` 映射为协议事件；异常与 ``CancelledError`` 原样上抛由服务层收口。
+
+        ``session_id`` 为 ``None``（WS / ``POST /api/runs`` 的缺省径）时解成「启动工作区最近会话」——
+        会话连续性只靠会话落盘，不靠长连接（T-20261208-1 A1）；显式传入的 id 原样放行
+        （合法性由提交径各自校验，见 :func:`resolve_session`）。
+        """
+        session_id = await self._resolve_session_id(session_id)
         loop = self.new_loop(run_id=publisher.run_id)
         answer = ""
         completed = False
@@ -658,22 +704,8 @@ class HttpProjectConsole:
         return runtime
 
     def _resolve_session(self, runtime: _ProjectRuntime, requested: str | None) -> str:
-        """解析运行绑定的会话：显式 id 必须存在；缺省复用最近可用会话（跳过损坏文件），无则新建。"""
-        if requested is not None:
-            sid = _guarded_session_id(requested)
-            try:
-                meta = runtime.sessions.load_metadata(sid)
-            except SessionUnreadableError as exc:
-                raise ConsoleOperationError(HttpErrorCode.SESSION_UNREADABLE, "session file cannot be parsed") from exc
-            if meta is None:
-                raise ConsoleOperationError(HttpErrorCode.UNKNOWN_SESSION, f"no session {sid!r}")
-            return sid
-        for item in runtime.sessions.list_metadata():
-            if not item.unreadable:
-                return item.session_id
-        session_id = uuid.uuid4().hex
-        runtime.sessions.create(session_id)
-        return session_id
+        """项目径的会话解析：委托 :func:`resolve_session`（与缺省径同一口径）。"""
+        return resolve_session(runtime.sessions, requested)
 
     def _run_state(self, project_id: str, session_id: str) -> tuple[str | None, RunStatus | None]:
         if self._runs is None:

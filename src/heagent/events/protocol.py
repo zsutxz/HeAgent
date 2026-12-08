@@ -43,6 +43,7 @@ KNOWN_KINDS: frozenset[str] = frozenset(
         # 上下文
         "context_compressed",
         "window_reset",
+        "history_window_trimmed",
         # 工具执行（含被 SafetyGuard 拦截）
         "tool_call_started",
         "tool_call_completed",

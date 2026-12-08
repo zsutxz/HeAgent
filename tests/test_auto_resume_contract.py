@@ -77,6 +77,7 @@ _ENGINE_EVENT_KINDS = frozenset(
         # 上下文
         "context_compressed",
         "window_reset",
+        "history_window_trimmed",
         # 工具执行
         "tool_call_started",
         "tool_call_completed",

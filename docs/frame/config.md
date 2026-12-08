@@ -44,6 +44,7 @@
 | `openai_model` | `gpt-5.6-terra` | openai（Responses API）条目默认模型（声明 openai 池时由 `tiers` 决定） |
 | `max_iterations` | 50 | Agent 循环最大迭代次数 |
 | `max_context_tokens` | 512000 | 模型上下文窗口大小 |
+| `session_history_max_tokens` | 32000 | 续会话时**注入**的历史 token 上界（0=不限）：run 起步前按 `count_tokens` 估算从**最新**往回保留，裁掉的只是 prompt 里的历史，会话文件仍写全量；窗口首条落在工具事务边界上（不产生孤立 `TOOL`）。A1（缺省径续最近会话）之后必须有这一项——`max_context_tokens` 的静态缺省远大于真实窗口，压缩几乎不触发，挡不住会话无限增长 |
 | `max_output_tokens` | None | 单次输出 token 上限（None=不设；本地思考模型建议设） |
 | `compression_threshold` | 0.8 | 上下文压缩触发阈值 |
 | `context_strategy` | `compressor` | 上下文管理策略：`compressor`=原地摘要压缩（默认）/ `reset`=窗口重置（清窗后 resume 续跑；与 compressor 互斥） |

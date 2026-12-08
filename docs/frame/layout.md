@@ -153,6 +153,7 @@ src/heagent/
 │   ├── sidecall.py          # 旁路 provider 调用统一记账（压缩/重置/命名留日志与校准）
 │   ├── compressor.py        # 消息压缩
 │   ├── window_reset.py      # 窗口重置 + checkpoint-resume
+│   ├── history_window.py    # 会话历史的注入窗口（SESSION_HISTORY_MAX_TOKENS，只裁注入不裁存储）
 │   └── session.py           # 会话持久化
 │
 ├── memory/                  # 记忆系统

@@ -42,6 +42,9 @@ WHITELIST_GROUPS: tuple[ConfigGroupSpec, ...] = (
         label="上下文",
         keys=(
             "MAX_CONTEXT_TOKENS",
+            # 续会话的历史注入上限（token 预算，0=不限）：与压缩阈值同属「上下文预算」旋钮，
+            # 但它管的是 run 起步前注入多少历史，不是运行中的折叠时机。
+            "SESSION_HISTORY_MAX_TOKENS",
             "COMPRESSION_THRESHOLD",
             "WINDOW_RESET_THRESHOLD",
             "CONTEXT_STRATEGY",

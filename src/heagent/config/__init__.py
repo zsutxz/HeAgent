@@ -178,6 +178,11 @@ class Settings(BaseSettings):
     # 触发阈值 = threshold % of window：窗口越大触发越晚，须确认模型实际上下文 ≥ 此值，
     # 否则压缩触发前先撞 API 400。
     max_context_tokens: int = Field(default=512000, ge=1)
+    # 续会话时**注入**的历史 token 上界（估算值，与压缩阈值同一套 count_tokens 口径；0 = 不限）。
+    # 只裁注入、不裁存储：会话文件仍写全量。缺省径自 A1 起每次都续「最近会话」，不设上限则
+    # prompt 单调上涨直到撞 provider 窗口——而 max_context_tokens 的静态缺省（512k）远比真实
+    # 窗口大，压缩几乎永远不触发，挡不住这条路。
+    session_history_max_tokens: int = Field(default=32000, ge=0)
     # 单次输出 token 上限（各 provider 的 max_tokens）；None = 沿用 provider 默认。本地思考模型建议设。
     max_output_tokens: int | None = Field(default=None, ge=1)
 

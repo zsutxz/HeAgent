@@ -53,6 +53,13 @@
 | `engine` | `EngineContainer` | 运行时治理容器（policy/executor/store/ledger/events），默认 `EngineContainer.default()`，见 4.12 |
 | `run_context` | `RunContext` | 预置的单次运行上下文（一次性，用后清空） |
 
+**会话历史的注入窗口**（`SESSION_HISTORY_MAX_TOKENS`，默认 32000，`0`=不限）：`init_new_run` 恢复会话历史后按
+token 预算只保留**最近**若干条进 `state.messages`（`context/history_window.fit_history_window`，切点落在工具事务
+边界上，窗口首条不会是孤立 `TOOL`）；被裁前缀记进 `AgentState.history_prefix`，收尾 `persist_and_cache` 经
+`_session_messages_for_save` 拼回再 `save(base=…)` ⇒ **会话文件不因预算变短**。与另两层分工：压缩器按本 run 实际
+用量折叠运行中的上下文、`window_reset` 达阈值清窗重建，本窗口只管**起步前注入多少历史**（T-20261208-1 待定①）。裁过就发一条 `history_window_trimmed` 事件（`before`/`after`/`budget`，排在 `run_started` 之后；没裁一条都不发）。
+判据 `tests/test_session_history_window.py`。
+
 **系统提示词注入顺序（`_build_system()`）：**
 
 ```
@@ -85,7 +92,7 @@
 `report` 档当场 `_schedule_auto_resume(...)` **后台投递**（不 await、恒不抛，异常只记一条 warning，不影响本 run 的 `run_started`）；`resume` 档只挂起，投递点见下面「投递点与 workspace 闸门」。
 
 **`resume` 档三处可见性**（任一自动续跑都可事后从盘上/日志对账）：① `run_started.details.trigger="auto"`（与既有 `resume: true` **并存**，`run_resumed` 未挪用）；② `RunContext.metadata["resumed_from_iteration"]`（最近轮边界）；③ 一条 `WARNING [heagent.agent.auto_resume] run_auto_resume …`，三条落点：判定器降级（`reason=judge_error`）、续跑公告（带 `resumed_from_iteration` 与生效 `mode`）、续跑失败（`reason=resume_failed`）。
-**续跑内容的落点**：续跑**不写**会话文件——入口 `AgentLoop.run()`/`run_stream()` 经 `run_lifecycle.mask_session_id_on_resume()` 屏蔽「续跑 + `session_id`」并存（留一条 WARNING），`persist_and_cache` 因此在续跑路径永远拿不到 `session_id`，克隆再以 `session=None` 作第二道。要回看一次续跑跑了什么，看 **run 快照**（`/api/runs/<id>`：`prompt`/`messages`/`final_answer`/`metadata`）与**事件流**，会话文件里没有续跑段。
+**续跑内容的落点**：续跑**不写**会话文件——入口 `AgentLoop.run()`/`run_stream()` 经 `run_lifecycle.mask_session_id_on_resume()` 屏蔽「续跑 + `session_id`」并存（留一条 WARNING），`persist_and_cache` 因此在续跑路径永远拿不到 `session_id`，克隆再以 `session=None` 作第二道。要回看一次续跑跑了什么，看 **run 快照**（`/api/runs/<id>`：`prompt`/`messages`/`final_answer`/`metadata`）与**事件流**，会话文件里没有续跑段。快照里的 `messages` 是**注入窗口内**的消息：被 `SESSION_HISTORY_MAX_TOKENS` 裁掉的更早历史只留在会话文件里，续跑不会带回（与「续跑不拥有会话文件」同源）。
 
 **`run_auto_resume` 日志契约**：`report` 档只列不跑，上面三处一处也走不到（不写事件、不 `resume`），唯一取证出口是 `scan_once` 末尾一条清单 WARNING——
 
