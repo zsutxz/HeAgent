@@ -177,7 +177,7 @@ async def _startup_maintenance(loop: AgentLoop) -> None:
 
 
 def _schedule_startup_maintenance(loop: AgentLoop) -> None:
-    """把维护三步投到后台，**恒不 await、恒不抛**——首响路径不再为它们停留（T-20261205-1 方案 A）。
+    """把维护三步投到后台，**恒不 await、恒不抛**——首响路径不再为它们停留（T-20261130-6 方案 A）。
 
     与 ``_schedule_auto_resume`` 同形（create_task + 模块级集合持有 + done callback 摘除）。三条口径：
 
@@ -594,7 +594,7 @@ async def init_new_run(
     ``stream`` 仅决定 run_started 事件 details 的载荷（流式带 ``stream`` 标记，
     非流式带 ``session_id``），与两个入口重构前的行为逐字段一致。
     """
-    # 维护三步整体挪出首响路径（T-20261205-1 方案 A）：顺序约束与 auto-resume 处置随迁到
+    # 维护三步整体挪出首响路径（T-20261130-6 方案 A）：顺序约束与 auto-resume 处置随迁到
     # _schedule_startup_maintenance（resume 档挂起清单最坏晚一个投递点取走，不丢）。
     _schedule_startup_maintenance(loop)
     state = AgentState(max_iterations=loop.max_iterations)

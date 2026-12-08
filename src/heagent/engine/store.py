@@ -363,7 +363,7 @@ class RunStore:
 
         ``now`` 为 naive 本地时间（与 ``iso_now`` 同口径），仅供测试注入。
 
-        粗筛（mtime 先判，T-20261205-1 方案 A）：快照文件 mtime 早于 ``close_time -
+        粗筛（mtime 先判，T-20261130-6 方案 A）：快照文件 mtime 早于 ``close_time -
         max_idle_hours`` 才值得 ``load``——写路径恒「``touch`` 后 ``save``」⇒ ``mtime >=
         updated_at``，mtime 还在空闲窗口内的文件不可能陈旧，免掉全量 Pydantic 反序列化（实测
         3649 份 / 166 MB ⇒ 24s）。前提「mtime ≈ updated_at」只在真实时钟下成立：``now`` 注入

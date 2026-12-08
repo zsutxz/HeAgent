@@ -51,7 +51,7 @@ async def _seed(store: RunStore, ctx: RunContext, *, messages=None, results=None
             results=results or [],
             final_answer="done",
         )
-    # 粗筛（T-20261205-1 方案 A）以快照文件 mtime 为先判，前提「mtime ≈ updated_at」由生产写路径
+    # 粗筛（T-20261130-6 方案 A）以快照文件 mtime 为先判，前提「mtime ≈ updated_at」由生产写路径
     # 保证（touch 后 save）。测试回拨 updated_at 时同步老化 mtime，否则走 now=None 路径
     # （容器/loop 级用例）的粗筛会把种子当新鲜文件跳过。now 注入的 store 级用例不粗筛，老化无害。
     _age_file_to_updated_at(store, ctx)
@@ -503,7 +503,7 @@ class TestCloseStaleRunsOnce:
         assert len(calls) == 1
 
 
-# ---- T-20261205-1 方案 A：mtime 粗筛 + 后台化不挡首响 ----
+# ---- T-20261130-6 方案 A：mtime 粗筛 + 后台化不挡首响 ----
 
 
 @pytest.mark.asyncio

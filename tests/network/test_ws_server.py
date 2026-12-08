@@ -738,7 +738,7 @@ async def test_embedded_service_rolls_back_every_listener_when_the_external_one_
     await service.close()
 
 
-# ---- 断线留痕（T-20261205-1 方案 C）：close 行带 close_reason 与 peer ----
+# ---- 断线留痕（T-20261130-6 方案 C）：close 行带 close_reason 与 peer ----
 
 
 @pytest.mark.asyncio

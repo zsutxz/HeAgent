@@ -31,7 +31,7 @@
 - **日志卫生**：`pub/safe_logging` 两层防线——插桩/best-effort 路径逐调用点 `safe_log`；入口层（CLI/GUI）配置 logging 时调 `install_logging_fault_guard()`，把 `logging.Handler.handle` 包一层（失败仍走 stdlib `handleError` 诊断，但不向业务传播），故运行栈任意 `logger.*` 不再中断 run。同时 `LoggingObserver` 对 `target`/`details` 按凭证形态掩码——日志行不再出现 `API_KEY=…`/`sk-…` 原文。**残留**：宿主在守卫安装前打日志、或自行还原 `Handler.handle`（`safe_logging.ORIGINAL_HANDLER_HANDLE`）时不在此保证内。**行格式**：`LOG_FORMAT=json` 时三个装配点（CLI stderr+文件 / GUI 文件 / HTTP 复用 CLI）共用 `pub/log_config.make_formatter` 的 `JsonFormatter`——单行 JSON，`extra=` 注入落 `context`、异常落 `exc_info`；默认 `text` 与历史输出逐字一致（`runtime_stats` 采集器解析两种格式：text 按行正则、json 按 `timestamp`/`logger`/`message`；text 行形状仍不得漂移） |
 
 **全新 run 启动时的三段维护顺序**（A84 / E81-S01）：`init_new_run`（`agent/run_lifecycle.py`）把
-`prune_ledger_once` → `close_stale_runs_once` → `prune_runs_once` 整体投到**后台任务**（T-20261205-1 方案 A），
+`prune_ledger_once` → `close_stale_runs_once` → `prune_runs_once` 整体投到**后台任务**（T-20261130-6 方案 A），
 首响路径不再 await；**顺序在后台任务内部原样写死，陈旧收尾必须早于 run prune**（完整论证单源
 `EngineContainer.close_stale_runs_once` docstring）。三者的去重门各自独立（`_ledger_gate` / `_runs_stale_closed`
 / `_runs_gate`），互不阻塞；`close_stale_running` 侧另有 **mtime 粗筛**（`now` 注入时禁用，机制见

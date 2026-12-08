@@ -107,7 +107,7 @@ async def _seed_stale(store: RunStore) -> str:
     ctx = _stale_ctx()
     await store.start(ctx, prompt="p", system="s")
     await store.checkpoint(ctx, prompt="p", system="s", messages=[Message(role=Role.USER, content="hi")], results=[])
-    # sweep 的 mtime 粗筛（T-20261205-1 方案 A）以「mtime ≈ updated_at」为前提：回拨 updated_at
+    # sweep 的 mtime 粗筛（T-20261130-6 方案 A）以「mtime ≈ updated_at」为前提：回拨 updated_at
     # 的同时老化文件 mtime，否则粗筛把种子当新鲜文件跳过、sweep 永远空手。
     age = (datetime.now() - datetime.fromisoformat(ctx.updated_at)).total_seconds()
     stamp = time.time() - age

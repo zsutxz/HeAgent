@@ -138,7 +138,7 @@ class _SessionOutcome:
 
     缺省 ``disconnect``：会话体正常返回 = 命令循环因对端断开而结束（``receive_text`` 抛
     ``WebSocketDisconnect`` 被 ``_next_command`` 收敛为 ``None``）——订阅类连接最常见的收场，
-    「手机切后台 / 换网络」都落在这里（T-20261205-1 方案 C）。
+    「手机切后台 / 换网络」都落在这里（T-20261130-6 方案 C）。
 
     会话体的显式早退（订阅被拒 / 席位满 / 服务关停）在 ``return`` 前改写，避免把「被拒」
     误记成「对端断开」。值域：``disconnect`` / ``cancelled`` / ``server_error`` / ``shutdown``
@@ -181,7 +181,7 @@ async def _ws_session(
 
     日志事件名与既有字段逐字节保持各自旧口径；close 行新增 ``close_reason``（值域见
     :class:`_SessionOutcome`）与 ``peer``（来源地址，``ws_auth.client_source``）两个字段
-    ——「连接为什么没了」自此可查（T-20261205-1 方案 C）；骨架内不新增任何日志行。
+    ——「连接为什么没了」自此可查（T-20261130-6 方案 C）；骨架内不新增任何日志行。
     """
     started = time.perf_counter()
     connection_id = uuid.uuid4().hex[:12]
