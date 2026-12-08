@@ -165,7 +165,7 @@ Click 命令组与启动编排在 `console.py`，装配（provider→engine→Ag
 
 `AgentLoop` 是顶层编排器：Provider → 工具执行 → 直到得到文本答案；流式（`run_stream`）、续跑
 （`resume` / `resume_stream`）、协作式暂停（`pause` / `unpause`）同属一个循环体。`loop.py` 是 façade，
-循环策略拆在 `run_lifecycle` / `stream_runtime` / `resume_runtime` / `context_runtime` / `message_ports`
+循环策略拆在 `run_lifecycle` / `stream_runtime` / `resume_runtime` / `cancel_runtime` / `context_runtime` / `message_ports`
 （策略模块运行期不反向导入 loop）。工具执行链固定 `PolicyEngine.evaluate()` → `ToolExecutor` →
 `SafetyGuard.check()` → handler，带 ledger 幂等 / 租约；子 Agent 委派回调由 `agent/delegation.py` 组装、
 `_runtime_scope` 每次 run 绑定。

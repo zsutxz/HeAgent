@@ -30,6 +30,7 @@ from heagent.agent.auto_resume import (
     is_auto_resume,
     workspace_lock_path,
 )
+from heagent.agent.cancel_runtime import record_user_cancel
 from heagent.context.history_window import fit_history_window
 from heagent.engine import RunContext, RunStatus
 from heagent.engine.hooks import SESSION_END, SESSION_START
@@ -759,6 +760,18 @@ async def execute_run(
             final_answer = response.content if response is not None else ""
             await finish_run(loop, run_context, init, state, accumulated, final_answer=final_answer)
             return final_answer
+    except asyncio.CancelledError:
+        # 用户显式取消（双 Esc / Ctrl+C / HTTP DELETE / GUI 停止）⇒ 落 ``metadata["cancelled"]``，
+        # 让这条 run 从此不被自动续跑（A81）；关停 / drain / 看门狗取消不置位 ⇒ 不写。
+        await record_user_cancel(loop, run_context, prompt=init.prompt, system=system_content, state=state)
+        raise
+    except KeyboardInterrupt:
+        # 交互中断（``Ctrl+C`` 直接冒到 run 里，单次入口 ``heagent run`` 最常见）——它只可能是用户动作，
+        # 故在这里补置意图再落标记：否则单次入口的 Ctrl+C 会留下一份「零痕迹的 RUNNING 快照」,
+        # 6 小时后被 sweep 收尾、随后被自动续跑（用户裁定：CLI 的 Ctrl+C = 取消且以后别再续）。
+        loop.mark_user_cancelled()
+        await record_user_cancel(loop, run_context, prompt=init.prompt, system=system_content, state=state)
+        raise
     except Exception as exc:
         await on_run_failed(
             loop,

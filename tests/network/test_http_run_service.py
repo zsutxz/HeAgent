@@ -856,6 +856,32 @@ class TestSubscriberBackpressure:
 class TestCancellationHonesty:
     """executor 吞掉取消时，``DELETE`` / 关停都只能**有界放弃**并如实反映状态（AD-10 的诚实边界）。"""
 
+    async def test_cancel_run_notifies_the_runtime_before_cancelling(self) -> None:
+        """用户取消 ⇒ **取消之前**调 ``record.on_user_cancel``（运行栈据此落 ``cancelled`` 标记，A81）。
+
+        顺序是硬要求：晚一步 run 的取消分支就已经跑过去了（``CancelledError`` 已冒泡到服务层），
+        标记再也写不进快照。注入反证：把 ``record.on_user_cancel()`` 挪到 ``task.cancel()`` 之后，
+        ``calls`` 会变空。
+        """
+        calls: list[str] = []
+        entered = asyncio.Event()
+
+        async def executor(prompt: str, publisher: Any) -> RunOutcome:
+            publisher.set_user_cancel_hook(lambda: calls.append("intent"))
+            entered.set()
+            await asyncio.Event().wait()  # 永不返回，只等被取消
+            raise AssertionError("unreachable")  # pragma: no cover
+
+        service = HttpRunService(_config(), executor)
+        record = await service.start_run("hi")
+        await asyncio.wait_for(entered.wait(), timeout=5)
+
+        returned = await asyncio.wait_for(service.cancel_run(record.run_id), timeout=5)
+
+        assert calls == ["intent"], "取消前必须先给运行栈一次「用户取消」的机会"
+        assert returned is not None
+        assert returned.status is RunStatus.CANCELLED
+
     async def test_cancel_is_bounded_and_reports_the_real_status(self, caplog: pytest.LogCaptureFixture) -> None:
         """忽略取消的运行：``cancel_run`` 不在 ``shutdown_timeout`` 之外等待，也不谎报已取消。"""
         config = _config(shutdown_timeout=0.05)

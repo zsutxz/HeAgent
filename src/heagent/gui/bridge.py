@@ -100,8 +100,13 @@ class AgentBridge:
             self._current_task = None
 
     def cancel(self) -> None:
-        """中断当前 Agent 运行。"""
+        """中断当前 Agent 运行（用户动作：停止按钮 / ``ctrl+c`` 之外的中断面）。
+
+        先给 loop 打「用户取消」意图再取消任务：运行栈的取消分支据此把
+        ``metadata["cancelled"]`` 落盘（A81），这条 run 之后不会被自动续跑。
+        """
         if self._current_task and not self._current_task.done():
+            self._loop.mark_user_cancelled()
             self._current_task.cancel()
 
     def _update_state(self, event: StreamEvent) -> None:

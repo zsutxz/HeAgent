@@ -244,7 +244,28 @@ class AgentLoop:
         # 两档的行为与引入本字段前逐字一致（判据：`test_report_and_off_do_not_take_the_workspace_lock`）。
         self._pending_auto_resume: list[str] = []
 
+        # 用户显式取消的意图（``mark_user_cancelled()`` 置位，run 的取消分支读）。
+        # 为什么需要一条显式信号：``CancelledError`` 本身分不出「用户按下停止 / 双 Esc / DELETE」
+        # 与「服务关停 / drain / 看门狗超时」，而只有前者该让这条 run 从此不被自动续跑（A81）。
+        self._user_cancel_requested: bool = False
+
         self.max_iterations = max_iterations or self._runtime.max_iterations
+
+    def mark_user_cancelled(self) -> None:
+        """记下「这次取消是用户发起的」；取消入口必须在 ``task.cancel()`` **之前**调用。
+
+        同步方法，取消入口（HTTP/WS ``cancel_run``、GUI ``bridge.cancel``、CLI 双 Esc / Ctrl+C）
+        在事件循环里直接调用即可。只影响**当前**这条 run：``run()`` / ``run_stream()`` 入口复位。
+
+        写入磁盘的动作不在这里（这里只置内存标志）：真正落盘是运行栈的取消分支
+        （``run_lifecycle.record_user_cancel``），它持有本 run 的执行权锁、能安全写快照。
+        """
+        self._user_cancel_requested = True
+
+    @property
+    def user_cancel_requested(self) -> bool:
+        """本次 run 是否被用户显式取消（取消分支读；读后不复位，下一次 run 入口复位）。"""
+        return self._user_cancel_requested
 
     # ── 公共入口：run（非流式）/ run_stream（流式）——委托 run_lifecycle / stream_runtime ──
 
@@ -268,6 +289,7 @@ class AgentLoop:
         返回最终回答字符串。实现见 ``run_lifecycle.execute_run``。
         """
         session_id = mask_session_id_on_resume(session_id, _resume)
+        self._user_cancel_requested = False  # 新 run：清掉上一次的取消意图（只由本 run 的取消分支读）
         return await execute_run(self, prompt, system=system, session_id=session_id, _resume=_resume)
 
     async def run_stream(
@@ -296,6 +318,7 @@ class AgentLoop:
         见 ``run_lifecycle.mask_session_id_on_resume``）——两条入口对称，只改一处等于没改。
         """
         session_id = mask_session_id_on_resume(session_id, _resume)
+        self._user_cancel_requested = False  # 新 run：清掉上一次的取消意图（只由本 run 的取消分支读）
         agen = stream_run(self, prompt, system=system, session_id=session_id, _resume=_resume)
         async with aclosing(agen):
             async for event in agen:

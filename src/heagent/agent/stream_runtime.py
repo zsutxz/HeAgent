@@ -16,6 +16,7 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
+from heagent.agent.cancel_runtime import record_user_cancel
 from heagent.agent.run_lifecycle import (
     _deliver_pending_auto_resume,
     _hold_workspace_lock,
@@ -232,8 +233,17 @@ async def stream_run(  # noqa: C901
             final_answer = response.content if response is not None else ""
             await finish_run(loop, run_context, init, state, accumulated, final_answer=final_answer)
             yield StreamEvent(type="done", final_answer=final_answer)
-    except (GeneratorExit, asyncio.CancelledError):
-        # 取消/中断时静默清理，不记录为失败
+    except asyncio.CancelledError:
+        # 用户显式取消 ⇒ 落 ``metadata["cancelled"]``（A81）；关停 / drain / 看门狗取消不置位 ⇒ 不写。
+        await record_user_cancel(loop, run_context, prompt=init.prompt, system=system_content, state=state)
+        raise
+    except KeyboardInterrupt:
+        # ``Ctrl+C`` 直接冒到运行时（单次入口常见）：只可能是用户动作 ⇒ 补置意图后落标记（A81）。
+        loop.mark_user_cancelled()
+        await record_user_cancel(loop, run_context, prompt=init.prompt, system=system_content, state=state)
+        raise
+    except GeneratorExit:
+        # 消费者提前关闭生成器（``aclosing`` / 提前 ``break``）：不是取消，不写取消标记。
         raise
     except Exception as exc:
         await on_run_failed(

@@ -453,6 +453,9 @@ async def _run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_
                     break
                 if interrupt_wait in done:
                     interrupted_by_esc = True
+                    # 双 Esc = 用户取消：先置意图再取消，运行栈据此把 ``metadata["cancelled"]``
+                    # 落盘（A81），这条 run 之后不会被自动续跑。
+                    loop.mark_user_cancelled()
                     run_task.cancel()
                     break
                 if pause_wait in done:
@@ -475,6 +478,9 @@ async def _run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_
         monitor.stop()
         # 无论正常、双 Esc 还是 Ctrl+C/KI 退出，都必须取消并 await run_task，防止后台继续打印或遗漏未取回异常。
         if not run_task.done():
+            # 走到这里说明这条 run 还没跑完就被打断了（Ctrl+C 经 SIGINT 取消主协程）⇒ 用户取消，
+            # 先置意图再取消（A81；关停面不在 CLI 侧，见 ``run_lifecycle.record_user_cancel``）。
+            loop.mark_user_cancelled()
             run_task.cancel()
         with contextlib.suppress(asyncio.CancelledError, KeyboardInterrupt):
             await run_task

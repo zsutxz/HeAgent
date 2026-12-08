@@ -332,6 +332,13 @@ class HttpRunService:
         task = self._run_tasks.get(run_id)
         if task is not None and not task.done():
             record.user_cancel_requested = True
+            # 用户取消 ⇒ 先通知运行栈（``record.on_user_cancel``，即 ``AgentLoop.mark_user_cancelled``），
+            # 再取消任务：运行栈的取消分支据此把 ``metadata["cancelled"]`` 落盘，这条 run 从此不被
+            # 自动续跑（A81）。钩子在 ``cancel()`` **之前**调是硬要求——晚一步 run 的取消分支已经
+            # 跑过去了，标记就写不进去。看门狗超时与服务关停走不到这里 ⇒ 不写标记（裁定：那两个
+            # 场景的 run 保持可续，由 sweep + ``already_resumed`` 兜底）。
+            if record.on_user_cancel is not None:
+                record.on_user_cancel()
             task.cancel()
             _done, pending = await asyncio.wait({task}, timeout=self.config.shutdown_timeout)
             if pending:

@@ -8,8 +8,10 @@
   ⇒ 判定器只吃「已收尾快照 + 消息 + 取代者」。
 - **在途工具证据默认拒**（AD-80-4）：assistant 带 ``tool_calls`` 且其后缺对应 ``role=tool``
   结果 ⇒ 拒续跑，``reason`` 里带上那个 ``call.id``。
-- **取消态只读不写**（Decision 2026-11-29）：``metadata["cancelled"]`` 真值即拒，缺失/假值 =
-  无取消标记 ⇒ 放行；怪值落「判到取消」侧（fail-closed，永不误放）。
+- **取消态判据在本模块只读**（Decision 2026-11-29；写入侧 2026-12-08 补，A81）：
+  ``metadata["cancelled"]`` 真值即拒，缺失/假值 = 无取消标记 ⇒ 放行；怪值落「判到取消」侧
+  （fail-closed，永不误放）。写入侧住运行栈
+  （``agent/cancel_runtime.py::record_user_cancel``，只在**用户**取消时落盘），本模块不做任何写。
 """
 
 from __future__ import annotations

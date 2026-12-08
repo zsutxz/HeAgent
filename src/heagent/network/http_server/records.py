@@ -13,7 +13,7 @@ import asyncio
 import contextlib
 import time
 from collections import deque
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from heagent.network.http_protocol import (
     TERMINAL_RUN_STATUSES,
@@ -23,6 +23,9 @@ from heagent.network.http_protocol import (
     RunStatus,
     clip_text,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 __all__ = ["RunEventPublisher"]
 
@@ -73,6 +76,11 @@ class _RunRecord:
         # 用户显式 DELETE 的取消：取消可能被 executor 吞过一次，那时
         # ``deadline_reason`` 仍在——归因必须看「谁发的取消」，不能只看它。
         self.user_cancel_requested = False
+        # 用户取消时通知运行栈的钩子（由入口层注入，见
+        # :meth:`RunEventPublisher.set_user_cancel_hook`）：传输层不认识 ``AgentLoop``，
+        # 只存一个无参回调并在**取消之前**调一次，让它把「用户取消」落进 run 快照（A81）。
+        # ``None`` = 没有运行栈受众（纯传输层用例 / 尚未起跑）。
+        self.on_user_cancel: Callable[[], None] | None = None
         # 有界 ring buffer：越过窗口的重连据此判定 resync_required。
         self.events: deque[RunEventPayload] = deque(maxlen=buffer_size)
         self.subscribers: set[asyncio.Queue[RunEventPayload | None]] = set()
@@ -211,6 +219,15 @@ class RunEventPublisher:
 
     def __init__(self, record: _RunRecord) -> None:
         self._record = record
+
+    def set_user_cancel_hook(self, hook: Callable[[], None]) -> None:
+        """注入「用户取消」回调（入口层在起跑后调用，通常是 ``AgentLoop.mark_user_cancelled``）。
+
+        传输层不认识 ``AgentLoop``（``network/`` 不导入运行栈），所以这里只存一个无参回调；
+        服务层在**用户显式取消之前**调一次，让运行栈把 ``metadata["cancelled"]`` 落盘（A81）。
+        关停 / 看门狗超时的取消不调本钩子——那些 run 该保持可续（由 sweep + ``already_resumed`` 兜底）。
+        """
+        self._record.on_user_cancel = hook
 
     @property
     def run_id(self) -> str:

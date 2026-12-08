@@ -284,6 +284,9 @@ class HttpAgentHandler:
         """
         session_id = await self._resolve_session_id(session_id)
         loop = self.new_loop(run_id=publisher.run_id)
+        # 用户取消面 → 运行栈：传输层只存回调，用户 DELETE / WS ``cancel_run`` 时在取消前调它，
+        # 让 ``metadata["cancelled"]`` 落到这条 run 的快照上（A81）。
+        publisher.set_user_cancel_hook(loop.mark_user_cancelled)
         answer = ""
         completed = False
         async for event in loop.run_stream(prompt, system=self.system, session_id=session_id):

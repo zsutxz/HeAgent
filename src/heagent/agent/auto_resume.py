@@ -5,7 +5,9 @@
 - **续跑资格只认 engine 的 sweep 产出**：``EngineContainer.close_stale_runs_once()`` 返回的
   ``run_id`` 清单是唯一来源。收尾当场已写 FAILED 并删心跳，事后重判「status==RUNNING /
   闲置超阈 / 心跳不新鲜」必假 —— 故本模块**不**二次扫盘、**不**重新发现 RUNNING。
-- 本模块只补 sweep 拿不到的三类否决：``metadata["cancelled"]`` 旁路标记、被新 run 取代、
+- 本模块只补 sweep 拿不到的三类否决：``metadata["cancelled"]`` 旁路标记（写入侧在运行栈：
+  用户取消时由 ``run_lifecycle.record_user_cancel`` 落盘）、被新 run 取代（``superseded_by``，
+  至今无写入侧 ⇒ 生产不可达，A81 保持 frozen）、
   **在途工具证据**（fail-closed：宁可漏报，也不静默重放不可逆副作用）。
 - 单一执行者分两层：进程内「已占位 / 已开跑」集合 + **按 run** 的跨进程文件锁（锁内二次
   ``load`` 复核）；不碰 ``prune``。
@@ -88,6 +90,14 @@ REASON_WORKSPACE_BUSY = "workspace_busy"  # 同一 workspace 有前台 run，整
 
 #: 快照 ``metadata`` 上的「本次是一次**自动**续跑」标记键（读侧真值口径）。
 AUTO_RESUME_METADATA_KEY = "auto_resume"
+#: 快照 ``metadata`` 上的「**用户**已显式取消过这条 run」标记键。
+#:
+#: 读侧在本模块（``_rejection`` 的真值判定，命中即 ``REASON_CANCELLED``）；写入侧在运行栈
+#: （``run_lifecycle.record_user_cancel``，取消分支持本 run 的执行权锁写盘）——两侧共用一个
+#: 常量，避免字符串口径分裂。写入只发生在**用户发起**的取消（HTTP/WS ``cancel_run``、GUI
+#: ``bridge.cancel``、CLI 双 Esc / Ctrl+C）；服务关停 / drain / 看门狗超时的取消**不写**
+#: （那些 run 的续跑兜底仍是 sweep + ``already_resumed``，A81 / 2026-12-08 裁定）。
+CANCELLED_METADATA_KEY = "cancelled"
 #: 重放起点所在的 ``metadata`` 键：最近轮边界（``AutoResumeVerdict.resumed_from_iteration``）。
 RESUMED_FROM_ITERATION_KEY = "resumed_from_iteration"
 #: ``run_started.details["trigger"]`` 的取值；手工 ``resume()`` 不带该键。
@@ -207,7 +217,7 @@ def _rejection(
             resumed_from_iteration=iteration,
             in_flight_tool=True,
         )
-    if bool((snapshot.context.metadata or {}).get("cancelled")):
+    if bool((snapshot.context.metadata or {}).get(CANCELLED_METADATA_KEY)):
         return AutoResumeVerdict(resumable=False, reason=REASON_CANCELLED, resumed_from_iteration=iteration)
     if superseded_by:
         return AutoResumeVerdict(
@@ -235,9 +245,9 @@ def judge_auto_resume(
     否决顺序（多信号同时命中时 ``reason`` 取第一个，**风险最高的排最前**）：
     ``in_flight_tool`` → ``cancelled`` → ``superseded_by`` → ``already_completed``。
 
-    ``cancelled`` 走**真值口径**而非 ``is True``：``metadata["cancelled"]`` 本模块只读不写，键缺失
-    或为假值 = 无取消标记 ⇒ 放行；一旦有真值（含无法解释的怪值）就按「判到取消」拒续
-    —— fail-closed 侧永不误放。
+    ``cancelled`` 走**真值口径**而非 ``is True``：``metadata["cancelled"]`` 的写入侧只在运行栈
+    （用户取消时 ``run_lifecycle.record_user_cancel`` 落盘），键缺失或为假值 = 无取消标记 ⇒ 放行；
+    一旦有真值（含无法解释的怪值）就按「判到取消」拒续 —— fail-closed 侧永不误放。
 
     ``messages`` 由调用方给（扫描器传 ``snapshot.messages``）：判定器的可测性不依赖 store。
     """

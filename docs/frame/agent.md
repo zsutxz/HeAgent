@@ -9,7 +9,7 @@
 
 ### loop.py — 主循环（façade）
 
-> **façade 结构**：`AgentLoop` 保留装配、公共入口与同名委托；策略拆为五个 sibling 模块——`run_lifecycle.py`（状态类 `AgentState`/`_RunInit`/`_ResumeState` + 初始化分叉 + 非流式循环体 + 终结/检查点）、`stream_runtime.py`（流式循环体）、`resume_runtime.py`（快照重建续跑状态）、`context_runtime.py`（迭代控制/消息追加/压缩/窗口重置）、`message_ports.py`（steering/follow-up 注入 + 协作式暂停）。下表方法 façade 同名委托，实现居对应模块；导入路径不变（策略模块运行期不反向导入 loop，仅 TYPE_CHECKING）。
+> **façade 结构**：`AgentLoop` 保留装配、公共入口与同名委托；策略拆为六个 sibling 模块——`run_lifecycle.py`（状态类 `AgentState`/`_RunInit`/`_ResumeState` + 初始化分叉 + 非流式循环体 + 终结/检查点）、`stream_runtime.py`（流式循环体）、`resume_runtime.py`（快照重建续跑状态）、`cancel_runtime.py`（用户取消 → 快照 `metadata["cancelled"]` 的唯一写侧）、`context_runtime.py`（迭代控制/消息追加/压缩/窗口重置）、`message_ports.py`（steering/follow-up 注入 + 协作式暂停）。下表方法 façade 同名委托，实现居对应模块；导入路径不变（策略模块运行期不反向导入 loop，仅 TYPE_CHECKING）。
 
 | 组件 | 说明 |
 |------|------|
@@ -126,8 +126,17 @@ run_auto_resume mode=resume candidates=<n> executed=[<run_id>@<iter> …] skippe
 `workspace_busy`（**整批**被 workspace 闸门挡下：同 workspace 上已有前台 run 在跑）/
 `not_closed`（快照仍 RUNNING，sweep 尚未收尾）/ `already_resumed`（盘上留着自动续跑标记或重放起点）——
 后两项只由 judge_closed_auto_resume（已收尾快照重算）产出，`workspace_busy` 只由
-`AutoResumeScanner._resume_all` 产出（不经判定器）。**本枚举有跨产物判据**（`tests/test_auto_resume_contract.py` 的 `test_documented_reject_reasons_match_the_code`：本清单与 `REASON_*` 常量逐项相等）——改代码常量或改这张清单必须同批改另一处，否则守卫转红。取消态口径是**真值即拒、缺失/假值即放行**（`metadata["cancelled"]` 只读不写；反着读会让「有在途证据」与「用户已取消」两类判据恒不触发）。
+`AutoResumeScanner._resume_all` 产出（不经判定器）。**本枚举有跨产物判据**（`tests/test_auto_resume_contract.py` 的 `test_documented_reject_reasons_match_the_code`：本清单与 `REASON_*` 常量逐项相等）——改代码常量或改这张清单必须同批改另一处，否则守卫转红。取消态口径是**真值即拒、缺失/假值即放行**（`metadata["cancelled"]` 的写入侧见下方「取消面」段：只有用户发起的取消才写；反着读会让「有在途证据」与「用户已取消」两类判据恒不触发）。
 续跑自身失败写 FAILED 且 `error` 前缀 `auto-resume attempted:`（唯一落点 `run_lifecycle.on_run_failed`，**默认关时逐字不变**），同进程不重试。
+
+**取消面：用户取消 ⇒ 快照 `metadata["cancelled"]`（A81，2026-12-08 用户裁定）**
+
+为什么需要一次显式写盘：`CancelledError` 是 `BaseException`，**不进** `on_run_failed`；`finally` 的 `persist_and_cache` 只存会话、**不存 run 快照** ⇒ 用户取消后快照停在 `RUNNING` 且没有任何取消痕迹；`close_stale_running` 在 6 小时后把它收尾成 `FAILED`，自动续跑据此判它可续 —— **用户明确取消过的 run 会被续起来**。
+
+- **两种取消形态**：`asyncio.CancelledError`（协作取消：双 Esc / `DELETE` / GUI 停止 / drain）与 `KeyboardInterrupt`（`Ctrl+C` 直接冒到 await 点，单次入口 `heagent run` 最常见）。两条运行时的两个分支都调 `record_user_cancel`，`KeyboardInterrupt` 分支先补置意图（KI 只可能是用户动作；SIGTERM / 关停不走它）。\n- **写入侧**：`agent/cancel_runtime.py::record_user_cancel`，由 `execute_run` / `stream_run` 的 `except asyncio.CancelledError` 分支调用（先把 `metadata["cancelled"]=True` 写进快照、再 `raise`）。写盘走本 run **已持有**的执行权锁下的 `RunStore.checkpoint`（另取会撞上自己），并按 best-effort 处理（取消态再 await 可能立刻收到第二次 `CancelledError`，吞掉它、记 WARNING，取消语义仍由 `raise` 保留）。
+- **意图来源**（`AgentLoop.mark_user_cancelled()`：取消**之前**置位，`run()` / `run_stream()` 入口复位）：HTTP/WS 的 `DELETE /api/runs/<id>` 与 `cancel_run` —— `HttpRunService.cancel_run` 先调 `record.on_user_cancel()`（由 `HttpAgentHandler.__call__` 经 `RunEventPublisher.set_user_cancel_hook` 注入 `loop.mark_user_cancelled`，传输层只存无参回调、不认识 `AgentLoop`）再 `task.cancel()`；GUI `AgentBridge.cancel()`；CLI 交互的双 Esc 与 Ctrl+C 补取消。
+- **刻意不写**：服务关停 / `drain_auto_resume_tasks` / 看门狗超时（`idle` / `tool` / `hard`）。那些 run 的续跑兜底仍是 sweep + `already_resumed` —— 不做成「任何取消都永不再续」。
+- 判据：`tests/test_user_cancel_marker.py`（流式 / 非流式两条入口 × 有意图 / 无意图对照 + `record_user_cancel` 未置位零写盘 + GUI / CLI 接线的 AST 判据「每个 cancel 前都有自己的意图置位」）；`tests/network/test_http_run_service.py::TestCancellationHonesty::test_cancel_run_notifies_the_runtime_before_cancelling`（钩子在 `cancel()` **之前**被调，顺序即判据）。
 
 **投递点与 workspace 闸门**：`mode=resume` 时 `init_new_run` 的 sweep 结果**只挂起**（`loop._pending_auto_resume`），投递点在 run 终结侧——`execute_run`/`stream_run` 的 `finally`，顺序固定**落盘 → 释放 workspace 锁 → 投递**（换序会让批次撞上自己人的锁 ⇒ 永远 `workspace_busy`）。
 workspace 闸门 = 一把按 workspace 推导的锁 `auto_resume.workspace_lock_path()`（`<data_root>/workspace-<sha256(root)[:16]>.lock`，唯一推导点、缺省 workspace = cwd）：前台 run **非阻塞**持有（拿不到照常跑、绝不排队——用户不被拖慢是规格明文），续跑批次**非阻塞**尝试（拿不到整批记 `workspace_busy` 并跳过，**并把候选回灌**到挂起清单等下一次 run 终结再投——不回灌就等于「永远不续」）。
