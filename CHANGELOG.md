@@ -14,6 +14,20 @@
 
 > 下一个版本的改动先写这里；发布时整体落成 `## [x.y.z] - YYYY-MM-DD` 节（版本两处真源同步 bump）。
 
+### Added
+
+- **门禁新增第 0 门「静态契约预检」（`scripts/static_contract_check.py`，零第三方依赖）**：守五类结构性
+  漂移——运行期反向依赖（`FORBIDDEN_RUNTIME_IMPORTS` 逐包）、`src/heagent/**/*.py` 单文件 ≤1000 行、
+  `cli/*.py` 与布局白名单双向相等、五份契约基线**齐全**（不缺、不留孤儿；清单复用
+  `contract_snapshot.SNAPSHOT_NAMES`，不再存第二份）且 `exception_types.json` 的类仍在源码里
+  （`classes` 为空、条目不是对象同样判红）、文档链接与锚点。判据真源仍是 `tests/` 的契约用例（脚本用
+  AST 搬常量与纯函数内核，抽不到即 fail loud、退出码 2），因此**不需要 pydantic 也能跑**：环境缺依赖、
+  pytest 收集失败时，这一门仍能点名到文件而不是只留一句 `ImportError`；门序上排在**最前**（本地第 0 门，
+  CI `lint` job 里在 `pip install` 之前）。`--json` 机器可读、`--self-check` 注入反证判据有牙（11 条）。
+  `ruff.toml` 按文件豁免 `S102`/`S307`：AST 搬运要 `exec`/`eval` 执行的是仓库内源码文本，且不放宽整个
+  脚本层。同批接线：`scripts/quality_gate.py` 门序（原第 0 门契约快照顺延为第 0.5 门）、CI `lint` job、
+  `tests/test_ci_gate_parity.py` 映射表 + 门序断言、`docs/testing.md`。
+
 ### Changed
 
 - **运行态数据根迁用户目录（双根模型）**：`<项目>/.heagent/` 收缩为项目声明区（skills / commands / agents /

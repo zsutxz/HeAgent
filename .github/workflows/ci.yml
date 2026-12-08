@@ -20,6 +20,12 @@ jobs:
           python-version: "3.11"
           cache: pip
 
+      - name: Static contract check (dependency-free)
+        # 反向依赖 / 单文件规模 / cli 包布局 / 五份基线齐全且可解析（异常类仍在源码里）/ 文档链接。
+        # 零第三方依赖 ⇒ 排在 `pip install` **之前**：装依赖失败（索引不可达 / 解析冲突）时，这一门
+        # 仍能把结构性漂移点名到文件，而不是只剩一行 pip 报错。
+        run: python scripts/static_contract_check.py
+
       - name: Install
         # gui extra 必装：mypy 检查 src/heagent/gui/**，缺 textual 会报 import-not-found
         # http extra 必装：mypy 检查 src/heagent/network/http_server.py 与 cli/http.py，

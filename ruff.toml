@@ -50,6 +50,10 @@ max-complexity = 15
     "PT018", "E501", "PLC0415",       # 断言组合 / 行长 / 延迟导入
     "PLR2004",                        # 验收脚本里的期望值字面量是正文
 ]
+# 静态契约预检（第 0.5 门）用 AST 把 tests/ 的契约内核搬出来执行：`exec` / `eval` 的输入是
+# **仓库内源码文本**（`tests/test_architecture_contracts.py`），不是外部输入，也没有第二条
+# 零依赖实现路径。`scripts/**` 的既有豁免不含这两条 ⇒ 就近按文件豁免，别放宽整个脚本层。
+"scripts/static_contract_check.py" = ["S102", "S307"]
 # src 层豁免
 "src/**/*.py" = [
     "RUF002", "RUF003", "RUF001",     # 中文全角字符（项目约定）

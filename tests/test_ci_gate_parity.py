@@ -34,6 +34,7 @@ QUALITY_GATE = REPO_ROOT / "scripts" / "quality_gate.py"
 # 片段里带路径面。
 LOCAL_GATE_TO_CI: dict[str, tuple[str, str]] = {
     "contract snapshot": ("lint", "python scripts/contract_snapshot.py --check"),
+    "static contract check": ("lint", "python scripts/static_contract_check.py"),
     "goal workflow smoke": ("goal-smoke", "tests/test_goal_workflow_smoke.py"),
     "default regression and coverage": ("coverage", "--cov-fail-under=87"),
     "ruff lint": ("lint", "ruff check src tests scripts examples"),
@@ -117,6 +118,24 @@ def test_mapped_ci_commands_really_run() -> None:
         if not _runs_command(_job_block(job), snippet)
     ]
     assert not missing, "CI lost coverage for local gates:\n  " + "\n  ".join(missing)
+
+
+def test_dependency_free_precheck_runs_first() -> None:
+    """零依赖预检必须最先跑：本地先于契约快照，CI 先于 `pip install`。
+
+    它是「环境装不上包时唯一还能点名到文件」的那一门——排在装依赖 / 快照内容比对之后，
+    这份诊断能力就作废了（2026-12-08 审查项 P2）。
+    """
+    labels = [label for label, _command in _quality_gate_module().COMMANDS]
+    assert labels[:2] == ["static contract check", "contract snapshot"], (
+        f"本地门序漂了：零依赖预检必须排在契约快照之前，实际前两门是 {labels[:2]}"
+    )
+    block = _job_block("lint")
+    precheck_at = block.find("- name: Static contract check")
+    install_at = block.find("- name: Install")
+    assert precheck_at != -1, "lint job 里没有静态预检步骤"
+    assert install_at != -1, "lint job 里没有 Install 步骤"
+    assert precheck_at < install_at, "CI 的静态预检必须跑在 `pip install` 之前（装依赖失败时它才有点名机会）"
 
 
 def test_ci_only_checks_stay_in_place() -> None:

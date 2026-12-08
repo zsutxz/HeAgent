@@ -1,7 +1,8 @@
 """Run deterministic quality gates in fail-fast order.
 
-门序按「越便宜越先跑」排列：契约快照（~0.3s）→ goal 冒烟 → 全量回归+覆盖率 → 静态检查。
-契约快照门守 INV-1/INV-2/INV-3：公共导出面、传输路由表、异常类型集合的基线漂移。
+门序按「环境要求越少越先跑」排列：静态契约预检（零第三方依赖）→ 契约快照（~0.3s）→ goal 冒烟 →
+全量回归+覆盖率 → 静态检查。契约快照门守 INV-1/INV-2/INV-3/INV-8：公共导出面、传输路由表、
+异常类型集合、传输错误码与框架错误码归属的基线漂移。
 
 可选门 ``--with-audit``（默认不跑）：依赖漏洞扫描 `pip-audit`。它与 CI 的 `lint` job 跑同一
 参数面，但需要联网索引（PyPI / OSV），无网的本地环境必红——因此不进门序，只作显式 opt-in。
@@ -22,8 +23,14 @@ ROOT = Path(__file__).resolve().parents[1]
 GATE_TIMEOUT_SECONDS = 900
 
 COMMANDS = (
-    # 第 0 门：契约快照（~0.3s）。按「六门前插一门」的架构要求插入，守住五份基线（public / routes /
-    # exceptions / transport_errors / error_codes）的静默漂移；
+    # 第 0 门：静态契约预检（~1s，**零第三方依赖**）。守「结构性漂移」——反向依赖 / 单文件规模 /
+    # cli 包布局 / 五份基线齐全且可解析、异常类仍在源码里 / 文档链接。
+    # 刻意排在最前：它不需要 pydantic，pytest 因缺依赖无法收集时，这里仍能点名「哪条依赖越线」，
+    # 而不是只留下一句 ImportError；契约快照要的「五份基线都在且能解析」也由它先兜住。
+    # 判据真源仍是 tests/ 的契约用例（本门用 AST 搬内核，不复制规则）。
+    ("static contract check", [sys.executable, "scripts/static_contract_check.py"]),
+    # 第 0.5 门：契约快照（~0.3s）。守五份基线（public / routes / exceptions / transport_errors /
+    # error_codes）的**内容**漂移；
     # 若这里红了，先用 `python scripts/contract_snapshot.py --check` 看 diff，再判断是改代码还是重生基线。
     ("contract snapshot", [sys.executable, "scripts/contract_snapshot.py", "--check"]),
     ("goal workflow smoke", [sys.executable, "-m", "pytest", "tests/test_goal_workflow_smoke.py", "-q"]),
