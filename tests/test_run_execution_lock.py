@@ -360,6 +360,73 @@ class TestAutoResumeCleanupRespectsTheOwner:
 
 
 # ══════════════════════════════════════════════════════════════════════
+# 7：自动续跑的**标记写入**同样持执行权锁（2026-12-08 审查 L5）
+# ══════════════════════════════════════════════════════════════════════
+
+
+class TestAutoResumeMarkOwnsTheExecutionLock:
+    """``_mark_auto_resume`` 的 load→写标记→save 必须在执行权锁内完成。
+
+    它此前只持**跨进程占位锁**（保护「谁拥有这条 run」），与执行者/人工续跑者对同一份快照的
+    读改写没有互斥：标记可能被对方刚落的 init checkpoint 整份覆写（这条 run 从此被
+    ``already_resumed`` 排除、漏续一次），也可能反向留「FAILED + 标记」。方向 fail-closed
+    （绝不双跑），代价是漏续——与 INV-7 同族，但成因可消除。
+    """
+
+    def _scanner(self, engine: EngineContainer, tmp_path: Path) -> AutoResumeScanner:
+        return AutoResumeScanner(
+            SimpleNamespace(run_auto_resume_enabled=True, run_auto_resume_mode="resume"),
+            engine,
+            lambda: AgentLoop(_StubProvider([_final("never runs")]), registry=None, engine=engine),
+            workspace_root=str(tmp_path),
+        )
+
+    async def test_the_mark_writes_nothing_when_an_executor_holds_the_run(self, tmp_path: Path) -> None:
+        """执行权被持有 ⇒ 一个字都不写、返回 ``False``（调用方据此落 ``cross_process_claimed``）。"""
+        engine, store = _engine(tmp_path)
+        ctx = await _seed(store, status=RunStatus.FAILED)
+        scanner = self._scanner(engine, tmp_path)
+        before = await store.load(ctx.run_id)
+        assert before is not None
+
+        async with file_lock(store.execution_lock_path(ctx.run_id), timeout=0):
+            marked = await scanner._mark_auto_resume(  # noqa: SLF001 - 被断言的正是这一步
+                ctx.run_id, SimpleNamespace(resumed_from_iteration=1)
+            )
+
+        assert marked is False
+        after = await store.load(ctx.run_id)
+        assert after is not None
+        assert after.context.metadata == before.context.metadata, "别人持锁期间绝不能被写上自动续跑标记"
+
+    async def test_the_mark_holds_the_lock_while_saving(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """写标记那一刻锁必须仍被本任务持有（探针式会在 save 之前放锁）。"""
+        engine, store = _engine(tmp_path)
+        ctx = await _seed(store, status=RunStatus.FAILED)
+        scanner = self._scanner(engine, tmp_path)
+
+        held: list[bool] = []
+        original_save = store.save
+
+        async def _spy_save(snapshot: Any) -> str:
+            try:
+                async with file_lock(store.execution_lock_path(ctx.run_id), timeout=0):
+                    held.append(False)
+            except OSError:
+                held.append(True)
+            return await original_save(snapshot)
+
+        monkeypatch.setattr(store, "save", _spy_save)
+
+        verdict = SimpleNamespace(resumed_from_iteration=1)
+        assert await scanner._mark_auto_resume(ctx.run_id, verdict) is True  # noqa: SLF001
+        assert held == [True], "标记的读改写必须整体在锁内（探针式会在 save 前放锁）"
+        snapshot = await store.load(ctx.run_id)
+        assert snapshot is not None
+        assert snapshot.context.metadata[AUTO_RESUME_METADATA_KEY] is True
+
+
+# ══════════════════════════════════════════════════════════════════════
 # 6：prune 的回收口径
 # ══════════════════════════════════════════════════════════════════════
 

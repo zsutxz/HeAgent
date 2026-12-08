@@ -223,7 +223,8 @@ def test_project_slug_is_the_plain_readable_path(tmp_path: Path) -> None:
 def test_historical_slugs_reproduce_every_previous_rule(tmp_path: Path) -> None:
     """每一代旧 slug 都要**逐字**复刻（近似匹配会把别的项目的目录认成本项目的）。
 
-    现有两代，都带摘要：① 前缀 40 + 16 位摘要；② 前缀 120 + 全量 sha256。
+    三代都登记：① 前缀 40 + 16 位摘要；② 前缀 120 + 全量 sha256；③ 纯折名、无截断（最早那代）。
+    短路径下 ③ 与当前 slug 逐字相同 ⇒ 被等值过滤掉，只剩两代。
     """
     import hashlib
     import os
@@ -239,6 +240,29 @@ def test_historical_slugs_reproduce_every_previous_rule(tmp_path: Path) -> None:
     assert historical_project_slugs(root) == (f"{label[:40]}-{digest[:16]}", f"{label[:120]}-{digest}")
     assert project_slug(root) not in historical_project_slugs(root)
     assert project_slug(root) == label[:120]
+
+
+def test_the_earliest_generation_slug_is_registered_for_long_paths(tmp_path: Path) -> None:
+    """第一代（纯折名、无截断）也要留一条（2026-12-08 审查 L1）。
+
+    仅在**折名超过 120 字符**的项目上它与当前 slug 不同：不登记的话，那两天写下的数据会躺在一个
+    谁都不认的目录里（``~/.heagent/projects/<整条折名>/``），``doctor`` 与迁移脚本都看不见它。
+    """
+    import hashlib
+    import os
+    import re
+
+    from heagent.pub.workspace import historical_project_slugs
+
+    deep = tmp_path / ("z" * 40) / ("y" * 40) / ("x" * 40) / ("w" * 40)
+    fold = re.sub(r"[^A-Za-z0-9._-]", "-", str(deep.resolve()))
+    digest = hashlib.sha256(os.fsencode(str(deep.resolve()))).hexdigest()
+    assert len(fold) > 120, "夹具要真的越过 120 字符，否则 gen0 与当前 slug 相同、这条判据恒真"
+
+    slugs = historical_project_slugs(deep)
+
+    assert slugs == (f"{fold[:40]}-{digest[:16]}", f"{fold[:120]}-{digest}", fold)
+    assert project_slug(deep) == fold[:120]
 
 
 def test_stale_data_root_is_reported_once(

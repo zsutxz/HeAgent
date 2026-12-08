@@ -99,6 +99,19 @@ class TestClassifyException:
         """护栏：``no route`` 不作数当且仅当消息里没有 model 字样——措辞集仍只扩 model 相关短语。"""
         assert is_pool_fallback_error(_FakeSdkError("no route available for this endpoint", 404)) is False
 
+    def test_a_cjk_no_channel_404_is_pool_fallback_eligible(self) -> None:
+        """one-api / new-api 系的中文「无可用渠道」404 同样触发池内换档（2026-12-08 审查 L11）。
+
+        这条方言整串**不含** ``model`` 子串，混进英文判断会被前置条件整体挡掉 ⇒ 落 NON_TRANSIENT、
+        死档位连一次兄弟档位都不试。证伪方向：只留英文四短语 ⇒ 本用例判 True 失败。
+        """
+        error = _FakeSdkError("当前分组 default 下对于模型 gpt-4o 无可用渠道", 404)
+        assert is_pool_fallback_error(error) is True
+
+    def test_a_cjk_no_channel_is_scoped_to_404(self) -> None:
+        """中文方言仍受 ``status == 404`` 这道门约束：400 的同一句话是坏请求，不该换档。"""
+        assert is_pool_fallback_error(_FakeSdkError("当前分组 default 下对于模型 gpt-4o 无可用渠道", 400)) is False
+
     def test_non_model_does_not_exist_404_stays_not_fallback_eligible(self) -> None:
         """不含 model 字样的 404 依旧不回退——措辞集只扩 model 相关短语。"""
         assert is_pool_fallback_error(_FakeSdkError("endpoint does not exist", 404)) is False

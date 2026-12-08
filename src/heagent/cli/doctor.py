@@ -69,6 +69,13 @@ class Finding(BaseModel):
 #: provider 条目名（与 ``providers/composition.py`` 的 ``named`` 键一致）。
 KNOWN_ENTRIES: tuple[str, ...] = ("deepseek", "claude", "openai", "kimi", "ollama")
 
+#: 判定「撞名」的最少路径数：折名相同且**至少两个**不同路径才构成共享数据根。
+_MIN_COLLIDING_ROOTS = 2
+
+#: 撞名体检读几份 run 快照当「数据根归属证据」（按 mtime 取最新的这些份）。
+#: 一个就够定案，多读几份只为在「最早那批是本项目写的」之后仍能看见后来的闯入者。
+_SLUG_PROVENANCE_SAMPLE = 20
+
 #: 各条目判「已配置」的依据。
 _ENTRY_CREDENTIAL_FIELDS: dict[str, tuple[str, ...]] = {
     "deepseek": ("deepseek_api_key",),
@@ -669,49 +676,71 @@ def _check_data_root() -> list[Finding]:
     不会被任何人读回，运行期表现为「记忆清空、定时任务消失、幂等账本重置」且**不报错**。
     运行期已有一条一次性的启动 WARNING（`WorkspacePaths.data_root`），doctor 这一条负责让它
     可被主动查到 —— 启动告警只在当日第一次访问数据根时出现，容易被日志轮转盖掉。
+
+    **读不进去的旧目录仍是结论**（2026-12-08 审查 L3）：``iterdir()`` 撞 ACL / 权限时抛
+    ``OSError``，此前会一路穿到 ``run_checks`` 被兜成一条「检查失败」的通用 WARNING——真正的
+    「旧数据根还在」这条结论反而丢了。这里逐目录收口：判不出有没有内容就直说判不出，结论照出。
     """
     from heagent.pub.workspace import WorkspacePaths  # noqa: PLC0415
 
     paths = WorkspacePaths.from_root(Path.cwd())
-    stale = [path for path in paths.historical_data_roots if path.is_dir() and any(path.iterdir())]
-    if not stale:
+    stale: list[Path] = []
+    unreadable: list[Path] = []
+    for path in paths.historical_data_roots:
+        try:
+            if path.is_dir() and any(path.iterdir()):
+                stale.append(path)
+        except OSError:
+            # 目录在、但读不进去（ACL / 竞态）：有无内容是**未知**，而「旧数据根存在」是事实。
+            unreadable.append(path)
+    if not stale and not unreadable:
         return []
+
     current = paths.data_root
-    listed = ", ".join(str(path) for path in stale)
+    parts: list[str] = []
+    if stale:
+        parts.append("old-slug data root(s) still hold data: " + ", ".join(str(path) for path in stale))
+    if unreadable:
+        parts.append(
+            "old-slug data root(s) exist but cannot be read (ACL / permission), so their content is unknown: "
+            + ", ".join(str(path) for path in unreadable)
+        )
+    detail = "; ".join(parts)
     if current.exists():
-        return [
-            Finding(
-                code="doctor.legacy_data_root",
-                severity=Severity.WARNING,
-                message=(
-                    f"Old-slug data root(s) still exist alongside the current one ({current}): {listed}. "
-                    "Only the current directory is read, so the old one is dead data."
-                ),
-                fix=(
-                    f"check the contents and delete them, or merge first with "
-                    f"python scripts/migrate_data_root_slug.py {paths.root} --apply"
-                ),
-            )
-        ]
+        message = f"{detail}. The current data root is {current} and only it is read, so the old one is dead data."
+    else:
+        message = (
+            f"{detail}. The current data root does not exist ({current}): "
+            "memory / sessions / cron / ledger / console would all be read as empty."
+        )
     return [
         Finding(
             code="doctor.legacy_data_root",
             severity=Severity.WARNING,
-            message=(
-                f"An old-slug data root exists ({listed}) but the current one does not ({current}): "
-                "memory / sessions / cron / ledger / console would all be read as empty."
+            message=message,
+            fix=(
+                f"merge first with python scripts/migrate_data_root_slug.py {paths.root} --apply "
+                "(dry-run without --apply), then check the contents and delete the old roots; "
+                "a root that cannot be read needs its permissions fixed before any of this"
             ),
-            fix=f"python scripts/migrate_data_root_slug.py {paths.root} --apply (dry-run without --apply)",
         )
     ]
 
 
 def _check_slug_collision() -> list[Finding]:
-    """两个**已登记**项目的目录折名（``project_slug``）相同 ⇒ 它们共用同一个数据根。
+    """两个项目的目录折名（``project_slug``）相同 ⇒ 它们共用同一个数据根。
 
     slug 去掉摘要后缀之后（2026-12-07 用户裁定「目录名要可读」）折名不是单射：``E:\\AI\\HeAgent`` 与
     ``E:\\AI-HeAgent``、``D:\\my project`` 与 ``D:\\my\\project`` 折完一模一样，两份运行态状态会互相覆盖。
-    这条检查是唯一的确定性兜底——比对注册表里全部项目路径（不猜、不做启发式），撞了就点名两个路径。
+
+    **两个信息源**，缺一都称不上「唯一的确定性兜底」（2026-12-08 审查 M2）：
+
+    - **注册表**：``<本项目数据根>/console/projects.json`` 里的全部登记路径。它属于**本数据根**——
+      两个项目各自独立使用（纯 CLI / 各自的表）时，谁也没登记，这里一条都拿不到；
+    - **数据根的产物归属**：每份 run 快照都固化 ``context.state_root``（缺省 ``workspace_root``）
+      = 这条 run 归属哪个项目，而数据根的名字就是 slug ⇒ 同一份数据根里出现第二个折名相同、
+      路径又不同的项目，就是撞名的直接证据。它只在「已经跑过 run」时命中（一次没跑过的纯 CLI
+      项目不留任何盘上痕迹，原理上无从判定），但覆盖的正是注册表覆盖不到的那一类。
 
     注册表读不出来时静默跳过：注册表坏了有自己的面（`http_console` 的 `project_registry_unreadable`），
     这里不越权重复报。
@@ -720,23 +749,26 @@ def _check_slug_collision() -> list[Finding]:
     from heagent.pub.workspace import WorkspacePaths, project_slug  # noqa: PLC0415
 
     paths = WorkspacePaths.from_root(Path.cwd())
+    by_slug: dict[str, set[str]] = {}
+    observed: set[str] = {str(paths.root)}
     try:
         entries = default_project_registry(paths.root).list()
     except Exception as exc:  # noqa: BLE001 - 注册表不可读不是本检查的主题，降级为 debug
-        logger.debug("slug collision check skipped: registry unreadable (%s)", type(exc).__name__)
-        return []
+        logger.debug("slug collision check skipped the registry: unreadable (%s)", type(exc).__name__)
+        entries = []
+    observed.update(entry.path for entry in entries)
+    observed.update(_data_root_owners(paths.data_root))
 
-    by_slug: dict[str, set[str]] = {}
-    for entry in entries:
+    for path_text in observed:
         try:
-            canonical = str(Path(entry.path).expanduser().resolve())
+            canonical = str(Path(path_text).expanduser().resolve())
         except OSError:  # 路径都无法解析的项目不参与比对（另有人管「目录不存在」）
             continue
         by_slug.setdefault(project_slug(canonical), set()).add(canonical)
 
     findings: list[Finding] = []
     for slug, roots in sorted(by_slug.items()):
-        if len(roots) < 2:
+        if len(roots) < _MIN_COLLIDING_ROOTS:
             continue
         listed = " / ".join(sorted(roots))
         findings.append(
@@ -744,16 +776,47 @@ def _check_slug_collision() -> list[Finding]:
                 code="doctor.slug_collision",
                 severity=Severity.WARNING,
                 message=(
-                    f"{len(roots)} registered projects collapse to the same data root name {slug!r}: {listed}. "
+                    f"{len(roots)} project paths collapse to the same data root name {slug!r}: {listed}. "
                     "They would share one data root (memory / sessions / cron / ledger / console)."
                 ),
                 fix=(
                     "rename one of the directories, or give one of them its own data home "
-                    f"(HEAGENT_HOME), so the collapsed names differ"
+                    "(HEAGENT_HOME), so the collapsed names differ"
                 ),
             )
         )
     return findings
+
+
+def _data_root_owners(data_root: Path) -> set[str]:
+    """从数据根里的 run 快照读出「谁在这份数据根上写过」（``state_root`` 优先，退回 ``workspace_root``）。
+
+    为什么这是确定性判据：``RunContext`` 把**产物落盘根**固化进每份快照，而数据根就是由
+    ``project_slug`` 算出来的——同一份数据根里出现两个折名相同的不同路径，正是撞名的定义，
+    不需要猜、也不依赖别的项目有没有登记。
+
+    只读最新 ``_SLUG_PROVENANCE_SAMPLE`` 份（按 mtime 倒序）：够判定，也不让 ``doctor`` 变成
+    全量扫描器；坏 JSON / 缺字段一律跳过（一条坏快照不能让整条诊断失效）。
+    取 ``state_root`` 而非一律 ``workspace_root``：Story 在独立 git worktree 里跑时前者指向主工作区
+    （数据根的真正主人），后者是围栏根——用后者会把合法的 worktree 误报成撞名。
+    """
+    try:
+        snapshots = sorted((data_root / "runs").glob("*.json"), key=lambda path: path.stat().st_mtime, reverse=True)
+    except OSError:
+        return set()
+    owners: set[str] = set()
+    for path in snapshots[:_SLUG_PROVENANCE_SAMPLE]:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        context = raw.get("context") if isinstance(raw, dict) else None
+        if not isinstance(context, dict):
+            continue
+        owner = context.get("state_root") or context.get("workspace_root")
+        if isinstance(owner, str) and owner:
+            owners.add(owner)
+    return owners
 
 
 def run_checks(settings: Settings, report: ConfigReport, *, registered_tools: set[str]) -> list[Finding]:

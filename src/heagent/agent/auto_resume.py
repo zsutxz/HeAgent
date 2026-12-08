@@ -527,7 +527,7 @@ class AutoResumeScanner:
             _log_run_skip(REASON_JUDGE_ERROR, run_id, exc)
             return None
 
-    async def _mark_auto_resume(self, run_id: str, verdict: AutoResumeVerdict) -> None:
+    async def _mark_auto_resume(self, run_id: str, verdict: AutoResumeVerdict) -> bool:
         """把「本次是自动续跑」与重放起点写进快照 ``metadata``，**先落盘再** ``resume()``。
 
         为什么落在盘上而不是 ``resume_runtime.build_resume_state`` 里：``build_resume_state``
@@ -535,15 +535,40 @@ class AutoResumeScanner:
         ``init_or_resume`` / ``on_run_failed`` ⇒ metadata 随行即三处可见性自然成立，无须改
         ``resume_runtime``（其它 entry 的写集）。
 
-        写失败由调用方归入 ``resume_failed``（占位保留、不重试，INV-7）；快照在判定后消失
-        （并发 ``prune``）时静默跳过标记 —— ``resume()`` 自己会以 ``AgentResumeError`` 显性失败。
+        **锁覆盖整段读改写**（2026-12-08 审查 L5）：标记写与「人工续跑者刚落的 init checkpoint」
+        是同一份快照上的两次读改写；本方法只持**跨进程占位锁**（它保护的是「谁拥有这条 run」），
+        不持执行权锁 ⇒ 两者交错时整体后写的赢：标记被覆写（终态一致，代价是这条 run 从此被
+        ``already_resumed`` 排除、漏续一次）或反向留「FAILED + 标记」。故与
+        :meth:`_record_failed_before_start` 同形：取 ``execution_lock_path``（非阻塞）后一直持有到
+        写完盘；拿不到即说明另一个执行者正在这条 run 上干活，**一个字都不写**、返回 ``False``，
+        由调用方落 ``cross_process_claimed``（并发现实，不是失败）。
+
+        返回 ``True`` = 标记已落盘（或快照已消失——那由 ``resume()`` 自己以 ``AgentResumeError``
+        显性失败，属既有口径）；``False`` = 执行权被别人持有，本进程什么都没写。
+
+        写失败由调用方归入 ``resume_failed``（占位保留、不重试，INV-7）。
         """
-        snapshot = await self._container.run_store.load(run_id)
-        if snapshot is None:
-            return
-        snapshot.context.metadata[RESUMED_FROM_ITERATION_KEY] = verdict.resumed_from_iteration
-        snapshot.context.metadata[AUTO_RESUME_METADATA_KEY] = True
-        await self._container.run_store.save(snapshot)
+        stack = AsyncExitStack()
+        try:
+            await stack.enter_async_context(file_lock(self._container.run_store.execution_lock_path(run_id), timeout=0))
+        except OSError as exc:
+            # 逐 run 日志走模块唯一出口（与 ``_handle_resume_refusal`` 同形、同 reason）：并发现实，
+            # 不是故障——汇总行里它与「resume() 抢不到执行权锁」不可区分，这正是想要的。
+            _log_run_skip(REASON_CROSS_PROCESS_CLAIMED, run_id, exc)
+            return False
+        try:
+            snapshot = await self._container.run_store.load(run_id)
+            if snapshot is None:
+                return True  # 快照在判定后消失：交给 ``resume()`` 显性失败（既有口径）
+            snapshot.context.metadata[RESUMED_FROM_ITERATION_KEY] = verdict.resumed_from_iteration
+            snapshot.context.metadata[AUTO_RESUME_METADATA_KEY] = True
+            await self._container.run_store.save(snapshot)
+            return True
+        finally:
+            try:
+                await stack.aclose()
+            except Exception:  # 释放失败不改变「标记已落盘」的结论（advisory 锁随进程退出释放）
+                logger.debug("auto-resume mark: releasing execution lock of %s failed", run_id, exc_info=True)
 
     async def _record_failed_before_start(self, run_id: str) -> None:
         """``resume()`` 在**进入** ``run()`` 之前就失败时的善后：补 error 前缀 + 摘标记。
@@ -767,7 +792,11 @@ class AutoResumeScanner:
                             )
                         )
                         continue
-                    await self._mark_auto_resume(run_id, confirmed)
+                    if not await self._mark_auto_resume(run_id, confirmed):
+                        # 执行权被别人持有 ⇒ 标记一个字都没写（见 ``_mark_auto_resume``）；
+                        # 与 ``_handle_resume_refusal`` 同一处置：并发现实、不烧额度、不记失败。
+                        report.skipped.append(ResumeCandidate(run_id=run_id, reason=REASON_CROSS_PROCESS_CLAIMED))
+                        continue
                     # 一条 WARNING 公告「这个 run 正在被自动续跑」：事后从 logs/ 就能还原，不必翻快照。
                     logger.warning(
                         "run_auto_resume run_id=%s resumed_from_iteration=%d mode=%s",

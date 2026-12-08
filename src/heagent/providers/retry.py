@@ -16,7 +16,9 @@
     404 model 不可用（:func:`is_pool_fallback_error`）。池内换档会**静默改掉用户选定的模型/vendor**，
     认证失败属配置问题、坏请求换档也不会好，不该偷偷换；404 死档位是唯一例外——换兄弟档位正是解。
   - ``KeyRotatingProvider``（换同一 provider 的密钥）：RATE_LIMITED / AUTH_FAILED。换密钥
-    正是认证失败的解。
+    正是认证失败的解。**404「模型不可用」刻意不在这一档**（2026-12-08 用户裁定，审计 L12）：
+    换密钥治不了「这个账号组里没开通这个模型」，那是池内换档的活（见上条），混进来只会把
+    「该换档」误当「该换 key」，白打一次同 provider。
 """
 
 from __future__ import annotations
@@ -40,6 +42,16 @@ _HTTP_NOT_FOUND = 404
 _HTTP_SERVER_ERROR_MIN = 500
 _HTTP_SERVER_ERROR_MAX = 599
 _HTTP_GATEWAY_TIMEOUT = 504
+
+#: 「该模型/档位不可用」的中文方言（one-api / new-api 系中转站对未开通模型的标准回执）。
+#: 与英文四短语同义，单列一张表：中文措辞里没有 "model" 子串，混进英文判断会被 ``"model" in lowered``
+#: 这道前置条件整体挡掉（2026-12-08 审查 L11）。
+_MODEL_UNAVAILABLE_CJK: tuple[str, ...] = (
+    "无可用渠道",
+    "模型不存在",
+    "不支持该模型",
+    "模型未开通",
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -188,15 +200,23 @@ def is_pool_fallback_error(error: Exception) -> bool:
     # 措辞集是「model 不可用」的方言表，每条都来自真实端点：OpenAI 兼容 / 分组白名单 / 中转站。
     # "no route" 来自中转站对**该模型名没开通线路**的 404（"no route available for the requested
     # model"）——与另三种同义；漏掉的方言会让死档位连一次兄弟档位都不试，整个 run 直接失败。
-    model_unavailable = (
-        status == _HTTP_NOT_FOUND
-        and "model" in lowered
-        and (
-            "not supported" in lowered
-            or "not found" in lowered
-            or "does not exist" in lowered
-            or "no route" in lowered
+    #
+    # 中文方言单列（2026-12-08 审查 L11）：国内 one-api / new-api 系对「该分组没开通此模型」回
+    # 「当前分组 default 下对于模型 gpt-4o 无可用渠道」——整串既不含 "model" 也不含英文那四短语，
+    # 原文条件下一条都不命中 ⇒ 落 NON_TRANSIENT、死档位不换档。中文措辞本身已足够专指「模型不可用」，
+    # 故**不再**额外要求 "model" 子串；外层的 ``status == 404`` 仍是一道门（回 503 的情况由
+    # TRANSIENT 分支兜住，不走这里）。
+    model_unavailable = status == _HTTP_NOT_FOUND and (
+        (
+            "model" in lowered
+            and (
+                "not supported" in lowered
+                or "not found" in lowered
+                or "does not exist" in lowered
+                or "no route" in lowered
+            )
         )
+        or any(phrase in message for phrase in _MODEL_UNAVAILABLE_CJK)
     )
     return model_unavailable or classify_exception(error) in (ErrorCategory.RATE_LIMITED, ErrorCategory.TRANSIENT)
 

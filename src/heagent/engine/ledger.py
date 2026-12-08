@@ -49,6 +49,8 @@ from heagent.pub.persist import (
     atomic_write_text,
     load_json_model,
     prune_stamp_path,
+    reap_dangling_locks,
+    retire_lock,
     scan_dir,
     stamp_is_recent,
     touch_prune_stamp,
@@ -381,6 +383,12 @@ class ExecutionLedger:
         # 且 `read_text` 直接放在协程里会阻塞整个事件循环。
         stale = await asyncio.to_thread(_find_stale_paths, paths, cutoff_naive)
         deleted = await asyncio.to_thread(_delete_stale, stale)
+        # 无主锁的第二条回收通道（L6b）：记录已不在、锁自身也超过保留期的 ``.json.lock``。
+        # 没有这一步，``_retire_record`` 里锁 unlink 失败（Windows 共享冲突）留下的锁文件
+        # **永远不再被任何一次扫描命中**——候选只由记录驱动，记录已经没了。
+        reaped = await asyncio.to_thread(reap_dangling_locks, self._base, min_age_seconds=retention_days * 86_400)
+        if reaped:
+            logger.debug("ledger prune: reaped %d dangling lock file(s)", reaped)
         await asyncio.to_thread(touch_prune_stamp, stamp)
         if total >= _PRUNE_PROGRESS_INTERVAL:
             logger.info("ledger prune: done — deleted %d stale of %d files", deleted, total)
@@ -570,23 +578,56 @@ def _is_path_stale(path: Path, cutoff_naive: datetime, *, index: int = 0, total:
 def _delete_stale(paths: list[Path]) -> int:
     """批量删除判定过期的 ledger 记录（**同步**，批量调用），返回删除数。
 
-    随记录一并清理配套 ``.lock``（``persist.py`` 保留 .lock 以规避 unlink 竞态，此处是
-    唯一合法的清理时机：记录已判为过期删除，其锁文件不再有等待者）；锁文件删除失败只记
-    ``debug``（不计入返回值——与保留期语义无关）。
+    每条记录走 :func:`~heagent.pub.persist.retire_lock`：**先非阻塞拿锁、拿到才删记录与配套
+    ``.lock``**。这是项目里回收锁文件的唯一合法形态（``store.py`` / 两个迁移脚本同口径）——
+    「扫描出候选」到「执行 unlink」之间若插入一个正在续租 / 回写的执行者，无证明的 unlink 会让
+    「持有者锁着旧 inode」与「下一个写入者 open 出同路径新文件」同时成立，互斥从那一刻失效，
+    而且恰好失效在「这条键还有人在用」的时刻（2026-12-08 审查 M4：本函数是全库最后一条没持锁
+    的回收路径）。拿不到锁（被持有 / 唯一锁文件不可用）⇒ **这条记录整条留下**，下一轮再来。
     """
     deleted = 0
     for path in paths:
+        if _retire_record(path):
+            deleted += 1
+    return deleted
+
+
+def _retire_record(path: Path) -> bool:
+    """持锁回收**一条**过期 ledger 记录及其配套 ``.lock``；返回「记录是否真被本函数删掉」。
+
+    三态与 ``RunStore._retire_run`` 逐条对齐：
+
+    - 记录删掉了 ⇒ ``True``（锁一并回收）；
+    - 记录在判定与 unlink 之间被别人删掉（``FileNotFoundError``）⇒ 返回 ``False``，但**仍批准
+      回收锁本身**：记录既然没了，这把锁就是无主的，借这次已取到的锁顺手退役（否则要等
+      ``reap_dangling_locks`` 的年龄门槛，白留一轮）；
+    - 记录 unlink 失败 / 锁被持有 / 锁文件不可用 ⇒ ``False`` 且锁原样留下——记录还在，
+      它的锁不许删。
+
+    锁文件不存在时会由 ``retire_lock`` 顺手建一个再退役（``os.open(O_CREAT)``）：这是刻意的，
+    「先看存在再决定要不要拿锁」本身就把竞态窗口放了回来（另一进程此刻正建锁加锁）。
+    """
+    lock_path = path.with_name(path.name + ".lock")
+    deleted = False
+
+    def retire() -> bool:
+        nonlocal deleted
         try:
             path.unlink()
-            deleted += 1
         except FileNotFoundError:
-            continue  # 竞态下已被删：不计入，也不算失败
+            # 竞态下已被别人删：记录已不在 ⇒ 锁无主，批准回收锁（不计入本函数的删除数）。
+            return True
         except OSError:
             logger.debug("ledger prune: unlink failed on %s; continuing", path, exc_info=True)
-            continue
-        lock_path = path.with_name(path.name + ".lock")
-        try:
-            lock_path.unlink(missing_ok=True)
-        except OSError:
-            logger.debug("ledger prune: lock file cleanup failed on %s", lock_path, exc_info=True)
+            return False
+        deleted = True
+        return True
+
+    try:
+        retire_lock(lock_path, retire)
+    except OSError:
+        # 拿不到锁 = 此刻有人在用这条键（历史记录本不该有持有者，但探针不能靠推断）；
+        # 也可能是 Windows 上「先关 fd 再 unlink」那一步被共享冲突挡下。两种都按「这条留下」收口。
+        logger.debug("ledger prune: lock %s is held or unusable; keeping its record", lock_path, exc_info=True)
+        return False
     return deleted

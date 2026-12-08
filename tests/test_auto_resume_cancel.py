@@ -259,8 +259,14 @@ async def test_cancel_without_mark_performs_no_write(
     loop = _GatedLoop(AgentLoop(_StubProvider(), engine=engine, context_dir=str(tmp_path), max_iterations=10))
     scanner = _scanner(engine, loop)
 
-    async def _noop_mark(self: ar.AutoResumeScanner, target: str, verdict: Any) -> None:
-        """造「取消时盘上没有 ``auto_resume`` 标记」的形态（标记写入不属本 entry 的改点）。"""
+    async def _noop_mark(self: ar.AutoResumeScanner, target: str, verdict: Any) -> bool:
+        """造「取消时盘上没有 ``auto_resume`` 标记」的形态（标记写入不属本 entry 的改点）。
+
+        返回 ``True`` = 「标记这一步没写盘，但流程照常往下走」——``_mark_auto_resume`` 现在以
+        ``False`` 表示「执行权被别的执行者持有 ⇒ 整条跳过」（2026-12-08 审查 L5），替身不能
+        借那个返回值把语义变成「跳过续跑」。
+        """
+        return True
 
     monkeypatch.setattr(ar.AutoResumeScanner, "_mark_auto_resume", _noop_mark)
 

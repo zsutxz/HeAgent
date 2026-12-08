@@ -533,7 +533,7 @@ class TestOpenaiModelSetting:
         assert "openai_responses_model" not in Settings.model_fields
 
     def test_default_model_is_separate(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """OPENAI_MODEL 与 DEFAULT_MODEL 是两个独立设置（后者给 openai/anthropic 兜底）。"""
+        """OPENAI_MODEL 与 DEFAULT_MODEL 是两个独立设置（后者是 claude 条目的兜底模型）。"""
         monkeypatch.setenv("OPENAI_MODEL", "gpt-5.6-luna")
         settings = Settings(default_model="gpt-4o")
         assert settings.openai_model == "gpt-5.6-luna"

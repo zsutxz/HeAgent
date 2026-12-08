@@ -70,6 +70,55 @@ def _age_file_to_updated_at(store: RunStore, ctx: RunContext) -> None:
 
 class TestCloseStaleRunning:
     @pytest.mark.asyncio
+    async def test_a_snapshot_held_by_an_executor_is_not_closed(self, tmp_path) -> None:
+        """执行权锁被持有 ⇒ 跳过收尾（2026-12-08 审查 L4）。
+
+        「陈旧 = 没人管」这个前提只在没人在跑时成立。长 provider 调用期间快照的 ``updated_at``
+        十几小时不动，此时另一进程的 sweep 若不带锁地 load→FAILED→save，会把恢复中刚落的
+        checkpoint 整份覆写。证伪方向：收尾前不探锁 ⇒ 它照样被标 FAILED（断言转红）。
+        """
+        from heagent.pub.persist import file_lock
+
+        store = RunStore(base_dir=str(tmp_path / "runs"))
+        ctx = _stale_ctx()
+        await _seed(store, ctx)
+
+        async with file_lock(store.execution_lock_path(ctx.run_id), timeout=0):
+            assert await store.close_stale_running(max_idle_hours=6, now=NOW) == []
+            snapshot = await store.load(ctx.run_id)
+            assert snapshot is not None
+            assert snapshot.context.status is RunStatus.RUNNING, "别人持锁期间绝不能被标为 failed"
+            assert snapshot.error is None
+
+        assert await store.close_stale_running(max_idle_hours=6, now=NOW) == [ctx.run_id]
+
+    @pytest.mark.asyncio
+    async def test_the_sweep_holds_the_execution_lock_while_saving(self, tmp_path, monkeypatch) -> None:
+        """收尾写盘那一刻执行权锁必须仍被本任务持有（探针式会在 save 之前放锁）。"""
+
+        store = RunStore(base_dir=str(tmp_path / "runs"))
+        ctx = _stale_ctx()
+        await _seed(store, ctx)
+
+        from heagent.pub.persist import file_lock
+
+        held_during_save: list[bool] = []
+        original_save = store.save
+
+        async def _spy_save(snapshot) -> str:
+            try:
+                async with file_lock(store.execution_lock_path(ctx.run_id), timeout=0):
+                    held_during_save.append(False)
+            except OSError:
+                held_during_save.append(True)
+            return await original_save(snapshot)
+
+        monkeypatch.setattr(store, "save", _spy_save)
+
+        assert await store.close_stale_running(max_idle_hours=6, now=NOW) == [ctx.run_id]
+        assert held_during_save == [True], "收尾的读改写必须整体在锁内（探针式会在 save 前放锁）"
+
+    @pytest.mark.asyncio
     async def test_closes_stale_running_and_keeps_payload(self, tmp_path) -> None:
         store = RunStore(base_dir=str(tmp_path / "runs"))
         ctx = _stale_ctx()

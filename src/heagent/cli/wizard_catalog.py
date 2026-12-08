@@ -174,7 +174,8 @@ WIZARD_ITEMS: tuple[WizardItem, ...] = (
     WizardItem(
         key="WEB_SEARCH_API_KEY",
         label="联网搜索 API Key",
-        why="web_search 工具用（引擎看 WEB_SEARCH_ENGINE，默认 tavily）；不填则调用时显性报错。留空 = 不改动",
+        why="web_search 工具用（引擎看 WEB_SEARCH_ENGINE，默认 duckduckgo 免 key；tavily / zhipu 需 key）；"
+        "不填则调用需 key 的引擎时显性报错。留空 = 不改动",
         kind=WizardKind.SECRET,
     ),
     WizardItem(

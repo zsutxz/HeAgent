@@ -97,7 +97,9 @@ class Settings(BaseSettings):
         )
 
     # ── 活跃 Provider（交互模式启动时默认使用哪个） ──
-    active_provider: str | None = None  # 启动时默认 provider，如 deepseek / kimi / ollama / openai / anthropic
+    # 取值 = 条目名（deepseek / claude / openai / kimi / ollama），比对时去空白 + 小写
+    # （与 doctor 的 `_check_active_provider`、`providers/composition` 同一口径）。
+    active_provider: str | None = None
 
     # ── API 密钥（可选，在 Provider 使用时校验） ──
     deepseek_api_key: str | None = None  # DeepSeek API Key

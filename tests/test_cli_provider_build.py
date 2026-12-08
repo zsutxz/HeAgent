@@ -333,6 +333,25 @@ class TestBuildProviderOllama:
         assert isinstance(provider, SwitchableProvider)
         assert provider.active == "ollama"
 
+    def test_active_provider_is_matched_case_insensitively(self, hermetic) -> None:
+        """``ACTIVE_PROVIDER=Ollama`` 也命中 ``ollama``（2026-12-08 审查 L13）。
+
+        ``doctor`` 早已按「去空白 + 小写」比对（那里报干净），而装配层此前是**原文精确匹配**：
+        大小写写法差异 ⇒ ``WARNING`` 后静默回落到第一个条目，用户显式指定的条目被无声忽略。
+        证伪方向：退回精确匹配 ⇒ 这里 ``provider.active`` 是 ``kimi``（插入序第一个），断言转红。
+        """
+        provider = _build_provider(
+            Settings(
+                kimi_api_key="sk-kimi",
+                ollama_enabled=True,
+                ollama_model="qwen3:8b",
+                active_provider="  Ollama ",
+            ),
+            None,
+        )
+        assert isinstance(provider, SwitchableProvider)
+        assert provider.active == "ollama"
+
 
 class TestBuildProviderMaxOutputTokens:
     """Settings.max_output_tokens 透传到各 provider 的输出上限。"""

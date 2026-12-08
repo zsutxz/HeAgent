@@ -35,19 +35,23 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
+from contextlib import AsyncExitStack
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 from pydantic import BaseModel, Field
 
 # noqa: TC001 — RunContext/Message/ToolResult 是 Pydantic 模型字段类型，
 # 需运行期导入以构建 schema（ruff TC001 为误报）。
-from heagent.engine.context import RunContext, RunStatus  # noqa: TC001
+from heagent.engine.context import RUN_ID_PATTERN, RunContext, RunStatus  # noqa: TC001
 from heagent.pub.persist import (
     DirEntry,
     atomic_write_text,
     delete_entries,
+    file_lock,
     load_json_model,
     prune_stamp_path,
     retire_lock,
@@ -78,6 +82,22 @@ def _always_retire() -> bool:
     那一条证明——**此刻没有持有者**。判定与 unlink 因此落在同一临界区里。
     """
     return True
+
+
+#: ``run_id`` 的合法形状（与 ``engine/context.py::RUN_ID_PATTERN`` 同源）：产物目录回收时用它挡住
+#: 「将来往 ``runs/`` 放的非 run 子目录」——目录名不是 run_id 就不归本模块管。
+_RUN_ID_RE = re.compile(RUN_ID_PATTERN)
+
+
+def _remove_tree(path: Path) -> bool:
+    """``persist.retire_lock`` 的判定回调：删掉一棵**无主**产物目录，返回「是否删干净」。
+
+    ``False``（权限 / 共享冲突 / 半棵树被占）⇒ ``retire_lock`` 不退役这把锁，目录原样留着——
+    下一轮 ``prune`` 按「记录已不在 + 目录自身过期」再次命中，这就是 L6a 要的第二条回收通道
+    （记录驱动的第一条线在记录删掉之后就再也看不到它了）。
+    """
+    _, removed = delete_entries([], [path])
+    return removed == 1
 
 
 class RunSnapshot(BaseModel):
@@ -310,11 +330,11 @@ class RunStore:
         """把**陈旧** ``running`` 快照收尾为 ``FAILED``，返回被收尾的 run_id（升序）。
 
         判据：``context.status == RUNNING``、``context.updated_at`` 距 ``now`` 超过
-        ``max_idle_hours``，**且** :meth:`heartbeat` 写的心跳文件也不新鲜（缺文件 = 不新鲜）。
-        活进程每轮迭代都经 ``RunContext.touch`` 刷新时钟，工具在途期间续租再刷新心跳，故
-        「两条信号都过期」才判定进程已死（崩溃 / 被杀 / 容器回收 / 宿主重启）。
+        ``max_idle_hours``、:meth:`heartbeat` 写的心跳文件也不新鲜（缺文件 = 不新鲜），**且**此刻
+        没有人持有它的执行权锁。活进程每轮迭代都经 ``RunContext.touch`` 刷新时钟，工具在途期间续租
+        再刷新心跳，故「两条信号都过期」才判定进程已死（崩溃 / 被杀 / 容器回收 / 宿主重启）。
 
-        四条不变量（缺一即污染统计、丢数据或误杀在跑的 run）：
+        五条不变量（缺一即污染统计、丢数据或误杀在跑的 run）：
 
         * **只能写 ``FAILED``**：``RunStatus`` 只有 running/completed/failed，写别值会让
           ``RunSnapshot`` 校验失败、该 run 在 ``runtime_stats`` 等读者眼里整条消失；
@@ -326,6 +346,9 @@ class RunStore:
           ``final_answer`` 不动，收尾只改状态、时钟回填与 ``error``。
         * **心跳新鲜即不动**：单轮工具调用可以跑得比阈值久（快照的 ``updated_at`` 只在轮边界
           ``checkpoint`` 刷新），此时进程仍在干活，收尾会把它误标成 ``failed``。
+        * **执行权锁被持有即不动**：判定与写盘全程持 ``execution_lock_path``（非阻塞）。锁是
+          「有人正在这条 run 上干活」的**唯一**凭证，心跳与 ``updated_at`` 都只是时间信号
+          （2026-12-08 审查 L4：不带锁的 load→FAILED→save 会覆写恢复中的 checkpoint）。
 
         ``now`` 为 naive 本地时间（与 ``iso_now`` 同口径），仅供测试注入。
 
@@ -347,43 +370,88 @@ class RunStore:
             else await self.list_runs()
         )
         for run_id in candidates:
-            snapshot = await self.load(run_id)
-            if snapshot is None:
-                continue
-            ctx = snapshot.context
-            if ctx.status != RunStatus.RUNNING:
-                continue
-            raw_updated = ctx.updated_at
-            try:
-                last = datetime.fromisoformat(raw_updated)
-            except (TypeError, ValueError):
-                # TypeError = aware/naive 混基准（存储时间戳来源不一，对照 ledger._parse_iso_to_naive）；
-                # 单条异常快照只跳过不拖垮整轮收尾。
-                logger.warning(
-                    "run %s has unparsable updated_at=%r; skipping stale-run sweep",
-                    run_id,
-                    raw_updated,
-                )
-                continue
-            idle_hours = (close_time - last).total_seconds() / 3600.0
-            if idle_hours <= max_idle_hours:
-                continue
-            # 陈旧快照也可能是「单轮跑得比阈值久」的活 run：工具在途期间续租顺带刷新心跳，
-            # 心跳新鲜即证进程仍在干活，跳过收尾（否则会把在跑的 run 标成 failed）。
-            if await asyncio.to_thread(self._heartbeat_is_fresh, run_id, now=close_time, max_idle_hours=max_idle_hours):
-                continue
-            ctx.mark_terminal(RunStatus.FAILED)
-            ctx.updated_at = raw_updated  # 回填：终态写入的 touch 不能当结束时刻
-            snapshot.error = (
-                f"interrupted: stale running snapshot (last update {raw_updated}, "
-                f"idle {idle_hours:.1f}h > {max_idle_hours}h); "
-                f"closed at {close_time.isoformat(timespec='seconds')} by RunStore.close_stale_running"
-            )
-            await self.save(snapshot)
-            await self._remove_heartbeat(run_id)
-            closed.append(run_id)
-            logger.warning("closed stale running run %s (idle %.1fh)", run_id, idle_hours)
+            expired = await self._close_stale_locked(run_id, close_time=close_time, max_idle_hours=max_idle_hours)
+            if expired is not None:
+                closed.append(run_id)
+                logger.warning("closed stale running run %s (idle %.1fh)", run_id, expired)
         return closed
+
+    async def _close_stale_locked(self, run_id: str, *, close_time: datetime, max_idle_hours: float) -> float | None:
+        """在**执行权锁内**判定并收尾一条陈旧快照；返回空闲小时数（没收尾 ⇒ ``None``）。
+
+        ``load`` → 判定 → ``save`` 全程持 :meth:`execution_lock_path`（非阻塞、拿不到即跳过）：
+        这是快照上最后一条不带锁的读改写（2026-12-08 审查 L4）。失效场景是「run 卡在一次超长
+        provider 调用上」——心跳只在工具在途续租，快照的 ``updated_at`` 可能十几小时不动，于是
+        自愈恢复（``resume``）与本方法的收尾交错：本方手里那份旧快照 ``save`` 回去，刚 checkpoint
+        的进度被整份覆写，盘面短暂 ``FAILED`` + 陈旧 ``error``。锁被占**本身就证明**「另一个进程
+        正在这条 run 上干活」——「陈旧 = 没人管」这个前提在那时不成立，跳过是唯一正确处置。
+
+        成功路径顺带在锁内删心跳：心跳的存在意义是「别误杀活 run」，而收尾一旦把终态写上盘，
+        这条信号就该随状态一起消失（先删心跳再落终态会让中途失败的收尾把活 run 暴露成陈旧）。
+
+        锁文件不是本方法的东西时一个字都不动；**为本方法新建的那把**（``had_lock=False``）在判定
+        结束后随锁退役——``runs/`` 不该因为一次体检就多出一个锁文件，也不该让下一次 ``prune`` 把
+        它当成「记录回收时的配套锁」多记一项。
+        """
+        lock_path = self.execution_lock_path(run_id)
+        had_lock = lock_path.exists()
+        stack = AsyncExitStack()
+        try:
+            await stack.enter_async_context(file_lock(lock_path, timeout=0))
+        except OSError:
+            logger.debug("stale-run sweep skipped %s: execution lock is held by a live executor", run_id)
+            return None
+        try:
+            return await self._close_stale_body(run_id, close_time=close_time, max_idle_hours=max_idle_hours)
+        finally:
+            try:
+                await stack.aclose()
+            except Exception:  # 释放失败不改变收尾结论（advisory 锁随进程退出释放）
+                logger.debug("stale-run sweep: releasing execution lock of %s failed", run_id, exc_info=True)
+            if not had_lock:
+                # 拿到锁又被别人抢走（新执行者刚开跑）⇒ 抛 OSError，原样留下：那已经是它的锁了。
+                try:
+                    retire_lock(lock_path, _always_retire)
+                except OSError:
+                    logger.debug("stale-run sweep: could not retire the probe lock of %s", run_id)
+
+    async def _close_stale_body(self, run_id: str, *, close_time: datetime, max_idle_hours: float) -> float | None:
+        """持锁状态下真正做的判定 + 收尾（跳过条件见 :meth:`_close_stale_locked`）。"""
+        snapshot = await self.load(run_id)
+        if snapshot is None:
+            return None
+        ctx = snapshot.context
+        if ctx.status != RunStatus.RUNNING:
+            return None
+        raw_updated = ctx.updated_at
+        try:
+            last = datetime.fromisoformat(raw_updated)
+        except (TypeError, ValueError):
+            # TypeError = aware/naive 混基准（存储时间戳来源不一，对照 ledger._parse_iso_to_naive）；
+            # 单条异常快照只跳过不拖垮整轮收尾。
+            logger.warning(
+                "run %s has unparsable updated_at=%r; skipping stale-run sweep",
+                run_id,
+                raw_updated,
+            )
+            return None
+        idle_hours = (close_time - last).total_seconds() / 3600.0
+        if idle_hours <= max_idle_hours:
+            return None
+        # 陈旧快照也可能是「单轮跑得比阈值久」的活 run：工具在途期间续租顺带刷新心跳，
+        # 心跳新鲜即证进程仍在干活，跳过收尾（否则会把在跑的 run 标成 failed）。
+        if await asyncio.to_thread(self._heartbeat_is_fresh, run_id, now=close_time, max_idle_hours=max_idle_hours):
+            return None
+        ctx.mark_terminal(RunStatus.FAILED)
+        ctx.updated_at = raw_updated  # 回填：终态写入的 touch 不能当结束时刻
+        snapshot.error = (
+            f"interrupted: stale running snapshot (last update {raw_updated}, "
+            f"idle {idle_hours:.1f}h > {max_idle_hours}h); "
+            f"closed at {close_time.isoformat(timespec='seconds')} by RunStore.close_stale_running"
+        )
+        await self.save(snapshot)
+        await self._remove_heartbeat(run_id)
+        return idle_hours
 
     def _stale_candidates_by_mtime(self, cutoff: float) -> list[str]:
         """mtime 粗筛的候选清单（同步盘扫，调用方放进线程跑）：mtime 早于 cutoff 的 run_id，升序。
@@ -415,7 +483,9 @@ class RunStore:
         * **无主锁** ``<run_id>.json.lock``：记录已不存在（如被 :meth:`delete` 单独删除）且
           锁本身已过期。``persist.py`` 不主动删锁文件以规避 unlink 竞态，此处是 runs 侧
           唯一的合法回收时机（与 ``ledger.prune`` 同约定）；
-        * **无主执行权锁** ``<run_id>.run.lock``：记录已不存在且锁自身过期（崩溃残留）。
+        * **无主执行权锁** ``<run_id>.run.lock``：记录已不存在且锁自身过期（崩溃残留）；
+        * **无主产物目录** ``<run_id>/``：记录已不存在且目录自身过期——``rmtree`` 中途失败的残余
+          靠这条**目录自身驱动**的通道回收（记录驱动那条线在记录删掉之后就看不到它了）。
 
         前置闸门（决定「这条 run 一项都不删」而不是少删一项）：**执行权锁被持有 ⇒ 整条记录连同
         产物目录 / 心跳 / 配套锁全部保留**。判据是「有人正在跑它」，而 ``stat`` 出来的 mtime 在长跑
@@ -448,7 +518,8 @@ class RunStore:
         records = [e for e in entries if not e.is_dir and e.path.name.endswith(".json")]
         locks = [e for e in entries if not e.is_dir and e.path.name.endswith(_LOCK_SUFFIX)]
         heartbeats = [e for e in entries if not e.is_dir and e.path.name.endswith(_HEARTBEAT_SUFFIX)]
-        deleted = await asyncio.to_thread(self._prune_entries, records, locks, heartbeats, cutoff)
+        dirs = [e for e in entries if e.is_dir]
+        deleted = await asyncio.to_thread(self._prune_entries, records, locks, heartbeats, dirs, cutoff)
         await asyncio.to_thread(touch_prune_stamp, stamp)
 
         total = len(records) + len(locks) + len(heartbeats)
@@ -457,7 +528,12 @@ class RunStore:
         return deleted
 
     def _prune_entries(
-        self, records: list[DirEntry], locks: list[DirEntry], heartbeats: list[DirEntry], cutoff: float
+        self,
+        records: list[DirEntry],
+        locks: list[DirEntry],
+        heartbeats: list[DirEntry],
+        dirs: list[DirEntry],
+        cutoff: float,
     ) -> int:
         record_names = {entry.path.name for entry in records}
         deleted = 0
@@ -472,10 +548,41 @@ class RunStore:
                 if f"{run_id}.json" not in record_names:
                     deleted += self._retire_run(run_id, cutoff=cutoff, orphan=True)
         deleted += self._retire_orphan_locks(locks, record_names=record_names, cutoff=cutoff)
+        deleted += self._retire_orphan_dirs(dirs, record_names=record_names, cutoff=cutoff)
         # 心跳不是锁（没有持有者概念）⇒ 不进持锁回收，仍走批量删。
         files = self._expired_heartbeats(heartbeats, record_names=record_names, cutoff=cutoff)
         files_deleted, _ = delete_entries(files, [])
         return deleted + files_deleted
+
+    def _retire_orphan_dirs(self, dirs: list[DirEntry], *, record_names: set[str], cutoff: float) -> int:
+        """回收**无主**的产物目录（``<run_id>/``，如 ``rollout.jsonl`` 的落点），返回回收数。
+
+        存在的理由（2026-12-08 审查 L6a）：:meth:`_retire_run` 是「先 unlink 记录、后 ``rmtree``
+        产物目录」，``rmtree`` 中途失败（权限 / 共享冲突 / 半个树被占）时记录**已经没了**，而下一轮
+        ``prune`` 的候选只有「记录驱动」一条线 ⇒ 这个目录再也没有回收通道，永久泄漏一个目录。
+        这里补的正是**目录自身驱动**的第二条通道：记录不存在 + 目录自身也过期，下次 prune 仍会命中。
+
+        回收动作同样持执行权锁（:func:`~heagent.pub.persist.retire_lock`）：目录名与 ``run_id``
+        同源，若有人正用这个 id 重建 run（记录刚被建、尚在首次写入窗口内），无证明的 ``rmtree``
+        会把在途产物删掉。拿不到锁 ⇒ 保留到下一轮。
+
+        筛选三道：记录名在 ``record_names`` 里的一律跳过（在途 / 新鲜 run 的目录绝不碰）、目录名
+        必须长得像 ``run_id``（``RUN_ID_PATTERN``，挡住未来往 ``runs/`` 放别的子目录）、符号链接
+        一律不动（与全库其余 GC 同一立场：不穿透别人的盘面）。
+        """
+        retired = 0
+        for entry in dirs:
+            name = entry.path.name
+            if f"{name}.json" in record_names or entry.mtime >= cutoff:
+                continue
+            if entry.path.is_symlink() or not _RUN_ID_RE.fullmatch(name):
+                continue
+            try:
+                if retire_lock(self.execution_lock_path(name), partial(_remove_tree, entry.path)):
+                    retired += 1
+            except OSError:
+                logger.debug("run store prune: artifact dir %s is in use; keeping it", entry.path)
+        return retired
 
     def _retire_orphan_locks(self, locks: list[DirEntry], *, record_names: set[str], cutoff: float) -> int:
         """回收**无主**的配套短锁（``<run_id>.json.lock``），返回回收数。

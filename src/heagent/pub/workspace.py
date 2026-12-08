@@ -36,7 +36,9 @@ logger = logging.getLogger(__name__)
 #: run_id」同时成立（run_id 默认由服务端铸造为 32 字符），按已知取舍接受，不为此再压可读长度。
 _SLUG_LABEL_LIMIT = 120
 
-#: 历史两代（都带摘要，已废弃）只用于**识别旧数据根**：① 前缀 40 + 16 位摘要；② 前缀 120 + 全量 sha256。
+#: 历史两代**带摘要**的 slug（已废弃）只用于**识别旧数据根**：① 前缀 40 + 16 位摘要；② 前缀 120 + 全量
+#: sha256。第三代（纯折名、无截断）没有参数，规则写在 ``historical_project_slugs`` 旁边的 :func:`_gen0_slug`
+#: 里——它的判据就是「这一点长度处理都没有」，用常量表达反而失真（2026-12-08 审查 L1）。
 _INTERIM_SLUG_LABEL_LIMIT = 40
 _INTERIM_SLUG_DIGEST_CHARS = 16
 _INTERIM_FULL_SLUG_LABEL_LIMIT = 120
@@ -96,17 +98,34 @@ def historical_project_slugs(root: str | Path) -> tuple[str, ...]:
     规则都必须在这里留一条，且逐字复刻当时代码（含当时的截断长度与摘要取法）——近似匹配会把
     别的项目的目录当成本项目的。
 
-    现有两代（都已废弃）：① 当日先引入的「前缀 40 + 16 位摘要」；② 「前缀 120 + 全量 sha256」。
-    返回顺序即迁移扫描顺序（新的一代在前）。
+    现有三代（都已废弃，新→旧）：① 「前缀 40 + 16 位摘要」（``6578d427``）；② 「前缀 120 + 全量
+    sha256」（``24f21ccb``）；③ 最早那代「纯折名、无截断、无摘要」（``1e886aa9``，2026-12-05 引入、
+    12-07 废弃）。第三代只在**折名超过 120 字符**的项目上与当前 slug 不同（否则两者逐字相同、由下面
+    的等值过滤掉），窗口只有两天——风险极小，但「当前规则之外的每一代都必须留一条」这条不变量被违反
+    本身就是缺陷（2026-12-08 审查 L1）：长路径项目在那两天写下的数据会留在 current 之外的那个目录
+    里，且没有任何代码认得它。
+
+    返回顺序即迁移扫描顺序，**新→旧**：① 40 + 16 ⇒ ② 120 + 全量 ⇒ ③ 纯折名（当前 slug 自身由等值
+    过滤掉，不进这个元组）。
     """
     resolved = _canonical(root)
     full_digest = sha256(os.fsencode(resolved)).hexdigest()
     historical = (
         f"{_slug_label(resolved, _INTERIM_SLUG_LABEL_LIMIT)}-{full_digest[:_INTERIM_SLUG_DIGEST_CHARS]}",
         f"{_slug_label(resolved, _INTERIM_FULL_SLUG_LABEL_LIMIT)}-{full_digest}",
+        _gen0_slug(resolved),
     )
     current = project_slug(resolved)
     return tuple(slug for slug in historical if slug != current)
+
+
+def _gen0_slug(resolved: str) -> str:
+    """第一代 slug 规则（逐字复刻）：非 ``[A-Za-z0-9._-]`` 折成 ``-``，**不截断、不带摘要**。
+
+    单独一个函数而不是给 :func:`_slug_label` 传 ``limit=len(resolved)``：这一代的判据就是「没有
+    任何长度处理」，用一个「恰好等于长度」的上限表达会把「无上限」读成「上限是长度」。
+    """
+    return re.sub(r"[^A-Za-z0-9._-]", "-", resolved)
 
 
 def _warn_stale_data_roots(paths: WorkspacePaths, data_root: Path) -> None:

@@ -190,6 +190,40 @@ class TestDataRoot:
 
         assert doc._check_data_root() == []  # noqa: SLF001
 
+    def test_an_unreadable_legacy_root_is_still_a_finding(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """旧数据根读不进去（ACL）⇒ 结论照出、文案直说「判不出内容」（2026-12-08 审查 L3）。
+
+        不守 ``iterdir()`` 的 ``OSError`` 时，``PermissionError`` 会穿到 ``run_checks`` 被兜成一条
+        通用「检查失败」WARNING——真正该出的 ``doctor.legacy_data_root`` 结论就丢了。
+        """
+        from heagent.pub.workspace import WorkspacePaths
+
+        monkeypatch.setenv("HEAGENT_HOME", str(tmp_path / "home"))
+        workspace = tmp_path / "proj"
+        workspace.mkdir()
+        monkeypatch.chdir(workspace)
+        legacy = WorkspacePaths.from_root(workspace).historical_data_roots[0]
+        (legacy / "memory").mkdir(parents=True)
+
+        real_iterdir = Path.iterdir
+
+        def _deny(self: Path) -> object:
+            if self == legacy:
+                raise PermissionError(13, "Permission denied", str(self))
+            return real_iterdir(self)
+
+        monkeypatch.setattr(Path, "iterdir", _deny)
+
+        findings = doc._check_data_root()  # noqa: SLF001 - 被断言的正是这条检查
+
+        item = next(f for f in findings if f.code == "doctor.legacy_data_root")
+        assert item.severity is Severity.WARNING
+        assert str(legacy) in item.message
+        assert "cannot be read" in item.message
+        assert "migrate_data_root_slug.py" in item.fix
+
 
 class TestSlugCollision:
     """slug 去掉摘要后缀后折名不是单射：撞名的两个**已登记**项目会共用一个数据根。"""
@@ -230,6 +264,68 @@ class TestSlugCollision:
         for name in ("alpha", "beta"):
             (tmp_path / name).mkdir()
             default_project_registry(workspace).register(tmp_path / name)
+
+        assert doc._check_slug_collision() == []  # noqa: SLF001
+
+    def test_a_collision_without_any_registry_is_found_from_run_provenance(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """两个项目**各自独立用 CLI**（谁都没登记）也要能判出来（2026-12-08 审查 M2）。
+
+        注册表属于**本数据根**，纯 CLI 场景根本不存在；但每份 run 快照都固化了产物落盘根
+        （``context.state_root``，缺省 ``workspace_root``），而数据根的名字就是 slug ⇒ 同一份数据根里
+        出现第二个折名相同的不同项目，就是撞名的直接证据。
+
+        证伪方向：只比对注册表 ⇒ 这里 ``findings == []``、断言转红。
+        """
+        from heagent.pub.workspace import WorkspacePaths, project_slug
+
+        monkeypatch.setenv("HEAGENT_HOME", str(tmp_path / "home"))
+        first = tmp_path / "my project"
+        second = tmp_path / "my" / "project"
+        first.mkdir()
+        second.mkdir()
+        monkeypatch.chdir(first)
+        paths = WorkspacePaths.from_root(first)
+        assert project_slug(first) == project_slug(second)
+
+        runs = paths.runs
+        runs.mkdir(parents=True)
+        # 快照只留 provenance 需要的字段：本检查只读 context.state_root / workspace_root。
+        (runs / "abc123.json").write_text(
+            json.dumps({"context": {"workspace_root": str(first.resolve()), "state_root": str(second.resolve())}}),
+            encoding="utf-8",
+        )
+
+        findings = doc._check_slug_collision()  # noqa: SLF001 - 被断言的正是这条检查
+
+        item = next(f for f in findings if f.code == "doctor.slug_collision")
+        assert str(first.resolve()) in item.message
+        assert str(second.resolve()) in item.message
+
+    def test_a_worktree_run_is_not_reported_as_a_collision(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Story 在独立 worktree 里跑时 ``workspace_root`` 是围栏根、``state_root`` 才是主工作区。
+
+        只有 ``state_root`` 缺失时才退回 ``workspace_root``——用后者会把合法的 worktree 误报成撞名。
+        """
+        from heagent.pub.workspace import WorkspacePaths
+
+        monkeypatch.setenv("HEAGENT_HOME", str(tmp_path / "home"))
+        workspace = tmp_path / "proj"
+        worktree = tmp_path / "proj-wt" / "story-1"
+        workspace.mkdir()
+        worktree.mkdir(parents=True)
+        monkeypatch.chdir(workspace)
+        runs = WorkspacePaths.from_root(workspace).runs
+        runs.mkdir(parents=True)
+        (runs / "wt1.json").write_text(
+            json.dumps(
+                {"context": {"workspace_root": str(worktree.resolve()), "state_root": str(workspace.resolve())}}
+            ),
+            encoding="utf-8",
+        )
 
         assert doc._check_slug_collision() == []  # noqa: SLF001
 

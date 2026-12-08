@@ -266,7 +266,11 @@ def _build_provider(settings: Settings, model: str | None) -> BaseProvider:
     if len(named) == 1:
         return next(iter(named.values()))
 
-    default_name = settings.active_provider or next(iter(named.keys()))
+    # ACTIVE_PROVIDER 的比对口径与启动校验 / ``doctor`` **一致**：去空白 + 小写。原文精确匹配会把
+    # 大小写写法差异变成「WARNING 后静默回落到第一个条目」——用户显式指定的条目被无声忽略
+    # （2026-12-08 审查 L13：``ACTIVE_PROVIDER=DeepSeek`` 在 doctor 那里报干净、在这里却匹配不上）。
+    requested = (settings.active_provider or "").strip().lower()
+    default_name = requested or next(iter(named.keys()))
     if default_name not in named:
         logger.warning(
             "ACTIVE_PROVIDER=%s not configured (missing API key), falling back to %s",

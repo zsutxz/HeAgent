@@ -107,6 +107,59 @@ class TestRunStorePrune:
 
         assert artifacts.exists()
 
+    async def test_sweeps_an_orphan_artifact_directory_whose_record_is_already_gone(self, tmp_path: Path) -> None:
+        """记录已删 + 目录自身过期 ⇒ 按**目录**回收（2026-12-08 审查 L6a）。
+
+        ``_retire_run`` 是「先 unlink 记录、后 rmtree 产物目录」：``rmtree`` 中途失败（权限 / 共享冲突）
+        时记录已经没了，而候选只由记录驱动 ⇒ 那个目录**再也没有回收通道**，永久泄漏。证伪方向：去掉
+        ``_retire_orphan_dirs`` ⇒ ``prune`` 记 0、目录永远留下（断言转红）。
+        """
+        store = _store(tmp_path)
+        artifacts = tmp_path / "runs" / "gone-run"
+        artifacts.mkdir(parents=True)
+        (artifacts / "rollout.jsonl").write_text('{"kind": "run_started"}\n', encoding="utf-8")
+        _age(artifacts, days=30)
+
+        assert await store.prune(retention_days=7) == 1
+
+        assert not artifacts.exists()
+
+    async def test_keeps_an_orphan_artifact_directory_held_by_an_executor(self, tmp_path: Path) -> None:
+        """同名 run 的执行权锁被持有 ⇒ 目录原样保留（可能正有执行者在写它）。"""
+        store = _store(tmp_path)
+        artifacts = tmp_path / "runs" / "busy-run"
+        artifacts.mkdir(parents=True)
+        (artifacts / "rollout.jsonl").write_text("x", encoding="utf-8")
+        _age(artifacts, days=30)
+
+        async with persist_mod.file_lock(store.execution_lock_path("busy-run"), timeout=0):
+            assert await store.prune(retention_days=7) == 0
+            assert artifacts.exists(), "被持有期间绝不能被 rmtree"
+
+        assert await store.prune(retention_days=7) == 1
+        assert not artifacts.exists()
+
+    async def test_a_fresh_orphan_artifact_directory_is_kept(self, tmp_path: Path) -> None:
+        """目录自身不新鲜时不动：写方可能刚建目录、记录还没落盘。"""
+        store = _store(tmp_path)
+        artifacts = tmp_path / "runs" / "just-made"
+        artifacts.mkdir(parents=True)
+
+        assert await store.prune(retention_days=7) == 0
+
+        assert artifacts.exists()
+
+    async def test_a_non_run_directory_is_never_swept(self, tmp_path: Path) -> None:
+        """目录名不像 ``run_id`` 的一律不动（``runs/`` 下将来放别的子目录也不会被误删）。"""
+        store = _store(tmp_path)
+        other = tmp_path / "runs" / "not-a-run-id!"
+        other.mkdir(parents=True)
+        _age(other, days=30)
+
+        assert await store.prune(retention_days=7) == 0
+
+        assert other.exists()
+
     async def test_sweeps_orphan_lock_only_when_expired(self, tmp_path: Path) -> None:
         """无主锁（记录已被 delete）仅在自身也过期时回收；新鲜无主锁不动（可能正被写入）。"""
         store = _store(tmp_path)
@@ -209,11 +262,12 @@ class TestRunStorePrune:
             records: list[persist_mod.DirEntry],
             locks: list[persist_mod.DirEntry],
             heartbeats: list[persist_mod.DirEntry],
+            dirs: list[persist_mod.DirEntry],
             cutoff: float,
         ) -> int:
             nonlocal deletes
             deletes += 1
-            return real_prune(records, locks, heartbeats, cutoff)
+            return real_prune(records, locks, heartbeats, dirs, cutoff)
 
         monkeypatch.setattr("heagent.engine.store.scan_dir", _count_scan)
         monkeypatch.setattr(store, "_prune_entries", _count_delete)
