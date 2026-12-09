@@ -37,5 +37,14 @@ benchmark-data/
 _bmad-output/
 docs/stock/
 
+# 门禁派生镜像（docker/sandbox/Dockerfile.gates）用**仓库根**作构建上下文，
+# 但只 COPY 一个 requirements.lock ⇒ 其余大目录不必上传（Windows/9p 上白传几十 MB）。
+# 反向约束：`requirements.lock` 绝不能加进本文件（镜像靠它装依赖）。
+tests/
+news/
+todo/
+.claude/
+_bmad/
+
 # Node (若有)
 node_modules/

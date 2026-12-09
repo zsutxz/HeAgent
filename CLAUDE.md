@@ -78,7 +78,7 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 ## 块外手工区（refresh 不覆盖；纪律与运维指针放这里才能存活）
 
 - **工程纪律四条款**（fails loud at load / 常量≠配置 / 空 catch 具名 / 不解释的对称破缺暗示漏提取）：canonical 在 [`docs/framework.md`](docs/framework.md) §8.4，本文件只留指针。
-- **文档站与发版**：`mkdocs build --strict` 是 CI 文档门（按需 `pip install mkdocs "mkdocstrings[python]"`），动 `docs/` 后本地先跑；发版 = `src/heagent/__init__.py::__version__` 与 `pyproject.toml` 同步 bump（纯 semver）+ `CHANGELOG.md` 归节，判据 `tests/test_release_workflow_contract.py`。
+- **文档站与发版**：`mkdocs build --strict` 是 CI 文档门（依赖在 `pyproject.toml` 的 `docs` extra：`pip install -e ".[docs]"`），动 `docs/` 后本地先跑；发版 = `src/heagent/__init__.py::__version__` 与 `pyproject.toml` 同步 bump（纯 semver）+ `CHANGELOG.md` 归节，判据 `tests/test_release_workflow_contract.py`。
 - **票树 = 新工作唯一入口**：对 bmad 说 build entry（如 62.1），独立 intent 走 bmad 立项；用法见上表「当前 goal 与票树」行；历史票树 `_bmad-output/Goal-3/tickets/`（Epic 70–73）、`Goal-2-v6/tickets/`（Epic 61–69）是只读归档；`_bmad/custom/config.user.toml` 的 `active_initiative` 是 gitignored 用户配置 ⇒ 换机器 / 新 clone 需重写；布局、读取范围与守卫测试见 framework §8.5。
 - **WS/TLS 排障工具链**：`heagent tls {init,issue,rotate-key,fingerprint,verify}`（唯一签发入口）→ `scripts/ws_tls_attest.py`（四段承兑，`--self-check` 可离线自证）→ `scripts/ws_manual_probe.py`（配 `tls_ws_stub.py`）→ `scripts/cleanup_orphan_containers.ps1`；细节见各脚本头注释。
 - **外网暴露（cpolar）**：`scripts/cpolar_tunnel.ps1`（起隧道并回读公网地址）→ `cpolar_selftest.ps1`（六项判据）→ `cpolar_publish.py --apply|--watch`（回填 App 的 `websocket_endpoint`）；默认 `tcp` 透传（客户端 CA / pin 照常适用），`-Protocol http` 在 cpolar 侧终结 TLS、pin 必然不匹配；公网地址唯一共享落点 `<数据根>/tmp/cpolar-address.txt`（数据根 = `~/.heagent/projects/<slug>/`，即 `WorkspacePaths.data_root`）；判据 `tests/test_cpolar_publish.py`，细节见脚本头注释。

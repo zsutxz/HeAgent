@@ -7,6 +7,11 @@
 它**不接管安装**：CI 与本地仍按 `pyproject.toml` 的 extras 装（`pip install -e ".[dev,gui,http]"`），
 lock 只描述「生成本文件的那套环境」。因此它在版本漂移时不会自己更新，需要显式重生成。
 
+**延伸用途（2026-12-09）**：沙箱门禁派生镜像 `docker/sandbox/Dockerfile.gates` 在**构建期**用它装依赖
+（运行期仍 `--network=none`，见 `docs/sandbox.md` §3.2）。所以本文件现在有两个消费者：人（排查 / 两台机器比对）
+与门禁镜像（安装源）。lock 过期不再只是「排查不便」，而是「镜像里的工具版本不是 pyproject 约束下的那套」——
+改依赖时别只重生成文件，还要重跑 `scripts/build_sandbox_gates.ps1`（它按镜像 label 里的 lock 摘要自动重建）。
+
 **更新流程**（改 `pyproject.toml` 的依赖 / 升级任何包之后）：
 
 1. 在干净环境装齐 extras：``pip install -e ".[dev,gui,http]"``；

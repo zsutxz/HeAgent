@@ -35,8 +35,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 INIT_MODULE = REPO_ROOT / "src" / "heagent" / "__init__.py"
 MKDOCS_CONFIG = REPO_ROOT / "mkdocs.yml"
 
-#: 缺构建依赖时给出的**可执行**提示（mkdocs / mkdocstrings 是构建期工具，刻意不在依赖树里）。
-INSTALL_HINT = 'pip install mkdocs "mkdocstrings[python]"'
+#: 缺构建依赖时给出的**可执行**提示（mkdocs / mkdocstrings 是构建期工具，声明在 `docs` extra 里）。
+INSTALL_HINT = 'pip install -e ".[docs]"'
 
 #: 构建期必需的工具模块：mkdocs 本体 + API 参考用的 mkdocstrings python handler。
 REQUIRED_MODULES = ("mkdocs", "mkdocstrings", "mkdocstrings_handlers.python")

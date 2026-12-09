@@ -86,7 +86,7 @@
 | `safety_blocked_tools` | `[]` | 工具名黑名单（**JSON 数组**，元素为正则片段、大小写不敏感）：命中即由 `SafetyGuard` 在执行前拦截，对内置 / shell / MCP 工具同等生效（默认空=不拦） |
 | `sandbox_backend` | `auto` | Shell 沙箱后端：`auto`（探测 firejail，缺则回退 passthrough）/ `passthrough` / `firejail` / `winjob`（Windows 需显式指定）/ `docker`（container 档，需 Docker daemon） |
 | `sandbox_firejail_path` | `firejail` | firejail 可执行文件路径（PATH 查找或绝对路径） |
-| `sandbox_docker_image` | `heagent-sandbox:3.11` | 容器档镜像；换镜像=换容器内工具链，构建文件 `docker/sandbox/Dockerfile` |
+| `sandbox_docker_image` | `heagent-sandbox:3.11` | 容器档镜像；换镜像=换容器内工具链，构建文件 `docker/sandbox/Dockerfile`（预装 dev 工具链的派生镜像见 `Dockerfile.gates`，说明在 [`sandbox.md`](../sandbox.md) §3.2） |
 | `sandbox_docker_digest` | `""` | 运行期 digest pin：非空时首 run 前 inspect 校验本地 tag 的 repo digest，不符显性拒绝；构建后 `docker image inspect` 取值填入 |
 | `sandbox_mode` | `workspace-write` | 权限档位：`read-only`（只放行只读工具，未知工具 fail-closed）/ `workspace-write` / `danger-full-access`（跳过围栏与凭证 deny 预检）；非法值回退并告警 |
 | `sandbox_network` | False | 是否允许子进程出站；False 时 firejail 追加 `--net=none`、docker 追加 `--network=none`（即容器档默认隔离态，D2），True 时 docker 走 bridge（显式开启），其余后端记「网络隔离未生效」 |

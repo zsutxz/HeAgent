@@ -23,8 +23,8 @@ theme:
 
 # API 参考由 docstring 自动生成（`mkdocstrings` 的 python handler + `show_submodules`）：
 # 单页 `docs/api.md` 里每个核心包只有一条 `::: heagent.<包>` 指令，正文在源码 docstring 里 ⇒ API 文档与代码
-# 不存在「两份事实」。mkdocstrings 是**构建期工具**、不进依赖树（与 mkdocs 同档）：
-# `pip install mkdocs "mkdocstrings[python]"`，缺它时 `scripts/build_docs.py` 给安装提示。
+# 不存在「两份事实」。mkdocstrings 是**构建期工具**，声明在 `pyproject.toml` 的 `docs` extra
+# （与 mkdocs 同档）：`pip install -e ".[docs]"`，缺它时 `scripts/build_docs.py` 给安装提示。
 plugins:
   - search
   - mkdocstrings:

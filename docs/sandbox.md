@@ -102,7 +102,7 @@ _execute_in_sandbox()
 - `sandbox_docker_digest` 非空 ⇒ 首 run 前 `docker image inspect` 校验 repo digest，不符显性拒绝；
 - 超时 / 取消 ⇒ `docker kill -- <name>` → 校验 `.State.Running` → 仍活着则 `rm -f` 兜底；
 - 镜像缺席**不隐式拉取**（`--pull=never`）；镜像内只装 `git` + `ca-certificates`，需要联网的
-  `pip install` 会显性失败（D2 的设计立场）。
+  `pip install` 会显性失败（D2 的设计立场）。想让容器里能跑门禁，用派生镜像（§3.2）。
 
 协议契约（`contracts.py`，四后端全实现）：`tier` / `available` / `run` / `isolates_network`。
 `SandboxTier.can_relax_approval` 仅 `container` 为 True（弱后端不得因档位跳过审批）。
@@ -132,6 +132,49 @@ MCP stdio 不放松）；② 后端 `tier.can_relax_approval` 为真；③ 后�
   容器档仍**不是绝对边界**（宿主内核 / daemon 逃逸面见 §4.18）。判据 `tests/test_mcp_stdio_sandbox.py`；
   整链探针 `scripts/mcp_stdio_container_probe.py`（`--mode fake` 走替身 docker CLI 打通 argv→握手→工具调用；
   `--mode docker` 需在**宿主**跑，容器沙箱内无 docker CLI / socket）。
+
+## 3.2 门禁派生镜像（`Dockerfile.gates`，2026-12-09）
+
+基础镜像刻意只装 `git` + `ca-certificates`，容器又固定 `--network=none` ⇒ **基础镜像**内跑不了
+`pytest` / `ruff` / `mypy`（缺包装不上），门禁此前只能在宿主跑。派生镜像在**构建期**（有网）把
+`requirements.lock` 装进镜像，运行期仍无网：**隔离语义不变，只换容器内工具链**（与
+`sandbox_docker_image` 的「换镜像=换工具链，不改隔离语义」同口径）。
+
+**覆盖面 = Python 三件 + 文档门**：`pytest` / `ruff` / `mypy`，以及 `mkdocs build --strict`
+（`mkdocs` / `mkdocstrings[python]` 声明在 `pyproject.toml` 的 `docs` extra，经 lock 进镜像；
+构建脚本自检 `mkdocs --version` 验在位）。镜像里没有的只剩非 Python 工具（典型 `npx` / node）。
+
+三件事：
+
+1. **构建（宿主一次）**：`powershell -ExecutionPolicy Bypass -File scripts\build_sandbox_gates.ps1`
+   —— 幂等：镜像 label 里记着构建时的 `requirements.lock` 摘要，摘要一致即跳过，**不一致自动重建**
+   （lock 改过 / 老镜像没有该 label 都算不一致）；`-Force` 无条件重建。构建后以 `--network=none`
+   跑两段自检：① `pytest --version && ruff --version && mypy --version && mkdocs --version`（工具真在镜像里）；
+   ② `-v <repo>:/workspace -w /workspace python -c "import heagent"`（挂载 + `PYTHONPATH` 那半边设计）。
+   退出码：0 = 就绪 / 1 = 前置或构建失败 / 2 = 自检失败。
+   容器内既无 docker CLI 也无 socket，所以构建只能宿主执行，但**只需一次**：容器每次新建、镜像长期复用。
+2. **切换**：`.env` 写 `SANDBOX_DOCKER_IMAGE=heagent-sandbox:3.11-gates`，并**清空**
+   `SANDBOX_DOCKER_DIGEST`（digest 钉的是旧镜像的 repo digest），改完重启 heagent 进程
+   （`get_settings()` 进程级缓存）。**连带面**：这个键同时喂 MCP stdio 容器
+   （`cli/console.py` → `StdioSandboxSpec.image`），所以 MCP server 也会跑在 gates 镜像里
+   （更大、且多一个 `PYTHONPATH`，无挂载故无实际影响）。
+3. **依赖真源 = `requirements.lock`**，不在 Dockerfile 里复制 `pyproject.toml` 的版本窗口
+   （复制会让「区间约束」与「镜像里的实际版本」各存一份真相）。`pyproject.toml` 依赖变过 ⇒
+   先按 `scripts/lock_requirements.py` 的流程重生成 lock，再重跑构建脚本（摘要比对会自动重建）。
+
+边界与代价：
+
+- 镜像体积约 150MB → 700MB 级，每个容器启动多几百毫秒（估算值，首次构建后以 `docker image ls` 实测为准）。
+- 跑全量回归仍受 9p 挂载拖慢（宿主原生约 500s，容器内更久）——门禁**能跑**不等于**快**。
+- 源码不进镜像：靠 `ENV PYTHONPATH=/workspace/src` 指向挂载的工作区（构建期源码不在上下文里，
+  `pip install -e .` 只会装出空壳）。注意这是**镜像级** ENV：经该镜像跑的每条 shell 命令都带它，不只门禁。
+- 镜像里没有的二进制（典型 `npx` / node）仍显性失败——
+  镜像供给属配置面职责，本镜像只补 Python 工具链。
+- **容器内门禁绿 ≠ 同一份收口证据**：容器跑的是挂载进来的、agent 可写的源码（`tests/conftest.py` 也在其中），
+  且无 docker / 无网。2026-12-09 实测容器内 `scripts/quality_gate.py` 八门可全绿（`all gates passed`），
+  但它用来缩短迭代回路；收口仍以宿主跑同一脚本为准（例外：`mkdocs build --strict` 只能宿主跑，缺 `mkdocstrings`）。
+- 判据 `tests/test_sandbox_gates_image.py`（文本断言：只从 lock 装、不以 root 收尾、lock 摘要 label 与重建判据、
+  自检含挂载 import、失败退出码可分、文档只承诺真能跑的覆盖面）。
 
 ## 4. 会话层（与安全无关，但影响可用性）
 
@@ -187,7 +230,10 @@ MCP stdio 不放松）；② 后端 `tier.can_relax_approval` 为真；③ 后�
   - 用户 `sandbox`(uid 1000)，有 `git`，**无** `docker` CLI、**无** `heagent` 包。
 - 由此产生的操作后果（写文档/跑工具时容易踩）：
   - 每条命令独立容器 ⇒ 容器内**不保留跨命令状态**（临时文件、`cd`、导出的变量都不跨命令）；
-  - 容器内**跑不了** `pytest`（无 `pydantic`、无网络装依赖）；
+  - **基础镜像**内跑不了 `pytest`（无 `pydantic`、无网络装依赖）；2026-12-09 起切到
+    `heagent-sandbox:3.11-gates` 后 `pytest` / `ruff` / `mypy` 均可直接跑（§3.2）。实测
+    `python scripts/quality_gate.py` **八门全绿**（`6364 passed / 68 skipped / 408.76 s`，覆盖率 93.11%）；
+    唯一仍需宿主的门是 `mkdocs build --strict`（缺 `mkdocstrings`）；
   - 文件工具的工作区根是宿主 Windows 路径，`/workspace/...` 这类绝对路径会被判 `outside workspace`，
     在工具里应使用相对路径；
   - `git` 需 `-c safe.directory=/workspace`（挂载后 uid 不匹配），且容器内无 git identity。
@@ -199,6 +245,10 @@ MCP stdio 不放松）；② 后端 `tier.can_relax_approval` 为真；③ 后�
 - `firejail` 路径：本机（Windows 宿主）不可用。
 - `sandbox_backend=auto` 的选档：`auto` **只探 firejail**，在 Windows（或镜像内）永远落到 `passthrough`，
   **不会**自动选 `docker` / `winjob`；要用容器档必须显式配置。
+- 「容器内门禁」的边界：§3.2 的派生镜像能跑 `pytest` / `ruff` / `mypy`，但 ① 它跑的是挂载进来、
+  agent 可写的源码（`tests/conftest.py` 也在其中）⇒ 绿不等于宿主门禁绿，收口仍走宿主
+  `scripts/quality_gate.py`；② 文档门（`mkdocs` + `mkdocstrings`）、`docker` / `firejail` 探针、
+  `sandbox_backend=auto` 的选档在容器内**仍然不可验证**。
 
 ## 8. 判据位置
 
@@ -208,6 +258,7 @@ MCP stdio 不放松）；② 后端 `tier.can_relax_approval` 为真；③ 后�
 | `tests/test_sandbox_mode.py` | `sandbox_mode` 三档语义、强制开关装配、限额 argv |
 | `tests/test_sandbox_docker.py` | 可用性探测、argv 形状（含限额**位置**断言）、digest、kill 兜底、双真源交叉校验 |
 | `tests/test_sandbox_docker_integration.py` | 真实 daemon 端到端（不进默认回归） |
+| `tests/test_sandbox_gates_image.py` | 门禁派生镜像（`Dockerfile.gates`）：只从 lock 装、非 root 收尾、lock 摘要 label 与重建判据、挂载后 `import heagent` 自检、失败退出码可分、文档只承诺真能跑的覆盖面 |
 | `tests/test_coverage_sandbox.py` | 覆盖率补齐用例 |
 
 ## 9. 配置键

@@ -61,6 +61,13 @@ dev = [
     # 与上面的 [mcp] extra 同窗口（两处同步）：测试与 CI 必须装得上 MCP，否则 MCP 用例整片降级。
     "mcp>=1.29.1,<2",
 ]
+# 文档站构建（CI 的 `mkdocs build --strict` 文档门）用的构建期工具，**不进** `dev` 组：
+# 库用法与测试都不需要它们。沙箱门禁镜像经 `requirements.lock` 一并装进镜像 ⇒ 容器内也能跑文档门
+# （`docs/sandbox.md` §3.2）。
+docs = [
+    "mkdocs>=1.6,<2",
+    "mkdocstrings[python]>=1.0,<2",
+]
 gui = [
     "textual>=1.0,<2.0",
 ]

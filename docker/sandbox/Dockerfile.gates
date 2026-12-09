@@ -1,0 +1,44 @@
+# HeAgent 沙箱「门禁」派生镜像（在 docker/sandbox/Dockerfile 之上预装 dev 工具链）
+#
+# 为什么存在：基础镜像刻意只装 git + ca-certificates，容器又固定 `--network=none`
+# ⇒ 容器内跑不了 pytest / ruff / mypy（缺包装不上）。本镜像在**构建期**（有网）把依赖
+# 固化进镜像，运行期仍 `--network=none`：隔离语义不变，只换容器内工具链（与
+# `sandbox_docker_image` 的既有口径一致：「换镜像=换工具链，不改隔离语义」）。
+#
+# 覆盖面 = 镜像内真能跑的门禁：Python 三件（pytest / ruff / mypy）+ 文档门
+# `mkdocs build --strict`——`mkdocs` / `mkdocstrings[python]` 正式声明在 `pyproject.toml` 的
+# `docs` extra，经 `requirements.lock` 进镜像；构建脚本自检 `mkdocs --version` 验在位。
+# 镜像里没有的只剩非 Python 工具（典型 `npx` / node）。
+#
+# 依赖真源 = 仓库根的 `requirements.lock`。**不要**在这里复制 `pyproject.toml` 的版本窗口
+# （如 `pytest>=8.0,<10`）——那会让「区间约束」与「镜像里的实际版本」各存一份真相。
+# lock 过期（改过 pyproject 依赖）时先按 `scripts/lock_requirements.py` 的更新流程重生成，
+# 再重建本镜像（构建脚本按下面 LABEL 里的摘要自动判过期）。
+#
+# 构建（只能在宿主：容器内既无 docker CLI 也无 socket；用仓库根作构建上下文，脚本已封装）：
+#   powershell -ExecutionPolicy Bypass -File scripts\build_sandbox_gates.ps1
+# 切换（`.env`，改完重启 heagent 进程；同一镜像也用于 MCP stdio 容器，见 docs/sandbox.md §3.2）：
+#   SANDBOX_DOCKER_IMAGE=heagent-sandbox:3.11-gates
+#   若设了 SANDBOX_DOCKER_DIGEST，必须清空——digest 钉的是旧镜像的 repo digest。
+ARG BASE=heagent-sandbox:3.11
+FROM ${BASE}
+
+# 构建期把 requirements.lock 的摘要钉进镜像：构建脚本据此判断「镜像里的依赖是不是当前 lock」。
+# 只查 tag 是否存在会让「lock 改过、镜像没重建」静默分叉（自检仍绿，测的却是旧版本）。
+# 摘要由 scripts/build_sandbox_gates.ps1 以 --build-arg LOCK_SHA=<sha256> 传入。
+ARG LOCK_SHA=unknown
+LABEL heagent.requirements.sha256=$LOCK_SHA
+
+# 系统级安装到 /usr/local：沙箱用户（sandbox）能读，不需要 --user 安装位置
+USER root
+COPY requirements.lock /tmp/requirements.lock
+RUN pip install --no-cache-dir --no-warn-script-location -r /tmp/requirements.lock \
+    && rm -f /tmp/requirements.lock
+
+# 项目源码在挂载的工作区里（构建期不存在）⇒ 靠 PYTHONPATH 让 `import heagent` 可用，
+# 不做 `pip install -e .`（构建期源码不在上下文里，装出来的只会是空壳）。
+# 注意这是**镜像级** ENV：经本镜像跑的每条 shell 命令都带它，不只门禁。
+ENV PYTHONPATH=/workspace/src
+
+# 回到非 root（与基础镜像一致，`docker.py` 也以 `--user sandbox` 运行）
+USER sandbox

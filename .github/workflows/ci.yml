@@ -66,7 +66,7 @@ jobs:
         run: python scripts/contract_snapshot.py --check
 
       - name: Docs build (mkdocs --strict)
-        # `mkdocs` / `mkdocstrings` 不在依赖树里（构建期工具而非库依赖），按需装；`--strict`
+        # `mkdocs` / `mkdocstrings` 是构建期工具（声明在 `pyproject.toml` 的 `docs` extra），这里按需装；`--strict`
         # 的真正含义是「validation 里未 ignore 的告警一律 fail」——口径见 `mkdocs.yml` 注释。
         run: |
           pip install mkdocs "mkdocstrings[python]"
