@@ -225,20 +225,64 @@ async def test_file_tools_refuse_writing_in_tree_runtime_state(tmp_path: Path) -
         assert not (paths.runs / "forged.json").exists()
 
 
-def test_policy_precheck_blocks_file_write_into_in_tree_runtime_state(tmp_path: Path) -> None:
-    """围栏两层都拦：policy 预检先于 handler 守卫，把对项目声明区运行态的 ``file_write`` 判为不可直行。"""
+_WRITE_TOOL_CALLS = (("file_write", {"content": "x"}), ("file_edit", {"old_string": "a", "new_string": "b"}))
+
+
+@pytest.mark.parametrize(("tool", "extra"), _WRITE_TOOL_CALLS)
+@pytest.mark.parametrize("relative", [False, True], ids=["absolute", "relative"])
+def test_policy_precheck_blocks_file_tools_into_in_tree_runtime_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str, extra: dict[str, str], relative: bool
+) -> None:
+    """围栏两层都拦：policy 预检先于 handler 守卫，把对项目声明区运行态的 ``file_write`` / ``file_edit`` 判为不可直行。
+
+    相对路径那一档把 cwd 挪到工作区之外（HTTP 多项目 / 子目录启动的接线）：预检若按 cwd 解析相对路径，
+    deny 树（按根推）就对不上真正的目标，写直达 cron（2026-12-09 实测回归）。
+    """
     from heagent.engine.policy import ToolExecutionMode
     from heagent.pub.types import ToolCall
 
     root = tmp_path / "project"
     root.mkdir()
+    monkeypatch.chdir(tmp_path)  # cwd ≠ 工作区根
     policy = EngineContainer.default(workspace_root=str(root), sandbox_backend="passthrough").policy
-    target = str(root / ".heagent" / "cron" / "jobs.json")
+    target = ".heagent/cron/jobs.json" if relative else str(root / ".heagent" / "cron" / "jobs.json")
 
-    verdict = policy.evaluate_tool_call(ToolCall(id="w", name="file_write", arguments={"path": target, "content": "x"}))
+    verdict = policy.evaluate_tool_call(ToolCall(id="w", name=tool, arguments={"path": target, **extra}))
 
     assert verdict.mode is not ToolExecutionMode.DIRECT
     assert "internal HeAgent state" in verdict.reason
+
+
+@pytest.mark.asyncio
+async def test_file_tools_refuse_writing_in_tree_runtime_state_by_relative_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """相对路径同样改不了：cwd 不在工作区根时，handler 把目标解析到工作区根下，写拒必须按同一个根判。
+
+    证伪方向：写拒改回按 cwd 解析 ⇒ 三处目标全部被改写（2026-12-09 实测回归：``file_write`` 直达
+    ``.heagent/cron/jobs.json``）；修法若把相对路径一刀切拒掉 ⇒ 末尾的对照转红。
+    """
+    from heagent.tools.builtins.file import file_edit, file_write
+    from heagent.tools.path_safety import bind_workspace_root
+
+    root = tmp_path / "project"
+    paths = WorkspacePaths.from_root(root)
+    targets = (paths.runs / "abc123.json", paths.cron_file, paths.memory_file)
+    relative_paths = (".heagent/runs/abc123.json", ".heagent/cron/jobs.json", ".heagent/memory/MEMORY.md")
+    for target in targets:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("original", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)  # cwd ≠ 工作区根
+    with bind_workspace_root(root):
+        for target, relative in zip(targets, relative_paths, strict=True):
+            assert "Write denied" in await file_write(relative, "tampered"), f"{target.name} 被改写"
+            assert "Write denied" in await file_edit(relative, "original", "tampered"), f"{target.name} 被编辑"
+            assert target.read_text(encoding="utf-8") == "original"
+        assert "Write denied" in await file_write(".heagent/runs/forged.json", "x")
+        assert not (paths.runs / "forged.json").exists()
+        # 对照：普通文件的相对路径照常可写，落在工作区根下
+        assert "OK" in await file_write("notes.txt", "hello")
+        assert (root / "notes.txt").read_text(encoding="utf-8") == "hello"
 
 
 def test_data_root_derives_from_user_home_by_slug(tmp_path: Path) -> None:

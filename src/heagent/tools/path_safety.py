@@ -433,6 +433,22 @@ def _data_root_deny_tree(paths: WorkspacePaths) -> set[str]:
     return dirs
 
 
+def _deny_target(path: str, root: Path | None) -> Path:
+    """deny 检查的目标路径：相对路径按**调用方认定的工作区根**解析（缺省运行时绑定根），与围栏
+    :func:`resolve_under_root` 同一个锚点；读写两条检查共用。
+
+    各写一份就会分叉：写侧曾按 cwd 解析，而 deny 树只按根推 ⇒ cwd ≠ 工作区根（HTTP 多项目 / 子目录启动）
+    时真正的目标是 ``<root>/.heagent/cron/jobs.json``，检查却去看 ``<cwd>/.heagent/cron/jobs.json``，
+    ``file_write`` / ``file_edit`` 两层都放行、直达内部状态（2026-12-09 回归）。
+    """
+    candidate = Path(path).expanduser()
+    # 带根而无盘符的写法（Windows 上 ``/etc/passwd`` 这类 POSIX 常量）照旧按进程 cwd 所在盘解析：内置 deny
+    # 表里是同一常量的同一种解；需要锚到根的只是不带根的相对路径。
+    if candidate.is_absolute() or candidate.root:
+        return candidate.resolve()
+    return ((root or workspace_root()) / candidate).resolve()
+
+
 def check_write_denied(path: str, root: Path | None = None) -> str | None:
     """Return a deny reason if writing ``path`` is blocked, else ``None``.
 
@@ -440,9 +456,10 @@ def check_write_denied(path: str, root: Path | None = None) -> str | None:
     内部状态目录与读拒是同一棵树（:func:`_internal_state_dirs`）：runs / cron / memory 落项目声明区后
     在工作区围栏内，没有这一道，``file_write`` / ``file_edit`` 就能直接改定时任务、run 快照与长期记忆。
     ``root`` 是调用方认定的工作区根（policy 预检按 context 取根、handler 按运行时绑定根）：项目声明区
-    随根走，**传了根就只按它推**——不再并上 cwd 那个项目，避免目标项目 != cwd 时过度拒绝。
+    随根走，**传了根就只按它推**——不再并上 cwd 那个项目，避免目标项目 != cwd 时过度拒绝；目标路径的
+    相对形式同样按这个根解析（:func:`_deny_target`）。
     """
-    resolved = Path(path).expanduser().resolve()
+    resolved = _deny_target(path, root)
     resolved_str = str(resolved)
     for d in _internal_state_dirs(root):
         if resolved_str == d or resolved_str.startswith(d + os.sep):
@@ -465,8 +482,7 @@ def check_read_denied(path: str, root: Path | None = None) -> str | None:
     **不接受豁免**（另一保护类，不随用户配置放松）。``root`` 既用于解析相对路径，也决定内部状态
     树的推导根（与 :func:`check_write_denied` 同一来源，读写不再各推一套）。
     """
-    candidate = Path(path).expanduser()
-    resolved = (candidate if candidate.is_absolute() else (root or workspace_root()) / candidate).resolve()
+    resolved = _deny_target(path, root)
     rules = user_deny_rules()
     basename = resolved.name.lower()
     if basename not in rules.allow_read_basenames and basename in (

@@ -168,6 +168,25 @@ class TestCheckWriteDenied:
         assert check_read_denied(str(project / ".heagent" / "memory" / "MEMORY.md"), project) is not None
         assert check_read_denied(str(other / ".heagent" / "memory" / "MEMORY.md"), project) is None
 
+    def test_relative_paths_resolve_against_the_given_root(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """相对路径按**调用方给的根**解析，与围栏（``resolve_under_root``）同一个锚点（2026-12-09 回归）。
+
+        deny 树只按根推之后，相对路径若还按 cwd 解析，两者在 cwd ≠ 工作区根时就对不上：真正的目标是
+        ``<root>/.heagent/cron/jobs.json``，检查却去看 ``<cwd>/.heagent/cron/jobs.json`` ⇒ 放行。
+        证伪方向：解析式退回 ``Path(path).resolve()`` ⇒ 前两条转红；读侧改回各推一套 ⇒ 第三条转红。
+        """
+        project = tmp_path / "proj"
+        monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: tmp_path))
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+
+        assert check_write_denied(".heagent/cron/jobs.json", project) is not None
+        assert check_write_denied(".heagent/runs/abc.json", project) is not None
+        assert check_read_denied(".heagent/cron/jobs.json", project) is not None  # 读写同一解析
+        # 普通文件的相对路径不受影响：按根解析后落在项目里，不在任何 deny 目录下
+        assert check_write_denied("notes.txt", project) is None
+
 
 class TestCheckReadDenied:
     def test_env_basename(self) -> None:
