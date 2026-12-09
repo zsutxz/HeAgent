@@ -217,6 +217,7 @@ def _run_cli_impl(
     sandbox_session_keep: bool | None = None,
     no_http: bool = False,
     no_ws: bool = False,
+    dialog_backend: str = "auto",
 ) -> None:
     """CLI 核心流程——日志、provider、MCP，分派到单次或对话模式。"""
     if resume_session:
@@ -294,6 +295,7 @@ def _run_cli_impl(
                 sandbox_session_keep=sandbox_session_keep,
                 no_http=no_http,
                 no_ws=no_ws,
+                dialog_backend=dialog_backend,
             )
         )
     else:
@@ -312,6 +314,7 @@ def _run_cli_impl(
                 sandbox_session_keep=sandbox_session_keep,
                 no_http=no_http,
                 no_ws=no_ws,
+                dialog_backend=dialog_backend,
             )
         )
 
@@ -368,6 +371,13 @@ _RUN_OPTIONS = [
         is_flag=True,
         default=False,
         help="Single-shot: emit a JSONL event stream on stdout (human output stays on stderr)",
+    ),
+    click.option(
+        "--dialog-backend",
+        type=click.Choice(["auto", "tkinter", "powershell", "none"]),
+        default="auto",
+        help="Native folder picker for the web console's 'select directory' "
+        "(default: auto = probe tkinter then powershell; pass none to disable)",
     ),
     click.option(
         "--no-http",
@@ -459,6 +469,7 @@ def run(
     sandbox_session_keep: bool | None = None,
     no_http: bool = False,
     no_ws: bool = False,
+    dialog_backend: str = "auto",
 ) -> None:
     """Run HeAgent in single-shot or interactive mode."""
     _run_cli_impl(
@@ -476,6 +487,7 @@ def run(
         sandbox_session_keep=sandbox_session_keep,
         no_http=no_http,
         no_ws=no_ws,
+        dialog_backend=dialog_backend,
     )
 
 

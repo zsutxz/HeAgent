@@ -343,3 +343,122 @@ def test_echo_web_entry_overrides_speaks_only_when_a_flag_closes_something(
     err = capsys.readouterr().err
     assert "[web] HTTP + WS entry disabled by CLI flag" in err
     assert "本进程零监听" in err
+
+
+# ---------------------------------------------------------------------------
+# 4. ``--dialog-backend``：网页控制台「选择文件夹」的原生后端
+# ---------------------------------------------------------------------------
+
+#: 与 ``cli/dialogs.BACKENDS`` 逐项相等（那道枚举的真源在入口层，这里只钉**选项面**别漂）。
+_DIALOG_BACKENDS = ("auto", "tkinter", "powershell", "none")
+
+
+def test_run_command_exposes_the_dialog_backend_defaulting_to_auto() -> None:
+    """入口层默认 ``auto``（2026-12-09 用户裁定：开箱可用），与 ``heagent http-server`` 同口径。
+
+    **库层仍默认关**：``HttpProjectConsole.__init__`` 的默认值保持 ``none``（A19 判据见
+    ``tests/network/test_http_console_dialogs.py::test_the_console_default_is_disabled_by_design``），
+    装配层永远显式传值 ⇒ 两层口径不冲突。
+
+    注入反证：把这一项从 ``_RUN_OPTIONS`` 删掉 ⇒ ``params`` 里找不到键、本用例转红（交互式栈
+    会静默退回「没有选择器」）。
+    """
+    params = {param.name: param for param in run_command.params}
+    assert "dialog_backend" in params, "run 命令缺少 --dialog-backend"
+    option = params["dialog_backend"]
+    assert tuple(option.type.choices) == _DIALOG_BACKENDS
+    assert option.default == "auto"
+
+
+def test_cli_flag_reaches_the_impl_with_the_right_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, Any] = {}
+
+    def fake_impl(*_args: object, **kwargs: Any) -> None:
+        captured.clear()
+        captured.update(kwargs)
+
+    monkeypatch.setattr("heagent.cli.console._run_cli_impl", fake_impl)
+    runner = CliRunner()
+
+    assert runner.invoke(main, ["run", "hi", "--dialog-backend", "auto"]).exit_code == 0
+    assert captured["dialog_backend"] == "auto"
+
+    # 不带 ⇒ 入口层默认 auto
+    assert runner.invoke(main, ["run", "hi"]).exit_code == 0
+    assert captured["dialog_backend"] == "auto"
+
+    # 显式关掉仍然可行（弹窗是「网页请求拉起宿主 GUI 进程」的新暴露面）
+    assert runner.invoke(main, ["run", "hi", "--dialog-backend", "none"]).exit_code == 0
+    assert captured["dialog_backend"] == "none"
+
+    # 非法值在解析期被 click 拒掉，不会带进运行时
+    assert runner.invoke(main, ["run", "hi", "--dialog-backend", "bogus"]).exit_code == 2
+
+
+def test_cli_impl_forwards_the_backend_to_both_entrypoints(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    monkeypatch.chdir(tmp_path)
+    captured: dict[str, Any] = {}
+
+    async def fake_single(*_args: object, **kwargs: Any) -> None:
+        captured.update(kwargs)
+
+    async def fake_chat(*_args: object, **kwargs: Any) -> None:
+        captured.update(kwargs)
+
+    monkeypatch.setattr("heagent.cli.console._setup_logging", lambda: None)
+    monkeypatch.setattr("heagent.cli.console._print_banner", lambda: None)
+    monkeypatch.setattr("heagent.cli.console._prune_runtime_artifacts", lambda _settings: None)
+    monkeypatch.setattr("heagent.cli.console._build_provider", lambda *_a, **_k: SimpleNamespace())
+    monkeypatch.setattr("heagent.cli.console.load_agent_roles", lambda: None)
+    monkeypatch.setattr("heagent.cli.console.echo_sandbox_hint", lambda *_a, **_k: None)
+    monkeypatch.setattr("heagent.cli.console.get_settings", lambda: _settings())
+    monkeypatch.setattr("heagent.cli.console._mcp_lifecycle", lambda _settings: contextlib.nullcontext())
+    monkeypatch.setattr("heagent.cli.interactive._run_single", fake_single)
+    monkeypatch.setattr("heagent.cli.interactive._run_chat", fake_chat)
+
+    from heagent.cli.console import _run_cli_impl  # noqa: PLC0415
+
+    _run_cli_impl("hi", None, None, None, None, None, dialog_backend="auto")
+    assert captured["dialog_backend"] == "auto"
+
+    # 交互模式（prompt=None）同样透传——这是「让交互式栈也支持」的主路径
+    captured.clear()
+    _run_cli_impl(None, None, None, None, None, None, dialog_backend="powershell")
+    assert captured["dialog_backend"] == "powershell"
+
+    # 不传 ⇒ 入口层默认 auto
+    captured.clear()
+    _run_cli_impl("hi", None, None, None, None, None)
+    assert captured["dialog_backend"] == "auto"
+
+
+def test_embedded_service_forwards_the_backend_to_the_builder(monkeypatch: pytest.MonkeyPatch) -> None:
+    from heagent.cli import http as cli_http  # noqa: PLC0415
+    from heagent.cli.interactive import _embedded_http_service  # noqa: PLC0415
+
+    captured: dict[str, Any] = {}
+
+    class _StubService:
+        async def __aenter__(self) -> _StubService:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+    def fake_build(settings: Settings, **kwargs: Any) -> _StubService:
+        captured.update(kwargs)
+        return _StubService()
+
+    monkeypatch.setattr(cli_http, "build_http_service", fake_build)
+    monkeypatch.setattr("heagent.cli.http_console.HttpAgentHandler", lambda *_a, **_k: object())
+
+    async def _run(**kwargs: Any) -> None:
+        async with _embedded_http_service(_settings(), SimpleNamespace(), **kwargs):
+            pass
+
+    asyncio.run(_run(dialog_backend="auto"))
+    assert captured["dialog_backend"] == "auto"
+
+    captured.clear()
+    asyncio.run(_run())
+    assert captured["dialog_backend"] == "auto"

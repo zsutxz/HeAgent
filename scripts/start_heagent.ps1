@@ -20,5 +20,13 @@ if (-not (Test-Path -LiteralPath $python)) { $python = 'python' }
 Write-Host "[start_heagent] cwd = $((Get-Location).Path)"
 Write-Host "[start_heagent] python = $python"
 
-& $python -m heagent @args
+# 交互模式（无参数）显式钉住「选择文件夹」后端：选项默认已是 auto，显式写防将来默认回退。
+# 必须挂在 run 上——click Group 先解析自身选项，`heagent --dialog-backend …` 会报 No such option。
+# 单次模式（首个参数是 prompt）与 `http-server` 不在此列：`run` / `http-server` 的同名选项
+# 默认值就是 auto，走原有 `@args` 透传即可。
+if ($args.Count -eq 0) {
+    & $python -m heagent run --dialog-backend auto
+} else {
+    & $python -m heagent @args
+}
 exit $LASTEXITCODE

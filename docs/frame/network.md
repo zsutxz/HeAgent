@@ -63,7 +63,7 @@ HTTP+SSE 与内嵌网页，**不含任何 WS 路由**；WS 能力全部迁到独
 | 生效语义 | 写成功后**丢该项目运行时缓存** ⇒ 下一次 run 重新解析快照、**在途 run 继续用旧快照**（无热生效；响应里 `applied=next_run`） |
 | 审计 | `<data_root>/console/audit.jsonl`（`~/.heagent/projects/<slug>/console/audit.jsonl`）：一行一 JSON，只有键名 / 值的**哈希与长度** / 结果（`applied` / `rolled_back` / `rollback_failed`——后两者分别表示「回读不符但已还原」与「回读不符**且还原也失败**」），**不含值**；行数上限 500（超限裁到最近 500 条，且只认这一个文件名 ⇒ 不碰同目录的 `projects.json`）；追加失败不阻断已成功的写，但响应如实带 `audit_recorded=false` |
 | 路由 | 项目 `GET/POST/PATCH/DELETE /api/projects*`；会话 `…/sessions*`；项目内运行 `POST /api/projects/{id}/runs`；配置 `GET/PUT /api/projects/{id}/config`；原生目录选择 `POST /api/dialogs/pick-directory`（**非项目作用域**）；运行事件与取消沿用 4.16 的 `GET /api/runs/{id}/events`（SSE）与 `DELETE /api/runs/{id}` |
-| 原生目录选择 | `cli/dialogs.py`：浏览器**拿不到**本机绝对路径，故「选文件夹」由**服务端所在机器**弹原生窗口。后端顺序 `tkinter` → `powershell`（PS 5.1 `FolderBrowserDialog`）→ `none`（`--dialog-backend` 可钉死，**默认 `none` = 禁用**），对话框跑在**子进程**里（`asyncio.create_subprocess_exec` + 冻结 argv + 超时 300s + kill + 有界回收 + 凭证剥离 env），只解析 stdout 的 ASCII 标记行并复验 `is_dir()`（脏值 / 取消 / 超时一律 `cancelled=true`）；入口层持有**单在途**（并发 → `dialog_busy`）。返回值**不是权限**：登记仍走 `POST /api/projects` 的全套校验 |
+| 原生目录选择 | `cli/dialogs.py`：浏览器**拿不到**本机绝对路径，故「选文件夹」由**服务端所在机器**弹原生窗口。后端顺序 `tkinter` → `powershell`（PS 5.1 `FolderBrowserDialog`）→ `none`（`--dialog-backend` 可钉死，**入口层默认 `auto`** = 探测 `tkinter` 再退 `powershell`；库层构造默认 `none`），对话框跑在**子进程**里（`asyncio.create_subprocess_exec` + 冻结 argv + 超时 300s + kill + 有界回收 + 凭证剥离 env），只解析 stdout 的 ASCII 标记行并复验 `is_dir()`（脏值 / 取消 / 超时一律 `cancelled=true`）；入口层持有**单在途**（并发 → `dialog_busy`）。返回值**不是权限**：登记仍走 `POST /api/projects` 的全套校验 |
 | 网页 cron 能力 | `HttpAgentHandler.new_loop()` 以 `enable_cron=True` 组装：网页会话与交互模式 / GUI 共用同一份项目声明区的 `<项目>/.heagent/cron/jobs.json`，`cron_add` / `cron_list` / `cron_remove` 全部可用（现行裁定见台账 A11②）。**handler 不启停调度器**：`_build_loop` 在有会话时顺带构造的 `CronScheduler` 被丢弃（构造只赋值字段、不建 task，无泄漏），start/stop 属进程级生命周期（`cli/interactive.py`、`gui/app.py`）⇒ 网页写的任务在本进程不触发，由那些入口的调度器执行；网页进程若也要自己跑调度，应挂 `EmbeddedHttpService` 生命周期，**不能**按 run 启停。同分钟跨进程重复执行由 `engine` ledger 的幂等键 + 租约兜底（`cron:{job_id}:{分钟}`，落 `<data_root>/ledger/`）。⚠ 代价：绑定的是**可写** store ⇒ 端口可达者能增删该项目的定时任务（无认证、回环亦不可信）。判据：`tests/test_cli_http.py::test_new_loop_binds_the_full_cron_surface`（`enable_cron=True` 接线 + 同一 `jobs.json` 可见性 + 丢弃 scheduler 不抛） |
 | 网页侧工具结果收敛 | `cli.http_console._web_tool_output`：**两类收敛**——① `file_read` / `file_edit` 的**成功**结果内容**整份**不进网页事件流（前者是文件正文、后者是 `OK: edited …` + diff + 快照，对话区只显示「工具名 → 作用对象」）；② `content_search` 的成功结果**只留去重的命中文件清单**（`_matched_files` 剥掉 `路径:行号: 正文` 的行内容，保序去重）。**失败消息照旧**（内置工具用返回值 `Error: ...` 表达可预期失败，故判据 = `is_error` **或** 该前缀；无命中消息与超大文件跳过行同属诊断，**原样保留**）；会话文件 / `rollout.jsonl` / CLI / GUI **一字不变**（审计与回放不受影响），模型侧也照旧拿到全文 |
 | 控制台体验约束 | 会话列表**默认只渲染最近 10 条**（服务端仍按时间降序给全量、硬上限 200；展开是本地 slice，且**当前会话永远可见**——落在窗口外时自动展开并隐藏展开按钮），规模提示与「显示全部」放在**会话面板最上面**（列表之上）；侧栏**一列**：项目在上、会话在下（`display:flex`/`column`，**不得回退成多栏**）；对话区**占满所在列**（`.chat-log > *` 与 `.composer > *` 只留 `width:100%`；设置面板打开时**对话列仍是三列里最宽的**）；侧栏 280px；设置面板只留**一行短状态**与逐项短只读标签，诊断 / 未知键折进默认收起的 `<details>`（标题带告警条数），逐项长说明压成徽标 + `title` |
@@ -81,11 +81,15 @@ HTTP+SSE 与内嵌网页，**不含任何 WS 路由**；WS 能力全部迁到独
 ⚠ **新增的宿主进程拉起面（边界地位见 §4.18）**：`POST /api/dialogs/pick-directory` 会让
 **服务端所在机器**弹出一个原生窗口（子进程 `tkinter` / `powershell`）。防线是「回环来源 + 单在途 + 冻结
 argv（无 shell、无用户输入）+ 300s 超时 kill」，但它**不是**「只有本机用户能触发」的保证——这是有意引入的**新暴露面**，已登记在五。
-**默认姿态 = 关，两条入口都关**（见台账 A19）：`--dialog-backend` 默认值为
-`none`，`HttpProjectConsole.__init__` 默认值同为 `none` ⇒ **默认 CLI 的内嵌服务**（`python -m heagent`
-的交互 / 单次模式各起一份）即便不带任何开关也**不会**装出可用的选择器（`POST /api/dialogs/pick-directory` 回
-`dialog_unavailable`）；需要时显式传 `--dialog-backend auto`（或 `tkinter` / `powershell`）开启。这与配置写入
-通道的既有惯例一致（`HTTP_CONSOLE_WRITE_ENABLED` 默认 **False** —— 新控制台能力默认关）。
+**默认姿态（2026-12-09 用户裁定）＝ 入口层开、库层关**：`--dialog-backend` 在**两条入口**
+（`heagent http-server` 与 `heagent run`，后者同样覆盖无参数的交互模式）默认值都是 `auto`（探测 `tkinter`
+再退 `powershell`）⇒ 默认 CLI 的内嵌服务**默认装得出可用选择器**；而 `HttpProjectConsole.__init__` 的
+**构造**默认值仍是 `none`（A19 判据不变：显式构造控制台默认关），装配层永远显式传值 ⇒ 两层口径不冲突。
+要关掉就显式传 `--dialog-backend none`（`POST /api/dialogs/pick-directory` 回 `dialog_unavailable`）。
+透传链与 `--no-http` / `--no-ws` 同构：`cli/console._RUN_OPTIONS` → `_run_cli_impl` →
+`interactive._embedded_http_service` → `http.build_http_service(dialog_backend=…)` → `_assemble_web_stack` →
+`HttpProjectConsole`。注意这与配置写入通道的惯例**相反**（`HTTP_CONSOLE_WRITE_ENABLED` 默认 **False**）——
+弹窗被裁定为默认可用，写通道仍默认关（改 `.env` 的后果比弹个窗口重）。
 
 ### 工作区状态路径
 

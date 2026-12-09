@@ -373,7 +373,7 @@ def _http_listener_for(
     task_registry: Any,
     enabled: bool,
     handler_factory: Any,
-    dialog_backend: str = "none",
+    dialog_backend: str = "auto",
     console: HttpProjectConsole | None = None,
 ) -> HttpServer | None:
     """装配 HTTP listener；注入 ``console`` 时原样复用，保证 HTTP 面板与 WS 项目通道共享状态。"""
@@ -410,7 +410,7 @@ def _assemble_web_stack(
     http_enabled: bool,
     ws_enabled: bool,
     fallback_backend: str | None,
-    dialog_backend: str = "none",
+    dialog_backend: str = "auto",
     cli_bypass: bool | None = None,
     push_enabled: bool | None = None,
     ws_host: str | None = None,
@@ -486,11 +486,14 @@ def build_http_service(
     executor: Any | None = None,
     http_enabled: bool | None = None,
     ws_enabled: bool | None = None,
+    dialog_backend: str = "auto",
 ) -> EmbeddedHttpService:
     """按 ``Settings`` 构造默认 CLI 的内嵌网页入口（HTTP + WS）。
 
     ``http_enabled`` / ``ws_enabled`` 为本次进程的显式覆盖（``None`` 沿用配置）；两者均禁用时返回休眠服务。
-    ``executor`` 为 ``None`` 时仅提供健康检查与静态页，不注册运行端点。
+    ``executor`` 为 ``None`` 时仅提供健康检查与静态页，不注册运行端点。``dialog_backend`` 是控制台
+    「选择文件夹」的原生后端（``auto`` / ``tkinter`` / ``powershell`` / ``none``；默认 ``auto``（探测 tkinter 再退 powershell），
+    与 ``heagent http-server --dialog-backend`` 同口径）——交互式入口据此把同名选项透传进来。
     """
     config = build_server_config(settings)
     workspace = WorkspacePaths.from_root(getattr(settings, "workspace_root", None) or os.getcwd())
@@ -507,6 +510,7 @@ def build_http_service(
         http_enabled=http_on,
         ws_enabled=ws_on,
         fallback_backend=getattr(executor, "sandbox_backend", None),
+        dialog_backend=dialog_backend,
     )
     return EmbeddedHttpService(
         stack.http_server,
@@ -714,9 +718,9 @@ def _raise_startup_error(exc: BaseException) -> NoReturn:
 @click.option(
     "--dialog-backend",
     type=click.Choice(["auto", "tkinter", "powershell", "none"]),
-    default="none",
-    help="Native folder picker for 'select directory' (default: none = disabled; "
-    "use auto/tkinter/powershell to enable when needed)",
+    default="auto",
+    help="Native folder picker for 'select directory' (default: auto = probe tkinter then "
+    "powershell; pass none to disable)",
 )
 def http_server_cmd(
     no_http: bool,

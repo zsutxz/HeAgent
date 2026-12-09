@@ -158,10 +158,13 @@ async def _embedded_http_service(
     *,
     http_enabled: bool | None = None,
     ws_enabled: bool | None = None,
+    dialog_backend: str = "auto",
 ) -> AsyncIterator[Any]:
     """默认 CLI 的内嵌 HTTP/WS 服务作用域（同进程共享 asyncio 生命周期）。
 
     启动失败直接抛出，避免「终端可用但网页入口悄悄失效」。
+    ``dialog_backend`` 原样透传给网页控制台的「选择文件夹」后端（默认 ``auto`` = 探测 tkinter 再退 powershell，
+    与 ``heagent http-server --dialog-backend`` 同口径）。
     函数内导入避免与 ``cli/http`` 成环，并保持 ``heagent.cli.http.build_http_service`` 的测试 patch 缝。
     """
     from heagent.cli.http import build_http_service  # noqa: PLC0415
@@ -170,7 +173,11 @@ async def _embedded_http_service(
     handler = HttpAgentHandler(provider, settings)
     echo_web_entry_overrides(http_disabled=http_enabled is False, ws_disabled=ws_enabled is False)
     async with build_http_service(
-        settings, executor=handler, http_enabled=http_enabled, ws_enabled=ws_enabled
+        settings,
+        executor=handler,
+        http_enabled=http_enabled,
+        ws_enabled=ws_enabled,
+        dialog_backend=dialog_backend,
     ) as service:
         yield service
 
@@ -207,6 +214,7 @@ async def _run_single(
     sandbox_session_keep: bool | None = None,
     no_http: bool = False,
     no_ws: bool = False,
+    dialog_backend: str = "auto",
 ) -> None:
     """执行单次 prompt 并输出结果；``json_output=True`` 时 stdout 仅输出 JSONL 事件流。"""
     settings = get_settings()
@@ -224,7 +232,12 @@ async def _run_single(
         engine.events.subscribe(sink)
 
     async with (
-        _embedded_http_service(settings, provider, **_listener_overrides(no_http, no_ws)) as http,
+        _embedded_http_service(
+            settings,
+            provider,
+            dialog_backend=dialog_backend,
+            **_listener_overrides(no_http, no_ws),
+        ) as http,
         _cli_hub_scope(http),
         mcp_ctx or contextlib.nullcontext() as mcp_manager,
     ):
@@ -317,6 +330,7 @@ async def _run_chat(
     sandbox_session_keep: bool | None = None,
     no_http: bool = False,
     no_ws: bool = False,
+    dialog_backend: str = "auto",
 ) -> None:
     """运行交互式对话模式。"""
     _setup_readline()
@@ -335,7 +349,12 @@ async def _run_chat(
         engine.events.subscribe(sink)
 
     async with (
-        _embedded_http_service(settings, provider, **_listener_overrides(no_http, no_ws)) as http,
+        _embedded_http_service(
+            settings,
+            provider,
+            dialog_backend=dialog_backend,
+            **_listener_overrides(no_http, no_ws),
+        ) as http,
         _cli_hub_scope(http),
         mcp_ctx or contextlib.nullcontext() as mcp_manager,
     ):

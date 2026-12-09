@@ -32,6 +32,22 @@
   收口仍以宿主 `scripts/quality_gate.py` 为准。说明 `docs/sandbox.md` §3.2、`.env.example` 沙箱段同步，
   判据 `tests/test_sandbox_gates_image.py`。
 
+### Changed
+
+- **网页控制台「选择文件夹」默认由关改开（2026-12-09 用户裁定）**：`--dialog-backend` 在两条入口
+  （`heagent http-server`、`heagent run`——不带提示词时即交互模式）默认值 `none` → `auto`（先探测
+  `tkinter`、再退 `powershell`），透传链 `cli/console._RUN_OPTIONS` → `_run_cli_impl` →
+  `interactive._embedded_http_service` → `http.build_http_service` → `_assemble_web_stack` →
+  `HttpProjectConsole`；`scripts/start_heagent.ps1` 的无参数分支显式写 `--dialog-backend auto`
+  （选项必须挂在 `run` 上：`heagent --dialog-backend …` 会被 click 判 `No such option`）。
+  **库层不变**：`HttpProjectConsole.__init__` 的构造默认值仍是 `none`（A19 判据
+  `tests/network/test_http_console_dialogs.py` 照旧），装配层一律显式传值。要关回来显式传
+  `--dialog-backend none`（`POST /api/dialogs/pick-directory` 回 `dialog_unavailable`，手工输入仍在）。
+  与配置写入通道 `HTTP_CONSOLE_WRITE_ENABLED`（默认仍 **False**）**口径不同**：弹窗裁定为默认可用，
+  写通道默认关。安全面见 `docs/framework.md` §五「网页请求可拉起宿主 GUI 进程」与
+  `docs/frame/network.md` 4.16；判据 `tests/test_cli_web_overrides.py`（两条入口默认值 / 透传链 /
+  显式 `none`）+ `tests/test_cli_http.py::test_dialog_backend_defaults_to_auto`。
+
 ### Fixed
 
 - **容器内门禁的平台差异（修后八门全绿）**：`tools/sandbox/winjob.py` 的 `ctypes.WinDLL` 改为按名字取

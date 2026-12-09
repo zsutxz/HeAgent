@@ -286,25 +286,47 @@ def _spy_picker_backends(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return seen
 
 
-def test_dialog_backend_defaults_to_disabled(
+def test_dialog_backend_defaults_to_auto(
     monkeypatch: pytest.MonkeyPatch, captured_server: dict[str, HttpServer]
 ) -> None:
-    """A19：``heagent http-server`` 的 ``--dialog-backend`` 默认 ``none``（原生目录选择默认关）。"""
+    """2026-12-09 用户裁定：``heagent http-server`` 的 ``--dialog-backend`` 默认 ``auto``。
+
+    原 A19（默认按需）在**入口层**回退为开；库层 ``HttpProjectConsole`` 的构造默认值仍是 ``none``
+    （判据见 ``tests/network/test_http_console_dialogs.py::test_the_console_default_is_disabled_by_design``），
+    两层分界见 ``docs/frame/network.md`` 的「原生目录选择」段。显式 ``--dialog-backend none`` 仍能关掉——
+    同一用例里钉住，防止「改默认」顺手把关闭路径删掉。
+    """
     seen = _spy_picker_backends(monkeypatch)
 
     result = CliRunner().invoke(main, ["http-server"])
 
     assert result.exit_code == 0, result.output
-    assert seen == ["none"], "默认档必须是禁用；改回 auto 会让本用例变红"
+    assert seen == ["auto"], "默认档必须是 auto；改回 none 会让本用例变红"
+
+    seen.clear()
+    result = CliRunner().invoke(main, ["http-server", "--dialog-backend", "none"])
+
+    assert result.exit_code == 0, result.output
+    assert seen == ["none"]
 
 
 @pytest.mark.embedded_http_service
-def test_embedded_service_also_disables_the_directory_dialog(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """A19：默认 CLI 的**内嵌**服务同样默认关（``build_http_service`` 不传该参数 ⇒ 走控制台默认值）。"""
+def test_embedded_service_defaults_the_directory_dialog_to_auto(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """2026-12-09 裁定：默认 CLI 的**内嵌**服务也默认 ``auto``（``build_http_service`` 的签名默认值）。
+
+    「默认改开」不等于「关不掉」：显式 ``dialog_backend="none"`` 仍然禁用。
+    """
     monkeypatch.chdir(tmp_path)
     seen = _spy_picker_backends(monkeypatch)
 
     build_http_service(get_settings())
+
+    assert seen == ["auto"]
+
+    seen.clear()
+    build_http_service(get_settings(), dialog_backend="none")
 
     assert seen == ["none"]
 

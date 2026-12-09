@@ -126,6 +126,7 @@ heagent init --project
 | `--json` | 单次执行时将 JSONL 事件流输出到 stdout |
 | `--no-http` | 本次进程不启动内嵌 HTTP 网页入口（WS 监听不受影响） |
 | `--no-ws` | 本次进程不启动内嵌 WS 监听（HTTP 网页入口不受影响） |
+| `--dialog-backend auto\|tkinter\|powershell\|none` | 网页控制台「选择文件夹」的原生后端（默认 `auto` = 探测 tkinter 再退 powershell；只对回环来源生效，传 `none` 关闭） |
 
 交互模式内置 `/provider`、`/model`、`/compact`、`/clear`、`/mcp-prompt`、`/deferred`、`/skill-merge`、`/help`（`/help <命令>` 给语法、参数与示例）；自定义命令放在 `.heagent/commands/*.md`（`/loop` 即随仓库分发的一条自定义命令），自定义角色放在 `.heagent/agents/*.md`。
 
