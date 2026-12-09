@@ -37,7 +37,7 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 | 门禁红了怎么分诊（`verify_baseline` 的 VERDICT 判读、耗时基线、marker 口径） | [`docs/testing.md`](docs/testing.md) |
 | 沙箱后端、四档分级与会话目录 | [`docs/sandbox.md`](docs/sandbox.md) |
 | 文档职责、权威顺序与阅读路径 | [`docs/README.md`](docs/README.md) |
-| 当前 goal 与票树 | 指针 `docs/current` → `docs/<goal-id>/tickets/`：`tickets.py <goal|epic 目录> {status,next,mark …}`（位置参数，省略 `--project-root`），`mark` 是状态唯一合法写路径 |
+| 当前 goal 与票树 | 指针 `docs/current` → `docs/<goal-id>/tickets/`：`tickets.py {status,next,mark} <goal\|epic 目录>`（**子命令在前**、目录按位置参数传，省略 `--project-root`；不带目录时按 `_bmad/custom/config.user.toml` 的 `active_initiative` 定位），`mark` 是状态唯一合法写路径 |
 
 ## 协作纪律（不可外包给工具的部分）
 
