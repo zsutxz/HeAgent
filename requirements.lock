@@ -82,7 +82,7 @@ python-dateutil==4.0.0
 python-discovery==1.9.11
 python-dotenv==1.2.4
 python-multipart==0.0.34
-pywin32==312
+pywin32==312; sys_platform == 'win32' and python_version < '3.14'
 PyYAML==6.0.4
 pyyaml_env_tag==1.1
 referencing==0.37.0

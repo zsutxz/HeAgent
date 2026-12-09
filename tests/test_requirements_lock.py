@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LOCK = ROOT / "requirements.lock"
 PYPROJECT = ROOT / "pyproject.toml"
 
-_ENTRY = re.compile(r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)==(?P<version>[^\s]+)$")
+_ENTRY = re.compile(r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)==(?P<version>[^\s;]+)(?:; (?P<marker>\S.*))?$")
 
 
 def _normalize(name: str) -> str:
@@ -31,7 +31,7 @@ def _lock_names() -> set[str]:
         if not stripped or stripped.startswith("#"):
             continue
         match = _ENTRY.match(stripped)
-        assert match is not None, f"requirements.lock 存在非 `name==version` 行：{line!r}"
+        assert match is not None, f"requirements.lock 存在非法锁行（只许 name==version 及其 marker 回植形态）：{line!r}"
         names.add(_normalize(match.group("name")))
     return names
 

@@ -57,6 +57,13 @@
   **八门全绿**（`6364 passed / 68 skipped / 408.76 s`，覆盖率 93.11%），`--network=none` 下不再有环境红；
   文档门 `mkdocs build --strict` 也能容器内跑（`docs` extra 经 lock 进镜像）。
 
+- **门禁镜像构建炸雷：`requirements.lock` 裸行 `pywin32==312`**（mcp 的 Windows-only 传递依赖，全量 freeze 丢上游
+  标记后进锁，Linux 门禁镜像无 wheel 可装、断构建）。`scripts/lock_requirements.py` 生成时扫环境元数据引用面，「全部引用
+  都带 win-gating 标记」的包回植排序首条 marker（存在裸引用或判不出保持裸行，不猜）；锁形态相应放宽为 
+  `name==version; <marker>`（仅脚本回植这一来源，freeze 外来标记行仍丢弃）。本次 lock 只对 `pywin32==312` 一行回植
+  （引用源 `mcp==1.30.0` 在生成环境间逐字稳定），其余条目不动，tzdata 等 extra-gated 引用留给干净环境
+  regen 一并处理。
+
 ## [0.2.3] - 2026-12-09
 
 ### Changed
