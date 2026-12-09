@@ -14,6 +14,33 @@
 
 > 下一个版本的改动先写这里；发布时整体落成 `## [x.y.z] - YYYY-MM-DD` 节（版本两处真源同步 bump）。
 
+### Added
+
+- **沙箱门禁派生镜像（`docker/sandbox/Dockerfile.gates` + `scripts/build_sandbox_gates.ps1`）**：
+  基础镜像只装 `git` + `ca-certificates`、容器固定 `--network=none` ⇒ 容器内跑不了
+  `pytest` / `ruff` / `mypy`，此前门禁只能在宿主跑。派生镜像在**构建期**把 `requirements.lock`
+  （依赖真源，不复制 `pyproject.toml` 的版本窗口）装进镜像，运行期仍无网 ⇒ 隔离语义不变、只换工具链；
+  源码靠 `ENV PYTHONPATH=/workspace/src` 指向挂载工作区，不做 `pip install -e .`。
+  覆盖面 = Python 三件 + 文档门：`mkdocs` / `mkdocstrings[python]` 声明在 `pyproject.toml` 的
+  `docs` extra，经 `requirements.lock` 进镜像（构建脚本自检 `mkdocs --version` 验在位）。
+  构建脚本幂等靠镜像 label 记的 `requirements.lock` 摘要（摘要不一致自动重建，不让镜像与 lock 静默分叉；
+  `-Force` 无条件重建），构建后在 `--network=none` 下跑两段自检：门禁工具在镜像里 + 挂载工作区后
+  `import heagent` 通；失败退出码可分（1 = 前置/构建，2 = 自检）。容器内无 docker CLI / socket
+  ⇒ 构建只能宿主执行、且只需一次。
+  切换 = `.env` 的 `SANDBOX_DOCKER_IMAGE=heagent-sandbox:3.11-gates` + 清空 `SANDBOX_DOCKER_DIGEST`
+  + 重启进程（该键同时喂 MCP stdio 容器）。容器内门禁跑在 agent 可写的挂载源码上 ⇒ 只作快速自检，
+  收口仍以宿主 `scripts/quality_gate.py` 为准。说明 `docs/sandbox.md` §3.2、`.env.example` 沙箱段同步，
+  判据 `tests/test_sandbox_gates_image.py`。
+
+### Fixed
+
+- **容器内门禁的平台差异（修后八门全绿）**：`tools/sandbox/winjob.py` 的 `ctypes.WinDLL` 改为按名字取
+  （`getattr`），Linux 上不再触发 mypy `attr-defined`；`tests/test_epic35.py::TestWebFetchGuardContent`
+  两例声明新增的共享夹具 `stub_web_dns`（原 `tests/test_web_fetch.py` 的模块级 autouse `_stub_dns`
+  提取到 `tests/conftest.py`），不再走真实 DNS。修后容器内 `python scripts/quality_gate.py`
+  **八门全绿**（`6364 passed / 68 skipped / 408.76 s`，覆盖率 93.11%），`--network=none` 下不再有环境红；
+  文档门 `mkdocs build --strict` 也能容器内跑（`docs` extra 经 lock 进镜像）。
+
 ## [0.2.3] - 2026-12-09
 
 ### Changed

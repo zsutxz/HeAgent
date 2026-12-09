@@ -63,6 +63,9 @@ bandit -r src/ -ll
 - 曳光弹 20.8 s 是「改一轮代码后最快拿到反馈」的时间尺度；单条 story 的验证优先跑它而不是全门。
 - **刷新规则（2026-11-13 补入）**：换机器、换 Python 大版本、或任一次实测与本表偏差 **>30%** 时重测并更新本表（参考：同一 HEAD 上已观察到全门 316 s / 302 s / 243 s 三值，量级一致、数字会漂）。
 - 容器内跑必须 `export PATH=<venv>/bin:$PATH`，否则 `quality_gate.py` 在 ruff 门直接失败（`ruff: not found`）。
+  用 `SANDBOX_DOCKER_IMAGE=heagent-sandbox:3.11-gates` 时**不需要**前置：镜像已把 `pytest` / `ruff` / `mypy`
+  装进镜像 PATH（`docs/sandbox.md` §3.2），容器内直接 `pytest` / `ruff check` / `mypy src` 即可
+  （2026-12-09 实测，见 §六 末条）。venv 前置只适用于基础镜像或未切镜像的场景。
 - **门数以代码为准（2026-11-13 补入）**：本地门数量与内容以 `scripts/quality_gate.py` 的 `COMMANDS` 元组为准（当前 8 门，首条是「第 0 门：静态契约预检」、第 0.5 门是「契约快照」；零依赖门必须排在首位，判据 `tests/test_ci_gate_parity.py::test_dependency_free_precheck_runs_first`）。文档与 `CLAUDE.md` 里「六门 / 七门 / 八门」之类的列举只是导读，**不在那里维护门数**。
 
 ## 二、红了怎么办：先证明「是不是我弄红的」
@@ -138,7 +141,7 @@ pytest <你改动对应的测试文件> -q
 
 判据：单条 story 的实现循环默认停在这一层。
 
-### L2 全量回归（约 200 秒）
+### L2 全量回归（宿主约 200 秒；`heagent-sandbox:3.11-gates` 容器内约 344 秒，带 `--cov` 约 409 秒）
 
 ```bash
 pytest -m "not integration and not benchmark" -q
@@ -154,7 +157,8 @@ pytest -m benchmark -q          # pytest-benchmark
 python scripts/quality_gate.py  # 八门全门，实测 316 s（新增零依赖预检门 +~1 s，可忽略）
 ```
 
-判据：提交前、或改动了门禁/依赖/覆盖率相关文件时必须跑；容器内需先把 venv 的 `bin` 前置进 `PATH`。
+判据：提交前、或改动了门禁/依赖/覆盖率相关文件时必须跑；容器内需先把 venv 的 `bin` 前置进 `PATH`
+（用 `heagent-sandbox:3.11-gates` 时不需要，见 §一 刷新规则末条）。
 
 ## 六、容器 / 沙箱环境下取证
 
@@ -164,3 +168,15 @@ python scripts/quality_gate.py  # 八门全门，实测 316 s（新增零依赖�
 - 缺依赖时用项目自己的 dev 环境或一次性 venv（`pip install -e ".[dev,http,gui]"`），不要用系统 Python
   硬跑后把 `ImportError` 当作「测得绿」。
 - 需要真实 LLM / 外部网络的用例走 `-m integration`，不进基线。
+- **门禁工具链实测（2026-12-09，`heagent-sandbox:3.11-gates`）**：容器内 `pytest 9.1.1` / `ruff 0.16.10` /
+  `mypy 2.3.1` 均在镜像 PATH，且 `PYTHONPATH=/workspace/src`（镜像级 ENV）。实测
+  `python scripts/quality_gate.py` → **`[quality-gate] all gates passed`**：
+  `6364 passed / 68 skipped / 30 deselected / 1 xfailed in 408.76 s`（带 `--cov`），覆盖率 93.11%；
+  ruff lint / format、mypy（248 files）、bandit（0 High / 0 Medium）全过。
+  两处曾让容器内必红的平台差异已就地修掉：`tools/sandbox/winjob.py` 的 `ctypes.WinDLL` 改为按名字取
+  （Linux 无该属性，静态访问报 `attr-defined`）；`tests/test_epic35.py::TestWebFetchGuardContent` 两例
+  显式声明 `stub_web_dns`（此前走真实 DNS，`--network=none` 下红成解析失败）。
+  仍缺 `node`（`tests/test_web_api_console.py` 相关用例 skip）；文档门所需的 `mkdocs` / `mkdocstrings`
+  已随 `pyproject.toml` 的 `docs` extra 进 lock，重建镜像后容器内也能跑 `mkdocs build --strict`。
+- **`/tmp` 跨命令丢失是实测过的**：把 `pytest` 输出重定向到 `/tmp/full_run.txt`，下一条 `shell`
+  命令里该文件已不存在（每条命令一台新容器）；需要跨命令读的产物一律写 workspace 内或 `<data_root>/tmp/`。

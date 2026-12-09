@@ -88,7 +88,10 @@ def _load_kernel32() -> Any:
     """
     import ctypes
 
-    kernel32: Any = ctypes.WinDLL("kernel32", use_last_error=True)
+    # `ctypes.WinDLL` 只存在于 Windows（typeshed 按平台条件声明）⇒ 静态属性访问会在
+    # Linux 上报 `attr-defined`（容器与 Linux CI 必红），故按名字取。B009「常量 getattr」
+    # 的通用告警在这里正是平台差异所需，就地豁免。
+    kernel32: Any = getattr(ctypes, "WinDLL")("kernel32", use_last_error=True)  # noqa: B009
     return kernel32
 
 

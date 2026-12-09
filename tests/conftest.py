@@ -103,6 +103,26 @@ def embedded_http_services() -> list[_StubEmbeddedHttp]:
     return _EMBEDDED_HTTP_SERVICES
 
 
+@pytest.fixture()
+def stub_web_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """把 ``web_fetch`` 的 DNS 解析换成固定公网地址，避免真实 DNS。
+
+    默认所有主机解析为 ``93.184.216.34``（example.com 的真实公网地址）。**不能用 TEST-NET**
+    （``203.0.113.x`` / ``192.0.2.x``）：Python ``ipaddress`` 把那些判为 ``is_private``，
+    SSRF 白名单会拦。需要非公网解析结果的用例在测试体内再 monkeypatch
+    ``heagent.tools.builtins.web._resolve_addresses`` 覆盖本夹具。
+
+    非 autouse：``tests/test_web_fetch.py`` 用模块级 autouse 的 ``_stub_dns`` 包一层复用本夹具；
+    借用它的 ``_make_mock``（MockTransport）的其它模块（如 ``tests/test_epic35.py``）按需显式声明
+    ——否则用例会走真实解析，在无网环境（容器 ``--network=none``）里红成 DNS 失败。
+    """
+
+    async def _public(host: str) -> list[str]:
+        return ["93.184.216.34"]
+
+    monkeypatch.setattr("heagent.tools.builtins.web._resolve_addresses", _public)
+
+
 @pytest.fixture(autouse=True)
 def _isolate_dotenv_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
     """隔离用户层（``~/.heagent/setting.md``）与项目层（``.env``）两层配置加载。

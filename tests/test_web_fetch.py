@@ -46,17 +46,11 @@ def test_is_not_allowed_empty() -> None:
 
 
 @pytest.fixture(autouse=True)
-def _stub_dns(monkeypatch: pytest.MonkeyPatch) -> None:
-    """避免真实 DNS：默认所有主机解析为公网地址（example.com 真实公网 IP）。
+def _stub_dns(stub_web_dns: None) -> None:
+    """模块级 autouse：本模块所有用例都走 mock DNS（实现与约定见 conftest 的 ``stub_web_dns``）。
 
-    注意：不能用 TEST-NET（203.0.113.x / 192.0.2.x 等），Python ipaddress 将其判为
-    is_private。SSRF 用例可在测试体内再次 monkeypatch ``_resolve_addresses`` 覆盖。
+    SSRF 用例仍在测试体内再次 monkeypatch ``_resolve_addresses`` 覆盖本夹具。
     """
-
-    async def _public(host: str) -> list[str]:
-        return ["93.184.216.34"]  # 真实公网地址（example.com），非 TEST-NET
-
-    monkeypatch.setattr("heagent.tools.builtins.web._resolve_addresses", _public)
 
 
 def _make_mock(
