@@ -43,7 +43,6 @@ from heagent.agent.run_persist import (
     start_run_record,
 )
 from heagent.context.history_window import fit_history_window
-from heagent.engine import RunContext
 from heagent.engine.hooks import SESSION_START
 from heagent.pub.exceptions import AgentResumeError
 from heagent.pub.persist import LockReplacedError, file_lock
@@ -54,6 +53,11 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
 
     from heagent.agent.loop import AgentLoop
+    from heagent.engine import RunContext
+
+# ``run_persist`` 五个再导出符号的显式清单：mypy ``no_implicit_reexport`` 只认 ``__all__`` /
+# 显式 ``as`` 再导出形态；调用面与 patch 面（``run_lifecycle.<name>``）不变。本模块自有符号不进清单。
+__all__ = ["checkpoint", "finish_run", "on_run_failed", "persist_and_cache", "start_run_record"]
 
 logger = logging.getLogger(__name__)
 
