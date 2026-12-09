@@ -327,7 +327,7 @@ heagent run --continue "接着上面的说"        # 最近一次会话
 heagent run --resume <session-id> "…"       # 指定会话
 ```
 
-会话文件在运行态数据区 `~/.heagent/projects/<项目 slug>/sessions/`（slug = 规范路径把非 `[A-Za-z0-9._-]` 折成 `-` 的**可读目录名**，如 `E--AI-HeAgent`；折名**不保证唯一**——`E:\AI\HeAgent` 与 `E:\AI-HeAgent` 会折成同名、共用同一数据根，`heagent doctor` 的 `slug_collision` 会点名这两个路径（前提是它们在本数据根的登记表或 run 快照里留下过痕迹；一次没跑过、也没登记过的项目没有任何盘上线索，从哪个目录跑都看不到）。改过 slug 规则之前建的目录不会被自动读取，`doctor` 的 `legacy_data_root` 会点名，`scripts/migrate_data_root_slug.py <工作区根> --apply` 搬过来），受 `SESSION_RETENTION_DAYS`（默认 30 天）清理。
+会话文件在运行态数据区 `~/.heagent/projects/<项目 slug>/sessions/`（slug = 规范路径把非 `[A-Za-z0-9._-]` 折成 `-` 的**可读目录名**，如 `E--AI-HeAgent`；折名**不保证唯一**——`E:\AI\HeAgent` 与 `E:\AI-HeAgent` 会折成同名、共用同一数据根，`heagent doctor` 的 `slug_collision` 会点名这两个路径（前提是它们在本数据根的登记表里留下过痕迹——runs 改落项目树后，数据根 run 快照不再是第二信息源；没登记过的项目没有任何盘上线索，从哪个目录跑都看不到）。改过 slug 规则之前建的目录不会被自动读取，`doctor` 的 `legacy_data_root` 会点名，`scripts/migrate_data_root_slug.py <工作区根> --apply` 搬过来），受 `SESSION_RETENTION_DAYS`（默认 30 天）清理。
 
 ### `/goal` 怎么用，产物在哪？
 

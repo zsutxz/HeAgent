@@ -34,7 +34,7 @@
 | `audit_cmd.py` | `heagent audit list\|export\|verify`：审计 JSONL 的查询 / 导出 / 跨段哈希链校验（读 `<状态根>/audit/tool-audit.jsonl` 与归档段 `tool-audit.seg-NNN.jsonl`，段轮转 A61） |
 | `progress.py` | 进度原语：工具执行超 3s 的实时耗时行 + 大文件（>10MB）读写进度 |
 | `tls_cmd.py` | `heagent tls init\|issue\|rotate-key\|fingerprint\|verify`：WS TLS 身份材料唯一入口（身份密钥长期固定 ⇒ 重签不改客户端 pin） |
-| `run_history.py` | 重启后的**读侧事件回放**（A35）：从运行态数据区 `<项目根的 data_root>/runs/<id>/rollout.jsonl`（`~/.heagent/projects/<slug>/runs/`）读回引擎事件并映射成 SSE 负载（工具输出未落盘 ⇒ 如实标注；缺终态补 `cancelled` 说明）；run_id 过白名单 + 路径越界校验。入口层模块——它同时认识 `events` 与 `network` 模型，`network/` 自身不得导入运行栈 |
+| `run_history.py` | 重启后的**读侧事件回放**（A35）：从项目声明区 `<项目根>/.heagent/runs/<id>/rollout.jsonl` 读回引擎事件并映射成 SSE 负载（工具输出未落盘 ⇒ 如实标注；缺终态补 `cancelled` 说明）；run_id 过白名单 + 路径越界校验。入口层模块——它同时认识 `events` 与 `network` 模型，`network/` 自身不得导入运行栈 |
 | `runs_cmd.py` | `heagent runs auto-resume`：盘上已收尾快照的可续清单**只读重算**（调 `judge_closed_auto_resume`，零写盘 / 零执行 / 零事件、不构造 `AgentLoop`·`EngineContainer`·`AutoResumeScanner`；E81-S04 / A83②） |
 | `settings_audit.py` | CLI 侧用户级配置写入的统一审计留痕（A62）：`heagent init` / `--interactive` 写 `~/.heagent/setting.md` 时经 `record_operation` 记一条 `settings.write`，`before`/`after` 只放文件摘要（sha256 + 字节数，值不进审计），落 `<setting.md 目录>/audit/` |
 | `suggestions.py` | 错误场景 → ≥2 条**可执行命令**建议的声明式映射表 |

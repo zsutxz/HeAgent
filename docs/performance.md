@@ -23,7 +23,7 @@ benchmark 命令与 [文档索引的「性能基准」节](README.md#性能基�
 
 ```bash
 # 落盘开启时逐条看（EVENTS_ROLLOUT_ENABLED=true）；--json 才有事件名，默认渲染成人读行
-heagent replay --json ~/.heagent/projects/<slug>/runs/<run_id>/rollout.jsonl | grep -E "provider_call_completed|tool_call_completed"
+heagent replay --json <项目>/.heagent/runs/<run_id>/rollout.jsonl | grep -E "provider_call_completed|tool_call_completed"
 ```
 
 判读要点：

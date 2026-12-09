@@ -112,7 +112,7 @@ GUI 聊天日志 / 状态栏、工具活动台账统一经它拼接。各展示�
 差异：policy 用 `context/self.workspace_root`（皆空则放行），handler 用 `workspace_root()`
 （RuntimeSlot → override → cwd）。
 
-另含**凭证 deny**与**内部状态读 deny**（借鉴 hermes `file_safety.py`）：`build_write_denied_paths` / `build_write_denied_prefixes` 拦截对凭证文件（`~/.ssh/*` / `~/.aws/*` / `.env` / `.netrc` 等）的写入；`check_read_denied` 拦截对 secret-bearing 文件名（`.env` 等）与运行态数据根（`data_root` = `~/.heagent/projects/<slug>/` 整树 + 用户级 `~/.heagent` 凭证面 + cwd 锚定的 `.heagent/skills` 技能资源目录）的读取。**项目级可配置入口**：`.heagent/path_deny.json`（workspace 围栏锚定 + 进程级懒缓存）允许收紧（追加 deny 项）或放行显式列举项（精确路径 / basename 豁免；内部状态目录 deny 不接受豁免），无整体关闭入口、fail-safe 默认仍拒。deny 与围栏是**并列的独立层**（先围栏后 deny），git 工具只走围栏不接 deny。⚠ 均为 defense-in-depth 启发式层，边界地位见 §4.18。
+另含**凭证 deny** 与**内部状态 deny**（借鉴 hermes `file_safety.py`）：`build_write_denied_paths` / `build_write_denied_prefixes` 拦截对凭证文件（`~/.ssh/*` / `~/.aws/*` / `.env` / `.netrc` 等）的写入；`check_read_denied` / `check_write_denied` 共用**同一棵内部状态树**（`build_internal_state_dirs`）：`data_root`（`~/.heagent/projects/<slug>/`）整树 + 项目声明区随项目走的三项运行态（`<项目>/.heagent/` 下的 `runs` / `cron` / `memory`，读拒＋写拒）+ 用户级 `~/.heagent` 凭证面；`skills` 刻意排除在外（技能包是可读的知识资源）。树的推导根**单一来源**（`_internal_state_dirs`）：显式传入的 `root` 优先，缺省取运行时绑定根（再缺省 cwd）⇒ 读写两条检查不会各推一套，也不会把 cwd 那个项目无条件并进来（2026-12-09 审查 M2/L3）。写拒**不接受用户放行**（`allow_write_paths` 只豁免显式列举的凭证档）。**项目级可配置入口**：`.heagent/path_deny.json`（workspace 围栏锚定 + 进程级懒缓存）允许收紧（追加 deny 项）或放行显式列举项（精确路径 / basename 豁免）；无整体关闭入口、fail-safe 默认仍拒。写集分类必须与 `_WRITE_ALLOW_TOOLS` 对齐（`_DENY_WRITE_TOOLS` 含 `file_write` / `file_edit`，漂移则 policy 预检那层对漏掉的工具失效）。deny 与围栏是**并列的独立层**（先围栏后 deny），git 工具只走围栏不接 deny。⚠ 均为 defense-in-depth 启发式层，边界地位见 §4.18。
 
 ### edits.py — 编辑原语支撑（行尾保真 / diff 回执 / 落盘前快照）
 

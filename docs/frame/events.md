@@ -63,7 +63,7 @@ workflow 事件经 `goal/application.advance(emit=...)` 透传、`cli.goal._work
 |------|------|
 | `RunEvent` / `SCHEMA_VERSION` | 单条事件（`seq` 单调递增 / `ts` / `run_id` / `iteration` / `kind` / `tool` / `target` / `details`）；字段集由 `schema_version` 锚定，改字段须 bump 版本并更新黄金测试 |
 | `from_engine_event()` | `EngineEvent` → `RunEvent`；**开集** `kind`（沿用引擎事件名，引擎新增事件无需改协议）；`KNOWN_KINDS` 仅作文档与测试依据，**不作**过滤 |
-| `JsonlSink` | 观察者：写 stdout（`--json`）与/或运行态数据区 `<data_root>/runs/<run_id>/rollout.jsonl`（`~/.heagent/projects/<slug>/runs/`；`EVENTS_ROLLOUT_ENABLED`，默认关闭）。`handle` 由总线**同步**派发，故只做「序列化 + 一次 write/flush」，不压缩不轮转；写盘失败仅告警，不打断 run；每 run 一个文件 ⇒ 单写者，无需跨进程锁 |
+| `JsonlSink` | 观察者：写 stdout（`--json`）与/或项目声明区 `<项目>/.heagent/runs/<run_id>/rollout.jsonl`（`EVENTS_ROLLOUT_ENABLED`，默认关闭）。`handle` 由总线**同步**派发，故只做「序列化 + 一次 write/flush」，不压缩不轮转；写盘失败仅告警，不打断 run；每 run 一个文件 ⇒ 单写者，无需跨进程锁 |
 | `assistant_message` | 传输层补充的**唯一**非引擎事件：CLI 在 run 结束后交回最终答案（引擎侧无对应事件） |
 | `read_rollout()` / `render_event()` | 读回 JSONL（坏行跳过并告警——crash 截断的尾行不毁整次回放）/ 渲染人读单行 |
 
@@ -71,4 +71,4 @@ workflow 事件经 `goal/application.advance(emit=...)` 透传、`cli.goal._work
 
 **订阅点**：单次模式与**交互 REPL** 都在引擎构造后经同一个 `cli/composition.py::_build_event_sink` 订阅——`--json` 只决定 stdout 流，`EVENTS_ROLLOUT_ENABLED` 只决定落盘；长驻 REPL 每轮 run 落一个分片（sink 逐事件 open/close，不持有常驻句柄）。REPL 没有 `--json`，故其 sink 恒不含 stdout 流（活动台账 A44）。**网页入口**（`cli/http_console.HttpAgentHandler`）同样在构造时订阅，且 `root=` 传**项目根**——多项目控制台下进程 cwd 不等于项目根，按 cwd 落盘会把 A 项目事件写进 B 项目（现行裁定见台账 A35，判据 `tests/test_http_events_rollout.py`）。
 
-**不可信性**：JSONL 的 `target` / `details` 携带命令与工具原始输出（含 MCP / 远端内容），与工具返回**同等不可信**，不得因「结构化」提升信任；rollout 属运行态内部状态（落用户级 `data_root`，不在项目树内，path_safety 亦设运行态数据根读拒），不得改写到可提交路径。
+**不可信性**：JSONL 的 `target` / `details` 携带命令与工具原始输出（含 MCP / 远端内容），与工具返回**同等不可信**，不得因「结构化」提升信任；rollout 属运行态内部状态（落项目声明区 `<项目>/.heagent/runs/`，path_safety 对声明区的内部状态目录 runs / cron / memory 读拒＋写拒、写拒不接受用户放行）。它**在项目树内**：进不进版本库由项目的 `.gitignore` 决定，HeAgent 不替项目改 `.gitignore`（本仓已忽略；新项目须自行忽略 `.heagent/`，否则含完整 prompt 与工具原始输出的 rollout 会被误提交）。

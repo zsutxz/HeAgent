@@ -106,7 +106,7 @@ CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义�
 
 | `code` | HTTP | 描述 | 原因 | 方案 |
 | --- | --- | --- | --- | --- |
-| `agent_error` | 无固定状态 | **保留码，当前无发送点** | 运行期失败改由 SSE `error` 事件与运行状态 `failed` 表达，不占用错误码 | 看该 run 的事件流与 `~/.heagent/projects/<slug>/runs/<run_id>/` |
+| `agent_error` | 无固定状态 | **保留码，当前无发送点** | 运行期失败改由 SSE `error` 事件与运行状态 `failed` 表达，不占用错误码 | 看该 run 的事件流与项目声明区 `<项目>/.heagent/runs/<run_id>/` |
 | `shutting_down` | 无固定状态 | 服务正在关闭（只经 WS 错误帧发送） | 收到关停信号后仍有 WS 订阅者 | 重连即可；关闭排空上限由 `WS_SHUTDOWN_TIMEOUT` 控制，关闭码 `1001`（HTTP 侧关停提交 run 走 `run_conflict`） |
 | `server_error` | 500 | 服务端未捕获错误 | 内部异常、注册表无法解析、未知内部错误码 | `logs/heagent-*.log` 里搜 `http event=handler_failed` 与 traceback；附日志提 issue |
 

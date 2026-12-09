@@ -106,7 +106,7 @@ heagent init --project
 | `heagent init [--project] [--interactive]` | 初始化用户配置（`--interactive` 为逐项向导）；`--project` 额外创建项目上下文模板 |
 | `heagent doctor` | 只读配置诊断（30 个诊断码；有 error 级 finding 时退出码 1） |
 | `heagent cron status` | 定时任务状态：never／running／success／failed + 最后与下次执行 + 失败原因 |
-| `heagent runs auto-resume [--limit N] [--json]` | 只读扫描已收尾的 run 快照并重算可续清单（不写盘、不续跑）；缺省扫当前工作区数据根下 `runs/` 的最新若干条 |
+| `heagent runs auto-resume [--limit N] [--json]` | 只读扫描已收尾的 run 快照并重算可续清单（不写盘、不续跑）；缺省扫当前工作区项目声明区下 `runs/`（`<项目>/.heagent/runs/`）的最新若干条 |
 | `heagent audit list\|export\|verify` | 审计 JSONL（工具执行 + 敏感操作）：列最近条目／导出／校验 prev-digest 哈希链（含归档段） |
 | `heagent gui` | 启动终端 UI，需要 `pip install -e ".[gui]"` |
 | `heagent replay FILE` | 回放 JSONL rollout 或事件文件 |
@@ -278,19 +278,19 @@ MCP_ENABLED=true
 HOOKS_ENABLED=false
 ```
 
-路径采用**双根模型**：`<项目>/.heagent/` 是项目声明区（用户编辑、随项目走），运行态数据写入用户目录 `~/.heagent/projects/<项目 slug>/`（项目树零残留；slug = 规范路径把非 `[A-Za-z0-9._-]` 折成 `-` 的**可读目录名**，如 `E--AI-HeAgent`，不带摘要后缀——折名不保证唯一，两个项目折成同名会共用数据根，`heagent doctor` 的 `slug_collision` 会点名；`HEAGENT_HOME` 可重定向家根）。**slug 规则改过**：旧规则建的目录不会被自动读取（不报错，只是记忆 / 会话 / cron / 台账看起来全空），`heagent doctor` 会点名旧目录，`python scripts/migrate_data_root_slug.py <工作区根> --apply` 把它搬到当前数据根（不带 `--apply` 先看计划）。均不应提交密钥或个人状态：
+路径采用**双根模型**：`<项目>/.heagent/` 是项目声明区（声明物 + runs / cron / memory 三项随项目走的运行态，随项目走），其余运行态数据写入用户目录 `~/.heagent/projects/<项目 slug>/`（2026-12-09 修订：runs / cron / memory 改落项目声明区，数据根不再收这三项；slug = 规范路径把非 `[A-Za-z0-9._-]` 折成 `-` 的**可读目录名**，如 `E--AI-HeAgent`，不带摘要后缀——折名不保证唯一，两个项目折成同名会共用数据根，`heagent doctor` 的 `slug_collision` 会点名；`HEAGENT_HOME` 可重定向家根）。**slug 规则改过**：旧规则建的目录不会被自动读取（不报错，只是会话 / 台账看起来全空——runs / cron / memory 随项目树走，不受 slug 影响），`heagent doctor` 会点名旧目录，`python scripts/migrate_data_root_slug.py <工作区根> --apply` 把它搬到当前数据根（不带 `--apply` 先看计划）。均不应提交密钥或个人状态：
 
 | 位置 | 内容 |
 | --- | --- |
 | `.heagent/skills/`、`.heagent/commands/`、`.heagent/agents/` | 本地技能包、自定义命令与角色（项目级覆盖 `~/.heagent/` 下同名用户级） |
 | `.heagent/CONTEXT.md`、`.heagent/SOUL.md` | 项目上下文与人格（优先级高于 `AGENTS.md`、`CLAUDE.md`；SOUL 可放用户 `~/.heagent/SOUL.md`，项目级优先） |
 | `~/.heagent/setting.md`、`~/.heagent/tls/` | 用户级配置真源、证书与身份材料缺省签发落点 |
-| `~/.heagent/projects/<slug>/memory/`、`…/user/` | 事实记忆与用户画像 |
+| `.heagent/runs/`、`.heagent/cron/`、`.heagent/memory/` | run 快照与 rollout、Cron 状态、事实记忆（随项目走） |
+| `~/.heagent/projects/<slug>/user/` | 用户画像 |
 | `~/.heagent/projects/<slug>/sessions/` | 会话历史 |
-| `~/.heagent/projects/<slug>/runs/`、`…/ledger/` | 运行快照、rollout 与工具幂等记录 |
-| `~/.heagent/projects/<slug>/cron/` | Cron 状态 |
+| `~/.heagent/projects/<slug>/ledger/` | 工具幂等记录 |
 
-会话、日志、编辑快照、run、ledger 和沙箱目录有保留期清理策略；技能、记忆与 Cron 不会自动删除。旧版写在项目 `.heagent/` 下的运行态数据已废弃，可用 `scripts/migrate_state_to_userhome.py`（默认 dry-run，`--apply` 实迁，迁 memory、sessions 与 user 画像；任一目标非空则整批拒绝、一件不搬）迁移，其余旧目录人工清理。**换过 slug 规则的那一代**（数据家根下的旧项目目录）用 `scripts/migrate_data_root_slug.py <工作区根> --apply` 搬过来：并集合并、永不覆盖，同名目录逐文件并、同名文件（如 `memory/MEMORY.md`）原样留下并打 `[keep]` 报出，退出码 2 = 需要你介入（有重名文件要选，或旧目录里的锁仍被别的进程持有 ⇒ 整批不搬，先停掉 heagent 进程再跑）。
+会话、日志、编辑快照、run、ledger 和沙箱目录有保留期清理策略；技能、记忆与 Cron 不会自动删除。更早年代写在项目 `.heagent/` 下的 `sessions` / `user` 旧目录可用 `scripts/migrate_state_to_userhome.py`（默认 dry-run，`--apply` 实迁，迁 sessions 与 user 画像；runs / cron / memory 自 2026-12-09 起常驻声明区、不在其范围；任一目标非空则整批拒绝、一件不搬）迁移，其余旧目录人工清理；数据根里若还留着旧布局的 runs / cron / memory 残留（已不再被读），`heagent doctor` 的 `legacy_runtime_state` 会点名。HeAgent 不改 `.gitignore`：新项目要自己忽略 `.heagent/`，否则 runs（可能很大）会被误提交。**换过 slug 规则的那一代**（数据家根下的旧项目目录）用 `scripts/migrate_data_root_slug.py <工作区根> --apply` 搬过来：并集合并、永不覆盖，同名目录逐文件并、同名文件（如 `memory/MEMORY.md`）原样留下并打 `[keep]` 报出，退出码 2 = 需要你介入（有重名文件要选，或旧目录里的锁仍被别的进程持有 ⇒ 整批不搬，先停掉 heagent 进程再跑）。
 
 ## 安全说明
 
