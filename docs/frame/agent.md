@@ -9,7 +9,7 @@
 
 ### loop.py — 主循环（façade）
 
-> **façade 结构**：`AgentLoop` 保留装配、公共入口与同名委托；策略拆为六个 sibling 模块——`run_lifecycle.py`（状态类 `AgentState`/`_RunInit`/`_ResumeState` + 初始化分叉 + 非流式循环体 + 终结/检查点）、`stream_runtime.py`（流式循环体）、`resume_runtime.py`（快照重建续跑状态）、`cancel_runtime.py`（用户取消 → 快照 `metadata["cancelled"]` 的唯一写侧）、`context_runtime.py`（迭代控制/消息追加/压缩/窗口重置）、`message_ports.py`（steering/follow-up 注入 + 协作式暂停）。下表方法 façade 同名委托，实现居对应模块；导入路径不变（策略模块运行期不反向导入 loop，仅 TYPE_CHECKING）。
+> **façade 结构**：`AgentLoop` 保留装配、公共入口与同名委托；策略拆为七个 sibling 模块——`run_lifecycle.py`（状态类 `AgentState`/`_RunInit`/`_ResumeState` + 初始化分叉 + 非流式循环体 + 自动续跑投递/收尾）、`run_persist.py`（终结与 run 快照持久化：`finish_run`/`on_run_failed`/`persist_and_cache`/`checkpoint`/`start_run_record`；更低一层，被 `run_lifecycle` re-export 以保持 `run_lifecycle.<name>` 调用面）、`stream_runtime.py`（流式循环体）、`resume_runtime.py`（快照重建续跑状态）、`cancel_runtime.py`（用户取消 → 快照 `metadata["cancelled"]` 的唯一写侧）、`context_runtime.py`（迭代控制/消息追加/压缩/窗口重置）、`message_ports.py`（steering/follow-up 注入 + 协作式暂停）。下表方法 façade 同名委托，实现居对应模块；导入路径不变（策略模块运行期不反向导入 loop，仅 TYPE_CHECKING）。
 
 | 组件 | 说明 |
 |------|------|
@@ -78,7 +78,7 @@ token 预算只保留**最近**若干条进 `state.messages`（`context/history_
 ### auto_resume.py — 崩溃后自动续跑（默认关）
 
 > 判定器与扫描器住 `agent/`，`engine/` 只把 `close_stale_runs_once()` 的返回形态改成清单（`list[str]`）——`engine ↛ agent` 红线由「判定逻辑在 agent、引擎只报事实」守住。
-> 本模块**不属于** `loop.py` 的 façade sibling 策略模块（framework §三 枚举的那五个），而是挂在 run 生命周期旁的独立模块：不被 `AgentLoop` 委托调用，只被 `run_lifecycle` 在收尾链上后台投递。
+> 本模块**不属于** `loop.py` 的 façade sibling 策略模块（framework §三 枚举的那六个），而是挂在 run 生命周期旁的独立模块：不被 `AgentLoop` 委托调用，只被 `run_lifecycle` 在收尾链上后台投递。
 
 | 组件 | 说明 |
 |------|------|
@@ -111,7 +111,7 @@ run_auto_resume mode=resume candidates=<n> executed=[<run_id>@<iter> …] skippe
 **空清单不产日志**（sweep 无收尾是稳态，记了只会淹掉真信号；`submit` 在空清单已返 `None`）；被 `in_flight_tool`/`cancelled`/`superseded_by`/`already_completed`/`already_attempted`/`max_per_process` 挡下的候选没有逐 run 日志（`report.skipped` 只活在内存 `last_report` 里），本汇总行是它们唯一的日志落点；取消批次另有一条同形行带 `cancelled=true`（见「取消路径摘标记」）。
 **判别两类 `run_auto_resume` 行只看 `candidates=`**：逐 run 公告行（`run_id=… resumed_from_iteration=… mode=…`）与失败行从不带它 ⇒ 真机承兑按行内是否含 `candidates=` 分流，别把汇总行读成第二次续跑。真机承兑口径：`grep -ahE ' WARNING \[heagent\.agent\.auto_resume\] run_auto_resume ' logs/*.log`。
 
-`metadata["auto_resume"]` 是**在途信标**，终态 checkpoint 前由 `run_lifecycle._clear_auto_resume_mark()` 摘除（只摘信标、**保留** `resumed_from_iteration`）。
+`metadata["auto_resume"]` 是**在途信标**，终态 checkpoint 前由 `run_persist._clear_auto_resume_mark()` 摘除（只摘信标、**保留** `resumed_from_iteration`）。
 不摘的话，自动续跑失败后人工再 `resume()` 同一 run 会被误标成 `trigger="auto"` 并吃到 `auto-resume attempted:` 前缀，而那正是最可能的运维动作。
 
 **取消路径摘标记**：`CancelledError` 不经 `finish_run`（正常完成）也不经 `on_run_failed`（失败）⇒ 那两处的 `_clear_auto_resume_mark()` 都不执行，而 `_mark_auto_resume` 在续跑**之前**就把 `metadata["auto_resume"]=True` 随快照落盘。故 `_resume_all` 的 `except asyncio.CancelledError` 分支在 `raise` 之前做三件事：① 发一条同形汇总行（`cancelled=true`，当前那条记 `skipped=[<run_id>:cancelled_by_shutdown]`）；② `await asyncio.shield(self._clear_auto_resume_mark(run_id))` 摘标记；③ 原样上抛取消信号。
@@ -127,7 +127,7 @@ run_auto_resume mode=resume candidates=<n> executed=[<run_id>@<iter> …] skippe
 `not_closed`（快照仍 RUNNING，sweep 尚未收尾）/ `already_resumed`（盘上留着自动续跑标记或重放起点）——
 后两项只由 judge_closed_auto_resume（已收尾快照重算）产出，`workspace_busy` 只由
 `AutoResumeScanner._resume_all` 产出（不经判定器）。**本枚举有跨产物判据**（`tests/test_auto_resume_contract.py` 的 `test_documented_reject_reasons_match_the_code`：本清单与 `REASON_*` 常量逐项相等）——改代码常量或改这张清单必须同批改另一处，否则守卫转红。取消态口径是**真值即拒、缺失/假值即放行**（`metadata["cancelled"]` 的写入侧见下方「取消面」段：只有用户发起的取消才写；反着读会让「有在途证据」与「用户已取消」两类判据恒不触发）。
-续跑自身失败写 FAILED 且 `error` 前缀 `auto-resume attempted:`（唯一落点 `run_lifecycle.on_run_failed`，**默认关时逐字不变**），同进程不重试。
+续跑自身失败写 FAILED 且 `error` 前缀 `auto-resume attempted:`（唯一落点 `run_persist.on_run_failed`（`run_lifecycle` re-export），**默认关时逐字不变**），同进程不重试。
 
 **取消面：用户取消 ⇒ 快照 `metadata["cancelled"]`（A81，2026-12-08 用户裁定）**
 

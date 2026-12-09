@@ -5,7 +5,7 @@
 （见 ``metadata_cache`` 模块的设计取舍 1）。本模块只在**读侧**把 provider 栈递归走一遍，
 把各层的命中 / 容量求和成**一行**日志。
 
-唯一调用点：``agent.run_lifecycle.persist_and_cache``（run 收尾的 ``finally``）——一次 run
+唯一调用点：``agent.run_persist.persist_and_cache``（run 收尾的 ``finally``）——一次 run
 一条，不是每轮迭代。门控由调用方传入的 ``debug_mode`` 决定，本模块不读配置：providers 层
 运行期不依赖 ``config``。
 """

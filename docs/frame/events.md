@@ -25,8 +25,8 @@
 | kind | 发射点 | details 关键键 | duration/error_kind |
 | --- | --- | --- | --- |
 | `run_started` / `run_paused` / `run_resumed` | `agent/run_lifecycle.py`（started）/ `agent/message_ports.py`（paused / resumed） | `stream`/`session_id`/`resume`/委派键 | — |
-| `run_completed` | `run_lifecycle.finish_run` | `answer_length` | duration（run 全程） |
-| `run_failed` | `run_lifecycle.on_run_failed` | `error` | duration（缺省由 `run_elapsed_ms(loop)` 现算）+ error_kind |
+| `run_completed` | `run_persist.finish_run` | `answer_length` | duration（run 全程） |
+| `run_failed` | `run_persist.on_run_failed` | `error` | duration（缺省由 `run_elapsed_ms(loop)` 现算）+ error_kind |
 | `iteration_started` | `agent/context_runtime.py` | — | — |
 | `provider_call_started` / `provider_call_completed` | `agent/loop.py` | `message_count,estimated_tokens` / `model,finish_reason,actual_tokens` | completed 带 duration（中间件链整体） |
 | `tool_call_started` / `tool_call_completed` / `tool_call_failed` / `tool_call_blocked` | `engine/executor.py`（`_emit_tool_event` 单点） | `mode`（+sandbox_profile/tier）/`content_length`/`error`/`reason` | completed/failed 带 duration；failed 带 error_kind |
