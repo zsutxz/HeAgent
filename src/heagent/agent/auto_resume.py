@@ -353,8 +353,9 @@ def _claim_lock_path(run_id: str, workspace_root: str | Path | None = None) -> P
     """跨进程占位锁文件：**按 run** 一文件（``<数据根>/auto_resume-<run_id>.lock``）。
 
     数据根按 ``workspace_root`` 推导（:func:`_lock_dir`；缺省 = 进程 cwd）。**调用方必须传它保护的那条
-    快照所在的工作区根**：占位锁与它保护的 ``<root>/.heagent/runs/<run_id>.json`` 必须同根，否则从子目录启动
-    的进程（``cwd`` ≠ 工作区根）会把占位锁落进另一个数据根，按 run 的跨进程互斥对它就失效了
+    快照所在的工作区根**：占位锁与它保护的 ``<root>/.heagent/runs/<run_id>.json`` 必须由同一个工作区根推导
+    （落点不同：锁在数据根，快照在项目声明区），否则从子目录启动的进程（``cwd`` ≠ 工作区根）会把占位锁
+    落进另一个数据根，按 run 的跨进程互斥对它就失效了
     —— 闸门锁（:func:`workspace_lock_path`）一直按工作区根推导，两把锁的落点口径必须一致。
 
     按 run 而不是「整批一把锁」：临界区含分钟级的 ``resume()``，整批一把锁会让「A 进程正在续
