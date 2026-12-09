@@ -489,8 +489,8 @@ def replay_cmd(path: Path, as_json: bool) -> None:
         report_with_command_hints(
             f"[replay] no events in {path}",
             options=(
-                "point replay at a rollout file: <data-root>/runs/<run_id>/rollout.jsonl "
-                "(data root = ~/.heagent/projects/<project-slug>/)",
+                "point replay at a rollout file: <workspace>/.heagent/runs/<run_id>/rollout.jsonl "
+                "(under the workspace root HeAgent was started in)",
                 "or at a --json capture written by `heagent run --json`",
                 "enable EVENTS_ROLLOUT_ENABLED=true if you expected rollout files to exist",
             ),

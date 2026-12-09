@@ -482,7 +482,7 @@ class EngineContainer:
         创建失败直接抛错、不降级为无目录继续跑。
 
         ``run_id``（可选）让调用方**钉住**本次运行的 id，而不是由本方法生成：HTTP 入口用它把引擎
-        侧 id 与传输层 ack 的 ``run_id`` 统一成同一个，从而让 ``<data_root>/runs/<id>.json`` 与
+        侧 id 与传输层 ack 的 ``run_id`` 统一成同一个，从而让 ``<root>/.heagent/runs/<id>.json`` 与
         rollout 目录在**重启后**仍能按 ack 的 id 找回（此前是两个 id 空间，ack 的 id 查不到盘）。
         ``None`` = 保持既有行为（``RunContext`` 自己生成 uuid4），CLI / GUI / 子 Agent 全走这条。
         """

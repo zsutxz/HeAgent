@@ -224,6 +224,52 @@ class TestDataRoot:
         assert "cannot be read" in item.message
         assert "migrate_data_root_slug.py" in item.fix
 
+    def test_leftover_runs_cron_memory_in_the_data_root_are_reported(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """布局变更（2026-12-09：runs / cron / memory 改落项目声明区）没配迁移脚本——没搬的环境里定时
+        任务 / 记忆 / run 历史表现为「全空」且不报错，doctor 是唯一出声点。空目录不算残留。"""
+        from heagent.pub.workspace import WorkspacePaths
+
+        monkeypatch.setenv("HEAGENT_HOME", str(tmp_path / "home"))
+        workspace = tmp_path / "proj"
+        workspace.mkdir()
+        monkeypatch.chdir(workspace)
+        paths = WorkspacePaths.from_root(workspace)
+        for name in ("runs", "cron", "memory"):
+            (paths.data_root / name).mkdir(parents=True)
+        (paths.data_root / "cron" / "jobs.json").write_text("[]", encoding="utf-8")
+        (paths.data_root / "runs" / "abc.json").write_text("{}", encoding="utf-8")
+
+        findings = doc._check_legacy_runtime_state()  # noqa: SLF001 - 被断言的正是这条检查
+
+        item = next(f for f in findings if f.code == "doctor.legacy_runtime_state")
+        assert item.severity is Severity.WARNING
+        assert "old-layout runtime state: runs, cron" in item.message
+        assert str(paths.state_dir) in item.fix
+
+    def test_lock_files_alone_are_not_leftover_state(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """只剩锁文件的目录不算残留：互斥锁不是数据，``persist`` 刻意保留不删。"""
+        from heagent.pub.workspace import WorkspacePaths
+
+        monkeypatch.setenv("HEAGENT_HOME", str(tmp_path / "home"))
+        workspace = tmp_path / "proj"
+        workspace.mkdir()
+        monkeypatch.chdir(workspace)
+        paths = WorkspacePaths.from_root(workspace)
+        (paths.data_root / "cron").mkdir(parents=True)
+        (paths.data_root / "cron" / "jobs.json.lock").write_text("", encoding="utf-8")
+
+        assert doc._check_legacy_runtime_state() == []  # noqa: SLF001
+
+    def test_no_leftover_state_reports_nothing(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("HEAGENT_HOME", str(tmp_path / "home"))
+        workspace = tmp_path / "proj"
+        workspace.mkdir()
+        monkeypatch.chdir(workspace)
+
+        assert doc._check_legacy_runtime_state() == []  # noqa: SLF001
+
 
 class TestSlugCollision:
     """slug 去掉摘要后缀后折名不是单射：撞名的两个**已登记**项目会共用一个数据根。"""
@@ -267,7 +313,7 @@ class TestSlugCollision:
 
         assert doc._check_slug_collision() == []  # noqa: SLF001
 
-    def test_a_collision_without_any_registry_is_found_from_run_provenance(
+    def test_a_collision_without_any_registry_is_found_from_legacy_run_provenance(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """两个项目**各自独立用 CLI**（谁都没登记）也要能判出来（2026-12-08 审查 M2）。
@@ -275,6 +321,9 @@ class TestSlugCollision:
         注册表属于**本数据根**，纯 CLI 场景根本不存在；但每份 run 快照都固化了产物落盘根
         （``context.state_root``，缺省 ``workspace_root``），而数据根的名字就是 slug ⇒ 同一份数据根里
         出现第二个折名相同的不同项目，就是撞名的直接证据。
+
+        run 快照自 2026-12-09 起落项目声明区：数据根里只剩布局变更前留下的旧快照，本检查读的正是它们
+        （新布局的快照不进数据根，见 ``test_in_tree_run_snapshots_are_not_run_provenance``）。
 
         证伪方向：只比对注册表 ⇒ 这里 ``findings == []``、断言转红。
         """
@@ -289,10 +338,10 @@ class TestSlugCollision:
         paths = WorkspacePaths.from_root(first)
         assert project_slug(first) == project_slug(second)
 
-        runs = paths.runs
-        runs.mkdir(parents=True)
+        legacy_runs = paths.data_root / "runs"
+        legacy_runs.mkdir(parents=True)
         # 快照只留 provenance 需要的字段：本检查只读 context.state_root / workspace_root。
-        (runs / "abc123.json").write_text(
+        (legacy_runs / "abc123.json").write_text(
             json.dumps({"context": {"workspace_root": str(first.resolve()), "state_root": str(second.resolve())}}),
             encoding="utf-8",
         )
@@ -318,15 +367,18 @@ class TestSlugCollision:
         workspace.mkdir()
         worktree.mkdir(parents=True)
         monkeypatch.chdir(workspace)
-        runs = WorkspacePaths.from_root(workspace).runs
-        runs.mkdir(parents=True)
-        (runs / "wt1.json").write_text(
+        # 快照种在数据根（布局变更前的旧位置）：本检查只读那里的 run 快照。
+        legacy_runs = WorkspacePaths.from_root(workspace).data_root / "runs"
+        legacy_runs.mkdir(parents=True)
+        (legacy_runs / "wt1.json").write_text(
             json.dumps(
                 {"context": {"workspace_root": str(worktree.resolve()), "state_root": str(workspace.resolve())}}
             ),
             encoding="utf-8",
         )
 
+        # 反空转：快照确实被读到，且归属取 state_root（主工作区）而不是 workspace_root（围栏根）。
+        assert doc._data_root_owners(legacy_runs.parent) == {str(workspace.resolve())}  # noqa: SLF001
         assert doc._check_slug_collision() == []  # noqa: SLF001
 
     def test_the_collision_is_named_from_either_project_directory(
@@ -334,7 +386,8 @@ class TestSlugCollision:
     ) -> None:
         """A87 的承兑判据：**从两个不同 cwd 各跑一次**，撞名都要被点名。
 
-        两个项目谁都没登记、各自在自己的目录里跑过 run ⇒ 数据根里躺着两份 ``state_root`` 不同的快照。
+        两个项目谁都没登记、各自在自己的目录里跑过 run ⇒ 数据根里躺着两份 ``state_root`` 不同的快照
+        （布局变更前的旧位置）。
         doctor 从任一侧跑都读同一份数据根（同名 slug ⇒ 同一 ``data_root``），因此都能点名两边；
         只读本 cwd 那份注册表时，任一侧都只有自己 ⇒ 恒绿，正是 A87 记的漏报形态。
         """
@@ -347,7 +400,7 @@ class TestSlugCollision:
         second.mkdir(parents=True)
         # 前提：两侧折名落到同一个数据根（否则这条检查根本不该报，用例也就失去意义）。
         assert project_slug(first) == project_slug(second)
-        runs = WorkspacePaths.from_root(first).runs
+        runs = WorkspacePaths.from_root(first).data_root / "runs"
         runs.mkdir(parents=True)
         for name, owner in (("from-first", first), ("from-second", second)):
             (runs / f"{name}.json").write_text(
@@ -363,6 +416,35 @@ class TestSlugCollision:
             assert str(second.resolve()) in item.message
             # 可见范围的边界要随结论一起给（A87：不能让人以为「没报 = 没有撞名」）。
             assert "cannot be named from any other directory" in item.fix
+
+    def test_in_tree_run_snapshots_are_not_run_provenance(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """已知退化（2026-12-09 用户裁定 runs 落项目声明区，知情接受）：新布局的 run 快照不进数据根。
+
+        第二信息源因此只覆盖布局变更前留在数据根的旧快照——两个没登记的项目各自在新布局下跑过 run，
+        这里判不出来，只剩注册表一个信息源。钉住这条是为了让想恢复「双信息源」的人先看到它。
+        """
+        from heagent.pub.workspace import WorkspacePaths, project_slug
+
+        monkeypatch.setenv("HEAGENT_HOME", str(tmp_path / "home"))
+        first = tmp_path / "my project"
+        second = tmp_path / "my" / "project"
+        first.mkdir()
+        second.mkdir(parents=True)
+        monkeypatch.chdir(first)
+        assert project_slug(first) == project_slug(second)
+        paths = WorkspacePaths.from_root(first)
+        runs = paths.runs
+        runs.mkdir(parents=True)
+        (runs / "new-layout.json").write_text(
+            json.dumps({"context": {"workspace_root": str(second.resolve()), "state_root": str(second.resolve())}}),
+            encoding="utf-8",
+        )
+        assert not runs.is_relative_to(paths.data_root)  # 前提：新布局的快照确实不在数据根里
+
+        assert doc._data_root_owners(paths.data_root) == set()  # noqa: SLF001
+        assert doc._check_slug_collision() == []  # noqa: SLF001
 
 
 def _retired_unknown_keys() -> tuple[object, ...]:

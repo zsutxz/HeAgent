@@ -1,12 +1,13 @@
 """由单一显式 HeAgent 工作区根派生的规范路径。
 
-路径双根模型（2026-12-05 裁定）：
-- ``root/.heagent`` = **项目声明区**（skills / commands / agents / CONTEXT.md 等），用户编辑、随项目走；
-- ``data_root`` = ``~/.heagent/projects/<slug>/`` = **运行态数据区**（runs / sessions / memory /
-  backups / audit / console 等），项目树零残留，参照 Claude Code 的 ``~/.claude/projects/`` 布局。
+路径双根模型（2026-12-05 裁定；runs / cron / memory 于 2026-12-09 改落项目声明区）：
+- ``root/.heagent`` = **项目声明区**（skills / commands / agents / CONTEXT.md 等用户编辑、随项目走），并承载
+  三项随项目走的运行态：``runs`` / ``cron`` / ``memory``；
+- ``data_root`` = ``~/.heagent/projects/<slug>/`` = **其余运行态数据区**（sessions / ledger / checkpoints /
+  sandboxes / backups / audit / console 等），不落项目树，参照 Claude Code 的 ``~/.claude/projects/`` 布局。
 
 **slug 是数据根的名字**：``data_root`` 是工作区根的纯函数，改 slug 规则就等于换数据根——旧目录立刻变成
-没人读的死数据（不报错，表现为记忆清空 / cron 消失 / 台账重置）。因此每一代规则都要在
+没人读的死数据（不报错，表现为会话清空 / 台账重置）。因此每一代规则都要在
 :func:`historical_project_slugs` 里逐字留一条，:attr:`WorkspacePaths.data_root` 首次访问时据此探一次
 并告警，迁移走 ``scripts/migrate_data_root_slug.py``。当前规则 = **可读路径、无摘要后缀**（2026-12-07
 用户裁定），代价是「折名相同的两个项目共用数据根」，由 ``doctor.slug_collision`` 兜底报出。
@@ -30,10 +31,10 @@ logger = logging.getLogger(__name__)
 #:
 #: ⚠ 这**不是全路径上界**。摘要后缀年代按「40 + 1 + 16 = 57」反推过 Windows 传统 260 的余量，取消后缀后
 #: 那条论证随之失效，现按 120 实测重算（``C:\Users\<user>\.heagent\projects\`` = 31 字符）：
-#: ``data_root/runs/<run_id>/rollout.jsonl`` = 31 + 120 + 5 + len(run_id) + 14 ⇒ 默认 ``uuid4().hex``
-#: （32）为 **202**（安全）；顶到 ``RUN_ID_PATTERN`` 上限（128，见 ``engine/context.py``）为 **298** > 260
-#: ⇒ 未开 ``LongPathsEnabled`` 的 Windows 会在 mkdir 阶段 ``OSError``。触发条件是「深项目路径 + 超长
-#: run_id」同时成立（run_id 默认由服务端铸造为 32 字符），按已知取舍接受，不为此再压可读长度。
+#: ``data_root/sandboxes/<run_id>/`` = 31 + 120 + 11 + len(run_id) ⇒ 默认 ``uuid4().hex``（32）为 **194**
+#: （安全）；顶到 ``RUN_ID_PATTERN`` 上限（128，见 ``engine/context.py``）为 **290** > 260 ⇒ 未开
+#: ``LongPathsEnabled`` 的 Windows 会在 mkdir 阶段 ``OSError``。触发条件是「深项目路径 + 超长 run_id」
+#: 同时成立（run_id 默认由服务端铸造为 32 字符），按已知取舍接受，不为此再压可读长度。
 _SLUG_LABEL_LIMIT = 120
 
 #: 历史两代**带摘要**的 slug（已废弃）只用于**识别旧数据根**：① 前缀 40 + 16 位摘要；② 前缀 120 + 全量
@@ -84,7 +85,7 @@ def project_slug(root: str | Path) -> str:
     - 真要并存，用 ``HEAGENT_HOME`` 给其中一个分流，或给其中一个目录改名。
 
     长度截断（``_SLUG_LABEL_LIMIT``）只为避免「整条路径当目录名」撞单段名称上限，同样不参与唯一性。
-    它**不是全路径上界**：120 字符的 slug 配 128 字符 run_id 时 ``data_root/runs/<run_id>/rollout.jsonl``
+    它**不是全路径上界**：120 字符的 slug 配 128 字符 run_id 时 ``data_root/sandboxes/<run_id>/``
     会越过 Windows 传统 260（未开 ``LongPathsEnabled`` 时 mkdir 抛 ``OSError``），算式见常量注释。
     """
     return _slug_label(_canonical(root), _SLUG_LABEL_LIMIT)
@@ -93,8 +94,8 @@ def project_slug(root: str | Path) -> str:
 def historical_project_slugs(root: str | Path) -> tuple[str, ...]:
     """本工作区**历史上**用过的 slug（新→旧），只用于识别 / 迁移旧数据根。
 
-    改 slug 规则等于换数据根：不在这里补一条，既有 ``memory`` / ``sessions`` / ``cron`` /
-    ``ledger`` / ``console`` 就会**静默失联**（照旧躺在没人读的目录里）。当前规则之外的每一代
+    改 slug 规则等于换数据根：不在这里补一条，既有 ``sessions`` / ``ledger`` /
+    ``console`` 就会**静默失联**（照旧躺在没人读的目录里）。当前规则之外的每一代
     规则都必须在这里留一条，且逐字复刻当时代码（含当时的截断长度与摘要取法）——近似匹配会把
     别的项目的目录当成本项目的。
 
@@ -131,8 +132,8 @@ def _gen0_slug(resolved: str) -> str:
 def _warn_stale_data_roots(paths: WorkspacePaths, data_root: Path) -> None:
     """一次性告警：本工作区存在**旧 slug** 数据根，而当前数据根用不上它。
 
-    为什么必须出声：换 slug 等于换数据根，旧目录里的 memory / sessions / cron / ledger / console
-    不会被任何人读回，对外表现为「记忆清空、定时任务消失、幂等账本重置、审计归零」，且**全程无报错**
+    为什么必须出声：换 slug 等于换数据根，旧目录里的 sessions / ledger / checkpoints / console
+    不会被任何人读回，对外表现为「会话清空、幂等账本重置、审计归零」，且**全程无报错**
     ——静默失联只能靠这一条告警打破。判据 = 旧目录里有内容；当前数据根不存在时是「本次会从空目录起步」，
     已存在时是「两份并存，只读当前那份」。
 
@@ -155,7 +156,7 @@ def _warn_stale_data_roots(paths: WorkspacePaths, data_root: Path) -> None:
     old = ", ".join(str(path) for path in populated)
     if data_root.exists():
         logger.warning(
-            "旧 slug 数据根与当前数据根并存：运行期只读 %s；%s 里的记忆 / 会话 / cron / 台账 / 审计不再被读取"
+            "旧 slug 数据根与当前数据根并存：运行期只读 %s；%s 里的会话 / 台账 / 审计不再被读取"
             "（确认内容后可删，或先跑 python scripts/migrate_data_root_slug.py %s --apply 合并）",
             data_root,
             old,
@@ -163,8 +164,8 @@ def _warn_stale_data_roots(paths: WorkspacePaths, data_root: Path) -> None:
         )
         return
     logger.warning(
-        "检测到旧 slug 数据根 %s，而当前数据根 %s 不存在：本次运行从空目录开始——记忆 / 会话 / cron / "
-        "台账 / 审计都不会被读回（不是故障，是数据根换了名字）。迁移：python scripts/migrate_data_root_slug.py %s --apply",
+        "检测到旧 slug 数据根 %s，而当前数据根 %s 不存在：本次运行从空目录开始——会话 / 台账 / 审计都不会被读回"
+        "（不是故障，是数据根换了名字）。迁移：python scripts/migrate_data_root_slug.py %s --apply",
         old,
         data_root,
         paths.root,
@@ -204,7 +205,8 @@ class WorkspacePaths(BaseModel):
 
     @property
     def data_root(self) -> Path:
-        """运行态数据根 ``~/.heagent/projects/<slug>/``：runs / sessions / memory 等产物的真实落点。
+        """运行态数据根 ``~/.heagent/projects/<slug>/``：sessions / ledger / checkpoints 等运行态产物的真实落点
+        （runs / cron / memory 不在此，见模块 docstring）。
 
         ``data_home`` 覆盖缺省家根（测试注入 tmp 家根）；``data_home=None`` 时每次调用求
         ``heagent_home()``——env 重定向即时生效，不用重建对象。
@@ -223,7 +225,8 @@ class WorkspacePaths(BaseModel):
 
     @property
     def state_dir(self) -> Path:
-        """项目声明区 `<root>/.heagent`（skills/commands/agents/CONTEXT.md 等用户编辑物，随项目走）。"""
+        """项目声明区 `<root>/.heagent`（skills/commands/agents/CONTEXT.md 等用户编辑物，随项目走；runs /
+        cron / memory 三项运行态也在这里）。"""
         return self.root / ".heagent"
 
     @property
@@ -238,8 +241,8 @@ class WorkspacePaths(BaseModel):
 
     @property
     def memory_file(self) -> Path:
-        """长期记忆 `MEMORY.md` 的位置。"""
-        return self.data_root / "memory/MEMORY.md"
+        """长期记忆 `MEMORY.md` 的位置（项目声明区，随项目走）。"""
+        return self.state_dir / "memory/MEMORY.md"
 
     @property
     def profile_file(self) -> Path:
@@ -248,13 +251,13 @@ class WorkspacePaths(BaseModel):
 
     @property
     def cron_file(self) -> Path:
-        """cron 作业定义 `jobs.json` 的位置。"""
-        return self.data_root / "cron/jobs.json"
+        """cron 作业定义 `jobs.json` 的位置（项目声明区，随项目走）。"""
+        return self.state_dir / "cron/jobs.json"
 
     @property
     def runs(self) -> Path:
-        """run 快照目录（每个 run 一个 JSON，runtime_stats 的数据源之一）。"""
-        return self.data_root / "runs"
+        """run 快照目录（每个 run 一个 JSON，runtime_stats 的数据源之一；项目声明区，随项目走）。"""
+        return self.state_dir / "runs"
 
     @property
     def ledger(self) -> Path:

@@ -20,8 +20,9 @@ def test_root_is_the_only_path_input(tmp_path: Path) -> None:
         WorkspacePaths(root=tmp_path, sessions=tmp_path / "outside")
 
 
-def test_default_engine_without_a_workspace_root_stores_under_the_runtime_data_root() -> None:
-    """不传 ``workspace_root`` 时装配退到存储的缺省落点：仍是运行态数据根，不是 cwd 相对的 ``.heagent/``。"""
+def test_default_engine_without_a_workspace_root_follows_the_path_defaults() -> None:
+    """不传 ``workspace_root`` 时装配退到存储的缺省落点，仍统一走 ``WorkspacePaths``：run 快照落项目声明区
+    ``<cwd>/.heagent/runs``（pytest 下仓库根由 conftest 密封到 tmp），ledger 落数据根。"""
     paths = WorkspacePaths.from_root(Path.cwd())
 
     engine = EngineContainer.default(sandbox_backend="passthrough")
@@ -63,11 +64,15 @@ def test_workspace_paths_derive_all_state_from_root(tmp_path: Path) -> None:
     data_root = home / "projects" / project_slug(tmp_path)
     paths = WorkspacePaths.from_root(tmp_path, data_home=tmp_path / "home")
     assert paths.root == tmp_path.resolve()
-    assert paths.runs == data_root / "runs"
+    assert paths.runs == tmp_path.resolve() / ".heagent" / "runs"
+    assert paths.cron_file == tmp_path.resolve() / ".heagent" / "cron" / "jobs.json"
+    assert paths.memory_file == tmp_path.resolve() / ".heagent" / "memory" / "MEMORY.md"
+    assert paths.sessions == data_root / "sessions"
     assert paths.profile_file == data_root / "user" / "USER.md"
     assert paths.edit_snapshots == data_root / "tmp" / "edit-snapshots"
-    # 数量断言守护的是「这些目录互不重合」：新围栏清单 = data_root 本身 + 11 个运行态子目录
-    # + 用户级 heagent_home()（凭证面）= 13 项（skills 是可读的知识资源，不入读拒）。
+    # 数量断言守护的是「这些目录互不重合」：围栏清单 = data_root 本身 + 11 个运行态目录（runs / cron /
+    # memory 在项目声明区，其余 8 个是数据根子目录）+ 用户级 heagent_home()（凭证面）= 13 项
+    # （skills 是可读的知识资源，不入读拒）。
     # 成员清单的权威断言在 `tests/test_credential_guard.py::TestDenyRuleBuilders`——本文件不复制那份名单。
     assert len(build_internal_state_dirs(tmp_path)) == 13
 
@@ -104,6 +109,17 @@ async def test_runtime_state_reads_are_denied(tmp_path: Path, subdir: str) -> No
     with bind_workspace_root(root):
         assert check_read_denied(str(data_root / subdir / "private.txt")) is not None
         assert check_read_denied(str(root / "notes.txt")) is None
+
+
+@pytest.mark.parametrize("relative", ["runs/abc123.json", "cron/jobs.json", "memory/MEMORY.md"])
+def test_in_tree_runtime_state_is_read_denied(tmp_path: Path, relative: str) -> None:
+    """runs / cron / memory 落项目声明区后就在围栏内：拦住 file 工具的只剩读拒名单（数据根那份靠围栏）。"""
+    from heagent.tools.path_safety import bind_workspace_root, check_read_denied
+
+    root = tmp_path / "project"
+    with bind_workspace_root(root):
+        assert check_read_denied(str(root / ".heagent" / relative)) is not None
+        assert check_read_denied(str(root / ".heagent" / "skills" / "demo" / "SKILL.md")) is None
 
 
 async def test_two_workspace_runs_keep_state_and_fences_isolated(
@@ -150,10 +166,10 @@ async def test_two_workspace_runs_keep_state_and_fences_isolated(
 
 @pytest.mark.asyncio
 async def test_file_tool_denies_internal_state_after_workspace_binding(tmp_path: Path) -> None:
-    """运行态迁用户目录后，内部状态对 file 工具由**围栏**挡住（数据根已在项目树外），读拒名单独立兜底。
+    """数据根里的内部状态对 file 工具由**围栏**挡住（数据根在项目树外），读拒名单独立兜底。
 
-    旧形态「项目树内相对路径直达 .heagent」已不存在：data_root 在工作区外，resolve 围栏先拦；
-    check_read_denied 对绝对路径形态独立覆盖（策略预检等不依赖围栏的消费方仍被拦）。
+    data_root 在工作区外，resolve 围栏先拦；check_read_denied 对绝对路径形态独立覆盖（策略预检等不依赖
+    围栏的消费方仍被拦）。项目声明区的 runs / cron / memory 在围栏内，由下一条用例钉住。
     """
     from heagent.tools.builtins.file import file_read
     from heagent.tools.path_safety import bind_workspace_root, check_read_denied
@@ -166,6 +182,63 @@ async def test_file_tool_denies_internal_state_after_workspace_binding(tmp_path:
         result = await file_read(str(target))
         assert "Path escapes current workspace" in result  # 围栏：内部状态不在项目树内，工具读不进来
         assert check_read_denied(str(target)) is not None  # 读拒名单独立覆盖 data_root
+
+
+@pytest.mark.asyncio
+async def test_file_tool_denies_in_tree_runtime_state_by_deny_list(tmp_path: Path) -> None:
+    """项目声明区的 runs / cron / memory 在围栏内，围栏拦不住 ⇒ 读拒名单是唯一一道：file 工具读不回内容。"""
+    from heagent.tools.builtins.file import file_read
+    from heagent.tools.path_safety import bind_workspace_root
+
+    root = tmp_path / "project"
+    paths = WorkspacePaths.from_root(root)
+    targets = (paths.runs / "abc123.json", paths.cron_file, paths.memory_file)
+    for target in targets:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("private-state", encoding="utf-8")
+    with bind_workspace_root(root):
+        for target in targets:
+            result = await file_read(str(target))
+            assert "Read denied" in result, f"{target.name} 没被读拒拦住"
+            assert "private-state" not in result
+
+
+@pytest.mark.asyncio
+async def test_file_tools_refuse_writing_in_tree_runtime_state(tmp_path: Path) -> None:
+    """写拒与读拒对称：``file_write`` / ``file_edit`` 改不了项目声明区里的 cron / runs / memory，也新建不了
+    （围栏内，写拒名单是唯一一道）。"""
+    from heagent.tools.builtins.file import file_edit, file_write
+    from heagent.tools.path_safety import bind_workspace_root
+
+    root = tmp_path / "project"
+    paths = WorkspacePaths.from_root(root)
+    targets = (paths.runs / "abc123.json", paths.cron_file, paths.memory_file)
+    for target in targets:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("original", encoding="utf-8")
+    with bind_workspace_root(root):
+        for target in targets:
+            assert "Write denied" in await file_write(str(target), "tampered"), f"{target.name} 被改写"
+            assert "Write denied" in await file_edit(str(target), "original", "tampered"), f"{target.name} 被编辑"
+            assert target.read_text(encoding="utf-8") == "original"
+        assert "Write denied" in await file_write(str(paths.runs / "forged.json"), "x")
+        assert not (paths.runs / "forged.json").exists()
+
+
+def test_policy_precheck_blocks_file_write_into_in_tree_runtime_state(tmp_path: Path) -> None:
+    """围栏两层都拦：policy 预检先于 handler 守卫，把对项目声明区运行态的 ``file_write`` 判为不可直行。"""
+    from heagent.engine.policy import ToolExecutionMode
+    from heagent.pub.types import ToolCall
+
+    root = tmp_path / "project"
+    root.mkdir()
+    policy = EngineContainer.default(workspace_root=str(root), sandbox_backend="passthrough").policy
+    target = str(root / ".heagent" / "cron" / "jobs.json")
+
+    verdict = policy.evaluate_tool_call(ToolCall(id="w", name="file_write", arguments={"path": target, "content": "x"}))
+
+    assert verdict.mode is not ToolExecutionMode.DIRECT
+    assert "internal HeAgent state" in verdict.reason
 
 
 def test_data_root_derives_from_user_home_by_slug(tmp_path: Path) -> None:
@@ -302,3 +375,21 @@ def test_no_stale_warning_without_a_legacy_directory(
         _ = paths.data_root  # 访问本身即判据（每进程每根只探一次），ruff B018
 
     assert [record for record in caplog.records if "旧 slug 数据根" in record.getMessage()] == []
+
+
+def test_pytest_seals_the_repo_root_runtime_state(tmp_path: Path) -> None:
+    """conftest 密封契约：仓库根锚定的 runs / cron / memory 必须落在 tmp，绝不指向真实的 ``<repo>/.heagent``。
+
+    这三项是开发机的活数据（run 快照 / 定时任务 / 长期记忆）；pytest 的 cwd 就是仓库根，不密封则任何走
+    缺省装配的用例都会读写真实数据。密封只认「仓库根本身」：别的工作区（含仓库内的子目录）走真实布局。
+    """
+    repo_root = Path(__file__).resolve().parents[1]
+    sealed = WorkspacePaths.from_root(repo_root)
+    for name in ("runs", "cron_file", "memory_file"):
+        target = getattr(sealed, name)
+        assert target.is_relative_to(tmp_path), f"{name} 没落在用例自己的 tmp：{target}"
+        assert not target.is_relative_to(repo_root), f"{name} 指向仓库内：{target}"
+
+    inside = WorkspacePaths.from_root(repo_root / "sub-project")
+    assert inside.runs == (repo_root / "sub-project" / ".heagent" / "runs").resolve()
+    assert inside.cron_file == (repo_root / "sub-project" / ".heagent" / "cron" / "jobs.json").resolve()

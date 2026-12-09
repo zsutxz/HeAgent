@@ -32,7 +32,8 @@ from heagent.providers.base import ProviderMetadata
 from heagent.pub.types import Message, ProviderResponse, TokenUsage
 from heagent.pub.workspace import WorkspacePaths
 
-# 运行产物四个目录：**只允许**出现在项目数据根（data_root）下，不接受出现在启动工作区的数据根里。
+# 运行产物四个目录：**只允许**出现在所属项目下（runs / memory 在项目根 ``.heagent/``，sessions / ledger 在
+# 项目数据根），不接受出现在启动工作区的任何一处。
 _ARTIFACT_DIRS = ("runs", "sessions", "ledger", "memory")
 
 
@@ -141,7 +142,7 @@ async def _assert_landing_points(harness: _Harness, project_id: str, session_id:
     assert runtime.paths.root == root
     assert Path(str(runtime.sessions._base)).resolve() == (_data_root(root) / "sessions").resolve()  # noqa: SLF001
     assert (_data_root(root) / "sessions" / f"{session_id}.json").is_file()
-    # ② 声明区状态根仍在项目根（skills 等用户编辑物）；运行产物目录在数据根下
+    # ② 声明区状态根在项目根（skills 等用户编辑物，以及随项目走的 runs / cron / memory）；会话目录在数据根下
     assert runtime.paths.state_dir == root / ".heagent"
     assert (_data_root(root) / "sessions").is_dir()
     # ③ ExecutionLedger 行：写入行为发生在项目数据根账本目录
@@ -151,9 +152,13 @@ async def _assert_landing_points(harness: _Harness, project_id: str, session_id:
     context = executor.engine.create_run_context()
     assert Path(context.workspace_root).resolve() == root
     assert Path(str(context.state_root)).resolve() == root
-    # ⑥ memory 根
-    assert runtime.paths.memory_file == _data_root(root) / "memory" / "MEMORY.md"
-    assert Path(str(executor.facts._path)).resolve() == (_data_root(root) / "memory" / "MEMORY.md").resolve()  # noqa: SLF001
+    # ⑥ memory 根：项目声明区，随项目走，不在数据根
+    memory_file = root / ".heagent" / "memory" / "MEMORY.md"
+    assert runtime.paths.memory_file == memory_file
+    assert Path(str(executor.facts._path)).resolve() == memory_file.resolve()  # noqa: SLF001
+    assert not (_data_root(root) / "memory").exists()
+    # ⑦ runs 根：项目声明区，取容器自己的项目根（不是控制台的启动工作区，也不是数据根）
+    assert Path(str(executor.engine.run_store._base)).resolve() == (root / ".heagent" / "runs").resolve()  # noqa: SLF001
 
 
 async def test_single_project_run_lands_entirely_inside_the_project_root(tmp_path: Path) -> None:

@@ -125,9 +125,12 @@ class PolicyEngine:
         "git_blame": ("file_path",),
     }
 
-    # 凭证 deny 预检的工具分类（git 工具不接 deny，只走围栏）
+    # 凭证 / 内部状态 deny 预检的工具分类（git 工具不接 deny，只走围栏）。
+    # 写集必须与 _WRITE_ALLOW_TOOLS 对齐：漏掉 file_edit 时它只剩 handler 一层，
+    # 而 handler 侧锚的是运行时绑定根 ⇒ 从子目录启动 / HTTP 多项目下可改到
+    # <root>/.heagent/{runs,cron,memory}（2026-12-09 审查 M1）。
     _DENY_READ_TOOLS: frozenset[str] = frozenset({"file_read", "file_search", "content_search"})
-    _DENY_WRITE_TOOLS: frozenset[str] = frozenset({"file_write"})
+    _DENY_WRITE_TOOLS: frozenset[str] = frozenset({"file_write", "file_edit"})
 
     # 写集围栏（声明门控并行）约束的工具：目标路径必须落在本 run 的
     # write_allowlist（context.metadata）内。只接写入类工具——读不构成写集冲突。
@@ -324,11 +327,12 @@ class PolicyEngine:
             except WorkspacePathError:
                 return f"Tool '{call.name}' attempted to access a path outside workspace: {value}"
 
-        # 凭证 deny 预检（与围栏独立的两层纵深防御；git 工具不接 deny）
+        # 凭证 / 内部状态 deny 预检（与围栏独立的两层纵深防御；git 工具不接 deny）。
+        # 读写都带上围栏根：内部状态目录里的 runs / cron / memory 在项目声明区，随根走。
         if call.name in self._DENY_WRITE_TOOLS:
             value = call.arguments.get("path")
             if isinstance(value, str):
-                denied = check_write_denied(value)
+                denied = check_write_denied(value, root)
                 if denied is not None:
                     return f"Tool '{call.name}': {denied}"
         elif call.name in self._DENY_READ_TOOLS:

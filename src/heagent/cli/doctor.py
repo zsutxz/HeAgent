@@ -672,8 +672,8 @@ def _check_skills() -> list[Finding]:
 def _check_data_root() -> list[Finding]:
     """旧 slug 数据根残留（2026-12-07 ``project_slug`` 换规则的一次性体检）。
 
-    换 slug 等于换数据根：旧目录里的 ``memory`` / ``sessions`` / ``cron`` / ``ledger`` / ``console``
-    不会被任何人读回，运行期表现为「记忆清空、定时任务消失、幂等账本重置」且**不报错**。
+    换 slug 等于换数据根：旧目录里的 ``sessions`` / ``ledger`` / ``checkpoints`` / ``console``
+    不会被任何人读回，运行期表现为「会话清空、幂等账本重置、审计归零」且**不报错**。
     运行期已有一条一次性的启动 WARNING（`WorkspacePaths.data_root`），doctor 这一条负责让它
     可被主动查到 —— 启动告警只在当日第一次访问数据根时出现，容易被日志轮转盖掉。
 
@@ -711,7 +711,7 @@ def _check_data_root() -> list[Finding]:
     else:
         message = (
             f"{detail}. The current data root does not exist ({current}): "
-            "memory / sessions / cron / ledger / console would all be read as empty."
+            "sessions / ledger / checkpoints / console would all be read as empty."
         )
     return [
         Finding(
@@ -727,20 +727,76 @@ def _check_data_root() -> list[Finding]:
     ]
 
 
+#: 随项目走、不再落数据根的三项运行态（2026-12-09 布局裁定）：数据根里若还留着，就是没人读的死数据。
+_LEGACY_RUNTIME_STATE_DIRS = ("runs", "cron", "memory")
+
+
+def _check_legacy_runtime_state() -> list[Finding]:
+    """数据根下残留的 ``runs`` / ``cron`` / ``memory``（2026-12-09 这三项改落项目声明区的一次性体检）。
+
+    布局改动没配迁移脚本（存量按工作区手工搬）：没搬的环境里定时任务 / 长期记忆 / run 历史会表现为
+    「全空」且**不报错**——旧数据原样躺在数据根，谁也不再读它。运行期不出声，doctor 这一条负责让它
+    可被主动查到。判据 = 目录里有非锁文件的内容（互斥锁不是数据，``persist`` 刻意保留不删）；读不进去
+    同样是结论，口径同 :func:`_check_data_root`。
+    """
+    from heagent.pub.workspace import WorkspacePaths  # noqa: PLC0415
+
+    paths = WorkspacePaths.from_root(Path.cwd())
+    stale: list[str] = []
+    unreadable: list[str] = []
+    for name in _LEGACY_RUNTIME_STATE_DIRS:
+        path = paths.data_root / name
+        try:
+            if path.is_dir() and any(not entry.name.endswith(".lock") for entry in path.iterdir()):
+                stale.append(name)
+        except OSError:
+            # 目录在、但读不进去（ACL / 竞态）：有无内容是**未知**，而「旧布局目录存在」是事实。
+            unreadable.append(name)
+    if not stale and not unreadable:
+        return []
+    parts: list[str] = []
+    if stale:
+        parts.append(
+            f"{paths.data_root} still holds old-layout runtime state: {', '.join(stale)}; it is no longer read"
+        )
+    if unreadable:
+        parts.append(
+            f"{paths.data_root} has {', '.join(unreadable)} from the old layout that cannot be read "
+            "(ACL / permission), so their content is unknown"
+        )
+    return [
+        Finding(
+            # 与 ``_check_data_root`` 的 ``doctor.legacy_data_root`` **分开**：那条讲「换了 slug 的旧数据根」，
+            # 这条讲「数据根里还留着搬走的 runs / cron / memory」。同 code 两种语义会让按 code 分诊的
+            # 消费者（脚本 / 排障手册）把两件事当成一件（2026-12-09 审查 L1）。
+            code="doctor.legacy_runtime_state",
+            severity=Severity.WARNING,
+            message="; ".join(parts) + f". runs / cron / memory now live under {paths.state_dir}",
+            fix=(
+                f"stop HeAgent, move those directories into {paths.state_dir} (replacing the same-named dirs there), "
+                "restart and check, then delete the leftovers; a directory that cannot be read needs its "
+                "permissions fixed first"
+            ),
+        )
+    ]
+
+
 def _check_slug_collision() -> list[Finding]:
-    """两个项目的目录折名（``project_slug``）相同 ⇒ 它们共用同一个数据根。
+    """两个项目的目录折名（``project_slug``）相同 ⇒ 它们共用同一个数据根（会话 / 账本 / 检查点等；runs /
+    cron / memory 自 2026-12-09 起落各自的项目声明区，不再共用）。
 
     slug 去掉摘要后缀之后（2026-12-07 用户裁定「目录名要可读」）折名不是单射：``E:\\AI\\HeAgent`` 与
     ``E:\\AI-HeAgent``、``D:\\my project`` 与 ``D:\\my\\project`` 折完一模一样，两份运行态状态会互相覆盖。
 
-    **两个信息源**，缺一都称不上「唯一的确定性兜底」（2026-12-08 审查 M2）：
+    **两个信息源**（2026-12-08 审查 M2）：
 
     - **注册表**：``<本项目数据根>/console/projects.json`` 里的全部登记路径。它属于**本数据根**——
       两个项目各自独立使用（纯 CLI / 各自的表）时，谁也没登记，这里一条都拿不到；
-    - **数据根的产物归属**：每份 run 快照都固化 ``context.state_root``（缺省 ``workspace_root``）
-      = 这条 run 归属哪个项目，而数据根的名字就是 slug ⇒ 同一份数据根里出现第二个折名相同、
-      路径又不同的项目，就是撞名的直接证据。它只在「已经跑过 run」时命中（一次没跑过的纯 CLI
-      项目不留任何盘上痕迹，原理上无从判定），但覆盖的正是注册表覆盖不到的那一类。
+    - **数据根的旧布局快照归属**：布局变更前留下的 run 快照固化 ``context.state_root``（缺省
+      ``workspace_root``）= 这条 run 归属哪个项目，而数据根的名字就是 slug ⇒ 同一份数据根里出现第二个
+      折名相同、路径又不同的项目，就是撞名的直接证据。**run 快照自 2026-12-09 起落项目声明区、不再进
+      数据根**：这一源只对没搬走的旧数据有效，搬走后只剩注册表（用户知情接受，由
+      ``tests/test_cli_doctor.py`` 钉住）。
 
     注册表读不出来时静默跳过：注册表坏了有自己的面（`http_console` 的 `project_registry_unreadable`），
     这里不越权重复报。
@@ -777,13 +833,14 @@ def _check_slug_collision() -> list[Finding]:
                 severity=Severity.WARNING,
                 message=(
                     f"{len(roots)} project paths collapse to the same data root name {slug!r}: {listed}. "
-                    "They would share one data root (memory / sessions / cron / ledger / console)."
+                    "They would share one data root (sessions / ledger / checkpoints / console etc.)."
                 ),
                 fix=(
                     "rename one of the directories, or give one of them its own data home "
                     "(HEAGENT_HOME), so the collapsed names differ. This check only sees this data root's "
-                    "registry and run provenance: a project that has neither been registered here nor run here "
-                    "leaves nothing to read, so it cannot be named from any other directory (A87)"
+                    "registry and the run snapshots the old layout left here: a project that has neither been "
+                    "registered here nor run here under the old layout leaves nothing to read, "
+                    "so it cannot be named from any other directory (A87)"
                 ),
             )
         )
@@ -791,9 +848,13 @@ def _check_slug_collision() -> list[Finding]:
 
 
 def _data_root_owners(data_root: Path) -> set[str]:
-    """从数据根里的 run 快照读出「谁在这份数据根上写过」（``state_root`` 优先，退回 ``workspace_root``）。
+    """从数据根里的**旧布局** run 快照读出「谁在这份数据根上写过」（``state_root`` 优先，退回 ``workspace_root``）。
 
-    为什么这是确定性判据：``RunContext`` 把**产物落盘根**固化进每份快照，而数据根就是由
+    run 快照自 2026-12-09 起落项目声明区（``<root>/.heagent/runs``），不再进数据根：这里读到的只有布局
+    变更前留下的快照，搬走或清掉之后恒为空集——撞名的「产物归属」信息源随之失效（用户知情接受，
+    ``tests/test_cli_doctor.py`` 钉住了这条退化）。
+
+    为什么这曾是确定性判据：``RunContext`` 把**产物落盘根**固化进每份快照，而数据根就是由
     ``project_slug`` 算出来的——同一份数据根里出现两个折名相同的不同路径，正是撞名的定义，
     不需要猜、也不依赖别的项目有没有登记。
 
@@ -836,6 +897,7 @@ def run_checks(settings: Settings, report: ConfigReport, *, registered_tools: se
         ("sandbox", lambda: _check_sandbox(settings)),
         ("skills", _check_skills),
         ("data_root", _check_data_root),
+        ("legacy_runtime_state", _check_legacy_runtime_state),
         ("slug_collision", _check_slug_collision),
     )
     findings: list[Finding] = []

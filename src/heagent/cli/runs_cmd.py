@@ -45,7 +45,7 @@ RESUMABLE_LABEL = "resumable"
 
 
 def _default_runs_dir() -> Path:
-    """``--runs-dir`` 缺省落点：当前工作区的运行态数据根 ``<data_root>/runs``（与 RunStore 同源派生）。"""
+    """``--runs-dir`` 缺省落点：当前工作区的项目声明区 ``<root>/.heagent/runs``（与 RunStore 同源派生）。"""
     from heagent.pub.workspace import WorkspacePaths  # noqa: PLC0415 —— 只读命令保持启动零重依赖
 
     return WorkspacePaths.from_root(Path.cwd()).runs
@@ -168,7 +168,7 @@ def runs_cmd() -> None:
     "--runs-dir",
     type=click.Path(file_okay=False, path_type=Path),
     default=None,
-    help="run snapshot directory (default: <data-root>/runs, derived from the current workspace)",
+    help="run snapshot directory (default: <workspace>/.heagent/runs, derived from the current workspace)",
 )
 @click.option(
     "--limit",

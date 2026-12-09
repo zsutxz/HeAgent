@@ -4,9 +4,10 @@
 启动入口会跑一次产物回收，而 ``logs/`` 相对 cwd 解析（测试 cwd = 仓库根），不关会去扫/删开发机
 真实的 ``logs/``。
 
-运行态存储（runs / ledger / sessions / memory 等）不需要开关保护：它们落运行态数据根
-``~/.heagent/projects/<slug>/``，由 autouse 夹具 ``_seal_heagent_home`` 密封到 tmp；ledger / run
-清理、陈旧 running 收尾与清理节流在测试里照常按生产默认值运行。
+运行态存储不需要开关保护，分两处密封到 tmp：数据根里的（ledger / sessions 等）由 autouse 夹具
+``_seal_heagent_home`` 经 ``HEAGENT_HOME`` 密封；项目声明区的 runs / cron / memory 由 ``_seal_repo_runtime_state``
+密封（pytest 的 cwd 就是仓库根，这三项的缺省落点因此是开发机的真实数据）。ledger / run 清理、陈旧 running
+收尾与清理节流在测试里照常按生产默认值运行。
 
 测试经 env 关闭，穿越 ``reset_settings()``（env 持久，单例重载仍读到 0）。直接测清理的用例
 手动覆盖对应的保留期参数或 ``monkeypatch.setenv``，不受此影响。
@@ -24,6 +25,7 @@ from types import SimpleNamespace
 import pytest
 
 from heagent.config import Settings, reset_settings
+from heagent.pub.workspace import WorkspacePaths
 from heagent.tools.registry import ToolRegistry
 
 # 必须在 heagent.config 首次 import / get_settings() 之前设置（pydantic-settings 懒加载）。
@@ -174,6 +176,40 @@ def _seal_heagent_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         ):
             if hasattr(module, name):
                 monkeypatch.setattr(module, name, target)
+
+
+#: 开发机的活数据锚点：仓库根的 ``.heagent/{runs,cron,memory}`` 就是真实的 run 快照 / 定时任务 / 长期记忆。
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _seal_state_property(original: property, sealed_root: Path) -> property:
+    """包一层 ``WorkspacePaths`` 属性：工作区根恰是仓库根时，按 ``sealed_root`` 取同一属性的值。
+
+    值仍由**原属性**在影子工作区上算出（``model_copy`` 只换 ``root``）——相对布局不在 conftest 里复述。
+    """
+
+    @property
+    def sealed(self: WorkspacePaths) -> Path:
+        if self.root != _REPO_ROOT:
+            return original.fget(self)
+        return original.fget(self.model_copy(update={"root": sealed_root}))
+
+    return sealed
+
+
+@pytest.fixture(autouse=True)
+def _seal_repo_runtime_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """密封仓库根的 ``.heagent/{runs,cron,memory}``：以仓库根为工作区的缺省落点一律改落 tmp。
+
+    为什么必须有：runs / cron / memory 落项目声明区后，任何以 cwd（= 仓库根）取缺省落点的用例都会直接读写
+    开发机真实的 run 快照 / 定时任务 / 长期记忆。项目声明区没有 env 缝（数据根有 ``HEAGENT_HOME``），
+    所以在属性上包一层。只认「仓库根本身」：显式传 tmp 工作区的用例走真实布局，布局由
+    ``tests/test_workspace_paths.py`` 钉住（含本夹具的契约）。进程内 monkeypatch 管不到子进程——子进程形态
+    的泄漏靠「全量跑完这三个目录清单零变化」兜底。
+    """
+    sealed_root = tmp_path / "sealed-repo"
+    for name in ("runs", "cron_file", "memory_file"):
+        monkeypatch.setattr(WorkspacePaths, name, _seal_state_property(getattr(WorkspacePaths, name), sealed_root))
 
 
 @pytest.fixture(autouse=True)

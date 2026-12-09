@@ -11,13 +11,14 @@ import pytest
 
 from heagent.engine.policy import PolicyEngine, ToolExecutionMode
 from heagent.pub.workspace import WorkspacePaths
-from heagent.tools.builtins.file import file_read, file_write
+from heagent.tools.builtins.file import file_edit, file_read, file_write
 from heagent.tools.path_safety import (
     build_internal_state_dirs,
     build_read_denied_basenames,
     build_write_denied_paths,
     build_write_denied_prefixes,
     check_read_denied,
+    bind_workspace_root,
     check_write_denied,
     reset_workspace_root,
     set_workspace_root,
@@ -73,17 +74,21 @@ class TestDenyRuleBuilders:
         data_root = WorkspacePaths.from_root(tmp_path).data_root.resolve()
         assert str(data_root / "sessions") in dirs
         assert str(data_root / "ledger") in dirs
-        assert str(data_root / "runs") in dirs
-        assert str(data_root / "memory") in dirs
+        # 随项目走的 runs / memory / cron 在项目声明区（不在数据根），同样逐目录读拒
+        assert str((tmp_path / ".heagent" / "runs").resolve()) in dirs
+        assert str((tmp_path / ".heagent" / "memory").resolve()) in dirs
+        assert str((tmp_path / ".heagent" / "cron").resolve()) in dirs
+        assert str(data_root / "runs") not in dirs
         assert str(data_root / "skills") not in dirs
         assert str(heagent_home().resolve()) in dirs  # 用户级凭证面（setting.md / tls）
 
     def test_build_internal_state_dirs_covers_all_runtime_dirs_for_an_explicit_workspace(self, tmp_path: Path) -> None:
         """显式工作区下的运行态数据树整体读拒，技能资源目录除外。
 
-        运行态已迁用户目录：``data_root``（`~/.heagent/projects/<slug>/`）本身连同全部运行态
-        子目录进读拒名单，用户级 ``heagent_home()`` 凭证面（setting.md / tls）一并读拒。技能包
-        是可读取的知识资源，不属于不透明的运行态目录。
+        ``data_root``（`~/.heagent/projects/<slug>/`）本身连同仍落在它下面的运行态子目录进读拒名单；
+        随项目走的 runs / memory / cron 在项目声明区，逐目录读拒（它们在围栏内，读拒名单是唯一一道）；
+        用户级 ``heagent_home()`` 凭证面（setting.md / tls）一并读拒。技能包是可读取的知识资源，不属于
+        不透明的运行态目录。
         """
         from heagent.pub.workspace import heagent_home
 
@@ -91,16 +96,17 @@ class TestDenyRuleBuilders:
         dirs = {Path(path).resolve() for path in build_internal_state_dirs(tmp_path)}
         base = paths.data_root.resolve()
         home = heagent_home().resolve()
+        state = paths.state_dir.resolve()
+        in_tree = {state / name for name in ("runs", "memory", "cron")}
         assert base in dirs
         assert home in dirs
-        # data_root 子树（去掉 data_root 本身与 home 这两个非子项）应恰好是 11 个运行态子目录
-        assert {path.relative_to(base).as_posix() for path in dirs - {base, home}} == {
+        assert state not in dirs  # 项目声明区本身不整体读拒（skills 可读）
+        assert in_tree <= dirs
+        # 去掉 data_root / home / 项目声明区三项后，应恰好是 8 个仍落数据根的运行态子目录
+        assert {path.relative_to(base).as_posix() for path in dirs - {base, home} - in_tree} == {
             "sessions",
             "ledger",
-            "runs",
-            "memory",
             "user",
-            "cron",
             "checkpoints",
             "sandboxes",
             "tmp/edit-snapshots",
@@ -125,6 +131,42 @@ class TestCheckWriteDenied:
     def test_not_denied(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
         assert check_write_denied(str(tmp_path / "project" / "notes.txt")) is None
+
+    def test_internal_state_dirs_are_not_writable(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        """内部状态目录（读拒名单同一棵树）同样写拒：runs / cron / memory 落项目声明区后在围栏内，
+        不写拒则 ``file_write`` / ``file_edit`` 能直接改定时任务、run 快照与长期记忆。"""
+        monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: tmp_path))
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+        for relative in (".heagent/runs/abc123.json", ".heagent/cron/jobs.json", ".heagent/memory/MEMORY.md"):
+            assert check_write_denied(str(tmp_path / relative)) is not None, relative
+        # 数据根里的内部状态同样写拒；技能包是可编辑资源，不受影响
+        assert check_write_denied(str(WorkspacePaths.from_root(tmp_path).data_root / "sessions" / "x.json")) is not None
+        assert check_write_denied(str(tmp_path / ".heagent" / "skills" / "demo" / "SKILL.md")) is None
+
+    def test_the_deny_tree_follows_the_given_root_not_cwd(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """内部状态树按**调用方给的根**推：给了 root 就只按它推，不并 cwd 那个项目（2026-12-09 审查 M2/L3）。
+
+        从子目录启动时 cwd 推出的 ``.heagent`` 是子目录的 ⇒ 只按 cwd 推会漏掉项目自己的
+        runs / cron / memory；而无条件并上 cwd 那一棵又会误拒另一个项目的内部状态。
+        证伪方向：退回「无参 ∪ 传参」的并集形态 ⇒ ② 转红；退回只用无参形态 ⇒ ① 转红。
+        """
+        project = tmp_path / "proj"
+        subdir = project / "src"
+        subdir.mkdir(parents=True)
+        other = tmp_path / "other"
+        other.mkdir()
+        monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: subdir))
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+
+        for relative in (".heagent/runs/abc123.json", ".heagent/cron/jobs.json", ".heagent/memory/MEMORY.md"):
+            assert check_write_denied(str(project / relative), project) is not None, relative
+        assert check_write_denied(str(other / ".heagent" / "memory" / "MEMORY.md"), project) is None
+        assert check_write_denied(str(project / "notes.txt"), project) is None
+        # 读侧同一棵树：传了 root 就按它判，不再各推一套
+        assert check_read_denied(str(project / ".heagent" / "memory" / "MEMORY.md"), project) is not None
+        assert check_read_denied(str(other / ".heagent" / "memory" / "MEMORY.md"), project) is None
 
 
 class TestCheckReadDenied:
@@ -244,6 +286,31 @@ class TestFileHandlerDeny:
         assert "Error" in result
         assert "internal HeAgent state" in result
 
+    async def test_file_edit_denies_internal_state_from_a_subdirectory_cwd(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """``file_edit`` 的写守卫锚**运行时绑定根**（run 的 workspace_root），不是 cwd（2026-12-09 审查 M2）。
+
+        从子目录启动时 cwd 推出的 ``.heagent`` 属于子目录；此前 ``_writable`` 不传根，只能靠
+        ``check_write_denied`` 的回落，一旦回落链变了就漏掉项目自己的 MEMORY.md / jobs.json。
+        证伪方向：``_writable`` 里去掉 ``workspace_root()`` 实参 **且** 回落不再看绑定根 ⇒ 这里转红。
+        """
+        project = tmp_path / "proj"
+        subdir = project / "src"
+        subdir.mkdir(parents=True)
+        memory = project / ".heagent" / "memory" / "MEMORY.md"
+        memory.parent.mkdir(parents=True)
+        memory.write_text("- 活的记忆\n", encoding="utf-8")
+        monkeypatch.chdir(subdir)
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+
+        with bind_workspace_root(project):
+            result = await file_edit(str(memory), "- 活的记忆", "- 被改掉")
+
+        assert "Error" in result
+        assert "internal HeAgent state" in result
+        assert memory.read_text(encoding="utf-8") == "- 活的记忆\n"
+
     async def test_file_read_allows_skill_resource(self, tmp_path: Path) -> None:
         skill_file = tmp_path / ".heagent" / "skills" / "bmad-brainstorming" / "customize.toml"
         skill_file.parent.mkdir(parents=True, exist_ok=True)
@@ -283,6 +350,26 @@ class TestPolicyDenyPrecheck:
         verdict = policy.evaluate_tool_call(call)
         assert verdict.mode is ToolExecutionMode.BLOCKED
         assert "secret-bearing" in verdict.reason
+
+    def test_the_write_deny_set_matches_the_write_tool_set(self) -> None:
+        """deny 预检的写集必须与写集围栏的工具集逐项相等（2026-12-09 审查 M1）。
+
+        两边漂移的后果不对称：漏在 ``_DENY_WRITE_TOOLS`` 侧（file_edit）时 policy 层不查 deny，
+        该工具只剩 handler 一层，而文档与 CHANGELOG 声称的是两层纵深防御。
+        """
+        assert PolicyEngine._DENY_WRITE_TOOLS == PolicyEngine._WRITE_ALLOW_TOOLS  # noqa: SLF001
+
+    def test_policy_blocks_file_edit_into_internal_state(self, tmp_path: Path) -> None:
+        """``file_edit`` 改项目声明区的 MEMORY.md 在 policy 层就 BLOCKED（不是只靠 handler 拦）。"""
+        policy = PolicyEngine(workspace_root=str(tmp_path))
+        call = ToolCall(
+            id="1",
+            name="file_edit",
+            arguments={"path": str(tmp_path / ".heagent" / "memory" / "MEMORY.md")},
+        )
+        verdict = policy.evaluate_tool_call(call)
+        assert verdict.mode is ToolExecutionMode.BLOCKED
+        assert "internal HeAgent state" in verdict.reason
 
 
 # ── SafetyGuard 凭证路径破坏性命令拦截────────────────
@@ -435,6 +522,22 @@ class TestUserDenyRules:
         assert check_write_denied(str(allowed)) is None
         # 同目录其余文件仍被前缀 deny 拦截
         assert check_write_denied(str(home / ".ssh" / "id_rsa")) is not None
+
+    def test_allow_write_path_does_not_exempt_internal_state(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """内部状态写拒不接受用户放行（与读拒同一立场）：``allow_write_paths`` 列了 ``jobs.json`` 也照拦。"""
+        import heagent.tools.path_safety as ps
+
+        monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: tmp_path))
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+        jobs = (tmp_path / ".heagent" / "cron" / "jobs.json").resolve()
+        self._prime(monkeypatch, tmp_path, {"allow_write_paths": [str(jobs)]})
+
+        reason = ps.check_write_denied(str(jobs))
+
+        assert reason is not None
+        assert "internal HeAgent state" in reason
 
     def test_allow_read_basename_exempts_env(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """放行显式列举的 basename（如测试夹具目录的 .env 样例文件）；未列举项仍拒。"""

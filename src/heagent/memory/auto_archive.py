@@ -15,7 +15,7 @@
 
 现行口径（每一条都有 ``tests/memory/test_auto_archive.py`` 的判据）：
 
-- **落点**：单一 append-only ``<data_root>/memory/archive/MEMORY-archive.md``；每批一个小节，标题带
+- **落点**：单一 append-only ``<root>/.heagent/memory/archive/MEMORY-archive.md``；每批一个小节，标题带
   **真实** UTC 时间戳（归档动作发生的时间）。没有真实日期可分，就不声称有。
 - **触发**：MEMORY.md 的 fact 总字节 > ``memory_archive_trigger_bytes``（``0`` = 禁用）。
 - **保留**：从**最新**条目往前装、能装进 ``memory_archive_trigger_bytes`` 的**尾部后缀**；
@@ -56,7 +56,7 @@ _ARCHIVE_NAME = "MEMORY-archive.md"
 
 _ARCHIVE_HEADER = """# MEMORY.md 归档留底（不参与注入）
 
-> `FactStore` 只读 `<data_root>/memory/MEMORY.md`，本文件**不进 system prompt**，仅供检索与回溯。
+> `FactStore` 只读 `<root>/.heagent/memory/MEMORY.md`，本文件**不进 system prompt**，仅供检索与回溯。
 > 每个小节 = 一批由 `heagent.memory.auto_archive` 从 MEMORY.md 移出的条目；小节标题里的时间戳是
 > **归档动作的真实时间**，不是条目的创建时间。
 > 条目本身不带时间戳（`FactStore` 的格式只有 `- <text>`）⇒ **文件顺序是唯一的先后凭据**：

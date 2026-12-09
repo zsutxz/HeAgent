@@ -225,7 +225,7 @@ class Settings(BaseSettings):
     context_files_user_level: bool = Field(default=False)
 
     # ── 事件传输（JSONL / rollout） ──
-    # 每 run 事件落盘 <data_root>/runs/<run_id>/rollout.jsonl（可 replay 回放）；含工具原始输出，按需开启。
+    # 每 run 事件落盘 <root>/.heagent/runs/<run_id>/rollout.jsonl（可 replay 回放）；含工具原始输出，按需开启。
     events_rollout_enabled: bool = Field(default=False)
 
     # ── 记忆提醒参数 ──
@@ -267,7 +267,7 @@ class Settings(BaseSettings):
     ledger_retention_days: int = Field(default=7, ge=0)
 
     # ── Run 快照自动清理参数 ──
-    # <data_root>/runs/ 的 run 快照超过此天数在 run 启动时自动删除；persist.py 刻意保留 .lock（规避
+    # <root>/.heagent/runs/ 的 run 快照超过此天数在 run 启动时自动删除；persist.py 刻意保留 .lock（规避
     # unlink 竞态），本项是 runs 侧唯一回收方。0=禁用。
     run_retention_days: int = Field(default=7, ge=0)
     # 陈旧 running 快照的收尾判据：updated_at 距今超过此小时数（活进程每轮迭代都 touch 快照）

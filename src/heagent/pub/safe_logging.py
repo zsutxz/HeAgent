@@ -17,7 +17,7 @@
    的启发式掩码（``API_KEY=…`` / ``sk-…`` / ``Bearer …`` / URL userinfo 等）。
 
 ⚠ **两者都不是安全边界**（与 ``SafetyGuard`` / ``path_safety`` 同一立场）：脱敏是模式
-匹配启发式，必然有漏网形态；``<data_root>/runs/``（run 快照与 rollout JSONL）按设计保存完整
+匹配启发式，必然有漏网形态；``<root>/.heagent/runs/``（run 快照与 rollout JSONL）按设计保存完整
 prompt 与消息，**不在**本模块覆盖范围内。处理不可信输入或凭证时仍须 OS 级沙箱与最小权限
 （见 CLAUDE.md 安全声明）。
 """

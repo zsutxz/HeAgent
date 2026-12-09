@@ -1,4 +1,4 @@
-"""一次性迁移：项目运行态 ``memory`` + ``sessions`` + ``user`` 迁往用户目录数据根（2026-12-05 双根布局裁定）。
+"""一次性迁移：项目运行态 ``sessions`` + ``user`` 迁往用户目录数据根（2026-12-05 双根布局裁定）。
 
 用法::
 
@@ -7,8 +7,10 @@
 
 行为与边界：
 
-- 源 = ``<root>/.heagent`` 下的 ``memory`` / ``sessions`` / ``user``；目标 = ``<数据家根>/projects/<slug>/{memory,sessions,user}``
+- 源 = ``<root>/.heagent`` 下的 ``sessions`` / ``user``；目标 = ``<数据家根>/projects/<slug>/{sessions,user}``
   （数据家根 = ``~/.heagent``，可用环境变量 ``HEAGENT_HOME`` 重定向；slug 推导与 WorkspacePaths 同一函数）。
+- ``memory`` 自 2026-12-09 起常驻项目声明区（随项目走，与 runs / cron 同列），**不在本脚本范围**：搬走它
+  等于把活数据搬进没人读的位置。
 - ``user`` = 项目级用户画像（``USER.md``）：运行期只从数据根读，不迁则画像不再注入。
 - 目标已存在**且非空** ⇒ 拒绝并整批退出：先对全部目标预检，任一冲突则一件都不搬（显性失败，
   不做合并——合并语义留给人工），拒绝信息逐项列出被拒与未迁。
@@ -28,7 +30,7 @@ from pathlib import Path
 from heagent.pub.persist import retire_lock
 from heagent.pub.workspace import WorkspacePaths
 
-_MOVED = ("memory", "sessions", "user")
+_MOVED = ("sessions", "user")
 
 
 def _nothing_to_keep() -> bool:
@@ -88,7 +90,7 @@ def _blocked(plan: list[tuple[Path, Path]]) -> dict[Path, str]:
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("workspace_root", type=Path, help="项目根（其 .heagent 下的 memory/sessions/user 迁出）")
+    parser.add_argument("workspace_root", type=Path, help="项目根（其 .heagent 下的 sessions/user 迁出）")
     parser.add_argument("--apply", action="store_true", help="实迁（缺省 dry-run 只打印计划）")
     args = parser.parse_args()
 

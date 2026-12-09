@@ -215,7 +215,7 @@ def _memory_block(facts: FactStore | None, settings: Settings | None = None) -> 
 
     预算只计被注入的条目（`- {fact}` 序列化后的字节，含换行），省略标注本身不计入。
 
-    标注是**陈述事实**、不是对模型的指令：`<data_root>/memory/` 属内部状态，文件工具读拒
+    标注是**陈述事实**、不是对模型的指令：`<root>/.heagent/memory/` 属内部状态，文件工具读拒
     （``path_safety.check_read_denied``），`fact_add` 亦只增不减——**模型无法用文件工具整理该文件**；
     故标注只说明「需由用户整理」，以免诱导模型盲写整份文件（那会抹掉未注入的最旧条目）。
     例外（台账 59）：`memory_compact_enabled=True` 时 `fact_compact` 可合并语义重复条目

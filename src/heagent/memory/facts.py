@@ -1,6 +1,6 @@
 """事实记忆 — 持久化的事实存储，支持跨会话召回。
 
-存储格式：``<data_root>/memory/MEMORY.md``（Markdown 列表）
+存储格式：``<root>/.heagent/memory/MEMORY.md``（Markdown 列表）
 去重策略：新事实与已有事实进行关键词交集比较，重叠率 > 70% 视为重复。
 
 接入路径：``cli.py`` 实例化 → ``AgentLoop`` 持有 → 经 ``system_prompt`` 注入 SYSTEM；

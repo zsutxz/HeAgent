@@ -8,8 +8,10 @@
 3. :func:`render_event` —— 把事件渲染成人读单行（``heagent replay`` 用）。
 
 ⚠ 落盘与 stdout 输出的内容含命令、文件路径与工具原始返回（含 MCP / 远端内容），与工具返回
-**同等不可信**；rollout 落用户级数据根（``<data_root>/runs``，项目树之外、不进版本库）——
-不得改写到任何可提交路径。
+**同等不可信**；rollout 落项目声明区（``<root>/.heagent/runs``），**在项目树内**——进不进版本库由项目的
+``.gitignore`` 决定，而 HeAgent **不替项目改** ``.gitignore``（见 README「新项目要自己忽略 ``.heagent/``」）。
+因此本模块只保证「不写到别的路径」：调用方给的 ``root`` 之外、以及任何显式可提交目录都不落盘；
+项目根自己的 ``.heagent/`` 是否被提交，是项目侧的卫生责任（本仓已忽略，含完整 prompt 与工具原始输出）。
 """
 
 from __future__ import annotations
@@ -38,7 +40,7 @@ _UNKNOWN_RUN_DIR = "unknown"
 
 
 def default_rollout_dir(root: Path | None = None) -> Path:
-    """rollout 根目录 ``<data_root>/runs``（与 run 快照同根；工作区根缺省取进程 cwd）。"""
+    """rollout 根目录 ``<root>/.heagent/runs``（与 run 快照同根；工作区根缺省取进程 cwd）。"""
     return WorkspacePaths.from_root(root if root is not None else Path.cwd()).runs
 
 

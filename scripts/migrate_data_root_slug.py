@@ -5,8 +5,9 @@
     python scripts/migrate_data_root_slug.py <workspace-root>          # dry-run（默认，只打印计划）
     python scripts/migrate_data_root_slug.py <workspace-root> --apply  # 实迁
 
-为什么需要它：``data_root`` = ``<数据家根>/projects/<slug>/`` 是运行态数据的**唯一**落点（sessions /
-memory / user / cron / ledger / console / backups…），而 slug 是工作区根的纯函数。slug 规则一改，
+为什么需要它：``data_root`` = ``<数据家根>/projects/<slug>/`` 是数据根类运行态的**唯一**落点（sessions /
+user / ledger / checkpoints / console / backups…；runs / cron / memory 自 2026-12-09 起落项目声明区），而 slug 是
+工作区根的纯函数。slug 规则一改，
 旧目录立刻变成没人读的死数据——不会报错，表现只是「记忆清空、定时任务消失、幂等账本重置」。
 
 **合并口径（并集，永不覆盖）**——脚本不做「哪一份是当前数据」这种判断，因此可以放心先跑 dry-run 再跑
@@ -23,6 +24,9 @@ memory / user / cron / ledger / console / backups…），而 slug 是工作区�
   ⇒ 整批拒绝搬迁、退出码 2；锁在 open→lock 窗口内消失或被换掉（``retire_lock`` 返回 False）同样整批
   拒绝，但文案按成因分开（不是「仍被持有」，重跑即可）；
 - 搬完删空目录（只删空），非空的留下——里面就是 ``[keep]`` 的冲突项；
+- 旧数据根里的 ``runs`` / ``cron`` / ``memory`` **不进数据根**：这三项自 2026-12-09 起随项目走、落项目
+  声明区 ``<root>/.heagent/``，所以脚本把它们直接搬到那里（同一套并集 / ``[keep]`` / 锁口径）。搬进数据根
+  等于搬进没人读的位置，``heagent doctor`` 还会把它报成残留（``doctor.legacy_runtime_state``）；
 - 源 = ``projects/`` 下**本工作区历史代 slug** 目录，逐代全部参与（``workspace.historical_project_slugs``，
   新→旧逐字复刻当时代码）；不用前缀/模糊匹配——那会把别的项目的目录认成本项目的。
 
@@ -46,6 +50,10 @@ from heagent.pub.workspace import WorkspacePaths
 
 _LOCK_SUFFIX = ".lock"
 
+#: 随项目走的三项运行态（2026-12-09 起落项目声明区 ``<root>/.heagent/``）：旧数据根里的同名目录要搬到
+#: 那里，**不能**并进当前数据根——数据根已不再读它们。
+_DECLARATION_BOUND = ("runs", "cron", "memory")
+
 #: NTFS junction 探测（``Path.is_symlink()`` 不认 junction；``os.path.isjunction`` 3.12 起才有，
 #: 3.11 上一律视作非 junction，行为同旧版）。
 _HAS_ISJUNCTION = hasattr(os.path, "isjunction")
@@ -61,8 +69,16 @@ def _merge_pairs(
     moves: list[tuple[Path, Path]],
     conflicts: list[tuple[Path, Path]],
     planned: dict[Path, Path],
+    *,
+    names: frozenset[str] | None = None,
+    exclude: frozenset[str] = frozenset(),
 ) -> None:
     """递归决定 ``source`` 下每个条目：整块搬 / 深入比 / 留着报冲突。
+
+    ``names`` / ``exclude`` 只筛**顶层**条目（``names=None`` = 不限定、``exclude`` 缺省不放逐）：调用方据此
+    把 ``runs`` / ``cron`` / ``memory`` 单独路由到项目声明区，其余照旧进数据根。用 ``exclude`` 而不是
+    「先枚举出其余名字」是为了只 iterdir 一次、不给枚举与搬迁之间的窗口留漏搬面。递归内部不筛——子条目
+    一律跟着父条目的目的地走。
 
     ``planned`` 是「计划终态里目的地 → 来源」的登记表（整块搬的目录连整棵子树一起登记）：多代旧
     数据根并存时，后一代撞上**前一代已计划整块搬**的同名目录 ⇒ 不再整块搬，往「计划终态」里逐文件
@@ -74,6 +90,8 @@ def _merge_pairs(
     **链接目标**，而目标不在本项目的数据面里。撞上就落 ``conflicts``，交给人看。
     """
     for entry in sorted(source.iterdir()):
+        if (names is not None and entry.name not in names) or entry.name in exclude:
+            continue
         if entry.name.endswith(_LOCK_SUFFIX):
             continue  # 锁不是数据，实迁时统一清
         destination = target / entry.name
@@ -200,9 +218,12 @@ def main() -> int:
     moves: list[tuple[Path, Path]] = []
     conflicts: list[tuple[Path, Path]] = []
     planned: dict[Path, Path] = {}
+    declaration = paths.state_dir
+    declaration_names = frozenset(_DECLARATION_BOUND)
     for source in sources:
         print(f"[scan] 旧数据根 {source}")
-        _merge_pairs(source, target, moves, conflicts, planned)
+        _merge_pairs(source, declaration, moves, conflicts, planned, names=declaration_names)
+        _merge_pairs(source, target, moves, conflicts, planned, exclude=declaration_names)
 
     for entry, destination in moves:
         print(f"[{'move' if args.apply else 'dry'}] {entry} -> {destination}")

@@ -14,6 +14,27 @@
 
 > 下一个版本的改动先写这里；发布时整体落成 `## [x.y.z] - YYYY-MM-DD` 节（版本两处真源同步 bump）。
 
+### Changed
+
+- **runs / cron / memory 三项运行态改落项目声明区（修订 2026-12-05 的双根裁定）**：`<项目>/.heagent/` 在声明物
+  （skills / commands / agents 等）之外承载随项目走的 `runs/`、`cron/jobs.json`、`memory/`；
+  `~/.heagent/projects/<项目 slug>/` 只承载其余运行态（sessions / ledger / checkpoints / sandboxes / tmp /
+  audit / console / backups / tasks / user）。全局行为，无开关。**升级动作（本布局变更本身没有专属迁移脚本）**：停掉全部 heagent
+  进程，把数据根里的 `runs` / `cron` / `memory` 搬进 `<项目>/.heagent/`（替换同名目录），重启核对后删除数据根
+  里的旧目录。没搬的表现为 run 历史 / 定时任务 / 记忆为空且不报错，`heagent doctor` 以
+  `doctor.legacy_runtime_state` 报出残留（与讲「旧 slug 数据根」的 `doctor.legacy_data_root` 分开两个 code）。
+  换过 slug 规则的环境不必手工搬：`scripts/migrate_data_root_slug.py` 会把旧数据根里的这三项**直接路由**到
+  `<项目>/.heagent/`，其余条目仍按原并集口径进当前数据根。
+- **内部状态目录同时写拒**：runs / cron / memory 进了工作区围栏，`file_write` / `file_edit` 因此也能直达——
+  `tools/path_safety.py` 把读拒名单那棵树一并纳入写拒（不接受 `allow_write_paths` 放行）。树的推导根收敛到
+  单一来源（`_internal_state_dirs`）：显式 `root` 优先、缺省运行时绑定根，读写两条检查不再各推一套；
+  `PolicyEngine._DENY_WRITE_TOOLS` 与 `_WRITE_ALLOW_TOOLS` 对齐（补上 `file_edit`，此前它只剩 handler 一层），
+  handler 侧 `_writable` 的写拒带上 `workspace_root()`（与读侧同口径）。
+- **`doctor.slug_collision` 少一个信息源**：它靠数据根里的 run 快照归属判撞名，新快照不再落数据根 ⇒ 旧快照
+  搬走后只剩注册表可看（已知取舍）。
+- `scripts/migrate_state_to_userhome.py` 的范围收为 `sessions` + `user`（`memory` 已常驻项目声明区，搬走等于
+  搬进没人读的位置）。
+
 ## [0.2.2] - 2026-12-08
 
 ### Added

@@ -1,6 +1,6 @@
 """CLI/GUI 启动时的运行时产物回收（日志 / 会话 / 编辑快照 / 沙箱会话目录 / 已停止容器）。
 
-**为什么单独放这里**：``<data_root>/runs`` 与 ``<data_root>/ledger`` 属 engine 的 run 级治理，
+**为什么单独放这里**：``<root>/.heagent/runs`` 与 ``<data_root>/ledger`` 属 engine 的 run 级治理，
 由 ``EngineContainer.prune_*_once`` 在全新 run 启动时回收；而**日志**、**会话**
 （``<data_root>/sessions/``）、**编辑快照**（``<data_root>/tmp/edit-snapshots/``）、
 **沙箱会话目录**（``<data_root>/sandboxes/<run_id>/``）是 CLI / 工具层直接落盘的产物，

@@ -1,4 +1,5 @@
-"""``scripts/migrate_state_to_userhome.py`` 的判据：``--apply`` 整批原子（预检不过一件不动）、迁移范围含 ``user``。
+"""``scripts/migrate_state_to_userhome.py`` 的判据：``--apply`` 整批原子（预检不过一件不动）、迁移范围含 ``user``
+且**不含** ``memory``。
 
 脚本不是包，按路径加载。数据家根经 ``HEAGENT_HOME`` 重定向到 tmp，工作区根与家根分开放。
 """
@@ -33,7 +34,7 @@ def data_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return home
 
 
-def _seed_legacy_state(root: Path, names: tuple[str, ...] = ("memory", "sessions", "user")) -> None:
+def _seed_legacy_state(root: Path, names: tuple[str, ...] = ("sessions", "user")) -> None:
     """在 ``<root>/.heagent`` 下造出旧布局：每个目录一个数据文件。"""
     for name in names:
         legacy = root / ".heagent" / name
@@ -46,7 +47,7 @@ def _run(script: ModuleType, monkeypatch: pytest.MonkeyPatch, *argv: str) -> int
     return int(script.main())
 
 
-def test_apply_moves_memory_sessions_and_user_into_the_data_root(
+def test_apply_moves_sessions_and_user_into_the_data_root(
     data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """迁移范围含项目级画像：运行期只从数据根读 ``user/USER.md``，不迁则画像不再注入。"""
@@ -54,17 +55,40 @@ def test_apply_moves_memory_sessions_and_user_into_the_data_root(
     root = tmp_path / "proj"
     _seed_legacy_state(root)
     (root / ".heagent" / "user" / "USER.md").write_text("# profile", encoding="utf-8")
-    (root / ".heagent" / "memory" / "orphan.lock").write_text("", encoding="utf-8")
+    (root / ".heagent" / "sessions" / "orphan.lock").write_text("", encoding="utf-8")
 
     assert _run(script, monkeypatch, str(root), "--apply") == 0
 
     paths = WorkspacePaths.from_root(root)
-    assert (paths.data_root / "memory" / "memory.dat").read_text(encoding="utf-8") == "memory"
-    assert (paths.data_root / "sessions" / "sessions.dat").is_file()
+    assert (paths.data_root / "sessions" / "sessions.dat").read_text(encoding="utf-8") == "sessions"
     assert paths.profile_file.read_text(encoding="utf-8") == "# profile"
     assert not (root / ".heagent" / "user").exists()
-    assert not list((paths.data_root / "memory").glob("*.lock")), "互斥锁不是数据，落盘后清掉"
+    assert not list((paths.data_root / "sessions").glob("*.lock")), "互斥锁不是数据，落盘后清掉"
     assert data_home in paths.profile_file.parents
+
+
+def test_memory_stays_in_the_project_declaration_area(
+    data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``memory`` 自 2026-12-09 起常驻项目声明区（随项目走），不在迁移范围：脚本绝不能把活的记忆搬进
+    数据根——那是没人读的位置，搬完表现为「记忆清空」且不报错。
+
+    证伪方向：``_MOVED`` 里留着 ``memory`` ⇒ 这里 ``MEMORY.md`` 被搬走、断言转红。
+    """
+    script = _load_script()
+    root = tmp_path / "proj"
+    _seed_legacy_state(root, ("sessions",))
+    memory_file = WorkspacePaths.from_root(root).memory_file
+    memory_file.parent.mkdir(parents=True)
+    memory_file.write_text("- 活的记忆", encoding="utf-8")
+
+    assert _run(script, monkeypatch, str(root), "--apply") == 0
+
+    assert "memory" not in script._MOVED
+    assert memory_file.read_text(encoding="utf-8") == "- 活的记忆"
+    assert not WorkspacePaths.from_root(root).data_root.joinpath("memory").exists()
+    assert (WorkspacePaths.from_root(root).sessions / "sessions.dat").is_file()  # 同批的 sessions 照常迁
+    assert capsys.readouterr().out.count("[apply]") == 1
 
 
 def test_a_held_lock_refuses_the_whole_batch_before_moving(
@@ -83,7 +107,7 @@ def test_a_held_lock_refuses_the_whole_batch_before_moving(
     script = _load_script()
     root = tmp_path / "proj"
     _seed_legacy_state(root)
-    held = root / ".heagent" / "memory" / "live.lock"
+    held = root / ".heagent" / "sessions" / "live.lock"
     held.write_bytes(b"\n")
 
     fd = _os.open(str(held), _os.O_RDWR)
@@ -93,7 +117,7 @@ def test_a_held_lock_refuses_the_whole_batch_before_moving(
     finally:
         _os.close(fd)
 
-    for name in ("memory", "sessions", "user"):
+    for name in ("sessions", "user"):
         assert (root / ".heagent" / name / f"{name}.dat").is_file(), f"{name} 不该被搬走"
     assert held.exists(), "被持有的锁绝不能被删"
     assert "仍被持有" in capsys.readouterr().err
@@ -112,9 +136,9 @@ def test_apply_refuses_the_whole_batch_before_moving_anything(
 
     assert _run(script, monkeypatch, str(root), "--apply") == 2
 
-    for name in ("memory", "sessions", "user"):
+    for name in ("sessions", "user"):
         assert (root / ".heagent" / name / f"{name}.dat").is_file(), f"{name} 不该被搬走"
-    assert not WorkspacePaths.from_root(root).data_root.joinpath("memory").exists()
+    assert not WorkspacePaths.from_root(root).data_root.joinpath("user").exists()
     err = capsys.readouterr().err
     assert "拒绝合并" in err and str(occupied) in err
     assert "未迁" in err
@@ -123,15 +147,15 @@ def test_apply_refuses_the_whole_batch_before_moving_anything(
 def test_dry_run_prints_the_whole_plan_and_moves_nothing(
     data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """dry-run 只打印计划：三个目录都在计划里，盘上一样不动。"""
+    """dry-run 只打印计划：两个目录都在计划里，盘上一样不动。"""
     script = _load_script()
     root = tmp_path / "proj"
     _seed_legacy_state(root)
 
     assert _run(script, monkeypatch, str(root)) == 0
 
-    assert capsys.readouterr().out.count("[dry]") == 3
-    for name in ("memory", "sessions", "user"):
+    assert capsys.readouterr().out.count("[dry]") == 2
+    for name in ("sessions", "user"):
         assert (root / ".heagent" / name / f"{name}.dat").is_file()
     assert not WorkspacePaths.from_root(root).data_root.exists()
 

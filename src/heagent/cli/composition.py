@@ -110,7 +110,7 @@ def _build_loop(
     run id 钉成传输层 ack 的 ``run_id``（见 ``EngineContainer.create_run_context`` 的 ``run_id``）。
     ``None`` = 既有行为，主 loop 在自己的 run 开始时新建上下文。
     活动台账 A11②：`enable_cron=False` **同时**不再构造 `JobStore`——
-    只拒调度器不够，绑进 loop 的 cron 工具仍能写 `<data_root>/cron/jobs.json`，
+    只拒调度器不够，绑进 loop 的 cron 工具仍能写 `<root>/.heagent/cron/jobs.json`，
     而那些任务在本进程 IDLE 永不触发、却会在后续 CLI 会话里无人监督地执行。
     """
     # 组装期一次性解析快照；engine 与两类 loop（主/cron）共用同一解析结果。
@@ -242,7 +242,7 @@ def _build_event_sink(settings: Settings, *, json_output: bool, root: Path | Non
     rollout 落盘只由 ``EVENTS_ROLLOUT_ENABLED`` 决定（默认关闭——落盘含工具原始输出）。
 
     ``root`` 缺省取进程 cwd（CLI 入口的 cwd 即工作区）；网页入口按**项目根**传入——一个控制台
-    进程可服务多个项目，rollout 必须落在所属项目的数据根（``<data_root>/runs``）下（活动台账 A35）。
+    进程可服务多个项目，rollout 必须落在所属项目的项目声明区（``<root>/.heagent/runs``）下（活动台账 A35）。
     """
     stream = sys.stdout if json_output else None
     rollout_dir = default_rollout_dir(root) if settings.events_rollout_enabled else None

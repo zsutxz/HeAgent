@@ -1,7 +1,7 @@
 """单次 loop run 的持久化快照（store）。
 
 本模块属于 ``engine/`` 运行时治理层（见 ``docs/frame/engine.md`` 4.12）。``RunStore`` 把一次 run
-的完整可恢复状态写到 ``<data_root>/runs/<run_id>.json``：context / prompt / system /
+的完整可恢复状态写到 ``<root>/.heagent/runs/<run_id>.json``：context / prompt / system /
 messages / results / final_answer / error。AgentLoop 在 ``run()`` 中经 ``start()`` 起始、
 迭代中经 ``checkpoint()`` 持续落盘，使崩溃 / resume 成为可能。
 
@@ -139,7 +139,7 @@ class RunStore:
     """JSON 文件后端的 run 快照存储。"""
 
     def __init__(self, base_dir: str | None = None) -> None:
-        # 快照根目录；缺省 = 当前项目运行态数据根下的 runs/（``WorkspacePaths.runs``），按需在 save() 时创建。
+        # 快照根目录；缺省 = 当前项目声明区下的 runs/（``WorkspacePaths.runs``），按需在 save() 时创建。
         self._base = Path(base_dir) if base_dir is not None else WorkspacePaths.from_root(Path.cwd()).runs
         # 跨进程文件锁开关（经 EngineContainer.enable_file_locks 注入）。
         self._enable_locks: bool = False

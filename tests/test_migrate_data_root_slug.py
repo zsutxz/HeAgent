@@ -44,6 +44,11 @@ def _seed(path: Path, name: str, text: str = "x") -> None:
     target.write_text(text, encoding="utf-8")
 
 
+def _declaration(root: Path) -> Path:
+    """项目声明区 ``<root>/.heagent``：runs / cron / memory 自 2026-12-09 起落这里，不再进数据根。"""
+    return WorkspacePaths.from_root(root).state_dir
+
+
 def _run(script: ModuleType, monkeypatch: pytest.MonkeyPatch, *argv: str) -> int:
     monkeypatch.setattr(sys, "argv", ["migrate_data_root_slug.py", *argv])
     return int(script.main())
@@ -63,9 +68,12 @@ def test_apply_merges_everything_and_drops_locks(
 
     assert _run(script, monkeypatch, str(root), "--apply") == 0
 
-    assert (target / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "x"
-    assert (target / "runs" / "old.json").exists()
-    assert list(target.rglob("*.lock")) == []
+    declaration = _declaration(root)
+    assert (declaration / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "x"
+    assert (declaration / "runs" / "old.json").exists()
+    assert list(declaration.rglob("*.lock")) == []
+    # 随项目走的三项不进数据根（2026-12-09 布局）：进了那里就是没人读的死数据
+    assert not (target / "runs").exists() and not (target / "memory").exists()
     assert not legacy.exists()
 
 
@@ -94,12 +102,12 @@ def test_same_name_files_are_never_overwritten(
     root = tmp_path / "proj"
     (legacy,) = _roots(data_home, root)[:1]
     _seed(legacy, "memory/MEMORY.md", "old")
-    target = WorkspacePaths.from_root(root).data_root
-    _seed(target, "memory/MEMORY.md", "new")
+    declaration = _declaration(root)
+    _seed(declaration, "memory/MEMORY.md", "new")
 
     assert _run(script, monkeypatch, str(root), "--apply") == 2
 
-    assert (target / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "new"
+    assert (declaration / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "new"
     assert (legacy / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "old"
     assert "[keep]" in capsys.readouterr().out
 
@@ -112,12 +120,12 @@ def test_all_historical_generations_take_part(data_home: Path, tmp_path: Path, m
     assert newer != older, "本判据要求 historical_project_slugs 至少两代"
     _seed(newer, "runs/new.json")
     _seed(older, "memory/MEMORY.md", "old-generation")
-    target = WorkspacePaths.from_root(root).data_root
+    declaration = _declaration(root)
 
     assert _run(script, monkeypatch, str(root), "--apply") == 0
 
-    assert (target / "runs" / "new.json").exists()
-    assert (target / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "old-generation"
+    assert (declaration / "runs" / "new.json").exists()
+    assert (declaration / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "old-generation"
     assert not newer.exists()
     assert not older.exists()
 
@@ -143,6 +151,33 @@ def test_repeat_run_is_idempotent(data_home: Path, tmp_path: Path, monkeypatch: 
 
     assert _run(script, monkeypatch, str(root), "--apply") == 0
     assert _run(script, monkeypatch, str(root), "--apply") == 0
+
+
+def test_runs_cron_memory_are_routed_to_the_declaration_area(
+    data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """旧数据根里的 runs / cron / memory 搬到**项目声明区**，其余照旧进数据根（2026-12-09 审查 L2）。
+
+    2026-12-09 起这三项随项目走，数据根已不再读它们：并进数据根等于把旧数据搬到另一个没人读的位置，
+    `heagent doctor` 还会把它报成残留（`doctor.legacy_runtime_state`）⇒ 一次迁移后再补一次手工搬。
+    证伪方向：`_DECLARATION_BOUND` 路由拿掉 ⇒ 三项落回数据根、本用例转红。
+    """
+    script = _load_script()
+    root = tmp_path / "proj"
+    (legacy,) = _roots(data_home, root)[:1]
+    for name in ("runs/a.json", "cron/jobs.json", "memory/MEMORY.md", "sessions/s.json"):
+        _seed(legacy, name)
+    paths = WorkspacePaths.from_root(root)
+
+    assert _run(script, monkeypatch, str(root), "--apply") == 0
+
+    assert (paths.state_dir / "runs" / "a.json").exists()
+    assert (paths.state_dir / "cron" / "jobs.json").exists()
+    assert (paths.state_dir / "memory" / "MEMORY.md").exists()
+    assert (paths.data_root / "sessions" / "s.json").exists()
+    for name in ("runs", "cron", "memory"):
+        assert not (paths.data_root / name).exists(), f"{name} 不该进数据根"
+    assert not legacy.exists()
 
 
 def test_no_legacy_root_is_a_no_op(data_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -172,7 +207,6 @@ def test_a_held_lock_refuses_the_whole_batch(
     held = legacy / "runs" / "live.run.lock"
     held.parent.mkdir(parents=True, exist_ok=True)
     held.write_bytes(b"\n")
-    target = WorkspacePaths.from_root(root).data_root
 
     fd = _os.open(str(held), _os.O_RDWR)
     try:
@@ -181,7 +215,7 @@ def test_a_held_lock_refuses_the_whole_batch(
     finally:
         _os.close(fd)
 
-    assert not (target / "memory" / "MEMORY.md").exists(), "有锁被持有 ⇒ 一条都不搬"
+    assert not (_declaration(root) / "memory" / "MEMORY.md").exists(), "有锁被持有 ⇒ 一条都不搬"
     assert (legacy / "memory" / "MEMORY.md").exists()
     assert held.exists(), "被持有的锁绝不能被删"
     assert "[refuse]" in capsys.readouterr().err
@@ -201,13 +235,13 @@ def test_second_generation_same_named_dirs_merge_instead_of_skip(
     _seed(newer, "memory/MEMORY.md", "new-gen")
     _seed(older, "memory/MEMORY.md", "old")
     _seed(older, "memory/EXTRA-old.txt")
-    target = WorkspacePaths.from_root(root).data_root
+    declaration = _declaration(root)
 
     assert _run(script, monkeypatch, str(root), "--apply") == 2
 
     # 新一代赢同名文件；旧一代独有文件必须搬进来；同名冲突留在旧目录并点名。
-    assert (target / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "new-gen"
-    assert (target / "memory" / "EXTRA-old.txt").exists()
+    assert (declaration / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "new-gen"
+    assert (declaration / "memory" / "EXTRA-old.txt").exists()
     assert (older / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "old"
     assert "[keep]" in capsys.readouterr().out
 
@@ -221,12 +255,12 @@ def test_multi_generation_unique_files_all_merge(
     newer, older = _roots(data_home, root)
     _seed(newer, "memory/only-new.txt")
     _seed(older, "memory/only-old.txt")
-    target = WorkspacePaths.from_root(root).data_root
+    declaration = _declaration(root)
 
     assert _run(script, monkeypatch, str(root), "--apply") == 0
 
-    assert (target / "memory" / "only-new.txt").exists()
-    assert (target / "memory" / "only-old.txt").exists()
+    assert (declaration / "memory" / "only-new.txt").exists()
+    assert (declaration / "memory" / "only-old.txt").exists()
     assert not newer.exists()
     assert not older.exists()
 

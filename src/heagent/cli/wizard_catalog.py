@@ -372,7 +372,7 @@ WIZARD_ITEMS: tuple[WizardItem, ...] = (
     WizardItem(
         key="EVENTS_ROLLOUT_ENABLED",
         label="事件落盘（rollout）",
-        why="true = 每次 run 的事件写进运行态数据根 data_root/runs/<run_id>/rollout.jsonl（含工具原始输出），排查 / 回放用",
+        why="true = 每次 run 的事件写进项目声明区 .heagent/runs/<run_id>/rollout.jsonl（含工具原始输出），排查 / 回放用",
         kind=WizardKind.BOOL,
     ),
     # ── 沙箱与执行后端（最后问：这一面最影响隔离姿态）──

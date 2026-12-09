@@ -234,7 +234,7 @@ class RunEventPublisher:
         """本次运行的 id（= 传输层记录 id）。
 
         入口层用它把**引擎侧**的 run id 钉成同一个（``create_run_context(run_id=…)``）：否则 ack 里
-        的 ``run_id`` 与 ``<data_root>/runs/<id>.json`` 的文件名是两个 id 空间，重启后按 ack 的 id
+        的 ``run_id`` 与 ``<root>/.heagent/runs/<id>.json`` 的文件名是两个 id 空间，重启后按 ack 的 id
         既取不到盘上快照、也找不到 rollout。传输层不关心调用方怎么用，只把它交出去。
         """
         return self._record.run_id

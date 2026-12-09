@@ -2,7 +2,8 @@
 
 另含**凭证文件 deny** 与**内部状态读 deny**（借鉴 hermes `agent/file_safety.py` 设计）：
 
-- 写 deny：凭证/敏感文件与目录（``~/.ssh/*`` / ``~/.aws/*`` / ``.env`` / ``.netrc`` 等）
+- 写 deny：凭证/敏感文件与目录（``~/.ssh/*`` / ``~/.aws/*`` / ``.env`` / ``.netrc`` 等）＋ 内部状态目录
+  （与读拒同一棵树，不接受用户放行）
 - 读 deny：secret-bearing 文件名（``.env`` 等）+ 运行态数据根（``~/.heagent/projects/<slug>/`` 整树）
   + 用户级 ``~/.heagent`` **整树**（含 ``setting.md`` / ``tls/`` / ``key_rotation.json``，也连带用户级
   ``skills`` / ``agents``：``file_read`` / ``file_search`` / ``content_search`` 读不了它们，技能工具走类型化
@@ -309,7 +310,7 @@ def bind_workspace_root(path: Path | None) -> Iterator[None]:
 
 
 # ═══════════════════════════════════════════════════════════════
-# 凭证 deny / 内部状态读 deny（借鉴 hermes file_safety.py，纯函数）
+# 凭证 deny / 内部状态读·写 deny（借鉴 hermes file_safety.py，纯函数）
 # ═══════════════════════════════════════════════════════════════
 
 
@@ -373,11 +374,12 @@ def build_read_denied_basenames() -> set[str]:
 
 
 def build_internal_state_dirs(workspace_root: str | Path | None = None) -> set[str]:
-    """返回不得读入上下文的 HeAgent 内部状态目录。
+    """返回不得读入上下文、也不得经 file 工具改写的 HeAgent 内部状态目录。
 
     显式工作区按 WorkspacePaths 保护**运行态数据根**：``data_root``（`~/.heagent/projects/<slug>/`）
-    整树（sessions/memory/user/runs/ledger/checkpoints/sandboxes/tmp/console/backups/cron 子目录为
-    文档化枚举）＋ 用户级 ``heagent_home()`` 本身（setting.md / tls / rotation 属凭证面）。skills
+    整树（sessions/ledger/user/checkpoints/sandboxes/tmp/console/backups 子目录为文档化枚举）＋ 用户级
+    ``heagent_home()`` 本身（setting.md / tls / rotation 属凭证面）；随项目走的 runs / memory / cron 在项目
+    声明区（``<root>/.heagent/`` 下），同样逐目录在列。skills
     目录刻意排除在外：技能包是可读的知识资源，不是不透明的运行时状态。没有工作区时，同一棵树按
     cwd / home 两个锚点各推一份（派生逻辑只有 :func:`_data_root_deny_tree` 一处）。
     """
@@ -392,6 +394,17 @@ def build_internal_state_dirs(workspace_root: str | Path | None = None) -> set[s
     for root in roots:
         dirs |= _data_root_deny_tree(WorkspacePaths.from_root(root))
     return dirs
+
+
+def _internal_state_dirs(root: Path | None) -> set[str]:
+    """内部状态 deny 树，**单一根来源**：显式 ``root`` 优先，缺省取运行时绑定根（再缺省 cwd）。
+
+    读写两条检查都必须走这里，否则会分叉出两种错：① 忽略调用方传的 ``root``（读侧旧形态）⇒
+    目标项目不在集合里，跨项目改 / 读它的 runs / cron / memory 放行；② 无条件并上 cwd 那个项目
+    （写侧旧形态）⇒ 目标项目 != cwd 时过度拒绝。``root=None`` 与旧「无参锚点」等价：
+    ``workspace_root()`` 在未绑定 / 未覆盖时回落的正是 cwd。
+    """
+    return build_internal_state_dirs(root if root is not None else workspace_root())
 
 
 def _data_root_deny_tree(paths: WorkspacePaths) -> set[str]:
@@ -420,13 +433,20 @@ def _data_root_deny_tree(paths: WorkspacePaths) -> set[str]:
     return dirs
 
 
-def check_write_denied(path: str) -> str | None:
+def check_write_denied(path: str, root: Path | None = None) -> str | None:
     """Return a deny reason if writing ``path`` is blocked, else ``None``.
 
-    裁决顺序：用户 allow 豁免（仅精确路径）→ 内置 ∪ 用户收紧 deny。
+    裁决顺序：内部状态写拒（不接受豁免）→ 用户 allow 豁免（仅精确路径）→ 内置 ∪ 用户收紧 deny。
+    内部状态目录与读拒是同一棵树（:func:`_internal_state_dirs`）：runs / cron / memory 落项目声明区后
+    在工作区围栏内，没有这一道，``file_write`` / ``file_edit`` 就能直接改定时任务、run 快照与长期记忆。
+    ``root`` 是调用方认定的工作区根（policy 预检按 context 取根、handler 按运行时绑定根）：项目声明区
+    随根走，**传了根就只按它推**——不再并上 cwd 那个项目，避免目标项目 != cwd 时过度拒绝。
     """
     resolved = Path(path).expanduser().resolve()
     resolved_str = str(resolved)
+    for d in _internal_state_dirs(root):
+        if resolved_str == d or resolved_str.startswith(d + os.sep):
+            return f"Write denied: '{path}' is internal HeAgent state and cannot be written directly."
     rules = user_deny_rules()
     if resolved_str in rules.allow_write_paths:
         return None  # 放行仅豁免显式列举项；前缀 deny 与内置表语义不变
@@ -442,7 +462,8 @@ def check_read_denied(path: str, root: Path | None = None) -> str | None:
     """Return a deny reason if reading ``path`` is blocked, else ``None``.
 
     用户 basename 豁免仅作用于 secret-bearing 文件名档；内部状态目录 deny
-    **不接受豁免**（另一保护类，不随用户配置放松）。
+    **不接受豁免**（另一保护类，不随用户配置放松）。``root`` 既用于解析相对路径，也决定内部状态
+    树的推导根（与 :func:`check_write_denied` 同一来源，读写不再各推一套）。
     """
     candidate = Path(path).expanduser()
     resolved = (candidate if candidate.is_absolute() else (root or workspace_root()) / candidate).resolve()
@@ -453,7 +474,7 @@ def check_read_denied(path: str, root: Path | None = None) -> str | None:
     ):
         return f"Read denied: '{path}' is a secret-bearing environment file. Read .env.example instead."
     resolved_str = str(resolved)
-    for d in build_internal_state_dirs() | build_internal_state_dirs(workspace_root()):
+    for d in _internal_state_dirs(root):
         if resolved_str == d or resolved_str.startswith(d + os.sep):
             return f"Read denied: '{path}' is internal HeAgent state and cannot be read directly."
     return None

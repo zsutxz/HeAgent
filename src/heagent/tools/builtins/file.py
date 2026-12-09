@@ -69,12 +69,17 @@ def _progress_reporter(planned: int) -> FileProgressReporter | None:
 
 
 def _writable(path: str) -> Path | str:
-    """解析可写目标并做写 deny 检查；失败时返回错误消息（字符串），成功返回路径。"""
+    """解析可写目标并做写 deny 检查；失败时返回错误消息（字符串），成功返回路径。
+
+    ``check_write_denied`` 显式带运行时绑定根：项目声明区（``<root>/.heagent/{runs,cron,memory}``）
+    随根走，不传根时它回落 cwd —— 从子目录启动或 HTTP 多项目服务时会锚到错的项目。读侧
+    （``file_read`` / ``file_search``）一直是 ``workspace_root()``，写侧此前漏传，两档口径由此对齐。
+    """
     try:
         resolved = resolve_workspace_path(path)
     except WorkspacePathError as exc:
         return f"Error: {exc}"
-    reason = check_write_denied(path)
+    reason = check_write_denied(path, workspace_root())
     if reason is not None:
         return f"Error: {reason}"
     return resolved

@@ -341,8 +341,9 @@ def _superseded_by(snapshot: RunSnapshot) -> str | None:
 def _lock_dir(workspace_root: str | Path | None = None) -> Path:
     """跨进程锁根 = 工作区的运行态数据根（``workspace_root`` 缺省取进程 cwd）。
 
-    锁跟着它保护的快照走（与 ``RunStore.execution_lock_path`` 同口径）：锁文件是工作区根的纯函数，
-    共享同一数据根的进程无论从哪个 cwd 启动都算到同一把锁；项目树里不留锁文件。
+    锁文件是工作区根的纯函数（与 ``RunStore.execution_lock_path`` 同一推导口径）：共享同一数据根的进程
+    无论从哪个 cwd 启动都算到同一把锁；项目树里不留锁文件。它保护的快照自 2026-12-09 起落在项目声明区
+    （``<root>/.heagent/runs/``）——两者由同一个工作区根推导，落点不同：本锁留数据根，快照随项目走。
     """
     root = Path(workspace_root).expanduser().resolve() if workspace_root else Path.cwd().resolve()
     return WorkspacePaths.from_root(root).data_root
@@ -352,7 +353,7 @@ def _claim_lock_path(run_id: str, workspace_root: str | Path | None = None) -> P
     """跨进程占位锁文件：**按 run** 一文件（``<数据根>/auto_resume-<run_id>.lock``）。
 
     数据根按 ``workspace_root`` 推导（:func:`_lock_dir`；缺省 = 进程 cwd）。**调用方必须传它保护的那条
-    快照所在的工作区根**：占位锁与它保护的 ``<数据根>/runs/<run_id>.json`` 必须同根，否则从子目录启动
+    快照所在的工作区根**：占位锁与它保护的 ``<root>/.heagent/runs/<run_id>.json`` 必须同根，否则从子目录启动
     的进程（``cwd`` ≠ 工作区根）会把占位锁落进另一个数据根，按 run 的跨进程互斥对它就失效了
     —— 闸门锁（:func:`workspace_lock_path`）一直按工作区根推导，两把锁的落点口径必须一致。
 
