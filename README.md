@@ -104,7 +104,7 @@ heagent init --project
 | `heagent [PROMPT]` | 直接执行 prompt；无 prompt 时进入交互模式 |
 | `heagent run [PROMPT]` | 显式运行入口 |
 | `heagent init [--project] [--interactive]` | 初始化用户配置（`--interactive` 为逐项向导）；`--project` 额外创建项目上下文模板 |
-| `heagent doctor` | 只读配置诊断（30 个诊断码；有 error 级 finding 时退出码 1） |
+| `heagent doctor` | 只读配置诊断（34 个诊断码；有 error 级 finding 时退出码 1） |
 | `heagent cron status` | 定时任务状态：never／running／success／failed + 最后与下次执行 + 失败原因 |
 | `heagent runs auto-resume [--limit N] [--json]` | 只读扫描已收尾的 run 快照并重算可续清单（不写盘、不续跑）；缺省扫当前工作区项目声明区下 `runs/`（`<项目>/.heagent/runs/`）的最新若干条 |
 | `heagent audit list\|export\|verify` | 审计 JSONL（工具执行 + 敏感操作）：列最近条目／导出／校验 prev-digest 哈希链（含归档段） |

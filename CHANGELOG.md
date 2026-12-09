@@ -20,9 +20,11 @@
   （skills / commands / agents 等）之外承载随项目走的 `runs/`、`cron/jobs.json`、`memory/`；
   `~/.heagent/projects/<项目 slug>/` 只承载其余运行态（sessions / ledger / checkpoints / sandboxes / tmp /
   audit / console / backups / tasks / user）。全局行为，无开关。**升级动作（本布局变更本身没有专属迁移脚本）**：停掉全部 heagent
-  进程，把数据根里的 `runs` / `cron` / `memory` 搬进 `<项目>/.heagent/`（替换同名目录），重启核对后删除数据根
-  里的旧目录。没搬的表现为 run 历史 / 定时任务 / 记忆为空且不报错，`heagent doctor` 以
+  进程，把数据根里的 `runs` / `cron` / `memory` 搬进 `<项目>/.heagent/`（并集合并、不覆盖：`runs/` 的文件直接并入，
+  `cron/jobs.json`、`memory/MEMORY.md` 在目标处已有非空同名文件时先人工对并——升级后跑过一次，目标处就有新数据），
+  重启核对后删除数据根里的旧目录。没搬的表现为 run 历史 / 定时任务 / 记忆为空且不报错，`heagent doctor` 以
   `doctor.legacy_runtime_state` 报出残留（与讲「旧 slug 数据根」的 `doctor.legacy_data_root` 分开两个 code）。
+  `<项目>/.heagent/runs/` 的快照与 rollout 含完整 prompt 与消息，项目须自行忽略 `.heagent/`（至少 `runs/`）才不进版本库。
   换过 slug 规则的环境不必手工搬：`scripts/migrate_data_root_slug.py` 会把旧数据根里的这三项**直接路由**到
   `<项目>/.heagent/`，其余条目仍按原并集口径进当前数据根。
 - **内部状态目录同时写拒**：runs / cron / memory 进了工作区围栏，`file_write` / `file_edit` 因此也能直达——

@@ -773,9 +773,10 @@ def _check_legacy_runtime_state() -> list[Finding]:
             severity=Severity.WARNING,
             message="; ".join(parts) + f". runs / cron / memory now live under {paths.state_dir}",
             fix=(
-                f"stop HeAgent, move those directories into {paths.state_dir} (replacing the same-named dirs there), "
-                "restart and check, then delete the leftovers; a directory that cannot be read needs its "
-                "permissions fixed first"
+                f"stop HeAgent, copy the contents of those directories into {paths.state_dir} by merging "
+                "(if cron/jobs.json or memory/MEMORY.md already exists there and is not empty, reconcile the "
+                "two by hand first), restart and check, then delete the old directories; a directory that "
+                "cannot be read needs its permissions fixed first"
             ),
         )
     ]

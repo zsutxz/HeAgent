@@ -247,6 +247,9 @@ class TestDataRoot:
         assert item.severity is Severity.WARNING
         assert "old-layout runtime state: runs, cron" in item.message
         assert str(paths.state_dir) in item.fix
+        # 升级后只要跑过一次，目标目录里就有新快照：「替换同名目录」会把它们盖掉 ⇒ 指引必须是并集口径
+        assert "replacing" not in item.fix
+        assert "merging" in item.fix
 
     def test_lock_files_alone_are_not_leftover_state(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """只剩锁文件的目录不算残留：互斥锁不是数据，``persist`` 刻意保留不删。"""

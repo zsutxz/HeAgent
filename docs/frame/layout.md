@@ -32,7 +32,7 @@ src/heagent/
 │   ├── port_finder.py       # 监听端口顺延查找（preferred…preferred+9 内取空口）
 │   ├── display.py           # 终端渲染辅助（CLI 与 GUI 共用）
 │   ├── errors.py            # CLI 错误的统一出口（描述 + Try 选项 + Docs 锚点）
-│   ├── doctor.py            # heagent doctor 配置诊断（只读，11 组检查 / 30 个诊断码）
+│   ├── doctor.py            # heagent doctor 配置诊断（只读，14 组检查 / 34 个诊断码）
 │   ├── cron_cmd.py          # heagent cron status：定时任务状态查询（只读 jobs.json）
 │   ├── audit_cmd.py         # heagent audit list|export|verify：审计 JSONL 查询 / 导出 / 跨段哈希链校验（段轮转）
 │   ├── progress.py          # 工具执行耗时行 + 大文件读写进度
