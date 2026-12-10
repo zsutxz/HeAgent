@@ -103,6 +103,12 @@ _execute_in_sandbox()
 - 超时 / 取消 ⇒ `docker kill -- <name>` → 校验 `.State.Running` → 仍活着则 `rm -f` 兜底；
 - 镜像缺席**不隐式拉取**（`--pull=never`）；镜像内只装 `git` + `ca-certificates`，需要联网的
   `pip install` 会显性失败（D2 的设计立场）。想让容器里能跑门禁，用派生镜像（§3.2）。
+- **危险 git 元数据只读覆盖挂载**（AD-84-1 / AD-84-2）：`.git/config`、`.git/config.worktree`、
+  `.git/hooks`、`.git/info`、`.git/commondir` 与 `.git/worktrees/*/{config.worktree,gitdir,commondir}`
+  以 `:ro` 覆盖挂载注入（宿主路径不存在则跳过、不凭空造文件）；`.git` 其余部分（`index` / `refs` /
+  `objects`）**仍可写** ⇒「容器内改 `.git/config` / hooks 让宿主 git 执行任意命令」这条路被堵住，
+  而 `git add` / `git commit` / `git worktree add` 不受影响。清单单处决定在
+  `tools/sandbox/docker.py::_git_metadata_mounts`，MCP stdio 容器复用同一函数（§3.1）。
 
 协议契约（`contracts.py`，四后端全实现）：`tier` / `available` / `run` / `isolates_network`。
 `SandboxTier.can_relax_approval` 仅 `container` 为 True（弱后端不得因档位跳过审批）。
