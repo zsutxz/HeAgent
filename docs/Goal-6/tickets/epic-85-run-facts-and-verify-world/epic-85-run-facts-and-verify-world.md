@@ -9,6 +9,7 @@ sources: [
 after: ["epic-84-container-git-metadata"]
 risk: medium
 refined: true
+status: done
 ---
 
 # E85 · P6 run 快照 commits/dirty_files + P7 verify_world.py 四子命令与残留台账三档

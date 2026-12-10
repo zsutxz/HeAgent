@@ -59,14 +59,17 @@
 - 2026-12-10 **子会话工具面实测（影响 Step 07 形态）**：`task_delegate` 的 role 子会话只有委派三件套（无 shell / 读文件 / pytest），把工具调用写进正文时 `iterations: 1` 即收尾、再下探撞 `depth limit`；⇒ 本条与后续 entry 的**实现、只读审查、注入反证全由宿主承担**（已记长期记忆）。
 - 2026-12-10 **85.3 完成（commit `a35f2569`）**：`start_run_record` 用 `current_head` 记基线进 `RunContext.metadata["vcs_base_head"]`（排在 `run_store.start` 之前），`finish_run` 末尾 `_record_vcs_facts` 采集后 load → 赋三字段 → save。**Step 06 重切（第三次）**：`write_set` 补 `src/heagent/engine/vcs_state.py`——首版把整份采集放起点，实测 `status` 在本仓 9p 上 1.2s ⇒ `tests/test_agent_loop.py` 三条 `wait_for(timeout=2)` 超时（`3 failed, 51 passed in 96.71s`），改 `current_head` 后 `54 passed in 45.26s`。注入反证：去收尾采集 / 去起点基线 / 绕过 early-return 且 `or 0` 三注三红；只把 `dirty_files or 0` 单注仍绿（被 early-return 冗余挡住，记 Info 并写明「别再单独放宽」）。
 
+- 2026-12-10 **85.4 完成（commit `161598c0`）**：新增 `scripts/verify_world.py`（四子命令 + 三档退出码 + `world.json` 清单）与 `tests/test_verify_world.py`（3 例，只走 CLI 面）；`docs/testing.md` §二 与 `scripts/verify_baseline.py` 头注释各一行分工。注入三注三红（`_unverifiable` 返 0 / LEAK 返 0 / doctor 忽略无 docker）。
+- 2026-12-10 **85.5 完成（commit `3ae98eec`，Step 06 第四次重切）：epic 三审落改**。三审（E85，宿主自做三镜头）命中 1 High + 2 Medium：① `cleanup --world <任意目录>` 可 rmtree 非 world 目录并报 CLEAN（实测复现）⇒ `_within_world_parent()` 围栏；② `Done when` ②「ledger 能列出 commit / dirty 事实」未交付 ⇒ 新增 `ledger --run <id> [--runs-dir]`；③ 头注释「零第三方依赖」不实 ⇒ 改为「不 import `heagent.config`，但 `WorkspacePaths` 仍需 pydantic」。同批把 `Done when` ①「两字段」订正为「三个 run 事实字段」。报告 `tickets/epic-85-run-facts-and-verify-world/epic-85-run-facts-and-verify-world-review.md` + `-retrospective.md`（含 `## 三审记录`，未闭合 0）。**E85 收口（epic `status: done`）**。
+
 ## 交接块（下一轮入口）
 
-- 下一条：**85.4 E85-S04**（`scripts/verify_world.py` 骨架 + 三档退出码 + 文档分工；E85 最后一条，之后自动进入 epic 收口三审）
-- 票树实测：`counts {total: 18, review: 9, dropped: 1, planned: 8}` / `problems` 空 / `unpinned_after` · `undeclared_after` · `order_conflict` 全空；`next.ready_to_start` = `85.4`
-- 必读：`docs/Goal-6/tickets/epic-85-run-facts-and-verify-world/tickets/E85-S04-*.md`（待建）· epic 的 R3 / R4 · `scripts/verify_baseline.py`（VERDICT 词汇与头注释分工）· `docs/testing.md` §门禁 · `docs/Goal-6/tickets/epic-85-run-facts-and-verify-world/tickets/E85-S02-vcs-state-plan.md`（采集器失败姿态可复用）
-- 未关闭的门：无审批门 / 无 `hitl`；台账三笔仍挂：A89 `frozen`（待用户裁决）、A90 `active`（文件型随 A89）、A91 `active`（宿主 docker 凭证）
-- 本轮结论：① run 事实已闭环：起点 `current_head` 记 `metadata["vcs_base_head"]`、收尾 `_record_vcs_facts` 补写快照三字段（commit `a35f2569`）；② 起点**只**跑 `rev-parse`，完整采集只在收尾（性能判据：起点 0.02s vs 1.2s）；③ 三态 `None`/`0` 的牙在 `vcs_state._failed()`，接线层「early-return + 直赋」是刻意冗余（单注不红，双注才红）；④ `AgentLoop` 的 `context_dir` 就是 `workspace_root`（E2E 夹具必须把 context_dir 指向被测仓库）
-- 宿主上下文水位：**高**（判据：本会话已收口 2 条 entry、多轮门禁与两次注入反证、上下文已接近边界；建议 `/clear` 或另开会话后发 `/loop next`）
+- 下一条：**86.1 E86-S01**（四个配置键五处落点；E86 其余五条 `after` 依赖它）
+- 票树实测：`counts {total: 19, review: 11, dropped: 1, planned: 7}` / `problems` 空 / `unpinned_after` · `undeclared_after` · `order_conflict` 全空；epics：E84 `done`、E85 `done`、E86 / E87 未开；`next.ready_to_start` = `86.1`
+- 必读：`docs/Goal-6/tickets/epic-86-self-report-switches/`（epic R1–R5）· 同 epic 的 `tickets/tickets.toml`（六条 entry 的 write_set / parallel_group）· `config/catalog/groups.py` 与 `tests/test_config_catalog.py`（新增配置键的既有五处落点 + 白名单字数）· `docs/frame/config.md`
+- 未关闭的门：无审批门 / 无 `hitl`；台账三笔仍挂：A89 `frozen`（待用户裁决）、A90 `active`（文件型随 A89）、A91 `active`（宿主 docker 凭证，E85 `Done when` ③ 的真实容器取证面）
+- 本轮结论：① E85 全收口：run 事实三字段（采集 → 起点基线 → 收尾补写）与 `verify_world` 骨架（三档退出码 + `ledger --run` + `cleanup` 围栏）都已交付；② **破坏性动作必须自带围栏**（`cleanup --world` 曾能删任意目录，实测复现）；③ 起点只跑 `rev-parse`（`current_head`），完整采集只在收尾；④ `Done when` 逐字判据在 S04 之后仍缺一条（ledger 读 run 事实），由三审 R1 抓出并追加 entry 收掉；⑤ 本机子会话无工具面 ⇒ 三镜头与注入反证由宿主串行完成
+- 宿主上下文水位：**高**（判据：本会话已收口 5 条 entry + 一次 epic 三审、多轮门禁与四组注入反证；建议 `/clear` 或另开会话后发 `/loop next`）
 
 ## 开放问题
 
