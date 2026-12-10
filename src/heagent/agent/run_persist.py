@@ -16,11 +16,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from heagent.agent.auto_resume import AUTO_RESUME_ERROR_PREFIX, AUTO_RESUME_METADATA_KEY, is_auto_resume
 from heagent.engine import RunStatus
 from heagent.engine.hooks import SESSION_END
+from heagent.engine.vcs_state import collect_vcs_state, current_head
 from heagent.events.protocol import error_kind_for
 from heagent.pub.safe_logging import safe_log
 from heagent.pub.types import Role
@@ -36,6 +38,70 @@ if TYPE_CHECKING:
 #: ``logger="heagent.agent.run_lifecycle"`` 过滤）。搬家不改名，否则同一类失败消息会分成两个
 #: logger，既有的 grep 口径与测试过滤面同时失准。
 logger = logging.getLogger("heagent.agent.run_lifecycle")
+
+
+#: run 起点 HEAD 在 ``RunContext.metadata`` 里的键：收尾采集时用它把 ``commits`` 收窄成
+#: 「本 run 内的提交」（``<base>..HEAD``）。刻意住 metadata 而不是新增 loop 属性：``RunContext``
+#: 本就会随每次 checkpoint 深拷贝落盘，自动续跑从快照恢复 context 时天然继承同一个起点，
+#: 不需要第二份状态；而 ``RunSnapshot`` 的三个事实字段只在收尾写一次（见 ``checkpoint`` 的注释）。
+_VCS_BASE_HEAD_KEY = "vcs_base_head"
+
+
+def _run_workspace_root(run_context: RunContext) -> Path | None:
+    """本 run 的工作区根（采集基线的锚点）；空串 / 缺省 ⇒ ``None``（不采集）。"""
+    root = run_context.workspace_root
+    return Path(root) if root else None
+
+
+async def _capture_vcs_base(run_context: RunContext) -> None:
+    """run 起点记下 HEAD，供收尾时把 ``commits`` 收窄到本 run（best-effort）。
+
+    非 git / 采集失败（``collect_vcs_state`` 内部已打 WARNING）⇒ 不写键，收尾的 ``commits`` 自然
+    为空、``base_head`` 退化为「收尾时的 HEAD」——事实缺一角也不许把 run 拖成失败。
+    """
+    root = _run_workspace_root(run_context)
+    if root is None:
+        return
+    # 只要区间左端 ⇒ 走单命令的 ``current_head``：起点是提交延迟敏感路径，不该为记一个 sha
+    # 去跑 ``status``（大仓 / 9p 上可达秒级）。
+    head = await asyncio.to_thread(current_head, root)
+    if head:
+        run_context.metadata[_VCS_BASE_HEAD_KEY] = head
+
+
+async def _record_vcs_facts(loop: AgentLoop, run_context: RunContext) -> None:
+    """收尾时采集一次 run 事实，写回快照的 ``commits`` / ``dirty_files`` / ``base_head``。
+
+    **只补写这三个字段**：先让 ``checkpoint`` 按既有写只读契约落一次快照，再 load → 赋三字段 →
+    save。为什么不把三字段加进 ``RunStore.checkpoint`` 的签名：那会让每轮中途 checkpoint 都必须
+    交一份「事实值」，而中途根本没有可信的采集点（85.1 的既定口径）。代价是收尾多一次读 + 写。
+
+    ``base_head`` 取 run 起点记下的 HEAD（:func:`_capture_vcs_base`）；缺失时
+    ``collect_vcs_state`` 退化为「收尾时的 HEAD + 空 commits」，不猜区间。
+    采集失败 / 快照已被删 / 落盘异常一律只 WARNING：事实是**附属**信息，不影响 run 的终态。
+    """
+    root = _run_workspace_root(run_context)
+    if root is None:  # 显式「没采集」：三字段保持快照默认（dirty_files/base_head 为 None）
+        return
+    raw_base = run_context.metadata.get(_VCS_BASE_HEAD_KEY)
+    base_head = raw_base if isinstance(raw_base, str) and raw_base else None
+    try:
+        facts = await asyncio.to_thread(collect_vcs_state, root, base_head=base_head)
+    except Exception:  # 采集是附属信息：任何异常都不许改写 run 的终态
+        safe_log(logger, logging.WARNING, "Failed to collect run facts for '%s'", run_context.run_id, exc_info=True)
+        return
+    if facts.dirty_files is None and not facts.commits and facts.base_head is None:
+        return  # 非 git / 采集失败 ⇒ 保持默认值，不写「假的干净」
+    try:
+        snapshot = await loop.engine.run_store.load(run_context.run_id)
+        if snapshot is None:
+            return
+        snapshot.commits = list(facts.commits)
+        snapshot.dirty_files = facts.dirty_files
+        snapshot.base_head = facts.base_head
+        await loop.engine.run_store.save(snapshot)
+    except Exception:
+        safe_log(logger, logging.WARNING, "Failed to persist run facts for '%s'", run_context.run_id, exc_info=True)
 
 
 def run_elapsed_ms(loop: AgentLoop) -> int:
@@ -108,6 +174,8 @@ async def finish_run(
     loop.last_usage = accumulated
     loop.cumulative_tokens += accumulated.total_tokens
     loop.last_iteration = state.iteration
+    # 事实采集排在终态与 run_completed 之后：即使采集慢 / 失败，run 的「已完成」也已经对外可见。
+    await _record_vcs_facts(loop, run_context)
 
 
 def _session_messages_for_save(state: AgentState) -> list[Message]:
@@ -221,7 +289,13 @@ async def on_run_failed(
 
 
 async def start_run_record(loop: AgentLoop, run_context: RunContext, *, prompt: str, system: str | None) -> None:
-    """写入初始运行快照（best-effort：失败仅记日志，不阻断主循环）。"""
+    """写入初始运行快照（best-effort：失败仅记日志，不阻断主循环）。
+
+    顺手记下 run 起点的 HEAD（:func:`_capture_vcs_base`）：收尾采集 ``commits`` 需要区间左端，
+    而这个左端只有起点拿得到。必须排在 ``run_store.start`` **之前**——起点快照一并带上该 metadata，
+    自动续跑从快照恢复 context 时才接得上同一个区间。
+    """
+    await _capture_vcs_base(run_context)
     try:
         await loop.engine.run_store.start(run_context, prompt=prompt, system=system)
     except Exception:

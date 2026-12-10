@@ -27,11 +27,12 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from heagent.engine import RunStatus, vcs_state as vcs_state_module
+from heagent.agent.loop import AgentLoop
+from heagent.engine import EngineContainer, RunStatus, vcs_state as vcs_state_module
 from heagent.engine.context import RunContext
-from heagent.engine.store import RunSnapshot
-from heagent.engine.vcs_state import VcsState, collect_vcs_state
-from heagent.pub.types import Message, Role
+from heagent.engine.store import RunSnapshot, RunStore
+from heagent.engine.vcs_state import VcsState, collect_vcs_state, current_head
+from heagent.pub.types import Message, ProviderResponse, Role, TokenUsage
 
 #: 85.1 之前的「原七字段」= 旧快照 JSON 的键集（本 entry 新增的三字段不在其中）。
 _LEGACY_FIELD_SET = {"context", "prompt", "system", "messages", "results", "final_answer", "error"}
@@ -300,3 +301,138 @@ def test_collect_rejects_non_positive_timeout(tmp_path: Path, timeout_seconds: f
     """``timeout_seconds <= 0`` 是调用方写错参数 ⇒ 显性 ``ValueError``（fail-loud，不降级为不超时）。"""
     with pytest.raises(ValueError, match="positive"):
         collect_vcs_state(tmp_path, timeout_seconds=timeout_seconds)
+
+
+# ── 85.3（E85 R1+R2）：收尾接线（agent/run_persist.py）─────────────────────────────────────
+#
+# 端到端判据只跑 **StubProvider + 真 AgentLoop + 临时 git 仓库**：不调 provider、不起 HTTP。
+# 两次采集的语义在这里承兑 —— 起点记 HEAD（区间左端）、收尾采一次写进快照三字段。
+
+
+class _CommittingProvider:
+    """一次回答即终局；首次 ``send`` 时在仓库里真提交一个文件（模拟「run 内的工作」）。"""
+
+    def __init__(self, repo: Path | None = None) -> None:
+        self._repo = repo
+        self.committed_sha: str | None = None
+
+    async def send(self, messages: Any, *, tools: Any = None) -> ProviderResponse:
+        if self._repo is not None and self.committed_sha is None:
+            (self._repo / "work.txt").write_text("done\n", encoding="utf-8")
+            _git(self._repo, "add", "work.txt")
+            self.committed_sha = _commit(self._repo, "feat: run 内的提交")
+        return ProviderResponse(
+            content="ok",
+            usage=TokenUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0),
+            model="stub",
+            finish_reason="stop",
+        )
+
+    async def stream(self, messages: Any, *, tools: Any = None) -> Any:
+        yield await self.send(messages, tools=tools)
+
+    def get_metadata(self) -> Any:
+        from heagent.providers.base import ProviderMetadata
+
+        return ProviderMetadata(name="stub", model="stub")
+
+
+async def _run_once(tmp_path: Path, workspace: Path, provider: Any) -> RunSnapshot:
+    """跑一次真 run 并读回落盘快照。
+
+    ``context_dir`` 必须是**被测工作区**本身：``AgentLoop`` 造 ``RunContext`` 时把
+    ``context_dir`` 当 ``workspace_root``（``loop.py`` 的 ``create_run_context(workspace_root=…)``），
+    而采集器只认 ``run_context.workspace_root`` 下的 ``.git``。
+    """
+    store = RunStore(base_dir=str(tmp_path / "runs"))
+    engine = EngineContainer(run_store=store, workspace_root=str(workspace))
+    loop = AgentLoop(provider, engine=engine, context_dir=str(workspace), max_iterations=2)
+
+    assert await loop.run("做点事") == "ok"
+    snapshot = await store.load(loop.last_run_context.run_id)
+    assert snapshot is not None, "收尾必须留下快照"
+    return snapshot
+
+
+@pytest.mark.skipif(_GIT_MISSING, reason="宿主没有 git")
+@pytest.mark.usefixtures("clean_settings")
+async def test_finish_run_records_vcs_facts_end_to_end(tmp_path: Path) -> None:
+    """真 run（StubProvider）在临时仓库里提交一次 ⇒ 快照的 commits 反映该提交、dirty_files=0。"""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    base = _git(repo, "rev-parse", "HEAD")
+    provider = _CommittingProvider(repo)
+
+    snapshot = await _run_once(tmp_path, repo, provider)
+
+    assert provider.committed_sha is not None, "StubProvider 没有制造 run 内提交，这条判据就是空转"
+    assert snapshot.base_head == base, "base_head 必须是 run 起点的 HEAD（不是收尾时的 HEAD）"
+    assert snapshot.commits == [f"{provider.committed_sha}\tfeat: run 内的提交"]
+    assert snapshot.dirty_files == 0  # 采集成功且工作树干净
+
+
+@pytest.mark.usefixtures("clean_settings")
+async def test_finish_run_leaves_facts_unset_outside_a_repository(tmp_path: Path) -> None:
+    """非 git 工作区：收尾不写「假的干净」——三字段保持默认（``dirty_files is None``）。"""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    snapshot = await _run_once(tmp_path, workspace, _CommittingProvider())
+
+    assert snapshot.commits == []
+    assert snapshot.dirty_files is None
+    assert snapshot.base_head is None
+
+
+# ── 85.3 的起点特化：``current_head`` 只跑一条 ``rev-parse``（run 起点记基线用）──
+
+
+@pytest.mark.skipif(_GIT_MISSING, reason="宿主没有 git")
+def test_current_head_returns_the_head_sha(tmp_path: Path) -> None:
+    """真仓库：返回值就是 ``rev-parse HEAD``（后续 ``commits`` 区间的左端）。"""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+
+    assert current_head(repo) == _git(repo, "rev-parse", "HEAD")
+
+
+def test_current_head_on_non_git_never_spawns(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """非 git：0 次 spawn、返回 ``None``、无 WARNING（与采集器同口径）。"""
+    calls: list[tuple[object, ...]] = []
+
+    def _record(*args: object, **kwargs: object) -> None:
+        calls.append(args)
+        raise AssertionError("非 git 工作区不应 spawn git")
+
+    monkeypatch.setattr(vcs_state_module.subprocess, "run", _record)
+
+    with caplog.at_level(logging.WARNING, logger=_VCS_LOGGER):
+        assert current_head(tmp_path) is None
+
+    assert calls == []
+    assert _collect_failed_records(caplog) == []
+
+
+def test_current_head_swallows_timeout(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """超时 ⇒ ``None`` + ``reason=timeout`` 的 WARNING（起点拿不到基线不许把 run 拖失败）。"""
+    (tmp_path / ".git").mkdir()
+
+    def _timeout(*args: object, **kwargs: object) -> None:
+        raise subprocess.TimeoutExpired(cmd="git", timeout=1)
+
+    monkeypatch.setattr(vcs_state_module.subprocess, "run", _timeout)
+
+    with caplog.at_level(logging.WARNING, logger=_VCS_LOGGER):
+        assert current_head(tmp_path) is None
+
+    assert any(message.endswith("reason=timeout") for message in _collect_failed_records(caplog))
+
+
+def test_current_head_rejects_non_positive_timeout(tmp_path: Path) -> None:
+    """``timeout_seconds <= 0`` 与采集器同口径：``ValueError``。"""
+    with pytest.raises(ValueError, match="positive"):
+        current_head(tmp_path, timeout_seconds=0)

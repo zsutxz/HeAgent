@@ -50,6 +50,7 @@ hitl = false
 parallel_group = "p-facts"
 write_set = [
   "src/heagent/agent/run_persist.py",
+  "src/heagent/engine/vcs_state.py",
   "tests/test_run_commits.py",
 ]
 

@@ -10,6 +10,8 @@
 - **失败只告警不阻断**：非 git / 无 git / 超时 / 非零退出一律返回确定性空值 + 一条
   ``vcs_state event=collect_failed reason=<…>`` 的 WARNING——采集是收尾路径上的**附属**信息，
   不能因为「这台机器没装 git」就让一次已经跑完的 run 变成失败；
+- **起点只取 sha**：``current_head()`` 是 ``collect_vcs_state()`` 的「只要区间左端」特化（一条
+  ``rev-parse``），供 run 起点记基线，避免为一个大仓 ``status`` 付整份采集的钱；
 - **非 git 不 spawn**：先判 ``<root>/.git`` 是否存在（worktree / submodule 里 ``.git`` 是**文件**，
   所以用 ``exists()`` 而非 ``is_dir()``），不存在就直接返回空值、**不**打 WARNING（那不是故障，
   是「这个工作区不受版本控制」这一正常事实）；
@@ -131,13 +133,38 @@ def _run_git(root: Path, args: tuple[str, ...], timeout_seconds: float) -> tuple
     return completed.stdout, ""
 
 
+def _warn_failure(reason: str) -> None:
+    """失败路径的唯一告警出口（具名 reason，供 grep 与测试断言）。"""
+    logger.warning("vcs_state event=collect_failed reason=%s", reason)
+
+
 def _failed(reason: str) -> VcsState:
     """失败路径的唯一出口：一条具名 WARNING + 全新空 ``VcsState``（不共享可变默认）。"""
-    logger.warning("vcs_state event=collect_failed reason=%s", reason)
+    _warn_failure(reason)
     return VcsState()
+
+
+def current_head(root: str | Path, *, timeout_seconds: float = _VCS_TIMEOUT_SECONDS) -> str | None:
+    """只取 ``HEAD`` 的 sha（一条 ``rev-parse``）；非 git / 失败 ⇒ ``None``（失败仍打 WARNING）。
+
+    为什么单列一个函数：run **起点**只需要区间左端，而 :func:`collect_vcs_state` 还要跑一次
+    ``status --porcelain``（大仓 / 9p 挂载上可达秒级）——起点是提交延迟敏感路径，不该为了
+    记一个 sha 付整份采集的钱。``timeout_seconds <= 0`` 与采集器同口径：抛 ``ValueError``。
+    """
+    if timeout_seconds <= 0:
+        raise ValueError(f"timeout_seconds must be positive, got {timeout_seconds!r}")
+    root_path = Path(root)
+    if not root_path.is_dir() or not (root_path / ".git").exists():
+        return None
+    head, reason = _run_git(root_path, ("rev-parse", "HEAD"), timeout_seconds)
+    if head is None:
+        _warn_failure(reason)
+        return None
+    return head.strip() or None
 
 
 __all__ = [
     "VcsState",
     "collect_vcs_state",
+    "current_head",
 ]

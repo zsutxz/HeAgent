@@ -73,3 +73,16 @@ E84 收口三审的共同命中项是**规格层缺陷**：AD-84-2 的「按文�
 - 不动面：`description` / `verify` / `covers` / `after` / `title` / 表序、E85 的 R1–R4、E84 / E86 / E87 的全部声明。
 - 处置同 85.1 的先例：`/loop auto` 自动放行，Decision 记 E85 的 Notes（`mark 85.2 blocked` 不适用——缺口只影响判据
   面，不影响实现路线，属纯 `write_set` 声明补全）。
+
+## 追加重切（2026-12-10 第三次，E85-S03 实现期）
+
+85.3 的接线需要「run 起点 HEAD」当 `commits` 区间的左端。首版把它实现成在 `start_run_record` 里调一次
+`collect_vcs_state`（拿 `base_head`），实测两处代价：① 起点多付一次 `status --porcelain`（本仓 9p 挂载上
+1.2 s，`rev-parse` 只有 0.02 s）；② `tests/test_agent_loop.py` 三条 `wait_for(..., timeout=2)` 用例因此超时
+（`54 passed` 之前是 `3 failed, 51 passed in 96.71s`）。
+
+- **E85-S03 的 `write_set` 追加** `src/heagent/engine/vcs_state.py`：新增 `current_head(root, *, timeout_seconds=…)`
+  （单条 `rev-parse`，非 git 0 次 spawn、失败仍打具名 WARNING、`timeout_seconds <= 0` 抛 `ValueError`），
+  起点只用它；收尾仍走 `collect_vcs_state`（唯一完整采集点与失败姿态出口）。
+- 不动面：`description` / `verify` / `covers` / `after` / 表序、E85 的 R1–R4、E84 / E86 / E87 的全部声明。
+- 处置：`/loop auto` 自动放行，Decision 记 E85 的 Notes。改后 `tests/test_agent_loop.py` = `54 passed in 45.26s`。
