@@ -165,6 +165,8 @@ def test_ledger_run_lists_snapshot_facts(tmp_path: Path) -> None:
                 "commits": ["abc1234\tfeat: 加一个文件", "def5678\ttest: 补一例"],
                 "dirty_files": 2,
                 "base_head": "deadbeef",
+                # 86.4 起：没有 structured_output 的 run 判 UNVERIFIABLE（不判 LEAK）
+                "structured_output": {"tag": "done", "payload": {"declared_paths": []}},
             },
             ensure_ascii=False,
         ),
@@ -190,3 +192,49 @@ def test_ledger_run_without_snapshot_is_unverifiable(tmp_path: Path) -> None:
 
     assert ledger.returncode == 2, ledger.stdout
     assert "[verify-world] VERDICT: UNVERIFIABLE" in ledger.stdout
+
+
+# ── 86.4（E86 R2）：ledger 消费 `structured_output` 的声明写集 ──
+
+
+def _write_snapshot(runs: Path, run_id: str, structured: object) -> None:
+    (runs / f"{run_id}.json").write_text(
+        json.dumps({"commits": [], "dirty_files": 0, "base_head": "deadbeef", "structured_output": structured}),
+        encoding="utf-8",
+    )
+
+
+def test_ledger_run_uses_the_declared_write_set(tmp_path: Path) -> None:
+    """有声明写集：路径全不在 ⇒ CLEAN(0)；留痕 ⇒ LEAK(1) 并点名（同一条命令两种结论）。"""
+    home = tmp_path / "home"
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    scratch = tmp_path / "scratch"
+    _write_snapshot(runs, "with-set", {"tag": "done", "payload": {"declared_paths": [str(scratch)]}})
+
+    clean = _run(["ledger", "--run", "with-set", "--runs-dir", str(runs), "--root", str(tmp_path)], home=home)
+    assert clean.returncode == 0, clean.stdout
+    assert "ledger: declared=1 leaked=0" in clean.stdout
+
+    scratch.mkdir()
+    leaked = _run(["ledger", "--run", "with-set", "--runs-dir", str(runs), "--root", str(tmp_path)], home=home)
+    assert leaked.returncode == 1, leaked.stdout
+    assert f"ledger: leak={scratch}" in leaked.stdout
+    assert "[verify-world] VERDICT: LEAK" in leaked.stdout
+
+
+def test_ledger_run_without_structured_output_is_unverifiable(tmp_path: Path) -> None:
+    """没有 `structured_output`（P2 关闭 / 耗尽）：`2`，**不判** LEAK——「没声明」不等于「干净」。"""
+    home = tmp_path / "home"
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    _write_snapshot(runs, "no-set", None)
+    _write_snapshot(runs, "bad-set", {"tag": "done", "payload": {"declared_paths": "a,b"}})
+
+    none_verdict = _run(["ledger", "--run", "no-set", "--runs-dir", str(runs), "--root", str(tmp_path)], home=home)
+    assert none_verdict.returncode == 2, none_verdict.stdout
+    assert "[verify-world] VERDICT: UNVERIFIABLE" in none_verdict.stdout
+
+    bad_verdict = _run(["ledger", "--run", "bad-set", "--runs-dir", str(runs), "--root", str(tmp_path)], home=home)
+    assert bad_verdict.returncode == 2, bad_verdict.stdout
+    assert "[verify-world] VERDICT: UNVERIFIABLE" in bad_verdict.stdout

@@ -50,6 +50,9 @@ EXIT_LEAK = 1
 EXIT_UNVERIFIABLE = 2
 
 MANIFEST_NAME = "world.json"
+#: P2 输出契约在快照里的字段名（``RunSnapshot.structured_output``）。
+_STRUCTURED_OUTPUT_KEY = "structured_output"
+_DECLARED_PATHS_KEY = "declared_paths"
 #: 真 provider 的凭据键（任一存在即视为「这台机器能跑真请求」）。刻意只看环境变量、不 import
 #: ``heagent.config``：骨架不该把「四层优先级 + ``.env`` 解析」拖进来，真正的接线留给后续 ticket。
 _PROVIDER_KEY_ENVS = ("DEEPSEEK_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_RESPONSES_API_KEY", "KIMI_API_KEY")
@@ -197,12 +200,32 @@ def _cmd_ledger(args: argparse.Namespace) -> int:
     return EXIT_CLEAN
 
 
-def _cmd_run_facts(args: argparse.Namespace) -> int:
-    """``ledger --run <run_id>``：只读 run 快照，列出 ``commits`` / ``dirty_files`` / ``base_head``。
+def _structured_declared_paths(structured: object) -> list[Path] | None:
+    """从快照的 ``structured_output`` 里取声明写集（``payload.declared_paths``）。
 
-    与 world 面同三档：快照读得到 ⇒ ``0 CLEAN``（事实可用）；缺失 / 不可解析 ⇒ ``2 UNVERIFIABLE``
-    （「没读到」不等于「干净」）。刻意**不**用 Pydantic 反序列化：这里只要三个字段，校验交给真正
-    读快照的调用方（``engine.store``），脚本保持「一条命令看一眼事实」的轻量。
+    返回值：``[]`` = 有结构化输出但没声明路径（视为「没有要判的写集」，仍算 CLEAN）；
+    ``None`` = 没有 / 形状不合法 —— 调用方据此判 ``UNVERIFIABLE``（**不判** LEAK）。
+    """
+    if not isinstance(structured, dict):
+        return None
+    body = structured.get("payload")
+    if not isinstance(body, dict):
+        return []
+    raw = body.get(_DECLARED_PATHS_KEY)
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
+        return None
+    return [Path(item) for item in raw]
+
+
+def _cmd_run_facts(args: argparse.Namespace) -> int:
+    """``ledger --run <run_id>``：只读 run 快照，列出 run 事实并用 P2 的声明写集判干不干净。
+
+    三档：有 ``structured_output`` ⇒ 按其中的 ``payload.declared_paths`` 比对（CLEAN / LEAK）；
+    **没有** ``structured_output``（P2 关闭 / 校验耗尽）⇒ ``2 UNVERIFIABLE``（「没声明」不等于「干净」，
+    这正是 P2 作为 **ledger 消费方**的意义）；快照缺失 / 不可解析 ⇒ 同样 ``2``。
+    刻意**不**用 Pydantic 反序列化：一段命令只看几个字段，校验交给真正读快照的调用方（``engine.store``）。
     """
     if _sealed_home() is None:
         return _unverifiable("HEAGENT_HOME 未密封：不读真实家根")
@@ -227,7 +250,18 @@ def _cmd_run_facts(args: argparse.Namespace) -> int:
         f"ledger: run={args.run} commits={len(raw_commits)} dirty_files={dirty} base_head={base or '<unset>'}",
         flush=True,
     )
-    _verdict(VERDICT_CLEAN, f"run 事实已列出（{len(raw_commits)} 条提交）")
+    structured = payload.get(_STRUCTURED_OUTPUT_KEY)
+    declared = _structured_declared_paths(structured)
+    if declared is None:
+        return _unverifiable(f"run {args.run} 没有可用的 structured_output（P2 未启用或校验耗尽）：无法判声明写集")
+    leaked = [path for path in declared if path.exists() or path.is_symlink()]
+    for path in leaked:
+        print(f"ledger: leak={path}", flush=True)
+    print(f"ledger: declared={len(declared)} leaked={len(leaked)}", flush=True)
+    if leaked:
+        _verdict(VERDICT_LEAK, f"{len(leaked)} 条声明写集路径仍在")
+        return EXIT_LEAK
+    _verdict(VERDICT_CLEAN, f"run 事实已列出（{len(raw_commits)} 条提交），声明写集干净")
     return EXIT_CLEAN
 
 
