@@ -6,6 +6,13 @@
       "name": "AutoResumeScanner"
     },
     {
+      "bases": [
+        "RuntimeError"
+      ],
+      "module": "heagent.agent.idle_watchdog",
+      "name": "IdleTimeoutError"
+    },
+    {
       "bases": [],
       "module": "heagent.agent.loop",
       "name": "AgentLoop"
@@ -254,6 +261,11 @@
       ],
       "module": "heagent.engine.tasks",
       "name": "TaskStatus"
+    },
+    {
+      "bases": [],
+      "module": "heagent.engine.vcs_state",
+      "name": "VcsState"
     },
     {
       "bases": [],

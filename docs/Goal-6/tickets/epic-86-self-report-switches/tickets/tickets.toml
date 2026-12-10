@@ -102,6 +102,9 @@ hitl = false
 parallel_group = "p-self-report"
 write_set = [
   "src/heagent/agent/run_lifecycle.py",
+  "src/heagent/agent/idle_watchdog.py",
+  "src/heagent/agent/stream_runtime.py",
   "docs/frame/agent.md",
   "tests/test_run_idle_watchdog.py",
+  "tests/fixtures/contract_baselines/exception_types.json",
 ]

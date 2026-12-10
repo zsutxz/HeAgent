@@ -35,6 +35,8 @@ refined: true
 
 - Decision: 2026-12-10 Step 06 重切（`/loop auto` 自动放行）—— E86-S03 的 `write_set` 追加 `src/heagent/engine/store.py` / `tests/test_run_commits.py` / `src/heagent/agent/stream_runtime.py`。依据：R2 要求结果落 `RunSnapshot.structured_output` ⇒ 必须给模型加字段（Spine 已列该字段，但 85.1 只落了三个 run 事实字段），而 `tests/test_run_commits.py::_legacy_payload` 断言「旧快照键集 == 原七字段」⇒ 加字段必红（同 85.1 的判例）；另外 `finish_run` 有两个调用方（非流式 `run_lifecycle.execute_run` 与流式 `stream_runtime.stream_run`），只在其中一边接线会让「开了 `output_tag` 的流式 run 静默不校验」。`description` / `verify` / `covers` / `after` / 表序与 R1–R5 逐字不动。
 
+- Decision: 2026-12-10 实现期重切（`/loop auto` 自动放行）—— E86-S06 的 `write_set` 追加 `src/heagent/agent/idle_watchdog.py` / `src/heagent/agent/stream_runtime.py`。依据：① 看门狗本体（监控循环 / 进展点 / `hold()` / 取消投递）约 200 行，塞进已 900 行的 `run_lifecycle.py` 会撞 1000 行硬线；② R5 明写「流式 chunk」是进展点 ⇒ 流式入口必须接同一条判定，只在非流式入口接线会让流式 run 完全不设防（provider 挂死在流式面一个 chunk 都不产）。非流式入口的取消分支与 `stream_run` 的取消分支**逐字同口径**（`idle_timeout_error_from` 分流 + 既有 `on_run_failed`）。`description` / `verify` / `covers` / `after` / 表序与 R1–R5 逐字不动。
+
 ## Requirements
 
 - **R1** 四个新配置键（`output_tag=""` / `output_max_retries=1` / `completion_signal=""` / `run_idle_timeout_seconds=0.0`）落五处落点 + `tests/test_config_catalog.py` 两处字面同步，默认值共同构成「不配置 = 逐字旧行为」。

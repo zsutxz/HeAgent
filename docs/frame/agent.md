@@ -9,7 +9,7 @@
 
 ### loop.py — 主循环（façade）
 
-> **façade 结构**：`AgentLoop` 保留装配、公共入口与同名委托；策略拆为七个 sibling 模块——`run_lifecycle.py`（状态类 `AgentState`/`_RunInit`/`_ResumeState` + 初始化分叉 + 非流式循环体 + 自动续跑投递/收尾）、`run_persist.py`（终结与 run 快照持久化：`finish_run`/`on_run_failed`/`persist_and_cache`/`checkpoint`/`start_run_record`；更低一层，被 `run_lifecycle` re-export 以保持 `run_lifecycle.<name>` 调用面）、`stream_runtime.py`（流式循环体）、`resume_runtime.py`（快照重建续跑状态）、`cancel_runtime.py`（用户取消 → 快照 `metadata["cancelled"]` 的唯一写侧）、`context_runtime.py`（迭代控制/消息追加/压缩/窗口重置）、`message_ports.py`（steering/follow-up 注入 + 协作式暂停）。下表方法 façade 同名委托，实现居对应模块；导入路径不变（策略模块运行期不反向导入 loop，仅 TYPE_CHECKING）。
+> **façade 结构**：`AgentLoop` 保留装配、公共入口与同名委托；策略拆为八个 sibling 模块——`run_lifecycle.py`（状态类 `AgentState`/`_RunInit`/`_ResumeState` + 初始化分叉 + 非流式循环体 + 自动续跑投递/收尾）、`run_persist.py`（终结与 run 快照持久化：`finish_run`/`on_run_failed`/`persist_and_cache`/`checkpoint`/`start_run_record`；更低一层，被 `run_lifecycle` re-export 以保持 `run_lifecycle.<name>` 调用面）、`stream_runtime.py`（流式循环体）、`resume_runtime.py`（快照重建续跑状态）、`cancel_runtime.py`（用户取消 → 快照 `metadata["cancelled"]` 的唯一写侧）、`idle_watchdog.py`（run 级无进展看门狗，默认关）、`context_runtime.py`（迭代控制/消息追加/压缩/窗口重置）、`message_ports.py`（steering/follow-up 注入 + 协作式暂停）。下表方法 façade 同名委托，实现居对应模块；导入路径不变（策略模块运行期不反向导入 loop，仅 TYPE_CHECKING）。
 
 | 组件 | 说明 |
 |------|------|
@@ -31,6 +31,16 @@
 | `tool_activity` | 本次 run 的**调用尝试**活动标签（每次调用一条，run 开始即重置，`resume` 同样重置）——执行前登记，被阻止/命中 ledger 缓存同样留痕；单次模式跑完由 `cli.display.show_tool_activity` 回显 |
 
 **执行权锁（同一 `run_id` 只能有一个执行者，2026-12-06 修审查 H1）**：每次执行（`run()` / `run_stream()` / `resume()` / `resume_stream()`，含后台自动续跑）都**非阻塞**取一把按 run 的锁 `<项目>/.heagent/runs/<run_id>.run.lock`（落点由 `RunStore.execution_lock_path` 给、持有期 = 整次执行），由循环体的 `finally` 在**终态落盘之后**释放；`resume()` / `resume_stream()` 的锁在 façade 层（`resume_runtime.locked_resume_state`）就取，**先持锁再读快照**，随后经 `_ResumeState.execution_lock_held` 通知 `init_or_resume` 不要二次取锁（同一进程再 open 同一个锁文件会自己挡住自己），释放点仍是整次 `run()` 结束后。它是「这条 run 现在有没有人在跑」在 **`resume` 面**的唯一盘面信号（陈旧收尾与自动续跑的**候选**判定仍按 mtime / 心跳 / 快照元数据，见下方「跨进程唯一执行者」与 `frame/engine.md` 的 `store.py` 行）：`updated_at` 只在轮边界刷新、`.alive` 心跳只覆盖工具在途，两者都答不了「另一进程正在跑同一个 `run_id` 吗」——而这正是人工 resume 撞在途 run 的形状（两个执行者各自 checkpoint、互相覆写同一份快照，不需要时序巧合）。两条口径**方向相反、故意的**：`resume()` 拿不到锁 ⇒ `AgentResumeError` **fail-closed**，且闸门在写任何盘上数据（含 `run_started` 后的首个检查点）**之前**（续跑的正当理由就是「这条 run 已经没人跑了」，拿不到锁正是反证）；全新 run 拿不到锁 ⇒ 一条 WARNING 后**照常跑**（`run_id` 本次新铸、没有第二个执行者能持有它，前台 run 绝不为一把 advisory 锁让路）。崩溃时 advisory 锁随进程退出自动释放 ⇒ 死 run 没有持有者，人工恢复照旧可做（用 `updated_at` 判活会把 6 小时内的手工崩溃恢复一并拒掉，故不取那条路）。自动续跑的善后（`auto_resume._record_failed_before_start`：补 `error` 前缀 + 摘标记）**持锁覆盖整段读改写**——不是「探一下就放」，那会在探测与写盘之间留一个窗口，让对方刚好在那个窗口取的 checkpoint 被旧快照整份覆写；别人持有就一个字都不写（那条快照归在途的 run，往上写 `error` 只会让一条正跑着的 RUNNING 快照看起来「失败过」），已在别处跑完（`COMPLETED`）的快照同样跳过。**标记写入同理**（`auto_resume._mark_auto_resume`，2026-12-08 审查 L5）：`load → 写 metadata → save` 整段持同一把执行权锁，拿不到就一个字都不写并返回 `False` —— 否则它与人工续跑者刚落的 init checkpoint 是同一份快照的两次读改写，后写的赢。同一条口径的对外表现：`resume()` 因执行权锁被拒时，自动续跑把该 run 记成 `cross_process_claimed`（并发现实，与占位锁被拒同族）而**不是** `resume_failed`（失败面）；`_mark_auto_resume` 拿不到锁走同一个 reason、同一条逐 run WARNING。判据 `tests/test_run_execution_lock.py`。
+
+**静默三档（E86 R5，`agent/idle_watchdog.py`）**：run 卡住时三条判据**各管一段、互不取代**，别混用也别拿一条替代另一条。
+
+| 判据 | 触发条件 | 落地形态 | 默认 |
+|------|----------|----------|------|
+| **P4 无进展看门狗**（`run_idle_timeout_seconds`） | run **内**超过 N 秒没有任何进展点（每轮 LLM 调用前 / assistant 回复后 / 工具批次前后 / **每个流式 chunk**） | 看门狗取消 run 任务 → 走既有 `on_run_failed` 收尾成 `FAILED`，错误文本 `idle timeout after <N>s (no progress)`，`metadata["idle_timeout_seconds"]=N` 留审计痕迹 | **0 = 关**（不建任务、零日志、零开销） |
+| **陈旧 RUNNING 收尾**（`run_stale_idle_hours`） | 盘上快照 `updated_at` 超 6h 且无 `.alive` 心跳（**进程已死 / 卡在无 await 的同步段**） | `RunStore.close_stale_running` 写 `FAILED`（不推 `updated_at`），供 sweep / `doctor` / prune 触发 | 6.0（常开） |
+| **ledger 在途租约**（120s，`tool_execution._renew_ledger_lease`） | 工具在途期间续租，逾期即视为孤儿 | `prune` 回收那条在途工具记录（否则永久「在途」挡住重试） | 常开 |
+
+三条边界：① P4 **在途工具区间不计静默**（`IdleWatchdog.hold()`）——`shell` 的合法耗时可远超阈值，算成无进展就是误杀；代价是**挂死的工具**不归 P4 管，归 ledger 租约与 6h 兜底；② P4 的取消**不置** `user_cancel_requested` ⇒ 不会误写 `metadata["cancelled"]`（用户取消档照旧），而 `resume` 档依赖「这条 run 没有取消痕迹」，故两者必须分开；③ P4 只改 run 的**终态与错误文本**，不改 `updated_at` / 心跳 / 租约的语义，也不让 6h 判据变松或变紧。判据 `tests/test_run_idle_watchdog.py`。
 
 **`AgentLoop.__init__()` 参数：**
 

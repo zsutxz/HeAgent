@@ -17,6 +17,7 @@ import time
 from typing import TYPE_CHECKING
 
 from heagent.agent.cancel_runtime import record_user_cancel
+from heagent.agent.idle_watchdog import IdleWatchdog, idle_timeout_error_from
 from heagent.agent.run_lifecycle import (
     _deliver_pending_auto_resume,
     _hold_workspace_lock,
@@ -75,8 +76,11 @@ async def stream_run(  # noqa: C901
     # workspace 闸门与 finally 三步顺序与 `run_lifecycle.execute_run` **逐字同口径**（E81-S07 形态 B）：
     # 取锁在 try 之内（取消落在抢锁那一刻时 `finally` 三步仍要执行），释放先于投递。
     lock = None
+    # P4 无进展看门狗（与非流式入口同一条）：阈值 ``<= 0`` 时构造后 ``start()`` 直接返回 ⇒ 零任务。
+    watchdog = IdleWatchdog(run_context)
     try:
         lock = await _hold_workspace_lock(loop)
+        watchdog.start()
         with loop._runtime_scope(run_context):
             # ── 外层循环：follow-up 接续 ──
             while True:
@@ -89,6 +93,7 @@ async def stream_run(  # noqa: C901
                     await loop._inject_steering(state)
 
                     loop._begin_iteration(state, run_context)
+                    watchdog.touch()  # P4 进展点：每轮 LLM 调用前
 
                     tools = loop._get_tools()
                     full_content = ""
@@ -109,6 +114,7 @@ async def stream_run(  # noqa: C901
                     )
 
                     async for chunk in loop.provider.stream(state.messages, tools=tools or None):
+                        watchdog.touch()  # P4 进展点：流式 chunk（provider 挂死时这里最先停止刷新）
                         if chunk.content:
                             full_content += chunk.content
                             yield StreamEvent(type="text", text=chunk.content)
@@ -209,7 +215,12 @@ async def stream_run(  # noqa: C901
                             tool_name=tool_call.name,
                             tool_target=summarize_tool_call(tool_call.name, tool_call.arguments),
                         )
-                    tool_results = await loop._execute_tools(response.tool_calls, state, run_context=run_context)
+                    watchdog.touch()  # P4 进展点：工具调用开始
+                    # 在途区间不计静默（理由见 ``agent/idle_watchdog.py``：长工具合法、挂死工具归
+                    # ledger 120s 租约与 6h 陈旧兜底）。
+                    with watchdog.hold():
+                        tool_results = await loop._execute_tools(response.tool_calls, state, run_context=run_context)
+                    watchdog.touch()  # P4 进展点：工具结果
                     for tool_call, tool_result in zip(response.tool_calls, tool_results, strict=True):
                         # 批次内并发执行，结果按调用顺序返回——带上工具名与成败标志，
                         # 展示层才能把「失败」归因到具体调用（成功不必逐条提示）。
@@ -246,6 +257,12 @@ async def stream_run(  # noqa: C901
             )
             yield StreamEvent(type="done", final_answer=final_answer)
     except asyncio.CancelledError:
+        # P4 看门狗取消 ≠ 用户取消：走**既有** ``on_run_failed`` 收尾成 FAILED 并把失败抛出去
+        # （与非流式入口逐字同口径）。
+        timeout_exc = idle_timeout_error_from(run_context)
+        if timeout_exc is not None:
+            await on_run_failed(loop, run_context, init.prompt, system_content, state, timeout_exc)
+            raise timeout_exc from None
         # 用户显式取消 ⇒ 落 ``metadata["cancelled"]``（A81）；关停 / drain / 看门狗取消不置位 ⇒ 不写。
         await record_user_cancel(loop, run_context, prompt=init.prompt, system=system_content, state=state)
         raise
@@ -270,7 +287,8 @@ async def stream_run(  # noqa: C901
     finally:
         # ① 落盘与事后产物 → ② 释放 workspace 锁 → ③ 投递挂起的续跑清单（顺序不可换；
         # 理由见 `run_lifecycle.execute_run` 的同段注释）。执行权锁在终态落盘之后、workspace
-        # 锁之前放开（与 execute_run 逐字同口径）。
+        # 锁之前放开（与 execute_run 逐字同口径）。P4：先停看门狗再落盘。
+        await watchdog.stop()
         try:
             await persist_and_cache(loop, session_id, state, accumulated, run_context)
         finally:

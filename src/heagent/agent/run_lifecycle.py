@@ -31,6 +31,7 @@ from heagent.agent.auto_resume import (
     workspace_lock_path,
 )
 from heagent.agent.cancel_runtime import record_init_cancel, record_user_cancel
+from heagent.agent.idle_watchdog import IdleWatchdog, idle_timeout_error_from
 
 # 终结与持久化策略住在更低一层 ``run_persist``（单文件 ≤1000 行硬线）。此处**再导出**而不是改调用点：
 # ``heagent.agent.loop`` / ``stream_runtime`` / ``context_runtime`` 与 tests 都按
@@ -803,8 +804,12 @@ async def execute_run(
     # 一起跳过 —— 会话不落盘、终态不写（快照留 RUNNING）、挂起清单不投递。它只可能抛
     # ``CancelledError``（``OSError`` 已被收成 ``None``），放进 try 不会把「闸门忙」误判成 run 失败。
     lock: AsyncExitStack | None = None
+    # P4 无进展看门狗：构造不建任务，``start()`` 在阈值 ``> 0`` 时才真起（默认关 ⇒ 零开销）。
+    # 起在 try 之内：取锁若抛在 try 之外，任务会没人收（``finally`` 的 ``stop()`` 也就跑不到）。
+    watchdog = IdleWatchdog(run_context)
     try:
         lock = await _hold_workspace_lock(loop)
+        watchdog.start()
         with loop._runtime_scope(run_context):
             shortcut = False  # P3 完成标记是否在某一轮命中（命中后不再注入 follow-up）
             # ── 外层循环：follow-up 接续 ──
@@ -818,6 +823,7 @@ async def execute_run(
                     await loop._inject_steering(state)
 
                     loop._begin_iteration(state, run_context)
+                    watchdog.touch()  # P4 进展点：每轮 LLM 调用前
                     response = await loop._call_provider(state, run_context=run_context)
                     if response.usage:
                         accumulated = loop._add_usage(accumulated, response.usage)
@@ -835,7 +841,12 @@ async def execute_run(
                     if not response.tool_calls:
                         break  # 退出内层，进入 follow-up 检查
 
-                    tool_results = await loop._execute_tools(response.tool_calls, state, run_context=run_context)
+                    watchdog.touch()  # P4 进展点：工具调用开始
+                    # 在途区间不计静默：``shell`` 等工具的合法耗时可远超阈值（挂死工具归 ledger
+                    # 120s 租约与 ``run_stale_idle_hours`` 管，见 ``agent/idle_watchdog.py``）。
+                    with watchdog.hold():
+                        tool_results = await loop._execute_tools(response.tool_calls, state, run_context=run_context)
+                    watchdog.touch()  # P4 进展点：工具结果
                     for tool_result in tool_results:
                         loop._append_tool_result(state, tool_result)
                     await checkpoint(loop, run_context, prompt=init.prompt, system=system_content, state=state)
@@ -864,6 +875,12 @@ async def execute_run(
             )
             return final_answer
     except asyncio.CancelledError:
+        # P4 看门狗取消 ≠ 用户取消：走**既有** ``on_run_failed`` 收尾成 FAILED（错误文本由
+        # ``IdleTimeoutError`` 给），并把失败**抛出去**——调用方看到的是一次失败，不是 Ctrl+C。
+        timeout_exc = idle_timeout_error_from(run_context)
+        if timeout_exc is not None:
+            await on_run_failed(loop, run_context, init.prompt, system_content, state, timeout_exc)
+            raise timeout_exc from None
         # 用户显式取消（双 Esc / Ctrl+C / HTTP DELETE / GUI 停止）⇒ 落 ``metadata["cancelled"]``，
         # 让这条 run 从此不被自动续跑（A81）；关停 / drain / 看门狗取消不置位 ⇒ 不写。
         await record_user_cancel(loop, run_context, prompt=init.prompt, system=system_content, state=state)
@@ -889,6 +906,8 @@ async def execute_run(
         # ① 落盘与事后产物 → ② 释放 workspace 锁 → ③ 投递挂起的续跑清单。
         # ②③ 不能互换：投递只建 task，而批次第一步就是抢同一把锁 —— 先投递后释放会让它撞上
         # 自己人、整批 ``workspace_busy``（判据 ``test_resume_starts_only_after_the_triggering_run_finishes``）。
+        # P4：先停看门狗再落盘——收尾那段（会话存盘 / 事实采集）比阈值慢时不该被自己判成「无进展」。
+        await watchdog.stop()
         try:
             await persist_and_cache(loop, session_id, state, accumulated, run_context)
         finally:
