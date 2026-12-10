@@ -163,6 +163,76 @@ def _mount_spec(workspace: Path | None) -> str | None:
     return f"{workspace.as_posix()}:{CONTAINER_WORKDIR}"
 
 
+# 容器内 `.git` 挂载根：宿主盘符路径无法镜像进容器，容器侧一律落这里。
+_GIT_MOUNT_ROOT = f"{CONTAINER_WORKDIR}/.git"
+# 「决定 git 会执行什么」的元数据白名单（相对 `.git`，AD-84-2）：`config` / `config.worktree` 里的
+# `core.hooksPath`、`alias.*`、`core.pager` 能把任意命令塞进 git 调用链；`hooks` / `info` 是命令入口；
+# `commondir` 与 `worktrees/*/gitdir` 是元数据**重定向指针**（写它们等于改写宿主 git 的行为）。
+# **不**挂整个 `.git`：全量只读会让容器内 `git status`（写 `index.lock`）/ `git add` /
+# `git worktree add` 全失效，这一档就退化成「容器里 git 不可用」。`*` 展开为排序后的目录列表。
+_GIT_METADATA_WHITELIST: tuple[str, ...] = (
+    "config",
+    "config.worktree",
+    "hooks",
+    "info",
+    "commondir",
+    "worktrees/*/config.worktree",
+    "worktrees/*/gitdir",
+    "worktrees/*/commondir",
+)
+
+
+def _git_metadata_mounts(workspace: Path | None) -> list[list[str]]:
+    """宿主 workspace 的 git 危险元数据 → 只读覆盖挂载的 argv 片段（清单**单处**决定，AD-84-1）。
+
+    每个内层元素是一条完整 argv 片段 ``["-v", "<posix host>:<posix container>:ro"]``；调用方
+    （``build_run_argv`` 与 MCP stdio 容器）直接拼进 argv，不得自己维护第二份清单。
+
+    语义（AD-84-2）：
+    - 只列 :data:`_GIT_METADATA_WHITELIST`，**不**挂整个 ``.git``（会挡掉 ``git worktree add``）；
+    - 逐条 ``exists()`` 判定，不存在就跳过——**不** mkdir / touch（不凭空造宿主文件）；
+    - 单条 ``OSError``（权限不足、枚举过程中被删的竞态）只跳过该条，不抛出、不中断其余条目：
+      这是环境噪声，抛出去会让整个 run 起不来（fail-soft 而非 fail-loud）；
+    - ``workspace`` 为 ``None`` 或没有 ``.git`` ⇒ ``[]``（非 git 工作区是常态，不打 WARNING）；
+    - ``.git`` 是**文件**（worktree / submodule 的 ``gitdir:`` 指针）⇒ ``[]`` + 一条 INFO：其元数据
+      在 workspace 之外，本机制不覆盖，留痕便于对账；
+    - 宿主段一律 ``as_posix()``（Windows 盘符 posix 形态 ``E:/repo/.git/config``），容器段固定
+      ``<CONTAINER_WORKDIR>/.git/<相对>``；``:ro`` 只在末尾单处拼一次。
+    """
+    if workspace is None:
+        return []
+    git_dir = workspace / ".git"
+    if git_dir.is_file():
+        logger.info(
+            "git metadata mounts skipped for %s: .git is a file (worktree or submodule pointer), "
+            "its metadata lives outside the workspace",
+            workspace,
+        )
+        return []
+    if not git_dir.is_dir():
+        return []
+
+    # ``worktrees/*`` 展开为排序后的目录列表（输出稳定 ⇒ 逐 run 的 argv 可比对）。
+    worktrees: list[str] = []
+    try:
+        worktrees = sorted(item.name for item in (git_dir / "worktrees").iterdir() if item.is_dir())
+    except OSError:
+        logger.debug("cannot enumerate %s; skipping worktree metadata", git_dir / "worktrees", exc_info=True)
+
+    mounts: list[list[str]] = []
+    for pattern in _GIT_METADATA_WHITELIST:
+        relatives = [pattern.replace("*", name) for name in worktrees] if "*" in pattern else [pattern]
+        for relative in relatives:
+            try:
+                host = git_dir / relative
+                if not host.exists():
+                    continue
+            except OSError:
+                continue
+            mounts.append(["-v", f"{host.as_posix()}:{_GIT_MOUNT_ROOT}/{relative}:ro"])
+    return mounts
+
+
 def hardening_flags(*, user: str, memory_limit_mb: int = 0, pids_limit: int = 0) -> list[str]:
     """``docker run`` 硬化旗标段（cap-drop / no-new-privileges / --user / 限额），单处决定。
 

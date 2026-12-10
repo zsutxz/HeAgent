@@ -23,6 +23,8 @@ from heagent.tools.sandbox.docker import (
     _docker_inspect_digest,
     _docker_kill,
     _docker_spawn,
+    _git_metadata_mounts,
+    _GIT_METADATA_WHITELIST,
     build_run_argv,
 )
 from heagent.tools.sandbox.process import _TIMEOUT_RESULT, _format_result
@@ -163,6 +165,130 @@ def test_run_argv_shape_with_and_without_workspace():  # 判据5：argv 形状�
     )
     assert "-v" not in no_ws and "-w" not in no_ws
     assert "--env" not in no_ws  # env 隔离落点：不透传任何宿主环境变量
+
+
+# ---------------------------------------------------------------------------
+# Epic 84 P1：容器内 `.git` 危险元数据只读覆盖挂载（AD-84-1 单处决定点 / AD-84-2 白名单）
+# 判据面：清单 ⊆ 白名单、不挂整个 `.git`、`:ro` 单处拼接、宿主段 posix、不存在则跳过。
+# ---------------------------------------------------------------------------
+
+
+def _git_specs(mounts: list[list[str]]) -> list[str]:
+    """片段列表 → spec 列表（片段**形状**另有断言钉住，这里只抽挂载值）。"""
+    return [fragment[1] for fragment in mounts]
+
+
+def test_git_metadata_whitelist_is_pinned_to_ad84_2():  # 判据26f：清单本体，多列/漏列都红
+    """AD-84-2 的安全边界本体：白名单逐项字面钉住（多列 `objects`、漏列 `commondir` 都必须红）。"""
+    assert _GIT_METADATA_WHITELIST == (
+        "config",
+        "config.worktree",
+        "hooks",
+        "info",
+        "commondir",
+        "worktrees/*/config.worktree",
+        "worktrees/*/gitdir",
+        "worktrees/*/commondir",
+    )
+
+
+def test_git_metadata_mounts_whitelist_intersect_exists(tmp_path: Path):  # 判据26：白名单 ∩ 存在
+    """有 `.git` 目录：只输出**确实存在**的白名单元数据，缺的（config.worktree / commondir）不造也不挂。"""
+    (tmp_path / ".git" / "hooks").mkdir(parents=True)
+    (tmp_path / ".git" / "info").mkdir()
+    (tmp_path / ".git" / "config").write_text("[core]\n\tbare = false\n", encoding="utf-8")
+
+    mounts = _git_metadata_mounts(tmp_path)
+    base = tmp_path.as_posix()
+
+    assert all(len(fragment) == 2 and fragment[0] == "-v" for fragment in mounts)  # 完整 argv 片段
+    assert set(_git_specs(mounts)) == {
+        f"{base}/.git/config:/workspace/.git/config:ro",
+        f"{base}/.git/hooks:/workspace/.git/hooks:ro",
+        f"{base}/.git/info:/workspace/.git/info:ro",
+    }
+    assert ["-v", f"{base}/.git/config:/workspace/.git/config:ro"] in mounts
+    # 不存在则跳过：**不**凭空造宿主文件（mkdir / touch 都会让这里多出条目）
+    assert not (tmp_path / ".git" / "config.worktree").exists()
+    assert not (tmp_path / ".git" / "commondir").exists()
+
+
+def test_git_metadata_mounts_empty_without_git(  # 判据26b：非 git 工作区
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    """无 `.git` ⇒ 空列表（不产生空 spec、不打 WARNING）——非 git 工作区是常态。"""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "README.md").write_text("hi\n", encoding="utf-8")
+    caplog.set_level(logging.WARNING, logger="heagent.tools.sandbox.docker")
+    assert _git_metadata_mounts(tmp_path) == []
+    assert _git_metadata_mounts(None) == []
+    assert not caplog.records  # 非 git 工作区是常态：不打 WARNING
+
+
+def test_git_metadata_mounts_worktree_entries(tmp_path: Path):  # 判据26c：worktrees/<wt> 形态
+    """`git worktree` 的逐个元数据（config.worktree / gitdir / commondir）一并只读，容器段可对账。"""
+    wt = tmp_path / ".git" / "worktrees" / "wt1"
+    wt.mkdir(parents=True)
+    for name in ("config.worktree", "gitdir", "commondir"):
+        (wt / name).write_text("gitdir: /elsewhere\n", encoding="utf-8")
+
+    specs = _git_specs(_git_metadata_mounts(tmp_path))
+    base = tmp_path.as_posix()
+
+    assert specs == [
+        f"{base}/.git/worktrees/wt1/config.worktree:/workspace/.git/worktrees/wt1/config.worktree:ro",
+        f"{base}/.git/worktrees/wt1/gitdir:/workspace/.git/worktrees/wt1/gitdir:ro",
+        f"{base}/.git/worktrees/wt1/commondir:/workspace/.git/worktrees/wt1/commondir:ro",
+    ]
+    host_seg, container_seg, mode = specs[1].rsplit(":", 2)
+    assert container_seg == "/workspace/.git/worktrees/wt1/gitdir"  # 容器段与宿主同构，便于对账
+    assert mode == "ro" and host_seg.endswith("/.git/worktrees/wt1/gitdir")
+
+
+def test_git_metadata_mounts_single_oserror_only_skips_that_entry(  # 判据26g：fail-soft 作用域
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """坏条目只跳过自己：其后的白名单条目照常产出（`try` 不得包住整个循环）。"""
+    (tmp_path / ".git" / "hooks").mkdir(parents=True)
+    (tmp_path / ".git" / "config").write_text("", encoding="utf-8")
+    bad = "x" * 5000  # ENAMETOOLONG：Path.exists() 会 re-raise OSError（不是被忽略的 errno）
+    monkeypatch.setattr(f"{MODULE}._GIT_METADATA_WHITELIST", ("config", bad, "hooks"))
+
+    relatives = [fragment[1].rsplit(":", 2)[1].split("/.git/")[1] for fragment in _git_metadata_mounts(tmp_path)]
+    assert relatives == ["config", "hooks"]  # 坏条之后仍然照常，不是整循环被吞
+
+
+def test_git_metadata_mounts_skip_git_file(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):  # 判据26d：`.git` 是文件（worktree / submodule 指针）
+    """`.git` 为文件时元数据在 workspace 之外：不追加任何挂载，只留一条 INFO（不当目录继续走）。"""
+    (tmp_path / ".git").write_text("gitdir: /elsewhere/.git/worktrees/wt1\n", encoding="utf-8")
+
+    caplog.set_level(logging.INFO, logger="heagent.tools.sandbox.docker")
+    assert _git_metadata_mounts(tmp_path) == []
+
+    infos = [record for record in caplog.records if record.levelno == logging.INFO]
+    assert len(infos) == 1
+    assert ".git is a file" in infos[0].getMessage()
+
+
+def test_git_metadata_mounts_spec_shape_never_regresses(tmp_path: Path):  # 判据26e：形态不回退
+    """posix 宿主段 / 恰好一个 `:ro` 结尾 / 整目录 `.git` 项永不出现（否则挡掉 `git worktree add`）。"""
+    (tmp_path / ".git" / "hooks").mkdir(parents=True)
+    (tmp_path / ".git" / "config").write_text("", encoding="utf-8")
+    base = tmp_path.as_posix()
+
+    specs = _git_specs(_git_metadata_mounts(tmp_path))
+    assert specs  # 有元数据就必须有片段（不产生空 spec 的另一面）
+
+    for spec in specs:
+        assert "\\" not in spec  # 宿主段一律 as_posix()：Windows 盘符形态也不带反斜杠
+        assert spec.count(":ro") == 1 and spec.endswith(":ro")  # `:ro` 单处拼一次
+        _, container_seg, _mode = spec.rsplit(":", 2)
+        assert container_seg != "/workspace/.git", "整目录 .git 只读会挡掉 git worktree add"
+        assert container_seg.startswith("/workspace/.git/")
+        assert container_seg.rstrip("/.") != "/workspace/.git"  # `.` 形态的整目录项也挡住
+    assert f"{base}/.git:/workspace/.git" not in specs  # INV-5：永不出现整目录项
 
 
 async def test_run_uses_bound_workspace_and_formats_result(  # 判据6：会话目录挂载 + 结果如实回传
