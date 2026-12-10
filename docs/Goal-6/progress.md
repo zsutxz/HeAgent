@@ -1,0 +1,52 @@
+# goal 进度：Goal-6
+
+- 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）
+- Initiative：Goal-6（goal 目录本身即 initiative 根，Step 04 写定）
+- 状态：in-progress（Step 01–04 完成；Step 04 审批门等用户放行，票树已建 4 个 epic）
+- 当前步骤：Step 04 审批门（等用户放行；放行后进 Step 05 架构 spine）
+
+## 步骤状态
+
+| 步骤 | 名称 | 状态 | 产物 |
+|---|---|---|---|
+| 01 | market-research | completed（2026-12-10） | `step-01-market-research/report.md`（三种站位 / 体量成熟度 / P1–P7 驱动因素 / G-0–G-12 缺口 / R1–R9 需求总结 / Q1–Q7 开放问题）；`brief.md` 的「总结的需求」已写入 R1–R9 |
+| 02 | brainstorm-options | completed（2026-12-10；轮 0 用户答 `a` = 选项 A，收敛轮用户答 `你来定` ⇒ 三项裁决委托宿主） | `step-02-brainstorm-options/report.md`（Pre-mortem 4 死因 / D1–D4 / 收敛排序 / 最小可行契约表 / 交付边界 / 风险登记） |
+| 03 | analyze-requirements | completed（2026-12-10；首个子会话超迭代上限 ⇒ 宿主以事实给定重跑通过） | `step-03-analyze-requirements/report.md`（干系人 / AC1–AC16 / 19 条候选 entry / 4 个并行组 / 6 条开放问题默认处置） |
+| 04 | define-product-scope | completed（2026-12-10；**审批门待放行**） | `prd-sandcastle-adoption/prd-sandcastle-adoption.md` + `brief.md`「目标与产出」（R1–R12 / C1–C5 / D-1–D-5 / B1–B5 / 6 条 Decision）+ `tickets/tickets.toml`（E84–E87 四个 epic 薄文件，`refined: false`） |
+| 05 | design-architecture | pending | |
+| 06 | refine-stories | pending | |
+| 07 | implement-story | pending | |
+| 08 | system-integration-test | pending | |
+
+## Epic 与 entry（Step 06 后维护，状态抄自 `tickets.py status`）
+
+- E84 `epic-84-container-git-metadata`：P1 容器内 `.git` 危险元数据只读 + 源文档计数订正；`covers R2/R3/R4/R8/R10`；`refined: false`
+- E85 `epic-85-run-facts-and-verify-world`：P6 快照 `commits`/`dirty_files` + P7 `verify_world.py` 四子命令与三档台账；`after E84`；`refined: false`
+- E86 `epic-86-self-report-switches`：P2 输出契约 + P3 完成标记 + P4 无进展看门狗（三键同批）；`after E85`；`refined: false`
+- E87 `epic-87-p5-tradeoff-doc`：P5 取舍（派生镜像实测 + 书面结论，不做 `per_run`）；`after E86`；`refined: false`
+- 票树实测（2026-12-10）：`epics` 4 条、`counts {total: 0}`（entry 属 Step 06）、`unpinned_after` / `undeclared_after` / `order_conflict` 全空、无 `problems`；`next` 四组为空（尚无 entry）
+
+## 决策日志（追加式，只增不改）
+
+- 2026-12-10 `new-goal` 建骨架（脚本先建 `docs/goal-6`，因本仓命名口径为 `Goal-N` 而在同一文件系统内改名 `docs/Goal-6`；`docs/current` 置 `Goal-6`，`_bmad/custom/config.user.toml` 的 `active_initiative` 同步改 `../docs/Goal-6`）
+- 2026-12-10 **选题裁定（宿主，按用户原话）**：本 goal 处理方案文档 `todo/solutions/T-20261130-5_外部参考借鉴清单.md` 的**正文**（sandcastle 轮 P1–P7）；末尾 dsh 附录已裁定归档、不在范围内。goal 标题取「外部参考借鉴：sandcastle 采纳项落地（P1–P7）」。
+- 2026-12-10 Step 01 完成：外部证据由宿主 `web_fetch` 实抓（GitHub API / npm dist-tags / sandcastle `docs/guide` 四篇，main@2026-12-09，访问 2026-12-10）；Step 01 子会话无 `web_search`/`web_fetch`，只能引用宿主抓取记录 ⇒ 已在报告中记为 G-0。**宿主复跑否决子会话一处误订正**：子会话称 `grep response_format` 有 1 命中（`E_PROVIDER_RESPONSE_FORMAT`），实测为大小写不同的无关错误码 ⇒ 方案文档「零命中」成立。另实测确认 `tests/test_output_contract.py` / `test_completion_signal.py` / `test_run_idle_watchdog.py` / `test_run_commits.py` 均不存在、`tests/test_sandbox_docker.py` 存在、`scripts/verify_world.py` 不存在 ⇒ 方案文档的判据路径对新增测试文件是「待建」状态（G-12）。
+- 2026-12-10 **Step 02 收敛（用户原话 `你来定`）**：三项裁决委托宿主并裁定 —— P5 **不做**共享容器（改派生镜像实测 + 书面取舍）、P7 **不跑真 provider**（骨架 + `UNVERIFIABLE` + exit 2）、P2 消费方 = `verify_world.py` 的 `ledger` / P3 = 能力储备不接线；最终排序 `P1 → P6 → P7骨架 → P2 → P3 → P4 → P5取舍`。
+- 2026-12-10 Step 03 完成：首个子会话 `Exceeded 15 iterations` 未回报 ⇒ 宿主按 Goal-5 同型以「事实给定」收窄任务重跑通过，产出 AC1–AC16 + 19 条候选 entry + 4 个并行组 + 6 条开放问题默认处置。
+- 2026-12-10 Step 04 完成：PRD `prd-sandcastle-adoption/`、信封 R1–R12（R1–R9 沿用 Step 01 同号 + R10 执行序 + R11 消费方前置 + R12 P5 取舍形态）、4 个 epic（E84–E87，编号承接 Goal-5 的 E80–E83）。**订正一处子会话产出**：Step 04 子会话把「非目标」写成自创的 NG1–NG11，宿主改为逐字取方案文档的 11 条不采纳 + SG1/SG2 两条减法。票树实测 `problems` 空。
+- 2026-12-10 Step 02 轮 0 用户裁决（原话）：`a` ⇒ 交付边界取 **A：P1–P7 共 7 条全部进范围**；主追问「P5 隔离弱化是否接受」未答，轮 1 原样重报。Step 02 轮 1 产出 4 条 Pre-mortem 死因 + D1–D4 方向 + 排序短名单（P1 → P6 → P7骨架 → P2 → P3 → P4 → P5），待 P5 裁决后才定 P5 位置与形态。
+- 2026-12-10 Step 01 订正事实：方案文档正文「八条采纳项 / S×3 · M×4 · L×1」与实表不符（实为 P1–P7 共 7 条；S=P1/P3/P6、M=P2/P4、P7 标 M–L、L=P5）⇒ 落成需求 R8，须在本 goal 内订正措辞与规模行，不动判据与不采纳裁决。
+
+## 交接块（下一轮入口）
+
+- 下一条：Step 05 design-architecture（`bmad-architecture` 出 spine：AD 决策 id + 刻意留开项，epic 以 `sources:` 采纳）；本轮入口 = 本交接块 + `brief.md` 目标与产出 + PRD
+- 下一条（旧）：Step 02 轮 2 / 收敛轮 —— 拿到 P5 裁决（接受 / 不接受）后按 Inversion → 约束加码给第二批方向，或用户说「够了 / 你来定」直接进收敛轮（轮 0/1 已落盘 `step-02-brainstorm-options/report.md`、memlog `.heagent/tmp/brainstorm-Goal-6/`）
+- 票树实测：`python .heagent/skills/bmad-agent-po/scripts/tickets.py status docs/Goal-6` → `counts {total: 0}`、`epics []`、三项依赖检查空、无 `problems`
+- 必读：`docs/Goal-6/brief.md`（R1–R9）、`docs/Goal-6/step-01-market-research/report.md`（Q1–Q7 开放问题）
+- 未关闭的门：Step 04 审批门（PRD + 信封 R1–R12 + 四个 epic；用户回「继续 / 放行」即放行并提交票树）
+- 本轮结论：Step 04 落盘 = PRD 已验证 + 信封 R1–R12 + 4 个 epic（E84 P1+计数订正 / E85 P6+P7 / E86 P2+P3+P4 / E87 P5 取舍），票树 `problems` 空；`docs/` 相对链接测试 5 passed
+- 宿主上下文水位：**高**（本会话已跑完 Step 01–04：方案文档、4 篇外部文档、loop 契约、票树脚本、6 次子会话）；建议换会话继续（新会话 `/loop next` 读本交接块续跑）
+
+## 开放问题
+
+- Q1 计数订正（已入 R8，E84 内落地）；Q2/Q3/Q4 已由 `你来定` 裁决；Q5 P4 阈值基准（取不到就保持默认 0=关）；Q6 沙箱能力矩阵文档不纳入本 goal（P5 取舍里作「未来重启条件」）；Q7 P1 只读覆盖面 vs `git worktree add`（E84 判据内显式处理）

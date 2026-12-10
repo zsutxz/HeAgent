@@ -1,0 +1,75 @@
+# 外部参考借鉴：sandcastle 采纳项落地（P1–P7）
+
+## 原始需求（Original Request）
+
+新开一个goal 处理e:\AI\HeAgent\todo\solutions\T-20261130-5_外部参考借鉴清单.md 这个文档的内容.
+
+## 总结的需求（Derived Requirements）
+
+「事实」与「假设」逐条标注；用户原话未作任何改写。
+
+1. **R1（事实：需求来源）** 本 goal 的需求来源是用户原话指名的方案文档 `todo/solutions/T-20261130-5_外部参考借鉴清单.md`（更新于 2026-12-10）的**正文**；其末尾附录（首轮 dsh 对标研究，2026-11-30 已裁定「全归档、不启动」）不在本 goal 范围内。
+2. **R2（范围）** 需处理的对象是正文的 7 条采纳项：**P1** `.git` 元数据只读挂载、**P2** 结构化输出、**P3** 完成信号短路、**P4** 空闲看门狗、**P5** 容器会话复用、**P6** run 级 commit/branch 记录、**P7** verify world（隔离世界 + 残留台账）。「处理」的验收含义是：每条要么按 R3/R4 落地并具备可执行判据，要么按 R7 留下书面取舍理由；不存在第三种终态。
+3. **R3（判据先于实现）** 每条采纳项进入实现之前，必须先写定验收判据（一条命令或一条可断言行为），并说明该判据在「实现未生效」时会失败。判据先定、实现后补；不得先写实现再倒推判据。
+4. **R4（判据质量）** 判据须能区分「生效」与「未生效」，且必须成对包含「旧行为不变」项：凡带默认关闭开关的采纳项（P2/P3/P4/P5 均属此型），须有一条「关闭档逐字/逐字节不变或零额外调用」的回归判据。
+5. **R5（边界：11 条不重启）** 方案文档「不采纳」表的 11 条在本 goal 内**不得重启**：agent provider 抽象、多沙箱 provider（含云沙箱后端）、prompt 模板内联 shell 命令、branch strategy 三档 + worktree 生命周期、会话 fork、`.changeset` + `lint-shrink`、`.out-of-scope/` 每篇一裁决形态、新增生命周期 hooks、新的 run log 形态、容器 env 三源合并、provider 错误重试。实现中若发现某条必须触碰，须先回写该表并取得用户裁决。
+6. **R6（边界：不动既有口径与执行链）** 任何采纳项都不得绕开固定工具执行链（`PolicyEngine.evaluate()` → `ToolExecutor` → `SafetyGuard.check()` → handler），不得在提示词里内联执行命令。P5 若被采纳，必须与 `docs/sandbox.md`「每条命令都是一台新的一次性容器」这条成文口径**同批**改文档；口径未同批更新的实现视为需求未满足。
+7. **R7（假设：不预设全做）** 「P1–P7 一次全做」不是本 goal 的前置假设。排序与取舍（含方案文档建议的 `P1 → P6 → P3 → P2 → P4 → P5 → P7`）留待后续步骤裁定；裁掉的项必须留下理由与证据路径，不得静默消失。
+8. **R8（须订正的事实错误）** 方案文档存在计数不一致，须在本 goal 内订正：正文三处写「八条 / 8 条采纳项」，而实列采纳项为 **P1–P7 共 7 条**；「规模」行的「S×3 / M×4 / L×1」与实表不符——实表为 S = P1/P3/P6（3 条）、M = P2/P4（2 条，P7 标 M–L）、L = P5（1 条）。订正目标为「7 条 + 实表规模」，且不得改动任何采纳项判据与任何不采纳裁决。
+9. **R9（用户裁决前置项）** 三项属用户裁决、未定之前不得当作已确定范围：① P5 是否接受「同一 run 共享可写容器」的隔离弱化；② P7 是否允许真 provider 调用（key + 花费）；③ P2/P3 是否存在真实机器判定消费方（无消费方则按能力储备排序）。此外 P4 默认阈值依赖「最长合法静默」实测基准，取不到基准时不得硬编码猜测值。
+
+## 目标与产出（信封：Step 04 写定，已批准后冻结）
+
+### Requirements
+
+R1–R9 与上文「总结的需求」同号同义（不在此重复正文）；本节新增 R10–R12 并给出信封的完整引用面。
+
+- **R1** 需求来源 = 方案文档正文；dsh 附录（已裁定归档）不在范围内。
+- **R2** 范围 = P1–P7 共 7 条，「处理」= 落地并有判据，或留下书面取舍与证据；无第三种终态。
+- **R3** 判据先于实现：每条先写定可执行判据，并说明判据在「实现未生效」时会红。
+- **R4** 判据质量：默认关闭型（P2/P3/P4）必须有「关闭档不变 / 零额外调用」的成对回归判据。
+- **R5** 边界：方案的 11 条不采纳不得重启，触碰须先回写并取得用户裁决。
+- **R6** 不动执行链与既有口径：不得绕开 `PolicyEngine.evaluate()` → `ToolExecutor` → `SafetyGuard.check()` → handler；改隔离口径须三处文档同批。
+- **R7** 取舍留痕：排序与取舍必须有理由与证据路径（R7 的「不预设全做」已由 2026-12-10 用户裁决 `a` 收敛为「7 条全做」）。
+- **R8** 计数订正：源文档「八条 / S×3·M×4·L×1」订正为「7 条 / S=3·M=2·M–L=1·L=1」，PRD / brief / 源文档三处一致。
+- **R9** 三项用户裁决前置已由 2026-12-10 `你来定` 裁定：P5 不做共享容器、P7 不跑真 provider、P2 消费方 = `ledger` / P3 不接线。
+- **R10（新增）** 执行序与构建序：**P1 → P6 → P7 骨架 → P2 → P3 → P4 → P5 取舍**；epic 顺序 E84 → E85 → E86 → E87 依此。
+- **R11（新增）** 消费方前置：P6 必须有用户可见面（`heagent runs` / `GET /api/runs/{id}` 读得到 `commits` / `dirty_files`）；P2 的消费方 = `scripts/verify_world.py` 的 `ledger`；P3 不接线，只作能力储备。
+- **R12（新增）** P5 取舍形态：**不做** `per_run` 共享容器；产出 = 派生镜像实测记录 + 书面取舍（含再评估条件）+ 反向断言（docker argv 逐字节不变、无新档位参数）。
+
+### Constraints
+
+- **C1** 架构契约绿：`tests/test_architecture_contracts.py`；新增 `agent/output_contract.py` 与 `scripts/verify_world.py` 不需改 `cli/*.py` 白名单，若新增 `cli/*.py` 必须同步白名单。
+- **C2** 依赖方向 `pub → config → providers/tools/context → engine → agent → cli/gui/goal`；`engine/store.py` 的新字段不得反向依赖 `agent/`。
+- **C3** 跨模块数据用 Pydantic（`pub/types.py`），禁原始 dict；单文件 ≤ 1000 行。
+- **C4** `docs/` 内相对链接必须有效（`tests/test_docs_links.py`），`mkdocs build --strict` 须绿。
+- **C5** 容器内无 docker CLI ⇒ 真容器判据（P1 只读挂载实测、P5 派生镜像实测、P7 残留判读）只能在宿主跑；容器内绿跑只作快速自检。
+
+### Done when
+
+- **D-1** P1–P4、P6、P7 全部落地且 AC1–AC16 可达；P5 产出取舍文档 + 实测记录 + 反向断言。
+- **D-2** 计数口径三处一致为「7 条 / S=3·M=2·M–L=1·L=1」，无「八条」「M×4」残留。
+- **D-3** 三个默认关开关（P2/P3/P4）关态行为逐字不变，配置键五处落点齐备（`config/__init__.py`、`catalog/groups.py`、`catalog/guards.py`、`.env.example`、`docs/frame/config.md`）+ `tests/test_config_catalog.py` 字面同步。
+- **D-4** `scripts/verify_world.py` 四子命令可用；无 key 场景输出 `UNVERIFIABLE` 且 exit 2。
+- **D-5** 宿主侧门禁：`pytest -m "not integration and not benchmark"` / `ruff check src tests scripts` / `mypy src` / `mkdocs build --strict` 全绿，`tickets.py status docs/Goal-6` 无 `problems`。
+
+### Boundaries
+
+- **B1** 不重启 R5 的 11 条与 SG1/SG2 两条减法；要重启写进新 goal。
+- **B2** 不加新沙箱后端、不改 `docs/sandbox.md` 的「每条命令都是一台新的一次性容器」口径。
+- **B3** 不为 P2 引入 provider `response_format` / 结构化输出参数。
+- **B4** 不新增 BMad 配置文件、不产 `epics.md` / `sprint-status.yaml` / 独立 `initiative-<slug>.md`。
+- **B5** P1 必须第一、P5 必须最后；不得插入使该顺序失效的新需求。
+
+### Notes
+
+- `Decision: 2026-12-10 用户裁决「a」—— P1–P7 七条全做，不砍项、不并项。`
+- `Decision: 2026-12-10 用户裁决「你来定」① P5 不做共享容器，改「派生镜像实测 + 书面取舍」（SG1）。`
+- `Decision: 2026-12-10 用户裁决「你来定」② P7 不跑真 provider：骨架 + 无 key 时 UNVERIFIABLE + exit 2（SG2）。`
+- `Decision: 2026-12-10 用户裁决「你来定」③ P2 消费方 = scripts/verify_world.py 的 ledger；P3 = 能力储备、不接线（R11 由此固定）。`
+- `Decision: 2026-12-10 执行序把 P7 骨架提到 P2 之前 —— P7 的 ledger 是 P2 的唯一消费方，先有可核的 run 事实审计面，P2 的契约校验才有落点；代价只是 P2 收益晚一个 epic。`
+- `Decision: 2026-12-10 Epic 编号取 E84–E87（承接 Goal-5 的 E80–E83，跨 goal 共用序列、永不复用）；epic 目录沿用本仓票树脚本 EPIC_RE 要求的 epic-<编号>-<slug> 形态。`
+
+## 用户补充（User Responses）
+
+<工作流中记录的补充决策或用户回答；裁决原文一并写进 `progress.md` 的决策日志>

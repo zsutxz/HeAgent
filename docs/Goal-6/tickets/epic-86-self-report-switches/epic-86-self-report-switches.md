@@ -1,0 +1,37 @@
+---
+type: epic
+code: E86
+parent: brief
+slug: epic-86-self-report-switches
+covers: ["R2", "R4", "R10", "R11"]
+sources: ["todo/solutions/T-20261130-5_外部参考借鉴清单.md", "docs/Goal-6/step-03-analyze-requirements/report.md", "src/heagent/config/__init__.py", "src/heagent/agent/run_lifecycle.py", "src/heagent/engine/ledger.py"]
+after: ["epic-85-run-facts-and-verify-world"]
+risk: medium
+refined: false
+---
+
+# E86 · P2 输出契约 + P3 完成标记短路 + P4 无进展看门狗（三键同批落配置面）
+
+## Description
+
+三个默认关的开关同时存在且配置面齐备（P2 output_tag/output_schema/output_max_retries、P3 completion_signal、P4 run_idle_timeout_seconds 五处落点同批 + 配置目录守卫字面同步）：P2 在指定标签内取 JSON 并按内置 schema 校验，不合规时在同一 run 内追加纠正消息重问（上限有界，不做 session resume、不用 provider response_format），结果落快照并被 scripts/verify_world.py 的 ledger 消费；P3 只看最后一条 assistant 文本结尾段是否含固定标记，命中即短路后续迭代（能力储备、不接线）；P4 以既有 120s 租约续租为「有进展」信号，超阈值走既有失败收尾落 FAILED、错误具名 idle timeout、每分钟一条 WARNING，默认 0 = 关，且不取代 run_stale_idle_hours=6.0 的陈旧兜底。
+
+## Outcome
+
+自觉能力上桌但不打扰：三键默认关、配置面五处齐备，想用的人才开。
+
+## Done when（已知）
+
+- [ ] 三键默认关（P4 默认 0），关态成对回归绿、开态各一例
+- [ ] tests/test_config_catalog.py 两处字面同步（白名单与上界表）
+- [ ] P2 的校验结果能被 ledger 消费；P3 确认未出现在默认 prompt 面；P4 挂死 FAILED 且长工具不误杀
+
+## Boundaries
+
+- 不接线 P3（不改默认 prompt 面）
+- 不引入 provider response_format
+- 不新增第四套超时判据取代 6h 兜底
+
+## Requirements
+
+（本 epic 仍为 `refined: false`；Requirements 由 Step 06 细化时写定，引用父级 R 编号。）

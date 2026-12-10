@@ -1,0 +1,39 @@
+# 外部参考借鉴：sandcastle 采纳项落地（P1–P7）—— epic 表序即构建顺序（E84–E87）
+# 人读编号三处一致：code / title 前缀 / epic 文件 frontmatter 的 code
+# covers 引用 brief.md 信封 Requirements（R1–R12）
+
+[[epic]]
+id = 84
+slug = "epic-84-container-git-metadata"
+code = "E84"
+title = "E84 · P1 容器内 .git 危险元数据只读挂载（+ 源文档计数订正）"
+description = "容器沙箱里 .git 的 config / config.worktree / hooks / info 与 worktree 元数据成为只读挂载面，容器内 agent 写不动「宿主 git 会执行什么」；非 git 工作区与不存在的路径不凭空造文件、argv 逐字节不变；同时把源文档「八条 / S×3·M×4·L×1」订正为「7 条 / S=3·M=2·M–L=1·L=1」，PRD / brief / 源文档三处同口径。判据 = 纯函数单测四组（有 .git / 无 .git / worktree / Windows 盘符 posix）+ 宿主侧真容器一例（容器内改 .git/hooks 被拒、git add/commit 仍成功），缺 docker 时必须显性 skip。"
+covers = ["R2", "R3", "R4", "R8", "R10"]
+after = []
+
+[[epic]]
+id = 85
+slug = "epic-85-run-facts-and-verify-world"
+code = "E85"
+title = "E85 · P6 run 快照 commits/dirty_files + P7 verify_world.py 四子命令与残留台账三档"
+description = "run 快照能回答「这次 run 改了什么、提交了什么」（commits 取 base_head..HEAD，dirty_files 计工作树未提交改动，非 git 或采集失败写确定性空值且只 WARNING 不阻断收尾，旧快照缺键仍可反序列化）；同时新增 scripts/verify_world.py 的 create/doctor/ledger/cleanup 四子命令，world 落 <data_root>/tmp/verify/<run_id>/（不在容器挂载面内），ledger 复用既有 VERDICT 词汇并给 CLEAN / LEAK / UNVERIFIABLE 三档退出码 0/1/2，无 key 时 UNVERIFIABLE + exit 2 绝不 exit 0。P7 只交骨架，不跑真 provider。"
+covers = ["R2", "R4", "R10", "R11"]
+after = [{ epic = 84, needs = "可核的 run 事实面（P6 的 commits/dirty_files 落快照）" }]
+
+[[epic]]
+id = 86
+slug = "epic-86-self-report-switches"
+code = "E86"
+title = "E86 · P2 输出契约 + P3 完成标记短路 + P4 无进展看门狗（三键同批落配置面）"
+description = "三个默认关的开关同时存在且配置面齐备（P2 output_tag/output_schema/output_max_retries、P3 completion_signal、P4 run_idle_timeout_seconds 五处落点同批 + 配置目录守卫字面同步）：P2 在指定标签内取 JSON 并按内置 schema 校验，不合规时在同一 run 内追加纠正消息重问（上限有界，不做 session resume、不用 provider response_format），结果落快照并被 scripts/verify_world.py 的 ledger 消费；P3 只看最后一条 assistant 文本结尾段是否含固定标记，命中即短路后续迭代（能力储备、不接线）；P4 以既有 120s 租约续租为「有进展」信号，超阈值走既有失败收尾落 FAILED、错误具名 idle timeout、每分钟一条 WARNING，默认 0 = 关，且不取代 run_stale_idle_hours=6.0 的陈旧兜底。"
+covers = ["R2", "R4", "R10", "R11"]
+after = [{ epic = 85, needs = "ledger 作为 P2 的消费方与 run 事实审计面" }]
+
+[[epic]]
+id = 87
+slug = "epic-87-p5-tradeoff-doc"
+code = "E87"
+title = "E87 · P5 取舍：派生镜像实测 + 书面结论（不做 per_run 共享容器）"
+description = "不实现「同一 run 内多条命令共享同一台可写容器」；产出 = docs/sandbox.md §3.2 的一条派生镜像实测记录（容器内命令 A 装的依赖对命令 B 不可见 ⇒ 一次性容器口径成立；镜像内已装依赖时门禁可跑）+ 书面取舍（理由、成本证据、再评估条件）+ 反向断言（docker argv 逐字节不变、无新增档位/共享容器参数、口径逐字未改）。"
+covers = ["R6", "R7", "R10", "R12"]
+after = [{ epic = 86, needs = "argv 面稳定（P1 的只读挂载落地后）再取证 P5 成本" }]

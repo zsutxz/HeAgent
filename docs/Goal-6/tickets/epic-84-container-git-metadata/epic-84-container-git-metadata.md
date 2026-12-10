@@ -1,0 +1,37 @@
+---
+type: epic
+code: E84
+parent: brief
+slug: epic-84-container-git-metadata
+covers: ["R2", "R3", "R4", "R8", "R10"]
+sources: ["todo/solutions/T-20261130-5_外部参考借鉴清单.md", "docs/Goal-6/prd-sandcastle-adoption/prd-sandcastle-adoption.md", "src/heagent/tools/sandbox/docker.py", "docs/sandbox.md"]
+after: []
+risk: medium
+refined: false
+---
+
+# E84 · P1 容器内 .git 危险元数据只读挂载（+ 源文档计数订正）
+
+## Description
+
+容器沙箱里 .git 的 config / config.worktree / hooks / info 与 worktree 元数据成为只读挂载面，容器内 agent 写不动「宿主 git 会执行什么」；非 git 工作区与不存在的路径不凭空造文件、argv 逐字节不变；同时把源文档「八条 / S×3·M×4·L×1」订正为「7 条 / S=3·M=2·M–L=1·L=1」，PRD / brief / 源文档三处同口径。判据 = 纯函数单测四组（有 .git / 无 .git / worktree / Windows 盘符 posix）+ 宿主侧真容器一例（容器内改 .git/hooks 被拒、git add/commit 仍成功），缺 docker 时必须显性 skip。
+
+## Outcome
+
+收窄爆炸半径：容器内改不动宿主仓库的 git 元数据，且源文档计数口径不再自我矛盾。
+
+## Done when（已知）
+
+- [ ] 宿主跑的 docker 判据显示危险元数据为只读，且允许写路径表里的路径写入不受影响
+- [ ] 容器内写 .git 配置失败并给出可读错误；非 git 工作区 argv 与今日一致
+- [ ] PRD / brief / 源文档计数口径一致为「7 条 / S=3·M=2·M–L=1·L=1」
+
+## Boundaries
+
+- 只挂已知危险元数据文件，不挂整个 .git 目录
+- 不新增沙箱后端、不改 hardening_flags 的旗标顺序约束
+- 不引入 .git 全量只读（会挡掉 git worktree add）
+
+## Requirements
+
+（本 epic 仍为 `refined: false`；Requirements 由 Step 06 细化时写定，引用父级 R 编号。）
