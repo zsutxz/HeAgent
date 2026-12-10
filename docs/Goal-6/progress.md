@@ -2,8 +2,8 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）
 - Initiative：Goal-6（goal 目录本身即 initiative 根，Step 04 写定）
-- 状态：in-progress（Step 01–06 完成，`/loop auto` 模式；票树 16 条 entry 全 planned）
-- 当前步骤：Step 07 实现（下一批 84.1 → 84.5 → 85.x → 86.x → 87.1）
+- 状态：in-progress（Step 01–06 完成 + Step 07 进行中，`/loop auto` 模式；票树 16 条 entry：84.1 / 84.2 已 `built`）
+- 当前步骤：Step 07 实现（下一批 84.3 →（84.4 ∥ 84.5）→ 85.x → 86.x → 87.1）
 
 ## 步骤状态
 
@@ -15,7 +15,7 @@
 | 04 | define-product-scope | completed（2026-12-10；**审批门待放行**） | `prd-sandcastle-adoption/prd-sandcastle-adoption.md` + `brief.md`「目标与产出」（R1–R12 / C1–C5 / D-1–D-5 / B1–B5 / 6 条 Decision）+ `tickets/tickets.toml`（E84–E87 四个 epic 薄文件，`refined: false`） |
 | 05 | design-architecture | completed（2026-12-10） | `architecture-sandcastle-adoption/architecture-sandcastle-adoption.md`（AD-84-1…9 / INV-1…6 / 接口形状 / 失败处理 / 5 条刻意留开）；四个 epic 已把 spine 记进 `sources:` |
 | 06 | refine-stories | completed（2026-12-10） | `step-06-refine-stories/report.md` + 四个 epic `refined: true`（Requirements R1–R4 / R1–R4 / R1–R5 / R1–R3）+ 四份 entry `tickets.toml`（16 条） |
-| 07 | implement-story | pending | |
+| 07 | implement-story | in-progress（84.1 / 84.2 `built`） | 见各 entry 的 plan（`tickets/epic-84-container-git-metadata/tickets/`） |
 | 08 | system-integration-test | pending | |
 
 ## Epic 与 entry（Step 06 后维护，状态抄自 `tickets.py status`）
@@ -38,15 +38,16 @@
 - 2026-12-10 Step 04 完成：PRD `prd-sandcastle-adoption/`、信封 R1–R12（R1–R9 沿用 Step 01 同号 + R10 执行序 + R11 消费方前置 + R12 P5 取舍形态）、4 个 epic（E84–E87，编号承接 Goal-5 的 E80–E83）。**订正一处子会话产出**：Step 04 子会话把「非目标」写成自创的 NG1–NG11，宿主改为逐字取方案文档的 11 条不采纳 + SG1/SG2 两条减法。票树实测 `problems` 空。
 - 2026-12-10 Step 02 轮 0 用户裁决（原话）：`a` ⇒ 交付边界取 **A：P1–P7 共 7 条全部进范围**；主追问「P5 隔离弱化是否接受」未答，轮 1 原样重报。Step 02 轮 1 产出 4 条 Pre-mortem 死因 + D1–D4 方向 + 排序短名单（P1 → P6 → P7骨架 → P2 → P3 → P4 → P5），待 P5 裁决后才定 P5 位置与形态。
 - 2026-12-10 Step 01 订正事实：方案文档正文「八条采纳项 / S×3 · M×4 · L×1」与实表不符（实为 P1–P7 共 7 条；S=P1/P3/P6、M=P2/P4、P7 标 M–L、L=P5）⇒ 落成需求 R8，须在本 goal 内订正措辞与规模行，不动判据与不采纳裁决。
+- 2026-12-10 84.2 完成（commit `e129037b`）：`_git_metadata_mounts` 纯函数 + `_GIT_METADATA_WHITELIST`（8 项）落 `tools/sandbox/docker.py`，未接线（接线属 84.3）；判据 26/26b–26g 七例。**entry 级审查第 1 轮「有条件的通过」**：High F1（白名单本体无字面钉住）+ Medium F2（fail-soft 作用域零覆盖）+ Low F3/F4/F5 ⇒ 当轮回实现落改四条，`src/` 零改动；宿主注入反证三次（整目录项 / 白名单多列 `objects` / 坏条目 `return mounts`）全部判红，复原后 58 passed。不可闭环项：Windows 盘符 posix 形态与 `worktrees` 枚举 EACCES 分支在 POSIX 容器内不可反证（宿主 Windows 侧验证）。
 
 ## 交接块（下一轮入口）
 
-- 下一条：84.2 E84-S02（`epic-84-container-git-metadata`）—— `_git_metadata_mounts` 纯函数 + 四组单测；随后 84.3（`build_run_argv` 接线 + MCP stdio 复用，同 `docker.py`/同测试文件 ⇒ 串行），84.4 与 84.5 可并行
-- 票树实测：`counts {total: 16, review: 1, planned: 15}`、`problems` 空、`unpinned_after` / `undeclared_after` / `order_conflict` 全空；84.1 已 `built` 并提交 `68519b5a`
-- 必读：`docs/Goal-6/brief.md`（信封 R1–R12）· `architecture-sandcastle-adoption/architecture-sandcastle-adoption.md`（AD-84-1/2、INV-1/5）· `tickets/epic-84-container-git-metadata/epic-84-container-git-metadata.md` · `tickets/epic-84-container-git-metadata/tickets/tickets.toml`
+- 下一条：84.3 E84-S03（`epic-84-container-git-metadata`）—— `build_run_argv` 接线 + MCP stdio 复用 + argv 顺序断言（`p-argv` 组；84.4 `p-verify` / 84.5 `p-doc` 组名不同 ⇒ 不可与 84.3 成批，且两者互不同组 ⇒ 84.3 → 84.4 → 84.5 串行）
+- 票树实测：`counts {total: 16, review: 2, planned: 14}`、`problems` 空、`unpinned_after` / `undeclared_after` / `order_conflict` 全空、`longest_remaining_chain [84.1 → 84.2 → 84.3 → 84.4]`；`next.ready_to_start` 仅 84.3
+- 必读：`docs/Goal-6/tickets/epic-84-container-git-metadata/tickets/E84-S02-git-metadata-mounts-plan.md`（`## Implementation Notes` 的「供 84.3 的实现事实」）· `tickets/epic-84-container-git-metadata/epic-84-container-git-metadata.md`（R1/R2/Boundaries）· `architecture-sandcastle-adoption/architecture-sandcastle-adoption.md`（AD-84-1 / AD-84-2 / INV-1 / INV-5）
 - 未关闭的门：无（`auto` 模式；`hitl` 条目 0 条）
-- 本轮结论：① Step 01–06 全部落盘并提交（`350b3073` 立项 / `55283e2d` spine + 16 entry）；② 84.1 完成：方案文档计数订正为「7 条 / S=3 · M=2 · M–L=1 · L=1」，四段禁改面零偏移；③ 关键实现约束已钉进 spine：`_git_metadata_mounts` 单处决定、不挂整个 `.git`、engine 不得导入 `agent/`/`goal/`、四键默认关、`verify_world` 三档退出码 0/1/2、P5 不做 `per_run`
-- 宿主上下文水位：**高**（判据：本会话已过 Step 01–06 与 1 条 entry、发生过多轮子会话与门禁；建议 `/clear` 或另开会话后发 `/loop next`）
+- 本轮结论：① 84.2 交付 `_git_metadata_mounts` + `_GIT_METADATA_WHITELIST`（8 项）/ `_GIT_MOUNT_ROOT`，**未接线**（`build_run_argv` 与 `tools/mcp/stdio_sandbox.py` 零改动）⇒ 容器 argv 与改前逐字节一致；② 判据 26/26b–26g 共 7 例落在 `tests/test_sandbox_docker.py`（51 ⇒ 58 passed），写入后宿主注入反证三次全红（整目录项 / 白名单多列 / 单条坏条目吞其余），复原逐字节相等；③ 84.3 可用的现成事实：`gitdir` 内容是宿主绝对路径、墙上只压制写入口不等于容器内 worktree 可用；`.git` 为悬空符号链接时走「非文件非目录」分支返回 `[]`
+- 宿主上下文水位：**高**（判据：本会话已收口 2 条 entry、发生过多轮子会话与注入反证、门禁轮数 ≥2；建议 `/clear` 或另开会话后发 `/loop next`）
 
 ## 开放问题
 
