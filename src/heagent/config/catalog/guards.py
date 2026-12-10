@@ -59,6 +59,10 @@ RESOURCE_CEILINGS: dict[str, float] = {
     "SKILL_MAX_MANUAL_LOAD_TOKENS": 1_000_000.0,
     # 历史注入预算同属 token 族（默认 32000 ⇒ 上界仍是 1000000，远高于任何真实用法）
     "SESSION_HISTORY_MAX_TOKENS": 1_000_000.0,
+    # 输出契约重问预算属 count 族（默认 1 ⇒ 上界 100 仍是「人类尺度之外」）
+    "OUTPUT_MAX_RETRIES": 100.0,
+    # run 级静默阈值属 seconds 族（默认 0 关；开起来一般是几十秒到几分钟）
+    "RUN_IDLE_TIMEOUT_SECONDS": 604800.0,
     # count = 100：条数 / 深度（默认值 3）
     "SKILL_MAX_AUTO_INVOKE": 100.0,
     "SUBAGENT_MAX_DEPTH": 100.0,

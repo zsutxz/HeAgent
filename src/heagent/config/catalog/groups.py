@@ -124,6 +124,18 @@ WHITELIST_GROUPS: tuple[ConfigGroupSpec, ...] = (
         # 这两键管的是「崩溃后要不要把 run 接着跑」，语义与风险面都不同（默认关 = 零行为变更）。
         keys=("RUN_AUTO_RESUME_ENABLED", "RUN_AUTO_RESUME_MODE"),
     ),
+    ConfigGroupSpec(
+        id="self_report",
+        label="自觉能力（默认关）",
+        # E86：三个「模型自己汇报」的旋钮同组可见——输出契约（P2）、完成标记（P3）、无进展看门狗（P4）。
+        # 共同立场 = 默认关且关态逐字旧行为，所以不并进 limits / resilience（那里放的是常在的限额与退避）。
+        keys=(
+            "OUTPUT_TAG",
+            "OUTPUT_MAX_RETRIES",
+            "COMPLETION_SIGNAL",
+            "RUN_IDLE_TIMEOUT_SECONDS",
+        ),
+    ),
 )
 
 #: 只读排除组（**显式行 > 模式行**，同型按表内顺序取首条）。

@@ -384,7 +384,9 @@ class TestClassification:
         # + 缓存槽位 3 键：PROVIDER_METADATA_CACHE_SIZE / SKILL_MATCH_CACHE_ENTRIES / SKILL_INDEX_CACHE_ENTRIES
         # + 崩溃后自动续跑 2 键：RUN_AUTO_RESUME_ENABLED / RUN_AUTO_RESUME_MODE（E80，默认关）
         # + 会话历史注入上限 1 键：SESSION_HISTORY_MAX_TOKENS（T-20261208-1 待定①，0=不限）
-        assert len(whitelist()) == 58
+        # + 自觉能力 4 键：OUTPUT_TAG / OUTPUT_MAX_RETRIES / COMPLETION_SIGNAL / RUN_IDLE_TIMEOUT_SECONDS
+        #   （E86，三键 + 看门狗默认关；关态逐字旧行为）
+        assert len(whitelist()) == 62
 
     def test_partition_is_complete(self) -> None:
         """AC9：每个字段都落在白名单或某条排除规则里 —— 残留 0（没有「只读但无原因」）。"""
@@ -544,6 +546,10 @@ class TestGuards:
             "SKILL_MAX_AUTO_INVOKE_TOKENS": 1_000_000.0,
             "SKILL_MAX_MANUAL_LOAD_TOKENS": 1_000_000.0,
             "SESSION_HISTORY_MAX_TOKENS": 1_000_000.0,  # 历史注入预算（默认 32000）
+            # count = 100（默认 1）
+            "OUTPUT_MAX_RETRIES": 100.0,
+            # seconds = 604800（默认 0 = 关）
+            "RUN_IDLE_TIMEOUT_SECONDS": 604800.0,
             # count = 100
             "SKILL_MAX_AUTO_INVOKE": 100.0,
             "SUBAGENT_MAX_DEPTH": 100.0,

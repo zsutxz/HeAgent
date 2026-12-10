@@ -46,6 +46,10 @@
 | `max_context_tokens` | 512000 | 模型上下文窗口大小 |
 | `session_history_max_tokens` | 32000 | 续会话时**注入**的历史 token 上界（0=不限）：run 起步前按 `count_tokens` 估算从**最新**往回保留，裁掉的只是 prompt 里的历史，会话文件仍写全量；窗口首条落在工具事务边界上（不产生孤立 `TOOL`）。A1（缺省径续最近会话）之后必须有这一项——`max_context_tokens` 的静态缺省远大于真实窗口，压缩几乎不触发，挡不住会话无限增长 |
 | `max_output_tokens` | None | 单次输出 token 上限（None=不设；本地思考模型建议设） |
+| `output_tag` | "" | P2 输出契约（E86，默认关）：非空时从最后一条 assistant 文本的该标签里取 JSON，按内置固定 schema（`{tag, payload}`）校验；不合规在**同一个 run 内**追加一条纠正消息重问（≤ `output_max_retries`），结果落 `RunSnapshot.structured_output` |
+| `output_max_retries` | 1 | P2 重问预算（0=不重问）；耗尽 ⇒ `structured_output=None` + WARNING，run **照常** COMPLETED（不把「模型没按格式答」升级成 run 失败） |
+| `completion_signal` | "" | P3 完成标记（默认关，能力储备）：非空时只看最后一条 assistant 文本的结尾 200 字符，命中即走既有 `finish_run` 短路后续迭代，并写 `metadata["completion_signal"]`；**不改默认 prompt 面** |
+| `run_idle_timeout_seconds` | 0.0 | P4 无进展看门狗（0=关）：>0 时静默超过该秒数即走既有 `on_run_failed`（错误文本 `idle timeout after <N>s (no progress)`，静默期每分钟一条 WARNING）；与 `run_stale_idle_hours`（6h 陈旧兜底）是两级判据，不互相取代 |
 | `compression_threshold` | 0.8 | 上下文压缩触发阈值 |
 | `context_strategy` | `compressor` | 上下文管理策略：`compressor`=原地摘要压缩（默认）/ `reset`=窗口重置（清窗后 resume 续跑；与 compressor 互斥） |
 | `window_reset_threshold` | 0.6 | 窗口重置触发阈值（`context_strategy=reset` 时生效） |

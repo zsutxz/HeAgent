@@ -188,6 +188,18 @@ class Settings(BaseSettings):
     # 单次输出 token 上限（各 provider 的 max_tokens）；None = 沿用 provider 默认。本地思考模型建议设。
     max_output_tokens: int | None = Field(default=None, ge=1)
 
+    # ── 自觉能力（E86，三键默认关：不配置 = 逐字旧行为） ──
+    # P2 输出契约：非空时从最后一条 assistant 文本的该标签里取 JSON，按内置 schema 校验，不合规在同
+    # 一个 run 内追加纠正消息重问（≤ output_max_retries）。关闭时零额外 provider 调用 / 零追加消息。
+    output_tag: str = Field(default="")
+    output_max_retries: int = Field(default=1, ge=0)
+    # P3 完成标记：非空时只看最后一条 assistant 文本的结尾 200 字符，命中即短路后续迭代。
+    # 能力储备（不接线、不改默认 prompt 面）。
+    completion_signal: str = Field(default="")
+    # P4 无进展看门狗：>0 时起 run 级看门狗，静默超过该秒数即按既有失败收尾落 FAILED（0 = 关）。
+    # 与 run_stale_idle_hours（6h 陈旧兜底）是两级判据，互不取代。
+    run_idle_timeout_seconds: float = Field(default=0.0, ge=0)
+
     # ── 日志参数 ──
     log_dir: str = Field(default="logs")  # 日志文件目录，每次启动创建新文件
     log_level: str = Field(default="INFO")  # 控制台(stderr)日志级别: DEBUG / INFO / WARNING / ERROR
