@@ -71,3 +71,19 @@ write_set = [
   "docs/testing.md",
   "scripts/verify_baseline.py",
 ]
+
+[[entry]]
+id = 5
+type = "story"
+title = "E85-S05 · `ledger` 列出 run 事实 + `cleanup` 路径围栏（epic 三审落改）"
+description = "`scripts/verify_world.py` 三处收口：① `cleanup --world <dir>` 必须落在 `<data_root>/tmp/verify/` 下（越界 ⇒ UNVERIFIABLE 2 且**不动盘面**，此前可 rmtree 任意目录）；② 新增 `ledger --run <run_id> [--runs-dir]`：只读 `<runs_dir>/<run_id>.json`，逐条打印 `commits` 并给出 `dirty_files` / `base_head`（快照缺失或不可解析 ⇒ UNVERIFIABLE 2）；③ 头注释「骨架零第三方依赖」措辞订正（`data_root` 经 `WorkspacePaths` 需 pydantic）。`tests/test_verify_world.py` 补三例：cleanup 越界拒删且目录仍在 / ledger --run 列出三字段与提交行 / 无快照 ⇒ 2。"
+verify = "`pytest tests/test_verify_world.py -q` 全绿；`cleanup --world <非 world 目录>` 退出 2 且该目录仍在；`ledger --run <有快照的 id>` 输出含 `commits=` / `dirty_files=` / `base_head=`"
+covers = ["R3", "R4"]
+after = [4]
+risk = "medium"
+hitl = false
+parallel_group = "p-script"
+write_set = [
+  "scripts/verify_world.py",
+  "tests/test_verify_world.py",
+]

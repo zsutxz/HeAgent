@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -118,3 +119,74 @@ def test_unverifiable_never_degrades_to_zero(tmp_path: Path) -> None:
     missing = _run(["ledger", "--world", str(tmp_path / "no-such-world")], home=home)
     assert missing.returncode == 2, missing.stdout
     assert "[verify-world] VERDICT: UNVERIFIABLE" in missing.stdout
+
+
+def test_cleanup_refuses_paths_outside_the_world_root(tmp_path: Path) -> None:
+    """三审落改：`cleanup` 是破坏性动作，只许动 `<data_root>/tmp/verify/` 下的 world。
+
+    此前没有围栏：`cleanup --world <任意目录>` 会 rmtree 掉任何路径并报 CLEAN（epic 三审实测复现）。
+    """
+    home = tmp_path / "home"
+    victim = tmp_path / "victim"
+    victim.mkdir()
+    (victim / "keep.txt").write_text("precious\n", encoding="utf-8")
+
+    cleanup = _run(["cleanup", "--world", str(victim), "--root", str(tmp_path)], home=home)
+
+    assert cleanup.returncode == 2, cleanup.stdout
+    assert "[verify-world] VERDICT: UNVERIFIABLE" in cleanup.stdout
+    assert victim.is_dir(), "越界的 cleanup 不许动盘面"
+    assert (victim / "keep.txt").read_text(encoding="utf-8") == "precious\n"
+
+
+def test_cleanup_removes_a_real_world(tmp_path: Path) -> None:
+    """合法 world：回收目录 ⇒ `0 CLEAN`；随后 `ledger` 找不到它 ⇒ `2 UNVERIFIABLE`。"""
+    home = tmp_path / "home"
+    created = _run(["create", "--root", str(tmp_path)], home=home)
+    world = _world_dir(created.stdout)
+
+    cleanup = _run(["cleanup", "--world", str(world), "--root", str(tmp_path)], home=home)
+
+    assert cleanup.returncode == 0, cleanup.stdout
+    assert f"cleanup: removed={world}" in cleanup.stdout
+    assert not world.exists()
+    assert _run(["ledger", "--world", str(world)], home=home).returncode == 2
+
+
+def test_ledger_run_lists_snapshot_facts(tmp_path: Path) -> None:
+    """`ledger --run <id>`：只读快照，逐条列 `commits` 并给出 `dirty_files` / `base_head`。"""
+    home = tmp_path / "home"
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    (runs / "run-abc.json").write_text(
+        json.dumps(
+            {
+                "prompt": "跑一遍门禁",
+                "commits": ["abc1234\tfeat: 加一个文件", "def5678\ttest: 补一例"],
+                "dirty_files": 2,
+                "base_head": "deadbeef",
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    ledger = _run(["ledger", "--run", "run-abc", "--runs-dir", str(runs), "--root", str(tmp_path)], home=home)
+
+    assert ledger.returncode == 0, ledger.stdout
+    assert "ledger: commit=abc1234\tfeat: 加一个文件" in ledger.stdout
+    assert "ledger: commit=def5678\ttest: 补一例" in ledger.stdout
+    assert "ledger: run=run-abc commits=2 dirty_files=2 base_head=deadbeef" in ledger.stdout
+    assert "[verify-world] VERDICT: CLEAN" in ledger.stdout
+
+
+def test_ledger_run_without_snapshot_is_unverifiable(tmp_path: Path) -> None:
+    """快照不存在 ⇒ `2`（「没读到事实」不是「干净」）。"""
+    home = tmp_path / "home"
+    runs = tmp_path / "runs"
+    runs.mkdir()
+
+    ledger = _run(["ledger", "--run", "nope", "--runs-dir", str(runs), "--root", str(tmp_path)], home=home)
+
+    assert ledger.returncode == 2, ledger.stdout
+    assert "[verify-world] VERDICT: UNVERIFIABLE" in ledger.stdout

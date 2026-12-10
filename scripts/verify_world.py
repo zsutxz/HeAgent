@@ -17,8 +17,12 @@
   全都不存在 ⇒ ``CLEAN``（退出码 0）；有任何一个还在 ⇒ ``LEAK``（1，逐条点名）；
 - **``UNVERIFIABLE``（2）绝不退化成 0**：``HEAGENT_HOME`` 未密封（会写到真实家根）、world 清单缺失或损坏、
   声明需要真 provider 而这台机器没有任何 key —— 这些都不是「干净」，是不具备取证条件；
-- 本脚本是 P7 **骨架**：不跑真 provider、不建容器、不判「run 的正确性」；``ledger`` 只回答
-  「声明的路径还在不在」，把「怎么声明」留给调用方（入口层 / 测试夹具）。
+- ``ledger`` 有**两个面**：``--world`` / ``--run-id`` 探活 world 清单里声明的路径（世界干净度），
+  ``--run <run_id>`` 只读 run 快照并列出 ``commits`` / ``dirty_files`` / ``base_head``（run 事实，
+  与 ``engine/vcs_state.py`` 采集的三字段同名同义）；
+- 本脚本是 P7 **骨架**：不跑真 provider、不建容器、不判「run 的正确性」；「怎么声明」留给调用方
+  （入口层 / 测试夹具）。``data_root`` / ``runs`` 经 ``pub.workspace.WorkspacePaths`` 求（slug 规则单源，
+  因此**仍依赖 pydantic**——脚本只是不 import ``heagent.config``，不解析四层优先级与 ``.env``）。
 
 退出码：``0`` = CLEAN；``1`` = LEAK；``2`` = UNVERIFIABLE（含脚本自身用错参数）。
 """
@@ -46,8 +50,8 @@ EXIT_LEAK = 1
 EXIT_UNVERIFIABLE = 2
 
 MANIFEST_NAME = "world.json"
-#: 真 provider 的凭据键（任一存在即视为「这台机器能跑真请求」）。刻意不引入 ``heagent.config``：
-#: 骨架阶段零第三方依赖也能跑，配置解析留给真正接线的那一步。
+#: 真 provider 的凭据键（任一存在即视为「这台机器能跑真请求」）。刻意只看环境变量、不 import
+#: ``heagent.config``：骨架不该把「四层优先级 + ``.env`` 解析」拖进来，真正的接线留给后续 ticket。
 _PROVIDER_KEY_ENVS = ("DEEPSEEK_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_RESPONSES_API_KEY", "KIMI_API_KEY")
 
 
@@ -56,6 +60,28 @@ def _data_root(workspace: Path) -> Path:
     from heagent.pub.workspace import WorkspacePaths
 
     return WorkspacePaths.from_root(workspace).data_root
+
+
+def _runs_dir(workspace: Path) -> Path:
+    """run 快照目录（``WorkspacePaths.runs`` = ``<项目>/.heagent/runs``，2026-12-09 布局）。"""
+    from heagent.pub.workspace import WorkspacePaths
+
+    return WorkspacePaths.from_root(workspace).runs
+
+
+def _world_parent(workspace: Path) -> Path:
+    """world 的**合法**父目录：``<data_root>/tmp/verify/``（``cleanup`` 的围栏基线）。"""
+    return _data_root(workspace) / "tmp" / "verify"
+
+
+def _within_world_parent(world: Path, workspace: Path) -> bool:
+    """``world`` 是否真在合法父目录之下（父目录自身不算：那是所有 world 的家，不是某一个 world）。"""
+    parent = _world_parent(workspace)
+    try:
+        world.relative_to(parent)
+    except ValueError:
+        return False
+    return world != parent
 
 
 def _sealed_home() -> str | None:
@@ -143,6 +169,8 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def _cmd_ledger(args: argparse.Namespace) -> int:
+    if getattr(args, "run", ""):
+        return _cmd_run_facts(args)
     if _sealed_home() is None:
         return _unverifiable("HEAGENT_HOME 未密封：不读不写真实家根")
     world = _world_dir(args)
@@ -169,12 +197,51 @@ def _cmd_ledger(args: argparse.Namespace) -> int:
     return EXIT_CLEAN
 
 
+def _cmd_run_facts(args: argparse.Namespace) -> int:
+    """``ledger --run <run_id>``：只读 run 快照，列出 ``commits`` / ``dirty_files`` / ``base_head``。
+
+    与 world 面同三档：快照读得到 ⇒ ``0 CLEAN``（事实可用）；缺失 / 不可解析 ⇒ ``2 UNVERIFIABLE``
+    （「没读到」不等于「干净」）。刻意**不**用 Pydantic 反序列化：这里只要三个字段，校验交给真正
+    读快照的调用方（``engine.store``），脚本保持「一条命令看一眼事实」的轻量。
+    """
+    if _sealed_home() is None:
+        return _unverifiable("HEAGENT_HOME 未密封：不读真实家根")
+    root = Path(args.root or ".").expanduser().resolve()
+    runs_dir = Path(args.runs_dir).expanduser().resolve() if args.runs_dir else _runs_dir(root)
+    snapshot = runs_dir / f"{args.run}.json"
+    try:
+        payload = json.loads(snapshot.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return _unverifiable(f"run 快照缺失或不可解析：{snapshot}")
+    if not isinstance(payload, dict):
+        return _unverifiable(f"run 快照形状不合法：{snapshot}")
+    raw_commits = payload.get("commits") or []
+    if not isinstance(raw_commits, list) or not all(isinstance(item, str) for item in raw_commits):
+        return _unverifiable("快照的 commits 形状不合法")
+    dirty = payload.get("dirty_files")
+    raw_base = payload.get("base_head")
+    base = raw_base if isinstance(raw_base, str) and raw_base else None
+    for line in raw_commits:
+        print(f"ledger: commit={line}", flush=True)
+    print(
+        f"ledger: run={args.run} commits={len(raw_commits)} dirty_files={dirty} base_head={base or '<unset>'}",
+        flush=True,
+    )
+    _verdict(VERDICT_CLEAN, f"run 事实已列出（{len(raw_commits)} 条提交）")
+    return EXIT_CLEAN
+
+
 def _cmd_cleanup(args: argparse.Namespace) -> int:
     if _sealed_home() is None:
         return _unverifiable("HEAGENT_HOME 未密封：不删真实家根下的任何东西")
     world = _world_dir(args)
     if world is None:
         return _unverifiable("缺 --world 或 --run-id")
+    workspace = Path(args.root or ".").expanduser().resolve()
+    if not _within_world_parent(world, workspace):
+        # 回收是**破坏性**动作：只允许动 ``<data_root>/tmp/verify/`` 下的 world。此前这里没有围栏，
+        # ``cleanup --world <任意目录>`` 会 rmtree 掉任何路径并报 CLEAN（epic 三审实测复现）。
+        return _unverifiable(f"拒绝回收世界外路径：{world}（合法根 {_world_parent(workspace)}）")
     manifest = _load_manifest(world)
     declared = _declared_paths(manifest) if manifest is not None else None
     if world.is_dir():
@@ -209,11 +276,13 @@ def _build_parser() -> argparse.ArgumentParser:
     ledger.add_argument("--world", default="", help="world 目录（与 --run-id 二选一）")
     ledger.add_argument("--root", default=".", help="工作区根（按 --run-id 推导 world 时用）")
     ledger.add_argument("--run-id", default="", help="world id（按 data_root 推导 world 目录）")
+    ledger.add_argument("--run", default="", help="run 快照 id：改列该 run 的 commits / dirty_files / base_head")
+    ledger.add_argument("--runs-dir", default="", help="run 快照目录（缺省 <项目>/.heagent/runs）")
     ledger.set_defaults(handler=_cmd_ledger)
 
     cleanup = sub.add_parser("cleanup", help="回收 world 目录并复查声明路径")
     cleanup.add_argument("--world", default="", help="world 目录（与 --run-id 二选一）")
-    cleanup.add_argument("--root", default=".", help="工作区根（按 --run-id 推导 world 时用）")
+    cleanup.add_argument("--root", default=".", help="工作区根（推导 world 与围栏基线都用它）")
     cleanup.add_argument("--run-id", default="", help="world id")
     cleanup.set_defaults(handler=_cmd_cleanup)
     return parser

@@ -23,7 +23,7 @@ run 事实可核：事后一条命令说清一次 run 的文件事实，ledger �
 
 ## Done when（已知）
 
-- [ ] 新快照带两字段、旧快照（无该键）仍可读且按空处理
+- [ ] 新快照带三个 run 事实字段（`commits` / `dirty_files` / `base_head`）、旧快照（无该键）仍可读且按空处理
 - [ ] verify_world.py 四子命令可调，ledger 能列出 commit / dirty 事实
 - [ ] 无 key 场景输出 UNVERIFIABLE 且 exit 2；人为留容器 ⇒ exit 1 且点名
 
@@ -40,6 +40,8 @@ run 事实可核：事后一条命令说清一次 run 的文件事实，ledger �
 - Decision: 2026-12-10 Step 06 重切（`/loop auto` 自动放行）—— E85-S02 的 `write_set` 追加 `tests/test_architecture_contracts.py` / `docs/frame/layout.md` / `docs/frame/engine.md`。依据：R2 明令新模块落 `engine/vcs_state.py`，而 `test_engine_layout_is_pinned` 把 `engine/` 平铺模块清单钉成字面量表（实测 `vcs_state` ≠ `workflow_events` 必红），其 docstring 同时要求同步 `docs/frame/layout.md` 目录树；`docs/frame/engine.md` 模块表另有一行「其余七个模块」会失真。三处均属实现必然触达的判据 / 文档面，原声明漏列。`description` / `verify` / `covers` / `after` / 表序与 R1–R4 逐字不动。
 
 - Decision: 2026-12-10 Step 06 重切（第三次，`/loop auto` 自动放行）—— E85-S03 的 `write_set` 追加 `src/heagent/engine/vcs_state.py`。依据：收尾采集需要区间左端（run 起点 HEAD），而把整份 `collect_vcs_state` 放到 `start_run_record` 会让每次 run 起点多付一次 `status --porcelain`（本仓在 9p 挂载上实测 1.2 s），连带 `tests/test_agent_loop.py` 三条 `wait_for(timeout=2)` 用例超时；故新增 `current_head()` 单命令特化（`rev-parse` 实测 0.02 s）供起点使用，采集器仍是唯一失败姿态出口。`description` / `verify` / `covers` / `after` / 表序与 R1–R4 逐字不动。
+
+- Decision: 2026-12-10 Step 06 重切（第四次，`/loop auto` 自动放行）—— ① 追加 entry 85.5（`ledger --run` 列出 run 事实 + `cleanup` 路径围栏），依据 = epic 收口三审的 R1 缺口（`Done when` 第二条「ledger 能列出 commit / dirty 事实」未交付）与 R2/R3 命中的安全缺口（`cleanup --world <任意目录>` 可 rmtree 非 world 目录并报 CLEAN，实测已复现）；② `Done when` 第一条措辞由「两字段」订正为「三个 run 事实字段」（R1 自 85.1 起就是三字段，属订正而非放宽）。R1–R4 与四条既有 entry 的 `description` / `verify` / `covers` / `after` / 表序逐字不动。
 
 ## Requirements
 
