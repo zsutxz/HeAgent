@@ -89,6 +89,11 @@ python scripts/verify_baseline.py tests/test_cli_http_lifecycle.py -q
 `_bmad-output/open-items.md`），`stash` 会动工作区、影响别人；
 `worktree add --detach` 只读 HEAD，用完即删。
 
+**别把两个脚本的职责混起来**：本节的 `scripts/verify_baseline.py` 判「**这次门的红是不是本次改动弄的**」
+（工作区 vs 干净 HEAD 两侧 verdict）；`scripts/verify_world.py` 判「**一次 run 有没有在世界里留痕**」
+（`create / doctor / ledger / cleanup` 四子命令，world 落 `<data_root>/tmp/verify/<run_id>/`，ledger 给
+`CLEAN(0) / LEAK(1) / UNVERIFIABLE(2)` 三档，`HEAGENT_HOME` 未密封 / 无 docker / 无 key 一律 2 绝不 0）。
+
 ## 三、标记（marker）口径
 
 | marker | 含义 | 默认是否运行 |

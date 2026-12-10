@@ -12,6 +12,10 @@
 
 退出码：``0`` = 判读完成（两边同红，或两边全绿）；``1`` = **回归**（基线绿、工作区红）；
 ``2`` = 脚本自身失败（含「基线跑不起来」——绝不被当成「基线绿」）。
+
+分工：本脚本判「**这次门的红是不是我弄的**」；``scripts/verify_world.py`` 判「**一次 run 有没有在世界里留痕**」
+（``create / doctor / ledger / cleanup``，``CLEAN(0) / LEAK(1) / UNVERIFIABLE(2)``）。两者共用 verdict 词汇，
+判据面不同，不要互相替代。
 """
 
 from __future__ import annotations
