@@ -84,9 +84,9 @@ write_set = [
 [[entry]]
 id = 6
 type = "story"
-title = "E84-S06 · `.git` 改 deny-by-default（整目录 ro + 写路径 rw 放行 + 缺失项占位）"
-description = "`_git_metadata_mounts` 产出改成三段：① `.git` 整目录 `--mount type=bind,…,readonly`（目录自身成 mountpoint ⇒ rename / 替换返回 `EBUSY`）；② 写路径白名单（`index` / `HEAD` / `packed-refs` / `ORIG_HEAD` / `COMMIT_EDITMSG` / `FETCH_HEAD` / `objects` / `refs` / `logs` / `worktrees/<name>/{index,HEAD,ORIG_HEAD,logs}`）逐项 rw 覆盖放行（清单单处决定、字面判据钉住）；③ 白名单里宿主**不存在**的路径挂 `--mount type=tmpfs,destination=<容器路径>,readonly` 占位（不造宿主文件，也不留自建通道）。符号链接解析后落在 workspace 之外 ⇒ 跳过 + WARNING；`worktrees/*` 展开上限 64 + 截断 WARNING。`build_run_argv` 与 `tools/mcp/stdio_sandbox.py` 仍只调用这一处。三处文档同批更新并删除 `docs/sandbox.md` 的覆盖面边界段；台账 A89 / A90 闭合（正文迁 `retrospective-all-cycles.md` §三、四处计数同步）。"
-verify = "`pytest tests/test_sandbox_docker.py tests/test_mcp_stdio_sandbox.py tests/test_sandbox_git_metadata_probe.py -q` 全绿；断言 `.git` 整目录片段是 `--mount` 形态且 `readonly`、rw 放行清单逐项字面相等、缺失项产出 tmpfs 占位、`worktrees` 超 64 条截断并 WARNING、symlink 逃出 workspace 时跳过并 WARNING；`grep -c E88 docs/sandbox.md docs/frame/tools.md` 各 0 命中且覆盖面边界段已删；`pytest tests/test_deferred_ledger.py tests/test_deferred_id_registry.py tests/test_docs_links.py -q` 绿"
+title = "E84-S06 · 缺失目录型受保护项 tmpfs 占位 + 挂载条数可观测"
+description = "`_git_metadata_mounts` 在既有 8 项 ro 覆盖之外，对宿主**缺失**的目录型受保护项（`hooks` / `info`）追加 `--mount type=tmpfs,destination=/workspace/.git/<项>` 占位：容器在这两个路径上的写入落 tmpfs、不落宿主，封住「宿主缺该目录 ⇒ 容器自建 hook/pre-commit」通道；每次 run 打一条 INFO 计数（`git metadata mounts: N read-only + M placeholder(s)`），让挂载条数可对账。文件型缺失项（`config` / `config.worktree` / `commondir` / `worktrees/*/{config.worktree,gitdir,commondir}`）无可行占位（tmpfs 不能覆盖文件路径）⇒ 归 A89 的裁定。两处机制文档同步（覆盖面边界第 ⑥ 条改写为「目录型已封、文件型待裁决」），台账 A90 收窄为「文件型剩余」（仍 `active`，随 A89）、A89 升 `frozen` 待用户裁决。**不做** `.git` 整目录 ro + 写路径 rw 放行（实现期证实 git 在 `.git/` 根创建 `index.lock` / `config.lock` 等瞬态锁文件，整目录 ro 会让容器内 `git add` / `git commit` 必失败）。"
+verify = "`pytest tests/test_sandbox_docker.py tests/test_mcp_stdio_sandbox.py tests/test_sandbox_git_metadata_probe.py tests/test_deferred_ledger.py tests/test_deferred_id_registry.py tests/test_docs_links.py -q` 全绿；断言（a）`hooks` / `info` 缺失时产出 tmpfs 占位片段且容器段路径正确（b）二者存在时不产出占位（c）占位不产生任何宿主文件（`assert not (tmp_path/\".git\"/\"hooks\").exists()`）（d）INFO 日志的计数与片段数一致（e）既有 8 项 ro 覆盖与顺序判据不回退；`grep -c E88 docs/sandbox.md docs/frame/tools.md` 各 0"
 covers = ["R5", "R6"]
 after = [3]
 risk = "medium"
@@ -94,17 +94,10 @@ hitl = false
 parallel_group = "p-gitmeta2"
 write_set = [
   "src/heagent/tools/sandbox/docker.py",
-  "src/heagent/tools/mcp/stdio_sandbox.py",
   "tests/test_sandbox_docker.py",
-  "tests/test_mcp_stdio_sandbox.py",
-  "tests/test_sandbox_git_metadata_probe.py",
   "docs/sandbox.md",
   "docs/frame/tools.md",
-  "docs/framework.md",
   "_bmad-output/open-items.md",
-  "_bmad-output/retrospective-all-cycles.md",
-  "_bmad-output/epic-overview.md",
-  "_bmad-output/README.md",
 ]
 
 [[entry]]

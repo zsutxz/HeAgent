@@ -174,8 +174,18 @@ def test_run_argv_shape_with_and_without_workspace():  # 判据5：argv 形状�
 
 
 def _git_specs(mounts: list[list[str]]) -> list[str]:
-    """片段列表 → spec 列表（片段**形状**另有断言钉住，这里只抽挂载值）。"""
-    return [fragment[1] for fragment in mounts]
+    """片段列表 → **只读覆盖** spec 列表（`-v …:ro`）；tmpfs 占位走 `_git_placeholders`。"""
+    return [fragment[1] for fragment in mounts if fragment[1].endswith(":ro")]
+
+
+def _git_placeholders(mounts: list[list[str]]) -> list[str]:
+    """片段列表 → tmpfs 占位片段（缺失的目录型受保护项）。"""
+    return [fragment[1] for fragment in mounts if "type=tmpfs" in fragment[1]]
+
+
+def _git_fragments(mounts: list[list[str]]) -> list[list[str]]:
+    """片段列表 → **全量** argv 片段（`:ro` 与非 `:ro` 都算，用来抓「新形态悄悄出现」）。"""
+    return list(mounts)
 
 
 def test_git_metadata_whitelist_is_pinned_to_ad84_2():  # 判据26f：清单本体，多列/漏列都红
@@ -201,7 +211,8 @@ def test_git_metadata_mounts_whitelist_intersect_exists(tmp_path: Path):  # 判�
     mounts = _git_metadata_mounts(tmp_path)
     base = tmp_path.as_posix()
 
-    assert all(len(fragment) == 2 and fragment[0] == "-v" for fragment in mounts)  # 完整 argv 片段
+    ro_fragments = [fragment for fragment in mounts if fragment[1].endswith(":ro")]
+    assert all(len(fragment) == 2 and fragment[0] == "-v" for fragment in ro_fragments)  # 完整 argv 片段
     assert set(_git_specs(mounts)) == {
         f"{base}/.git/config:/workspace/.git/config:ro",
         f"{base}/.git/hooks:/workspace/.git/hooks:ro",
@@ -267,7 +278,7 @@ def test_git_metadata_mounts_single_oserror_only_skips_that_entry(  # 判据26g�
     monkeypatch.setattr(Path, "exists", fake_exists)
     caplog.set_level(logging.WARNING, logger="heagent.tools.sandbox.docker")
 
-    relatives = [fragment[1].rsplit(":", 2)[1].split("/.git/")[1] for fragment in _git_metadata_mounts(tmp_path)]
+    relatives = [spec.rsplit(":", 2)[1].split("/.git/")[1] for spec in _git_specs(_git_metadata_mounts(tmp_path))]
     assert relatives == ["config", "hooks"]  # 坏条之后仍然照常，不是整循环被吞
     warnings = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
     assert any(bad in message for message in warnings), f"跳过的条目必须留 WARNING 痕迹: {warnings}"
@@ -306,7 +317,16 @@ def test_git_metadata_mounts_spec_shape_never_regresses(tmp_path: Path):  # 判�
         assert container_seg != "/workspace/.git", "整目录 .git 只读会挡掉 git worktree add"
         assert container_seg.startswith("/workspace/.git/")
         assert container_seg.rstrip("/.") != "/workspace/.git"  # `.` 形态的整目录项也挡住
-    # INV-5：整目录项永不出现（`:ro` 必须写全——不带 `:ro` 的字面永不可能命中，是恒真式）
+    # INV-5：容器内**目标路径恰为 `/workspace/.git`** 的片段永不出现——**全量片段**口径
+    # （`:ro` 与非 `:ro` 都看）：只抽 `:ro` 会漏掉 `--mount type=bind,…,readonly` 这类形态，
+    # 等于自废这条封锁（那时整目录只读悄悄回来，所有判据仍绿）。
+    for fragment in _git_fragments(_git_metadata_mounts(tmp_path)):
+        value = fragment[-1]
+        if "destination=" in value:
+            target = value.split("destination=", 1)[1].split(",", 1)[0]
+        else:
+            target = value.rsplit(":", 2)[1]
+        assert target != "/workspace/.git", f"整目录 .git 项永不出现: {value}"
     assert f"{base}/.git:/workspace/.git:ro" not in specs
 
 
@@ -342,6 +362,106 @@ def test_docs_list_every_whitelisted_metadata_path():  # 判据26i：文档 ↔ 
     missing = sorted(leaf for leaf in leaves if leaf not in docs)
     assert missing == [], f"docs/sandbox.md 缺这些白名单项的成文：{missing}"
     assert ".git/worktrees/*/" in docs, "worktrees/* 的展开形态必须成文"
+
+
+def test_git_metadata_placeholders_cover_missing_protected_dirs(  # 判据26j：缺失目录型占位
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    """宿主缺 `hooks` / `info` ⇒ tmpfs 占位（容器写入不落宿主），存在时不占位，日志计数可对账。
+
+    为什么需要它：`hooks` 被删（空模板 `git init`、`copytree` 排掉空目录、人工删除）时旧实现直接跳过
+    该条 ⇒ 容器可 `mkdir .git/hooks` 把 hook 写进宿主，宿主下次 `git commit` 执行它（台账 A90）。
+    占位让这条通道的写入落 tmpfs（随容器销毁），宿主文件系统零改动。
+    """
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text("", encoding="utf-8")
+    caplog.set_level(logging.INFO, logger="heagent.tools.sandbox.docker")
+
+    mounts = _git_metadata_mounts(tmp_path)
+
+    # 断整条片段（不只挂载值）：`-v type=tmpfs,…` 这类写错选项名的形态会静默失效
+    assert [fragment for fragment in mounts if "type=tmpfs" in fragment[-1]] == [
+        ["--mount", "type=tmpfs,destination=/workspace/.git/hooks"],
+        ["--mount", "type=tmpfs,destination=/workspace/.git/info"],
+    ]
+    assert _git_specs(mounts) == [f"{tmp_path.as_posix()}/.git/config:/workspace/.git/config:ro"]
+    # 占位不产生宿主文件（不凭空造），也不改变宿主目录结构
+    assert not (tmp_path / ".git" / "hooks").exists()
+    assert not (tmp_path / ".git" / "info").exists()
+    # 计数日志：1 条只读 + 2 条占位（安全面挂了几条必须可对账）
+    infos = [record.getMessage() for record in caplog.records if record.levelno == logging.INFO]
+    assert any("1 read-only + 2 placeholder" in message for message in infos), infos
+
+
+def test_git_metadata_no_placeholder_when_protected_dirs_exist(tmp_path: Path):
+    """`hooks` / `info` 都在场时不产出占位（占位只补缺口，不给正常仓库加噪音）。"""
+    (tmp_path / ".git" / "hooks").mkdir(parents=True)
+    (tmp_path / ".git" / "info").mkdir()
+    (tmp_path / ".git" / "config").write_text("", encoding="utf-8")
+
+    assert _git_placeholders(_git_metadata_mounts(tmp_path)) == []
+
+
+def test_git_metadata_unreadable_worktrees_warns(  # 判据26k：枚举失败必须留痕
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    """`.git/worktrees` 是文件（损坏仓库）⇒ `iterdir` 抛错，必须打 WARNING 而不是静默少挂三类。
+
+    旧实现用 `is_dir()` 前置：它对权限错误返回 False（吞 `OSError`），等于把「读不了 worktrees」
+    降级成「正常仓库没有 worktrees」——与本模块「安全面降级必须可对账」的口径冲突。
+    """
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text("", encoding="utf-8")
+    (tmp_path / ".git" / "worktrees").write_text("junk\n", encoding="utf-8")  # 文件而非目录
+    caplog.set_level(logging.WARNING, logger="heagent.tools.sandbox.docker")
+
+    mounts = _git_metadata_mounts(tmp_path)
+
+    assert _git_specs(mounts) == [f"{tmp_path.as_posix()}/.git/config:/workspace/.git/config:ro"]
+    warnings = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+    assert any("worktrees" in message for message in warnings), warnings
+
+
+def test_git_metadata_caps_worktree_expansion(  # 判据26l：worktrees 展开上限
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """`worktrees/*` 展开有上限（默认 64）：条目数爆掉时只挂前 N 个并打 WARNING。
+
+    为什么需要：每条 worktree 展开 3 条只读 + 逐条 `exists()`，在上百个 worktree / 9p / 网络盘上
+    是实打实的 run 启动开销；无上限时「仓库脏」会变成「每个 run 都慢」。
+    """
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text("", encoding="utf-8")
+    for index in range(5):
+        worktree = tmp_path / ".git" / "worktrees" / f"wt{index}"
+        worktree.mkdir(parents=True)
+        (worktree / "gitdir").write_text("gitdir: /elsewhere\n", encoding="utf-8")
+    monkeypatch.setattr(f"{MODULE}._MAX_WORKTREES", 2)
+    caplog.set_level(logging.WARNING, logger="heagent.tools.sandbox.docker")
+
+    mounts = _git_metadata_mounts(tmp_path)
+
+    expanded = [spec for spec in _git_specs(mounts) if "/worktrees/" in spec]
+    assert len(expanded) == 2  # 只展开前 N 个（排序后取前 N，输出稳定）
+    assert any("too many worktrees" in record.getMessage() for record in caplog.records)
+
+
+def test_git_metadata_skips_symlink_escaping_workspace(  # 判据26m：symlink 出界跳过
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    """`.git/hooks` 是指向 workspace **之外**的符号链接 ⇒ 跳过该条并 WARNING（不放宽挂载源围栏）。"""
+    outside = tmp_path / "outside-hooks"
+    outside.mkdir()
+    workspace = tmp_path / "ws"
+    (workspace / ".git").mkdir(parents=True)
+    (workspace / ".git" / "config").write_text("", encoding="utf-8")
+    (workspace / ".git" / "hooks").symlink_to(outside, target_is_directory=True)
+    caplog.set_level(logging.WARNING, logger="heagent.tools.sandbox.docker")
+
+    specs = _git_specs(_git_metadata_mounts(workspace))
+
+    assert specs == [f"{workspace.as_posix()}/.git/config:/workspace/.git/config:ro"]
+    assert any("outside the workspace" in record.getMessage() for record in caplog.records)
 
 
 def _git_workspace(root: Path) -> Path:
@@ -400,12 +520,33 @@ def test_build_run_argv_appends_git_metadata_mounts_before_image(tmp_path: Path)
     assert len(dash_v) == 1 + len(ro_at)
 
 
+def test_build_run_argv_places_placeholders_before_image(tmp_path: Path):  # 判据27c：占位位置
+    """tmpfs 占位片段同样必须排在 IMAGE 之前。
+
+    为什么单开一条：占位是 `--mount` 形态，而判据 27 只量 `-v` 索引；夹具 `_git_workspace` 又造齐
+    `hooks`/`info`（零占位）⇒ 把占位循环搬到 IMAGE 之后（`docker run` 会把 `--mount …` 当容器内命令参数、
+    静默失效）此前**一处判据都不红**。
+    """
+    sparse = tmp_path / "sparse"
+    (sparse / ".git").mkdir(parents=True)
+    (sparse / ".git" / "config").write_text("", encoding="utf-8")  # 有 .git、缺 hooks/info
+
+    argv = build_run_argv(
+        docker_path="docker", image="img:1", network="none", name="n", workspace=sparse, command="true"
+    )
+
+    tmpfs_at = [index for index, item in enumerate(argv) if item.startswith("type=tmpfs")]
+    assert len(tmpfs_at) == 2  # 恰好 hooks + info 两条
+    assert max(tmpfs_at) < argv.index("img:1")  # 排在镜像名之前
+    assert argv[tmpfs_at[0] - 1] == "--mount"  # 选项名与值成对
+
+
 def test_build_run_argv_without_git_metadata_emits_no_ro_mounts(tmp_path: Path):  # 判据27b
     """`workspace=None` / 无 `.git` / **空 `.git` 目录** ⇒ 零只读片段（默认关、kg 不变）。
 
     第三档专钉「`.git` 是目录但一条元数据都没有」：`is_dir()` 为真、白名单逐条 `exists()` 全假
-    ⇒ 片段列表空，`-v` 只剩 workspace 那一条。若代码把 `.git` 目录本身当成元数据（或对空目录
-    兜底挂载），这里会多出 `-v` 与 `:ro` 片段。
+    ⇒ 只剩**两条 tmpfs 占位**（`hooks` / `info` 缺失，见 `_GIT_PLACEHOLDER_DIRS`）且没有 `-v` / `:ro`。
+    若代码把 `.git` 目录本身当成元数据（或对空目录兜底挂载 `-v …:ro`），这里会多出 `-v` 与 `:ro` 片段。
     """
     no_ws = build_run_argv(docker_path="docker", image="img", network="none", name="n", workspace=None, command="true")
     plain = tmp_path / "plain"
@@ -425,6 +566,13 @@ def test_build_run_argv_without_git_metadata_emits_no_ro_mounts(tmp_path: Path):
     assert _dash_v_indexes(no_ws) == []  # 无 workspace ⇒ 连 workspace 挂载都没有
     assert len(_dash_v_indexes(no_git)) == 1  # 有 workspace 无 .git ⇒ 只有 workspace 那一条
     assert len(_dash_v_indexes(bare_git)) == 1  # 空 .git 目录 ⇒ 同样只有 workspace 那一条
+    # 空 `.git` 档的正面断言：正好两条 tmpfs 占位（docstring 承诺的那两条，必须有牙）
+    assert [item for item in bare_git if item.startswith("type=tmpfs")] == [
+        "type=tmpfs,destination=/workspace/.git/hooks",
+        "type=tmpfs,destination=/workspace/.git/info",
+    ]
+    # 无 `.git` 的工作区不得有占位（非 git 工作区 argv 逐字节不变，R2）
+    assert not [item for item in no_git if item.startswith("type=tmpfs")]
     assert [bare_git[index + 1] for index in _dash_v_indexes(bare_git)] == [f"{empty_git.as_posix()}:/workspace"]
 
 

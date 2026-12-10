@@ -126,16 +126,16 @@ date: 2026-12-10
 | --- | --- | --- |
 | F1 判据内核零覆盖 | High | **已落改**：新增 `tests/test_sandbox_git_metadata_probe.py`（12 例，非 integration，常驻门禁） |
 | F2 真容器凭证缺失 | High | **出 goal 三类（真实联调与证据缺口）**：台账 A91 + `brief.md` 延期项；同时补宿主 `git` 缺失时的显性 skip |
-| F3 `.git` 改名 / 替换绕过 + 覆盖面未成文 | High | **① 已落改**：`docs/sandbox.md` §3 与 `docs/frame/tools.md` 收窄为「锁就地写入」+ 五条覆盖面边界；**② 追加 entry `E84-S06` / `E84-S07`**（Step 06 重切，epic 追加 R5 / R6，台账 A89）；**③ 台账 A89** |
-| F4 缺失项可被容器自建 | High | **① 已落改**：覆盖面边界第 ⑤ 条成文；**② 追加 entry `E84-S06`**（tmpfs 只读占位）；**③ 台账 A90** |
+| F3 `.git` 改名 / 替换绕过 + 覆盖面未成文 | High | **① 已落改**：`docs/sandbox.md` §3 与 `docs/frame/tools.md` 收窄为「锁就地写入」+ 六条覆盖面边界（含 `.git` 整个不存在 / 为文件两档）；**② 机制面的裁定留痕**：`E84-S06` / `E84-S07` 曾被追加，实现期证实「整目录 ro + 写路径 rw 放行」不可达（git 在 `.git/` 根写 `index.lock` 等瞬态锁文件 ⇒ 容器内 `git add`/`commit` 必失败；bind mount 无 overlay 语义）⇒ `E84-S07` `dropped`、机制上限转 **台账 A89（`frozen`）**，属**出 goal 三类之「待用户裁决」**（是否引入 overlayfs / FUSE 换 rename 免疫，附恢复条件） |
+| F4 缺失项可被容器自建 | High | **已落改（目录型）**：`E84-S06` 交付——`hooks` / `info` 缺失时挂**可写 tmpfs** 占位（容器写入随容器销毁、宿主零改动），判据 26j（正 / 反两例）+ 27c（占位位置）+ 26k（枚举失败留痕）；**文件型剩余**（`config` / `config.worktree` / `commondir` / `worktrees/*/{config.worktree,gitdir,commondir}`）无等价手段 ⇒ 台账 **A90（`active`）** 随 A89 裁定 |
 | F5 fail-soft 静默降级 | Medium | **已落改**：`docker.py` 每条跳过打 WARNING（含相对路径与异常）+ 判据 26g 断言留有痕迹 |
 | F6 `.git` 为文件零保护未成文 | Medium | **已落改**：覆盖面边界第 ② 条（代码侧维持 INFO，避免 worktree 用户每次 run 都吃 WARNING） |
 | F7 文档 ↔ 代码白名单无判据 | Medium | **已落改**：判据 26i（叶名逐项 + `worktrees/*` 展开形态） |
 | F8 两条恒真断言 | Medium | **已落改**：26e 改 `:ro` 完整字面 + 抽出盘符形态判据 26h（`E:/demo/ws` 逐字断言） |
 | F9 26g 依赖平台 errno | Medium | **已落改**：改用 `Path.exists` 替身注入 `OSError(13)`，平台无关 |
 | F10 常态 DEBUG traceback | Low | **已落改**：`is_dir()` 前置判定，异常分支只留给真错（并升 WARNING） |
-| F11 枚举无上限 | Low | **追加 entry `E84-S06`**（上限 64 + 截断 WARNING） |
-| F12 `-v` 三坑（`:` / 缺源建目录 / symlink 逃逸） | Low | **追加 entry `E84-S06`**（`--mount type=bind` + symlink 判据） |
+| F11 枚举无上限 | Low | **已落改**：`_MAX_WORKTREES = 64` + 截断 WARNING，判据 26l（`monkeypatch` 到 2 逐条断言） |
+| F12 `-v` 三坑（`:` / 缺源建目录 / symlink 逃逸） | Low | **部分落改**：symlink 逃出 workspace ⇒ 跳过 + WARNING（判据 26m，`_inside_workspace`）；`:` 解析与「缺源建目录」属 `-v` 形态本身，迁移到 `--mount type=bind` 会改 argv 形态与全部判据 ⇒ 随 **A89** 的裁定一并处置（已在 A89 正文列明两坑） |
 | F13 文档与 plan 数字漂移 | Low | **已落改**：§3.1 argv 形状行补 git 片段；S03 plan 数字订正；S05 plan 重复行删除；stdio 判据改用 `_spec().image` |
 | F14 `is` 判据单向脆 | Low | **已落改**：注释写实适用范围（行为面的牙是哨兵），不删 `is`（它盯的是 `from … import` 绑定形态） |
 | F15 docstring「三段」vs 4 key | Info | **已落改**：`_probe_rcs` docstring 说明 `config` 段承载两条写路径 |
@@ -150,6 +150,7 @@ date: 2026-12-10
   原状态有两处守卫没有牙（判据内核零覆盖、静默降级无痕），本轮均已补。
 - **镜头三 · 三镜头对抗**：12 条对抗 + 3 条验证缺口（High 2 / Medium 5 / Low 5 / Info 1）。**不通过（收口被阻断）**：
   F3 / F4 是**规格层缺陷**（AD-84-2 的机制可被绕过），已按闭环门在**同一 epic** 追加 `E84-S06` / `E84-S07`。
-- **总体结论：不通过（待追加 entry 交付）**。E84 保持 `in-review`、不进 Step 08；未闭合 = 2（F3 / F4 的机制面，
-  由 `E84-S06` / `E84-S07` 收；其余 15 条本轮已落改或按三类出 goal）。`E84-S06` / `S07` 交付后回补本节与
-  `-retrospective.md` 的计数（未闭合 0 才可关闭本 epic）。
+- **总体结论：通过（未闭合 0）**。F1 / F5–F11 / F13–F17 已落改；F4 的目录型由 `E84-S06` 交付、文件型与 F3 的
+  rename 免疫一并转入 **台账 A89（`frozen`，待用户裁决，带裁定指针与恢复条件）**——出 goal 三类之一；F12 的
+  symlink 逃逸已落改（判据 26m），其余两坑列进 A89。`E84-S07`（rename 探针）实现期 `dropped`（机制不可达，
+  理由见其 plan）。E84 可进 Step 08 的放行门；`-retrospective.md` 的未闭合计数已同步为 0。

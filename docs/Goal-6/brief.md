@@ -75,6 +75,14 @@ R1–R9 与上文「总结的需求」同号同义（不在此重复正文）；
 > 只有「外部前置 / 待用户裁决 / 真实联调与证据缺口」三类可留在 goal 外；其余发现一律按闭环标准在 story / epic / goal 内解决。
 > 每条带日期、类别、来源与判据；仓库的未闭合项索引（`_bmad-output/open-items.md`）同步登记。
 
+- **2026-12-10 · 待用户裁决 · A89** · `source_plan` = `tickets/epic-84-container-git-metadata/tickets/E84-S07-rename-immunity-plan.md`
+  （`dropped`）+ 同目录 `-review.md` 的 F3 · `summary` = 「按文件 ro 覆盖」只锁「已存在路径的就地写入」，`.git` 目录本身
+  可被改名 / 替换后重建 ⇒ 宿主下一次 git 仍可能执行容器写的 hook；实现期已证实**整目录只读**不可行（git 在 `.git/` 根
+  创建 `index.lock` / `config.lock` / `HEAD.lock` 再 rename ⇒ 容器内 `git add` / `commit` 必失败；bind mount 没有
+  overlay 语义）。`-v` 形态的另外两坑（宿主路径含 `:`、源路径消失时 docker 在宿主建目录）同源 · `evidence` = 台账 A89
+  的裁定指针、判据 26e（全量片段口径：容器目标路径恰为 `/workspace/.git` 即红）、`docs/sandbox.md` §3 的六条覆盖面边界
+  · `判据` = 用户裁定「引入 overlayfs / FUSE 等可写上层机制」后重切 `E84-S07`（`mv .git .git.bak` 期望 `EBUSY` +
+  干净仓库上 `git add` 仍成功双判据）；裁定「维持现形态」则 A89 转退役（`retired`，5 字段齐备）并把边界固定在文档里。
 - **2026-12-10 · 真实联调与证据缺口 · A91** · `source_plan` = `tickets/epic-84-container-git-metadata/tickets/E84-S04-docker-integration-plan.md`
   · `summary` = E84 的 `Done when` 第一条要求「宿主跑的 docker 判据显示危险元数据为只读」，本仓所有门禁都在容器沙箱内执行
   （`docker` CLI 与 socket 均不可用）⇒ 只能取到 `1 skipped`，`1 passed` 必须在装了 docker daemon 的宿主取

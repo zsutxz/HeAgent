@@ -110,12 +110,18 @@ _execute_in_sandbox()
   而 `git add` / `git commit` / `git worktree add` 不受影响；代价是 `git config --local` /
   `git remote add` / `git submodule add` 也会被拒（都写 `.git/config`，设计如此）。清单单处决定在
   `tools/sandbox/docker.py::_git_metadata_mounts`，MCP stdio 容器复用同一函数（§3.1）。
-  **覆盖面边界**（已知缺口，台账 A89 / A90 / A91，强化机制拆成 `E84-S06` / `E84-S07`（`/loop` 收口三审后按闭环门在同 epic 追加））：① 锁的是「已存在的那 8 类
+  **覆盖面边界**（台账 A89 待用户裁决 / A90 目录型已封 / A91 宿主凭证）：① 锁的是「已存在的那 8 类
   路径的**就地**写入」，不锁 `.git` 目录本身——经 rw 的 workspace 挂载改名 / 替换 `.git` 再重建同名目录，
-  仍能让宿主 git 执行容器写的 hook；② `.git` 是**文件**时（linked worktree / submodule 工作树）元数据在
-  workspace 之外，**零覆盖**（每次启动一条 INFO）；③ 宿主 `core.hooksPath` 指向 workspace 内某目录时
-  不在覆盖面；④ submodule 的 `.git/modules/*` 不在白名单；⑤ 白名单项在宿主**不存在**时被跳过 ⇒
-  容器可经 rw 的 workspace 自建该项（随后宿主 git 会执行它）。
+  仍能让宿主 git 执行容器写的 hook（整目录 ro 会让 git 在 `.git/` 根创建的 `index.lock` / `config.lock`
+  写不进去 ⇒ 容器内 `git add` / `commit` 必失败；bind mount 无 overlay 语义 ⇒ 归 A89 裁定）；
+  ② `.git` **整个不存在**（非 git 工作区、或仓库根指错）时零挂载：容器可经 rw 的 workspace 整份伪造
+  `.git/`，宿主此后任何 git 命令都会读它——这是「非 git 工作区 argv 逐字节不变」的代价，别读成「已隔离」；
+  ③ `.git` 是**文件**时（linked worktree / submodule 工作树）元数据在 workspace 之外，**零覆盖**
+  （每次启动一条 INFO）；④ 宿主 `core.hooksPath` 指向 workspace 内某目录时不在覆盖面；⑤ submodule 的
+  `.git/modules/*` 不在白名单；⑥ 受保护项在宿主**不存在**时：**目录型**（`hooks` / `info`）挂**可写**
+  `tmpfs` 占位——容器写入落 tmpfs 并随容器销毁、**不落宿主**（A90 目录型已封）；**文件型**（`config` /
+  `config.worktree` / `commondir` / `worktrees/*/{config.worktree,gitdir,commondir}`）无等价手段
+  （tmpfs 只能挂目录），与 ① 同归 A89 裁定。
 
 协议契约（`contracts.py`，四后端全实现）：`tier` / `available` / `run` / `isolates_network`。
 `SandboxTier.can_relax_approval` 仅 `container` 为 True（弱后端不得因档位跳过审批）。

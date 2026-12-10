@@ -170,6 +170,13 @@ _GIT_MOUNT_ROOT = f"{CONTAINER_WORKDIR}/.git"
 # `commondir` 与 `worktrees/*/gitdir` 是元数据**重定向指针**（写它们等于改写宿主 git 的行为）。
 # **不**挂整个 `.git`：全量只读会让容器内 `git status`（写 `index.lock`）/ `git add` /
 # `git worktree add` 全失效，这一档就退化成「容器里 git 不可用」。`*` 展开为排序后的目录列表。
+# 缺失受保护项用 tmpfs 覆盖占位——只对**目录型**成立（tmpfs 不能覆盖文件路径）。
+# 语义：容器在该路径上的写入落 tmpfs（随容器销毁）、**不落宿主** ⇒ 封住「宿主缺 .git/hooks 时容器自建
+# hook、宿主下次 git 执行它」这条通道；宿主文件系统零改动。文件型缺失项（config / config.worktree /
+# commondir / worktrees/*/gitdir）无等价手段，归台账 A89 的裁定。
+_GIT_PLACEHOLDER_DIRS: tuple[str, ...] = ("hooks", "info")
+# `worktrees/*` 展开上限：每个 worktree 3 条只读 + 若干 rw，逐条 `exists()` 在 9p / 网络盘上是毫秒级。
+_MAX_WORKTREES = 64
 _GIT_METADATA_WHITELIST: tuple[str, ...] = (
     "config",
     "config.worktree",
@@ -197,6 +204,9 @@ def _git_metadata_mounts(workspace: Path | None) -> list[list[str]]:
     - ``workspace`` 为 ``None`` 或没有 ``.git`` ⇒ ``[]``（非 git 工作区是常态，不打 WARNING）；
     - ``.git`` 是**文件**（worktree / submodule 的 ``gitdir:`` 指针）⇒ ``[]`` + 一条 INFO：其元数据
       在 workspace 之外，本机制不覆盖，留痕便于对账；
+    - 目录型受保护项（``hooks`` / ``info``）在宿主**缺失**时追加 ``tmpfs`` 占位：容器写入落 tmpfs、不落宿主
+      （宿主零改动），封住「宿主缺该目录 ⇒ 容器自建 hook」通道；文件型缺失项无等价手段（见 A89）；
+    - 非空时打一条 INFO 计数（``N read-only + M placeholder(s)``）：安全面挂了几条必须可对账；
     - 宿主段一律 ``as_posix()``（Windows 盘符 posix 形态 ``E:/repo/.git/config``），容器段固定
       ``<CONTAINER_WORKDIR>/.git/<相对>``；``:ro`` 只在末尾单处拼一次。
     """
@@ -218,13 +228,25 @@ def _git_metadata_mounts(workspace: Path | None) -> list[list[str]]:
     # （把「不存在」与「读不了」混成一条日志）。
     worktrees: list[str] = []
     worktree_root = git_dir / "worktrees"
-    if worktree_root.is_dir():
+    try:
+        worktree_root.stat()  # 不用 ``is_dir()``：它把 OSError 吞成 False，等于静默零挂载
+    except FileNotFoundError:
+        pass  # 绝大多数仓库没有 worktrees/，是常态
+    except OSError as exc:
+        logger.warning("cannot stat %s; worktree metadata not mounted: %s", worktree_root, exc, exc_info=True)
+    else:
         try:
             worktrees = sorted(item.name for item in worktree_root.iterdir() if item.is_dir())
         except OSError as exc:
+            logger.warning("cannot enumerate %s; worktree metadata not mounted: %s", worktree_root, exc, exc_info=True)
+        if len(worktrees) > _MAX_WORKTREES:
             logger.warning(
-                "cannot enumerate %s; worktree metadata not mounted: %s", worktree_root, exc, exc_info=True
+                "too many worktrees under %s (%d); mounting the first %d only",
+                worktree_root,
+                len(worktrees),
+                _MAX_WORKTREES,
             )
+            worktrees = worktrees[:_MAX_WORKTREES]
 
     mounts: list[list[str]] = []
     for pattern in _GIT_METADATA_WHITELIST:
@@ -234,16 +256,51 @@ def _git_metadata_mounts(workspace: Path | None) -> list[list[str]]:
                 host = git_dir / relative
                 if not host.exists():
                     continue
+                if not _inside_workspace(host, workspace):
+                    logger.warning("git metadata mount skipped for %s: resolves outside the workspace", relative)
+                    continue
             except OSError as exc:
                 # fail-soft：坏条目只跳过自己（见 docstring），但**安全面降级必须留痕**——
                 # 「本该挂却挂不上」的 run 与正常态在 argv 上逐字节无法区分，只有日志能对账
                 # （framework §8.4：空 catch 具名；不写这一行就是静默把控制关掉）。
-                logger.warning(
-                    "git metadata mount skipped for %s: %s", relative, exc, exc_info=True
-                )
+                logger.warning("git metadata mount skipped for %s: %s", relative, exc, exc_info=True)
                 continue
             mounts.append(["-v", f"{host.as_posix()}:{_GIT_MOUNT_ROOT}/{relative}:ro"])
+
+    mounts += _placeholder_mounts(git_dir)
+    if mounts:
+        placeholders = sum(1 for fragment in mounts if "type=tmpfs" in fragment[-1])
+        logger.info("git metadata mounts: %d read-only + %d placeholder(s)", len(mounts) - placeholders, placeholders)
     return mounts
+
+
+def _inside_workspace(host: Path, workspace: Path) -> bool:
+    """``host`` 解析符号链接后是否仍在 ``workspace`` 内（解析失败 ⇒ 视为出界，跳过该条）。
+
+    `.git/hooks -> ~/.githooks` 这类链接会让挂载源变成 workspace **之外**的宿主目录：容器于是获得
+    本来不可见的只读文件，且「只挂 workspace 里的东西」这条心智模型失效。出界一律跳过 + WARNING。
+    """
+    try:
+        if not host.is_symlink():
+            return True
+        resolved = host.resolve(strict=True)
+        root = workspace.resolve(strict=True)
+    except OSError:
+        return False
+    return resolved == root or root in resolved.parents
+
+
+def _placeholder_mounts(git_dir: Path) -> list[list[str]]:
+    """缺失的**目录型**受保护项 → `tmpfs` 占位片段（写入落 tmpfs、不落宿主）。"""
+    placeholders: list[list[str]] = []
+    for name in _GIT_PLACEHOLDER_DIRS:
+        try:
+            if (git_dir / name).exists():
+                continue
+        except OSError:  # 读不了 ⇒ 当作缺失：占位不伤宿主，反而是更保守的一侧
+            pass
+        placeholders.append(["--mount", f"type=tmpfs,destination={_GIT_MOUNT_ROOT}/{name}"])
+    return placeholders
 
 
 def hardening_flags(*, user: str, memory_limit_mb: int = 0, pids_limit: int = 0) -> list[str]:

@@ -2,8 +2,8 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）
 - Initiative：Goal-6（goal 目录本身即 initiative 根，Step 04 写定）
-- 状态：in-progress（Step 01–06 完成 + Step 07 进行中，`/loop auto` 模式；E84 五条 entry `built` + **epic 收口三审已完成（不通过，未闭合 2）**，本轮按闭环门追加 84.6 / 84.7 两条 entry；E85–E87 十一条 `planned`）
-- 当前步骤：Step 07 —— **E84-S06（deny-by-default 机制）+ S07（真容器判据）** 交付后回补三审报告，E84 才进 Step 08
+- 状态：in-progress（Step 01–06 完成 + Step 07 进行中，`/loop auto` 模式；E84 七条 entry：84.1–84.6 `built` / 84.7 `dropped`，epic 收口三审已完成且发现全部闭环；E85–E87 十一条 `planned`）
+- 当前步骤：Step 07 —— E84 已收口（三审报告与回顾的未闭合计数回填为 0），**下一步取 85.1**（E85 的 epic 门在 E84 置 `done` 后打开）
 
 ## 步骤状态
 
@@ -15,7 +15,7 @@
 | 04 | define-product-scope | completed（2026-12-10；**审批门待放行**） | `prd-sandcastle-adoption/prd-sandcastle-adoption.md` + `brief.md`「目标与产出」（R1–R12 / C1–C5 / D-1–D-5 / B1–B5 / 6 条 Decision）+ `tickets/tickets.toml`（E84–E87 四个 epic 薄文件，`refined: false`） |
 | 05 | design-architecture | completed（2026-12-10） | `architecture-sandcastle-adoption/architecture-sandcastle-adoption.md`（AD-84-1…9 / INV-1…6 / 接口形状 / 失败处理 / 5 条刻意留开）；四个 epic 已把 spine 记进 `sources:` |
 | 06 | refine-stories | completed（2026-12-10） | `step-06-refine-stories/report.md` + 四个 epic `refined: true`（Requirements R1–R4 / R1–R4 / R1–R5 / R1–R3）+ 四份 entry `tickets.toml`（16 条） |
-| 07 | implement-story | in-progress（84.1–84.5 `built`；**E84 三审不通过、追加 84.6 / 84.7**） | 见各 entry 的 plan（`tickets/epic-84-container-git-metadata/tickets/`）+ `epic-84-container-git-metadata-review.md` + `-retrospective.md` |
+| 07 | implement-story | in-progress（E84 七条：84.1–84.6 `built`、84.7 `dropped`；E85–E87 待开工） | 见各 entry 的 plan（`tickets/epic-84-container-git-metadata/tickets/`）+ `epic-84-container-git-metadata-review.md` + `-retrospective.md` |
 | 08 | system-integration-test | pending | |
 
 ## Epic 与 entry（Step 06 后维护，状态抄自 `tickets.py status`）
@@ -44,10 +44,13 @@
 - 2026-12-10 84.5 完成（commit `f51cc28c`）：`docs/sandbox.md` 硬化列表 + `docs/frame/tools.md` DockerRunner 段末各补一句只读 git 元数据口径（白名单 8 项 / 其余仍可写 / 单处决定点 / 指回 AD-84-1、AD-84-2）；`test_docs_links` + `test_sandbox_gates_image` + `test_security_posture_contract` = 74 passed，`mkdocs build --strict` exit 0 / 0 warning。**entry 级审查一次通过**；遗留 F1（白名单项在宿主不存在时被跳过 ⇒ 容器可自建 hooks，真实仓库不触发）交 epic 三审裁定。**E84 五条 entry 全部 `built` ⇒ 进入 epic 收口三审（新会话连跑）**。
 
 - 2026-12-10 **E84 epic 收口三审完成（`auto` 自动放行，未呈报）**：三镜头 `task_parallel` 只读并行 → 合并去重 → 宿主串行落改。结论 = **不通过**（未闭合 2）。报告 `tickets/epic-84-container-git-metadata/epic-84-container-git-metadata-review.md`，回顾 `-retrospective.md`（含 `## 三审记录`）。**本轮落改 15 条**：新增离线判据文件 `tests/test_sandbox_git_metadata_probe.py`（12 例，补「判据内核在常驻门禁零覆盖」）、`docker.py` 跳过条目打 WARNING（原空 catch 静默降级）、判据 26g 改平台无关注入、26e 两条恒真断言改实、新增 26h 盘符形态 / 26i 文档↔代码白名单、删 `worktrees` 常态 DEBUG traceback、两处文档收窄 + 补 `git config` / `remote add` / `submodule add` 被拒、S03 plan 数字订正、S05 plan 重复行删除、stdio 判据改用 `_spec().image`。**注入反证 5/5 判红**（脚本 `.heagent/tmp/e84-injections.py`）。
-- 2026-12-10 **Step 06 重切（`auto` 自动放行）—— E84 追加 R5 / R6 与 entry 84.6 / 84.7**：依据 = 三审共同命中的规格层缺陷（AD-84-2 的按文件 ro 覆盖可被 `.git` 改名 / 替换绕过、白名单项缺失时容器可自建；台账 A89 / A90）。E84 Boundaries 第一条改写为「不引入**没有 rw 放行面**的 `.git` 全量只读」；原五条 entry 的 `description` / `verify` / `covers` / `after`、E85–E87 全部声明逐字不动。追记见 `step-06-refine-stories/report.md` 的「追加重切」节。
-- 2026-12-10 **台账**：新增 A89 / A90（`scheduled`，挂 84.6 / 84.7）+ A91（`active`，出 goal 三类 = 真实联调与证据缺口），活动项 5 → 8；四处计数同步（`open-items.md` 头部与速读节、`epic-overview.md` 两处、`_bmad-output/README.md` 导航行）；`brief.md` 新增「延期项」段记 A91。
+- 2026-12-10 **Step 06 重切（`auto` 自动放行）—— E84 追加 R5 / R6 与 entry 84.6 / 84.7（**同日二次重切见决策日志末尾**）**：依据 = 三审共同命中的规格层缺陷（AD-84-2 的按文件 ro 覆盖可被 `.git` 改名 / 替换绕过、白名单项缺失时容器可自建；台账 A89 / A90）。E84 Boundaries 第一条改写为「不引入**没有 rw 放行面**的 `.git` 全量只读」；原五条 entry 的 `description` / `verify` / `covers` / `after`、E85–E87 全部声明逐字不动。追记见 `step-06-refine-stories/report.md` 的「追加重切」节。
+- 2026-12-10 **台账**：新增 A89（`frozen` 待用户裁决）/ A90（`active`，目录型已封、文件型随 A89）+ A91（`active`，出 goal 三类 = 真实联调与证据缺口），活动项 5 → 8；四处计数同步（`open-items.md` 头部与速读节、`epic-overview.md` 两处、`_bmad-output/README.md` 导航行）；`brief.md` 新增「延期项」段记 A91。
 - 2026-12-10 **口径订正（三审实测）**：`tests/test_mcp_stdio_sandbox.py` 是 20 例（此前交接块记 22）；84.3 的「基线 63 ⇒ +17」与收集数不符，实为「74 ⇒ 80（+6）」，已在 plan 内订正。
 - 2026-12-10 **`tickets.py` epic 门语义（三审实测，勿再试 entry 级跨 epic 引用）**：epic 级 `after` 一律等「该 epic 置 `done`」（`classify()` 里 `gated_by` 对 `done` 比对，不像 entry `after` 认 `review` 态）；把跨 epic 依赖写成 entry 级引用会让 `undeclared_after` 红。⇒ 跨 epic 链的推进方式 = epic 收口时写 `status: done`。
+
+- 2026-12-10 **E84-S06 实现期否决 → 二次重切（`auto` 自动放行）**：原 R5 的「`.git` 整目录 ro + 写路径 rw 放行」被证**不可达**——git 在 `.git/` 根创建瞬态锁文件（`index.lock` / `config.lock` / `HEAD.lock` 再 rename），整目录 ro 会让容器内 `git add` / `git commit` 必失败；bind mount 无 overlay 语义。按开发阶段变更规则 `mark 84.6 blocked` 后重切：**84.6 缩为「缺失目录型受保护项（`hooks` / `info`）tmpfs 占位 + 挂载条数 INFO 可观测」并交付**（判据 26j 两例 / 27c 占位位置 / 26k 枚举失败留痕），**84.7 `dropped`**（rename 免疫转 A89，plan 里写明「若恢复」的三件事），R5 / R6 与 epic 的 Description / Done-when / Boundaries 同批改写，无「见 Notes」死指针。
+- 2026-12-10 **E84-S06 entry 级审查（只读子会话）**：R1 判「机制与判据交付面到位、规格面残留」⇒ 当轮落改 6 条（epic 三处旧口径、`.git` 整个不存在这一档成文、占位在 argv 中的位置判据、`_git_specs` 只抽 `:ro` 造成的 26e 失明、26 的恒真 `--mount` 断言、27b docstring 与断言脱节）；R2 判「26j 有牙但只在纯函数单点、27 对占位零判据」⇒ 新增 27c 与 26k，并把 26e 改成**全量片段**口径。另修 `worktrees` 枚举用 `is_dir()` 吞 `OSError` 的静默降级（改 `stat()` + WARNING）、`ruff format --check` 门红 3 处。
 
 ## 交接块（下一轮入口）
 
