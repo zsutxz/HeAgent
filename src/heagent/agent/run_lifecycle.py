@@ -678,6 +678,9 @@ async def init_new_run(
 # ── 非流式主循环体 ──
 
 
+#: P3 完成标记命中后写进 ``RunContext.metadata`` 的键（值 = marker 本身）。
+COMPLETION_SIGNAL_METADATA_KEY = "completion_signal"
+
 #: P2 纠正提示的固定抬头：模型只需要知道「格式不对、错在哪、按什么形状重答」。
 _OUTPUT_CONTRACT_HINT = (
     "你的上一条回答没有满足输出契约：{problems}。"
@@ -732,6 +735,49 @@ async def enforce_output_contract(
     return response, accumulated, None
 
 
+def marker_short_circuits(run_context: RunContext, response: ProviderResponse | None) -> bool:
+    """P3 完成标记（E86 R4）：``completion_signal`` 为空 ⇒ ``False``（零扫描）。
+
+    非空时只看**最后一条 assistant 文本的结尾 200 字符**（中段的同名提及不算，见 ``detect_marker``）；
+    命中即写 ``metadata["completion_signal"]`` 并返回 ``True``，调用方据此短路后续迭代、直接走既有
+    ``finish_run``。**能力储备**：默认空 ⇒ 一次都不扫描，用户开了才生效。
+    """
+    from heagent.config import get_settings
+
+    marker = get_settings().completion_signal
+    if not marker or response is None:
+        return False
+
+    from heagent.agent.output_contract import detect_marker
+
+    hit = detect_marker(response.content or "", marker)
+    if hit is None:
+        return False
+    run_context.metadata[COMPLETION_SIGNAL_METADATA_KEY] = hit
+    logger.info("completion_signal hit; short-circuiting remaining iterations")
+    return True
+
+
+def record_skipped_tool_calls(loop: AgentLoop, state: AgentState, response: ProviderResponse | None) -> None:
+    """命中完成标记后，本轮请求的工具**一律不执行**；补一条显式「未执行」结果占位。
+
+    不补的话转录里就留下无配对的 ``tool_call``：provider 下一轮（同一会话的后续 run）会拒收这段历史，
+    且 ``agent/auto_resume.py`` 的 ``_in_flight_tool_id`` 会把它当「在途工具」误判。占位文本写明原因，
+    模型下一轮看得到「它没跑」，而不是看到假成功。
+    """
+    if response is None:
+        return
+    for call in response.tool_calls:
+        loop._append_tool_result(
+            state,
+            ToolResult(
+                tool_call_id=call.id,
+                content="not executed: completion signal observed",
+                is_error=False,
+            ),
+        )
+
+
 async def execute_run(
     loop: AgentLoop,
     prompt: str,
@@ -760,6 +806,7 @@ async def execute_run(
     try:
         lock = await _hold_workspace_lock(loop)
         with loop._runtime_scope(run_context):
+            shortcut = False  # P3 完成标记是否在某一轮命中（命中后不再注入 follow-up）
             # ── 外层循环：follow-up 接续 ──
             while True:
                 # ── 内层循环：steering + 工具执行 ──
@@ -781,6 +828,10 @@ async def execute_run(
                     loop._append_assistant_message(state, response)
                     await checkpoint(loop, run_context, prompt=init.prompt, system=system_content, state=state)
 
+                    if marker_short_circuits(run_context, response):
+                        shortcut = True  # P3：命中完成标记 ⇒ 短路后续迭代（工具与 follow-up 都不再跑）
+                        record_skipped_tool_calls(loop, state, response)
+                        break
                     if not response.tool_calls:
                         break  # 退出内层，进入 follow-up 检查
 
@@ -793,8 +844,8 @@ async def execute_run(
                     )
 
                 # ── follow-up 检查 ──
-                if not await loop._inject_follow_up(state):
-                    break  # 无 follow-up，外层退出
+                if shortcut or not await loop._inject_follow_up(state):
+                    break  # P3 已短路 / 无 follow-up ⇒ 外层退出
                 # 有 follow-up → 继续外层循环，启动新一轮 LLM 调用
 
             # P2 输出契约（关闭档零开销）：不合规会在同一 run 内重问，结果随收尾写进快照。
