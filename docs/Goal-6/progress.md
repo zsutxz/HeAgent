@@ -41,14 +41,12 @@
 
 ## 交接块（下一轮入口）
 
-- 下一条：84.1 E84-S01（`epic-84-container-git-metadata`）→ 同 epic 84.2/84.3 串行 → 84.4/84.5 并行 → E85 → E86 → E87；每条置 `built` 后过 entry 级收口审查再提交
-- 下一条（旧）：Step 05 design-architecture（`bmad-architecture` 出 spine：AD 决策 id + 刻意留开项，epic 以 `sources:` 采纳）；本轮入口 = 本交接块 + `brief.md` 目标与产出 + PRD
-- 下一条（旧）：Step 02 轮 2 / 收敛轮 —— 拿到 P5 裁决（接受 / 不接受）后按 Inversion → 约束加码给第二批方向，或用户说「够了 / 你来定」直接进收敛轮（轮 0/1 已落盘 `step-02-brainstorm-options/report.md`、memlog `.heagent/tmp/brainstorm-Goal-6/`）
-- 票树实测：`python .heagent/skills/bmad-agent-po/scripts/tickets.py status docs/Goal-6` → `counts {total: 0}`、`epics []`、三项依赖检查空、无 `problems`
-- 必读：`docs/Goal-6/brief.md`（R1–R9）、`docs/Goal-6/step-01-market-research/report.md`（Q1–Q7 开放问题）
-- 未关闭的门：无（Step 04 审批门已由 `/loop auto` 放行并提交；`hitl` 条目 0 条）
-- 本轮结论：Step 04 落盘 = PRD 已验证 + 信封 R1–R12 + 4 个 epic（E84 P1+计数订正 / E85 P6+P7 / E86 P2+P3+P4 / E87 P5 取舍），票树 `problems` 空；`docs/` 相对链接测试 5 passed
-- 宿主上下文水位：**高**（本会话已跑完 Step 01–04：方案文档、4 篇外部文档、loop 契约、票树脚本、6 次子会话）；建议换会话继续（新会话 `/loop next` 读本交接块续跑）
+- 下一条：84.2 E84-S02（`epic-84-container-git-metadata`）—— `_git_metadata_mounts` 纯函数 + 四组单测；随后 84.3（`build_run_argv` 接线 + MCP stdio 复用，同 `docker.py`/同测试文件 ⇒ 串行），84.4 与 84.5 可并行
+- 票树实测：`counts {total: 16, review: 1, planned: 15}`、`problems` 空、`unpinned_after` / `undeclared_after` / `order_conflict` 全空；84.1 已 `built` 并提交 `68519b5a`
+- 必读：`docs/Goal-6/brief.md`（信封 R1–R12）· `architecture-sandcastle-adoption/architecture-sandcastle-adoption.md`（AD-84-1/2、INV-1/5）· `tickets/epic-84-container-git-metadata/epic-84-container-git-metadata.md` · `tickets/epic-84-container-git-metadata/tickets/tickets.toml`
+- 未关闭的门：无（`auto` 模式；`hitl` 条目 0 条）
+- 本轮结论：① Step 01–06 全部落盘并提交（`350b3073` 立项 / `55283e2d` spine + 16 entry）；② 84.1 完成：方案文档计数订正为「7 条 / S=3 · M=2 · M–L=1 · L=1」，四段禁改面零偏移；③ 关键实现约束已钉进 spine：`_git_metadata_mounts` 单处决定、不挂整个 `.git`、engine 不得导入 `agent/`/`goal/`、四键默认关、`verify_world` 三档退出码 0/1/2、P5 不做 `per_run`
+- 宿主上下文水位：**高**（判据：本会话已过 Step 01–06 与 1 条 entry、发生过多轮子会话与门禁；建议 `/clear` 或另开会话后发 `/loop next`）
 
 ## 开放问题
 
