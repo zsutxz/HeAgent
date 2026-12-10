@@ -1,0 +1,81 @@
+# E84 entry 表 —— 表序即构建序；covers 引用本 epic Requirements 的 R 编号
+# write_set = 该 entry 会改的仓库相对路径全清单；paralle_group 相同者可在同批并行
+
+[[entry]]
+id = 1
+type = "story"
+title = "E84-S01 · 方案文档计数订正（8 → 7 条，规模按实表）"
+description = "把 `todo/solutions/T-20261130-5_外部参考借鉴清单.md` 正文三处「八条 / 8 条采纳项」与「规模」行的「S×3 / M×4 / L×1」订正为「7 条 / S=3 · M=2（P7 标 M–L） · L=1」；「变更记录」补一行订正来源（Step 01 的 G-7 复核）。**只动计数与规模字面**，采纳项判据、不采纳表 11 条、验收判据、待用户裁决四段逐字不动。"
+verify = "`grep -n \"八条\" todo/solutions/T-20261130-5_外部参考借鉴清单.md` 与 `grep -n \"M×4\" …` 均 0 命中；`grep -n \"7 条\" …` ≥1 命中且同行含 `S=3`；`git diff --stat` 只显示该文件；`pytest tests/test_docs_links.py -q` 绿（`todo/` 在 docs_dir 外，此条为回归）"
+covers = ["R4"]
+after = []
+risk = "low"
+hitl = false
+parallel_group = "p-doc"
+write_set = [
+  "todo/solutions/T-20261130-5_外部参考借鉴清单.md",
+]
+
+[[entry]]
+id = 2
+type = "story"
+title = "E84-S02 · `_git_metadata_mounts` 纯函数 + 单测"
+description = "在 `tools/sandbox/docker.py` 新增纯函数 `_git_metadata_mounts(workspace) -> list[list[str]]`：按 AD-84-2 白名单产出 `[\"-v\", \"<posix host>:<posix container>:ro\"]` 片段；路径不存在则跳过、单条异常只跳过该条；`.git` 是文件（worktree/submodule 指针）时不追加并记一条 INFO；宿主段一律 `as_posix()`、`:ro` 单处拼一次。`tests/test_sandbox_docker.py` 扩四组：有 `.git`（片段集合 == 白名单 ∩ 存在）、无 `.git`（空列表）、`worktrees/<wt>` 形态、Windows 盘符 posix 形态（恰好一个 `:ro` 结尾）。"
+verify = "`pytest tests/test_sandbox_docker.py -q` 全绿且新增四组用例；断言「无 `.git` 时返回 `[]`」「任一片段以 `:ro` 结尾且只出现一次」「`/workspace/.git:/workspace/.git` 整目录项永不出现」"
+covers = ["R1", "R2"]
+after = [1]
+risk = "medium"
+hitl = false
+parallel_group = "p-argv"
+write_set = [
+  "src/heagent/tools/sandbox/docker.py",
+  "tests/test_sandbox_docker.py",
+]
+
+[[entry]]
+id = 3
+type = "story"
+title = "E84-S03 · `build_run_argv` 接线 + MCP stdio 复用 + 顺序断言"
+description = "`build_run_argv` 在 workspace 挂载之后、IMAGE 之前追加 `_git_metadata_mounts` 片段；`tools/mcp/stdio_sandbox.py` 改为调用同一函数（不复制清单、不加参数）。`tests/test_sandbox_docker.py` 补顺序断言：所有 `-v` 与硬化旗标索引 < IMAGE 索引、workspace 挂载索引 < git 只读挂载索引；stdio 侧断言「片段与 docker 侧同源（同一函数产出）」。"
+verify = "`pytest tests/test_sandbox_docker.py tests/test_mcp_stdio_sandbox.py -q` 全绿；断言 `argv.index(image) > max(所有 -v 与硬化旗标索引)`；`grep -rn \"_git_metadata_mounts\" src/heagent | wc -l` ≥ 2（定义 + 两处调用）"
+covers = ["R1", "R2"]
+after = [2]
+risk = "medium"
+hitl = false
+parallel_group = "p-argv"
+write_set = [
+  "src/heagent/tools/sandbox/docker.py",
+  "src/heagent/tools/mcp/stdio_sandbox.py",
+  "tests/test_sandbox_docker.py",
+]
+
+[[entry]]
+id = 4
+type = "story"
+title = "E84-S04 · 真容器 integration（宿主跑）"
+description = "在 `tests/test_sandbox_docker_integration.py` 补一例：起真容器后 ① `echo x > .git/hooks/pre-commit` 失败且 stderr 含 `Read-only file system`（或等价）；② `git config --local core.pager x` 失败；③ `git add -A && git commit -m t` 成功（证明只读面没打死 git）。docker 不可用时 `pytest.skip` 且 skip 原因可读。"
+verify = "宿主 `pytest tests/test_sandbox_docker_integration.py -q -k git_metadata`：docker 可用时 1 passed；docker 不可用时 1 skipped（`-rs` 显示 skip 原因）"
+covers = ["R3"]
+after = [3]
+risk = "medium"
+hitl = false
+parallel_group = "p-verify"
+write_set = [
+  "tests/test_sandbox_docker_integration.py",
+]
+
+[[entry]]
+id = 5
+type = "story"
+title = "E84-S05 · 安全口径成文（两处文档各一句）"
+description = "在 `docs/sandbox.md` 的 container 档硬化列表后补一条：危险 git 元数据（config/hooks/info/commondir/worktrees 元数据）以只读覆盖挂载，`.git` 其余部分仍可写（`index`/`refs`/`objects`），因此「容器内改配置让宿主 git 执行任意命令」这条路被堵住；在 `docs/frame/tools.md` 的 docker 后端段补同一句并指回 AD-84-1/AD-84-2。"
+verify = "`grep -n \"只读\" docs/sandbox.md docs/frame/tools.md` 各 ≥1 命中且含 `.git/config`；`pytest tests/test_docs_links.py -q` 绿；`mkdocs build --strict` 0 warning"
+covers = ["R1"]
+after = [3]
+risk = "low"
+hitl = false
+parallel_group = "p-doc"
+write_set = [
+  "docs/sandbox.md",
+  "docs/frame/tools.md",
+]

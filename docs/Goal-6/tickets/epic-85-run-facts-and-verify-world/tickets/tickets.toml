@@ -1,0 +1,68 @@
+# E85 entry 表 —— 表序即构建序；covers 引用本 epic Requirements 的 R 编号
+# write_set = 该 entry 会改的仓库相对路径全清单；paralle_group 相同者可在同批并行
+
+[[entry]]
+id = 1
+type = "story"
+title = "E85-S01 · `RunSnapshot` 三字段 + 旧快照兼容"
+description = "`engine/store.py` 的 `RunSnapshot` 新增三个带默认值字段（`commits` / `dirty_files` / `base_head`）；`tests/test_run_commits.py` 建两例：① 仅含原七字段的 JSON 能 `model_validate` 且新字段取默认（`commits == []`、`dirty_files is None`、`base_head is None`）；② 新字段可序列化回写并再读。"
+verify = "`pytest tests/test_run_commits.py -q` 全绿（新增旧快照用例）；`pytest tests/test_architecture_contracts.py -q` 绿"
+covers = ["R1"]
+after = []
+risk = "low"
+hitl = false
+parallel_group = "p-facts"
+write_set = [
+  "src/heagent/engine/store.py",
+  "tests/test_run_commits.py",
+]
+
+[[entry]]
+id = 2
+type = "story"
+title = "E85-S02 · `engine/vcs_state.py` 采集模块 + 单测"
+description = "新建 `engine/vcs_state.py`：`VcsState` 冻结 dataclass + `collect_vcs_state(root, *, timeout_seconds=_VCS_TIMEOUT_SECONDS)`。非 git 先判 `.git` 存在性 ⇒ 不 spawn、返回空值；否则跑只读 git（`rev-parse HEAD` / `log --format=%H%t%s <base>..HEAD` / `status --porcelain`），超时或非零退出 ⇒ 空值 + WARNING `vcs_state event=collect_failed reason=…`；`timeout_seconds <= 0` 抛 `ValueError`。`tests/test_run_commits.py` 补：真仓库有提交 / 无提交 / 非 git（0 次 spawn，用记录型替身断言）/ 超时（替身抛 TimeoutExpired ⇒ 空值不抛）。"
+verify = "`pytest tests/test_run_commits.py -q` 全绿；`grep -rn \"from heagent.goal\\|import goal\" src/heagent/engine/vcs_state.py` 0 命中；非 git 用例断言 `subprocess` 调用次数为 0"
+covers = ["R2"]
+after = [1]
+risk = "medium"
+hitl = false
+parallel_group = "p-facts"
+write_set = [
+  "src/heagent/engine/vcs_state.py",
+  "tests/test_run_commits.py",
+]
+
+[[entry]]
+id = 3
+type = "story"
+title = "E85-S03 · 收尾接线（`agent/run_persist.py`）"
+description = "`agent/run_persist.py` 在 `finish_run` 的持久化路径里采集一次 `collect_vcs_state(workspace_root)` 并写进快照三字段；采集抛错只 WARNING、不影响收尾；`HEAGENT_HOME`/workspace 缺省时不采集（`base_head=None`）。补一例端到端：跑一次 StubProvider run（临时 git 仓库）后读快照，`commits` 反映该 run 内的提交。"
+verify = "`pytest tests/test_run_commits.py -q` 全绿（含端到端一例）；`pytest tests/test_auto_resume_contract.py -q` 绿（收尾路径未回归）"
+covers = ["R1", "R2"]
+after = [2]
+risk = "medium"
+hitl = false
+parallel_group = "p-facts"
+write_set = [
+  "src/heagent/agent/run_persist.py",
+  "tests/test_run_commits.py",
+]
+
+[[entry]]
+id = 4
+type = "story"
+title = "E85-S04 · `scripts/verify_world.py` 骨架 + 三档退出码 + 文档分工"
+description = "新建 `scripts/verify_world.py`：argparse 子命令在前（`create / doctor / ledger / cleanup`），world 根 `<data_root>/tmp/verify/<run_id>/`；`doctor` 检查 docker CLI 与 `HEAGENT_HOME` 密封；`ledger` 读该 world 声明过的路径并给 `CLEAN / LEAK / UNVERIFIABLE`（复用 `verify_baseline.py` 的 VERDICT 词汇 + 新增 `LEAK`）；退出码 0/1/2；无 docker 或无 key ⇒ 2 绝不 0。`tests/test_verify_world.py` 三例：CLEAN(0) / 人为留痕迹 LEAK(1) 且点名路径 / 无 docker 或未密封 UNVERIFIABLE(2)。同时在 `scripts/verify_baseline.py` 与 `docs/testing.md` 各写一行分工。"
+verify = "`pytest tests/test_verify_world.py -q` 全绿（三档码值互斥）；`python scripts/verify_world.py doctor; echo $?` 在无 docker 环境返回 2；`grep -n \"verify_world\" docs/testing.md scripts/verify_baseline.py` 各 ≥1 命中"
+covers = ["R3", "R4"]
+after = [1]
+risk = "medium"
+hitl = false
+parallel_group = "p-script"
+write_set = [
+  "scripts/verify_world.py",
+  "tests/test_verify_world.py",
+  "docs/testing.md",
+  "scripts/verify_baseline.py",
+]

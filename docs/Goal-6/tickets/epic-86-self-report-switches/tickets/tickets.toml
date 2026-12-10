@@ -1,0 +1,104 @@
+# E86 entry 表 —— 表序即构建序；covers 引用本 epic Requirements 的 R 编号
+# write_set = 该 entry 会改的仓库相对路径全清单；paralle_group 相同者可在同批并行
+
+[[entry]]
+id = 1
+type = "story"
+title = "E86-S01 · 四个配置键五处落点"
+description = "在 `config/__init__.py` 加四个键（含 `Field(default=…, ge=…)` 上界）、`config/catalog/groups.py` 归组、`config/catalog/guards.py`、`.env.example`、`docs/frame/config.md` 同批；`tests/test_config_catalog.py` 的白名单计数与上界表两处字面同步。"
+verify = "`pytest tests/test_config_catalog.py -q` 全绿；`python -c \"from heagent.config import Settings; s=Settings(); print(s.output_tag=='', s.output_max_retries, s.completion_signal=='', s.run_idle_timeout_seconds)\"` 输出 `True 1 True 0.0`"
+covers = ["R1"]
+after = []
+risk = "low"
+hitl = false
+parallel_group = "p-config"
+write_set = [
+  "src/heagent/config/__init__.py",
+  "src/heagent/config/catalog/groups.py",
+  "src/heagent/config/catalog/guards.py",
+  ".env.example",
+  "docs/frame/config.md",
+  "tests/test_config_catalog.py",
+]
+
+[[entry]]
+id = 2
+type = "story"
+title = "E86-S02 · `agent/output_contract.py` 纯函数 + 单测"
+description = "新建 `agent/output_contract.py`：`extract_tagged_json(text, tag) -> dict | None`（缺失/坏 JSON ⇒ None，不抛）、`validate_payload(payload) -> list[str]`（内置固定 schema，返回问题清单）、`detect_marker(text, marker) -> str | None`（只看 `text[-200:]`，marker 空 ⇒ 立即 None）。`tests/test_output_contract.py` 覆盖：正常 / 缺标签 / JSON 坏 / payload 不合规四例（重试两例在 S03）。"
+verify = "`pytest tests/test_output_contract.py -q` 全绿（≥4 例）"
+covers = ["R2", "R4"]
+after = [1]
+risk = "low"
+hitl = false
+parallel_group = "p-self-report"
+write_set = [
+  "src/heagent/agent/output_contract.py",
+  "tests/test_output_contract.py",
+]
+
+[[entry]]
+id = 3
+type = "story"
+title = "E86-S03 · run 内重问接线 + `structured_output` 落快照"
+description = "`agent/run_lifecycle.py` 在 `output_tag` 非空时于 run 收尾前解析并校验；不合规则向同一 run 追加一条 user 纠正消息（带逐条问题）重问，预算 `output_max_retries`；成功 ⇒ 写 `RunSnapshot.structured_output`，耗尽 ⇒ `None` + WARNING 且 run 仍正常收尾。`tests/test_output_contract.py` 补：重试一次成功 / 重试耗尽（run 仍 COMPLETED 且 `structured_output is None`）/ 关闭档 `StubProvider` 调用计数与旧基线相等。"
+verify = "`pytest tests/test_output_contract.py -q` 全绿（含重试两例与关闭档零额外调用）；`pytest tests/test_session_history_window.py -q` 绿（消息序列未回归）"
+covers = ["R2", "R3"]
+after = [2]
+risk = "medium"
+hitl = false
+parallel_group = "p-self-report"
+write_set = [
+  "src/heagent/agent/run_lifecycle.py",
+  "src/heagent/agent/run_persist.py",
+  "tests/test_output_contract.py",
+]
+
+[[entry]]
+id = 4
+type = "story"
+title = "E86-S04 · `ledger` 消费 `structured_output`"
+description = "`scripts/verify_world.py ledger` 读快照的 `structured_output`：有值 ⇒ 用其 `payload.declared_paths` 作声明写集比对；`None` ⇒ 该段判 `UNVERIFIABLE`（不判 LEAK）。`tests/test_verify_world.py` 补两例：有声明写集 ⇒ CLEAN/LEAK 按实；无 `structured_output` ⇒ UNVERIFIABLE。"
+verify = "`pytest tests/test_verify_world.py -q` 全绿（新增两例）；`pytest tests/test_output_contract.py -q` 绿"
+covers = ["R2"]
+after = [3]
+risk = "medium"
+hitl = false
+parallel_group = "p-script"
+write_set = [
+  "scripts/verify_world.py",
+  "tests/test_verify_world.py",
+]
+
+[[entry]]
+id = 5
+type = "story"
+title = "E86-S05 · 完成信号短路接线"
+description = "`agent/run_lifecycle.py` 在每轮迭代收尾时，若 `completion_signal` 非空则对最后一条 assistant 文本调 `detect_marker`；命中 ⇒ 走既有 `finish_run` 并把标记写 `RunContext.metadata[\"completion_signal\"]`；`tests/test_completion_signal.py` 四例：命中即停 / 标记在中段不触发 / 关闭时不扫描（零 logger 行）/ 关闭档逐迭代行为与旧基线一致。"
+verify = "`pytest tests/test_completion_signal.py -q` 全绿（4 例）；`pytest tests/test_auto_resume_contract.py -q` 绿"
+covers = ["R4"]
+after = [1]
+risk = "medium"
+hitl = false
+parallel_group = "p-self-report"
+write_set = [
+  "src/heagent/agent/run_lifecycle.py",
+  "tests/test_completion_signal.py",
+]
+
+[[entry]]
+id = 6
+type = "story"
+title = "E86-S06 · 无进展看门狗 + 静默三档表成文"
+description = "`agent/run_lifecycle.py` 起 run 级看门狗任务（仅 `run_idle_timeout_seconds > 0`）：进度点在工具调用开始 / 工具结果 / 流式 chunk / 每轮 LLM 调用前刷新；超阈值走既有 `on_run_failed`，错误文本 `idle timeout after <N>s (no progress)`，静默期每分钟一条 WARNING；`finally` 取消任务。`docs/frame/agent.md` 写静默三档表（AD-84-7）。`tests/test_run_idle_watchdog.py`：挂死档（阈值 0.5s ⇒ 3s 内 FAILED、锁已释放）/ 长工具不误杀 / 默认 0 零任务 / 6h 判据不变。"
+verify = "`pytest tests/test_run_idle_watchdog.py -q` 全绿（4 例）；`pytest tests/test_auto_resume_end_to_end.py -q` 绿；`grep -n \"idle timeout after\" src/heagent/agent/run_lifecycle.py` ≥1 命中"
+covers = ["R5"]
+after = [1]
+risk = "high"
+hitl = false
+parallel_group = "p-self-report"
+write_set = [
+  "src/heagent/agent/run_lifecycle.py",
+  "docs/frame/agent.md",
+  "tests/test_run_idle_watchdog.py",
+]

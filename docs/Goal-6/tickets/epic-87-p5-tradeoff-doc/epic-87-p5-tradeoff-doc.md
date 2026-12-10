@@ -4,10 +4,11 @@ code: E87
 parent: brief
 slug: epic-87-p5-tradeoff-doc
 covers: ["R6", "R7", "R10", "R12"]
-sources: ["todo/solutions/T-20261130-5_外部参考借鉴清单.md", "docs/sandbox.md", "src/heagent/tools/sandbox/docker.py"]
+sources: [
+  "docs/Goal-6/architecture-sandcastle-adoption/architecture-sandcastle-adoption.md","todo/solutions/T-20261130-5_外部参考借鉴清单.md", "docs/sandbox.md", "src/heagent/tools/sandbox/docker.py"]
 after: ["epic-86-self-report-switches"]
 risk: medium
-refined: false
+refined: true
 ---
 
 # E87 · P5 取舍：派生镜像实测 + 书面结论（不做 per_run 共享容器）
@@ -34,4 +35,6 @@ refined: false
 
 ## Requirements
 
-（本 epic 仍为 `refined: false`；Requirements 由 Step 06 细化时写定，引用父级 R 编号。）
+- **R1** `docs/sandbox.md` 记录一条派生镜像实测：容器内命令 A 安装的依赖对命令 B 不可见（一次性容器口径成立），而镜像内已装依赖时门禁可跑（八门）。
+- **R2** 书面取舍：不做 `per_run` 共享容器的理由（冲击只读元数据挂载与租约语义、收益仅冷启动）+ 再评估条件（镜像层数 / 构建时间 / 冷启动三项阈值）。
+- **R3** 反向断言：固定输入下 `build_run_argv` 输出与基线逐字节相等、无新增容器模式参数、`SANDBOX_BACKEND` 无新增档位字面。

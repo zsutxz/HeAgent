@@ -4,10 +4,11 @@ code: E84
 parent: brief
 slug: epic-84-container-git-metadata
 covers: ["R2", "R3", "R4", "R8", "R10"]
-sources: ["todo/solutions/T-20261130-5_外部参考借鉴清单.md", "docs/Goal-6/prd-sandcastle-adoption/prd-sandcastle-adoption.md", "src/heagent/tools/sandbox/docker.py", "docs/sandbox.md"]
+sources: [
+  "docs/Goal-6/architecture-sandcastle-adoption/architecture-sandcastle-adoption.md","todo/solutions/T-20261130-5_外部参考借鉴清单.md", "docs/Goal-6/prd-sandcastle-adoption/prd-sandcastle-adoption.md", "src/heagent/tools/sandbox/docker.py", "docs/sandbox.md"]
 after: []
 risk: medium
-refined: false
+refined: true
 ---
 
 # E84 · P1 容器内 .git 危险元数据只读挂载（+ 源文档计数订正）
@@ -34,4 +35,7 @@ refined: false
 
 ## Requirements
 
-（本 epic 仍为 `refined: false`；Requirements 由 Step 06 细化时写定，引用父级 R 编号。）
+- **R1** 容器内 `.git` 的「决定 git 会执行什么」的元数据以只读覆盖挂载：`.git/config`、`.git/config.worktree`、`.git/hooks`、`.git/info`、`.git/commondir`、`.git/worktrees/*/{config.worktree,gitdir,commondir}`；路径不存在则跳过、不凭空造文件。
+- **R2** argv 顺序与形态不回退：硬化旗标与全部 `-v` 都在 IMAGE 之前、workspace 挂载在 git 只读挂载之前；非 git 工作区与 Windows 盘符 posix 形态下不产生空 spec；MCP stdio 复用同一清单。
+- **R3** 真容器判据：容器内改 `.git/hooks/*` 被拒（`Read-only file system` 或等价失败）、`git config --local` 失败，而 `git add` / `git commit` 仍成功；docker 不可用时显性 skip，不得假绿。
+- **R4** 方案文档计数订正为「7 条 / S=3 · M=2 · M–L=1 · L=1」：正文不再出现「八条 / 8 条采纳项」与「S×3 / M×4 / L×1」，且不采纳表 11 条与各采纳项判据逐字不动。

@@ -2,8 +2,8 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）
 - Initiative：Goal-6（goal 目录本身即 initiative 根，Step 04 写定）
-- 状态：in-progress（Step 01–04 完成；Step 04 审批门等用户放行，票树已建 4 个 epic）
-- 当前步骤：Step 04 审批门（等用户放行；放行后进 Step 05 架构 spine）
+- 状态：in-progress（Step 01–06 完成，`/loop auto` 模式；票树 16 条 entry 全 planned）
+- 当前步骤：Step 07 实现（下一批 84.1 → 84.5 → 85.x → 86.x → 87.1）
 
 ## 步骤状态
 
@@ -13,12 +13,14 @@
 | 02 | brainstorm-options | completed（2026-12-10；轮 0 用户答 `a` = 选项 A，收敛轮用户答 `你来定` ⇒ 三项裁决委托宿主） | `step-02-brainstorm-options/report.md`（Pre-mortem 4 死因 / D1–D4 / 收敛排序 / 最小可行契约表 / 交付边界 / 风险登记） |
 | 03 | analyze-requirements | completed（2026-12-10；首个子会话超迭代上限 ⇒ 宿主以事实给定重跑通过） | `step-03-analyze-requirements/report.md`（干系人 / AC1–AC16 / 19 条候选 entry / 4 个并行组 / 6 条开放问题默认处置） |
 | 04 | define-product-scope | completed（2026-12-10；**审批门待放行**） | `prd-sandcastle-adoption/prd-sandcastle-adoption.md` + `brief.md`「目标与产出」（R1–R12 / C1–C5 / D-1–D-5 / B1–B5 / 6 条 Decision）+ `tickets/tickets.toml`（E84–E87 四个 epic 薄文件，`refined: false`） |
-| 05 | design-architecture | pending | |
-| 06 | refine-stories | pending | |
+| 05 | design-architecture | completed（2026-12-10） | `architecture-sandcastle-adoption/architecture-sandcastle-adoption.md`（AD-84-1…9 / INV-1…6 / 接口形状 / 失败处理 / 5 条刻意留开）；四个 epic 已把 spine 记进 `sources:` |
+| 06 | refine-stories | completed（2026-12-10） | `step-06-refine-stories/report.md` + 四个 epic `refined: true`（Requirements R1–R4 / R1–R4 / R1–R5 / R1–R3）+ 四份 entry `tickets.toml`（16 条） |
 | 07 | implement-story | pending | |
 | 08 | system-integration-test | pending | |
 
 ## Epic 与 entry（Step 06 后维护，状态抄自 `tickets.py status`）
+
+- 票树实测 2026-12-10：`counts {total: 16, planned: 16}`、四项检查全空、无 `problems`
 
 - E84 `epic-84-container-git-metadata`：P1 容器内 `.git` 危险元数据只读 + 源文档计数订正；`covers R2/R3/R4/R8/R10`；`refined: false`
 - E85 `epic-85-run-facts-and-verify-world`：P6 快照 `commits`/`dirty_files` + P7 `verify_world.py` 四子命令与三档台账；`after E84`；`refined: false`
@@ -39,11 +41,12 @@
 
 ## 交接块（下一轮入口）
 
-- 下一条：Step 05 design-architecture（`bmad-architecture` 出 spine：AD 决策 id + 刻意留开项，epic 以 `sources:` 采纳）；本轮入口 = 本交接块 + `brief.md` 目标与产出 + PRD
+- 下一条：84.1 E84-S01（`epic-84-container-git-metadata`）→ 同 epic 84.2/84.3 串行 → 84.4/84.5 并行 → E85 → E86 → E87；每条置 `built` 后过 entry 级收口审查再提交
+- 下一条（旧）：Step 05 design-architecture（`bmad-architecture` 出 spine：AD 决策 id + 刻意留开项，epic 以 `sources:` 采纳）；本轮入口 = 本交接块 + `brief.md` 目标与产出 + PRD
 - 下一条（旧）：Step 02 轮 2 / 收敛轮 —— 拿到 P5 裁决（接受 / 不接受）后按 Inversion → 约束加码给第二批方向，或用户说「够了 / 你来定」直接进收敛轮（轮 0/1 已落盘 `step-02-brainstorm-options/report.md`、memlog `.heagent/tmp/brainstorm-Goal-6/`）
 - 票树实测：`python .heagent/skills/bmad-agent-po/scripts/tickets.py status docs/Goal-6` → `counts {total: 0}`、`epics []`、三项依赖检查空、无 `problems`
 - 必读：`docs/Goal-6/brief.md`（R1–R9）、`docs/Goal-6/step-01-market-research/report.md`（Q1–Q7 开放问题）
-- 未关闭的门：Step 04 审批门（PRD + 信封 R1–R12 + 四个 epic；用户回「继续 / 放行」即放行并提交票树）
+- 未关闭的门：无（Step 04 审批门已由 `/loop auto` 放行并提交；`hitl` 条目 0 条）
 - 本轮结论：Step 04 落盘 = PRD 已验证 + 信封 R1–R12 + 4 个 epic（E84 P1+计数订正 / E85 P6+P7 / E86 P2+P3+P4 / E87 P5 取舍），票树 `problems` 空；`docs/` 相对链接测试 5 passed
 - 宿主上下文水位：**高**（本会话已跑完 Step 01–04：方案文档、4 篇外部文档、loop 契约、票树脚本、6 次子会话）；建议换会话继续（新会话 `/loop next` 读本交接块续跑）
 

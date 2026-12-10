@@ -1,0 +1,18 @@
+# E87 entry 表 —— 表序即构建序；covers 引用本 epic Requirements 的 R 编号
+# write_set = 该 entry 会改的仓库相对路径全清单；paralle_group 相同者可在同批并行
+
+[[entry]]
+id = 1
+type = "story"
+title = "E87-S01 · P5 取舍文档 + 反向断言"
+description = "在 `docs/sandbox.md` §3.2 追加一条实测记录（命令 A `pip install X` 后命令 B `python -c \"import X\"` 失败 ⇒ 一次性容器口径成立；镜像内已装依赖时 `python scripts/quality_gate.py` 可跑）与一段「不做 `per_run`」的书面取舍（理由 + 再评估条件三项）；`tests/test_sandbox_docker.py` 补一条反向断言：对固定输入断言 `build_run_argv` 不含任何容器复用参数（`--reuse` / `--container-id` / 无 `per_run` 字面），且 `grep -rn \"per_run\" src/heagent` 0 命中。"
+verify = "`pytest tests/test_sandbox_docker.py -q` 全绿；`grep -rn \"per_run\" src/heagent` 0 命中；`grep -n \"再评估条件\" docs/sandbox.md` ≥1 命中；`pytest tests/test_docs_links.py -q` 绿"
+covers = ["R1", "R2", "R3"]
+after = []
+risk = "low"
+hitl = false
+parallel_group = "p-doc"
+write_set = [
+  "docs/sandbox.md",
+  "tests/test_sandbox_docker.py",
+]

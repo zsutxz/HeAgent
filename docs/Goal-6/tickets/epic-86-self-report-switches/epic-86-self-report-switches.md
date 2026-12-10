@@ -4,10 +4,11 @@ code: E86
 parent: brief
 slug: epic-86-self-report-switches
 covers: ["R2", "R4", "R10", "R11"]
-sources: ["todo/solutions/T-20261130-5_外部参考借鉴清单.md", "docs/Goal-6/step-03-analyze-requirements/report.md", "src/heagent/config/__init__.py", "src/heagent/agent/run_lifecycle.py", "src/heagent/engine/ledger.py"]
+sources: [
+  "docs/Goal-6/architecture-sandcastle-adoption/architecture-sandcastle-adoption.md","todo/solutions/T-20261130-5_外部参考借鉴清单.md", "docs/Goal-6/step-03-analyze-requirements/report.md", "src/heagent/config/__init__.py", "src/heagent/agent/run_lifecycle.py", "src/heagent/engine/ledger.py"]
 after: ["epic-85-run-facts-and-verify-world"]
 risk: medium
-refined: false
+refined: true
 ---
 
 # E86 · P2 输出契约 + P3 完成标记短路 + P4 无进展看门狗（三键同批落配置面）
@@ -34,4 +35,8 @@ refined: false
 
 ## Requirements
 
-（本 epic 仍为 `refined: false`；Requirements 由 Step 06 细化时写定，引用父级 R 编号。）
+- **R1** 四个新配置键（`output_tag=""` / `output_max_retries=1` / `completion_signal=""` / `run_idle_timeout_seconds=0.0`）落五处落点 + `tests/test_config_catalog.py` 两处字面同步，默认值共同构成「不配置 = 逐字旧行为」。
+- **R2** `output_tag` 非空时：从最后一条 assistant 文本的指定标签里取 JSON、按内置固定 schema（`{tag: str, payload: object}`）校验；不合规在同一 run 内追加一条 user 纠正消息重问（≤ `output_max_retries`），结果落 `RunSnapshot.structured_output`；耗尽 ⇒ `None` + WARNING，run 正常收尾。
+- **R3** 关闭档（`output_tag=""`）零额外 provider 调用、零追加消息、零额外日志行（成对回归）。
+- **R4** `completion_signal` 非空时只看最后一条 assistant 文本结尾 200 字符，命中即走既有 `finish_run` 并写 `RunContext.metadata["completion_signal"]`；默认空 ⇒ 不扫描、行为逐字不变。
+- **R5** `run_idle_timeout_seconds > 0` 时起 run 级看门狗任务：超阈值走既有 `on_run_failed`、错误文本 `idle timeout after <N>s (no progress)`、每分钟一条 WARNING（logger 名沿用 `heagent.agent.run_lifecycle`）、`finally` 取消任务；默认 0 时零任务零告警；不取代 `run_stale_idle_hours=6.0`。

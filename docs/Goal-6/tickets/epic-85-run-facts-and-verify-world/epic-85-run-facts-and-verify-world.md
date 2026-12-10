@@ -4,10 +4,11 @@ code: E85
 parent: brief
 slug: epic-85-run-facts-and-verify-world
 covers: ["R2", "R4", "R10", "R11"]
-sources: ["todo/solutions/T-20261130-5_外部参考借鉴清单.md", "docs/Goal-6/step-03-analyze-requirements/report.md", "src/heagent/engine/store.py", "scripts/verify_baseline.py"]
+sources: [
+  "docs/Goal-6/architecture-sandcastle-adoption/architecture-sandcastle-adoption.md","todo/solutions/T-20261130-5_外部参考借鉴清单.md", "docs/Goal-6/step-03-analyze-requirements/report.md", "src/heagent/engine/store.py", "scripts/verify_baseline.py"]
 after: ["epic-84-container-git-metadata"]
 risk: medium
-refined: false
+refined: true
 ---
 
 # E85 · P6 run 快照 commits/dirty_files + P7 verify_world.py 四子命令与残留台账三档
@@ -34,4 +35,7 @@ run 事实可核：事后一条命令说清一次 run 的文件事实，ledger �
 
 ## Requirements
 
-（本 epic 仍为 `refined: false`；Requirements 由 Step 06 细化时写定，引用父级 R 编号。）
+- **R1** `RunSnapshot` 新增 `commits: list[str] = []` / `dirty_files: int | None = None` / `base_head: str | None = None`，全带默认值 ⇒ 旧七字段快照仍可 `model_validate`。
+- **R2** `engine/vcs_state.collect_vcs_state(root)`：非 git 先判 `.git` 存在性（0 次 spawn、不打 WARNING）；超时（120s 常量）/ 失败 ⇒ 空值 + WARNING，收尾不阻断；engine 不导入 `agent/` 或 `goal/`。
+- **R3** `scripts/verify_world.py` 四子命令 `create / doctor / ledger / cleanup`，world 根 `<data_root>/tmp/verify/<run_id>/`（不在容器挂载面内），退出码三档 **0 CLEAN / 1 LEAK / 2 UNVERIFIABLE**；`HEAGENT_HOME` 未密封时拒绝运行（2）。
+- **R4** `ledger` 复用既有 VERDICT 词汇并新增 `LEAK`；与 `scripts/verify_baseline.py` 的职责分工在两者头注释与 `docs/testing.md` 各写一行（前者判「回归 vs 环境」，后者判「一次 run 是否干净」）。
