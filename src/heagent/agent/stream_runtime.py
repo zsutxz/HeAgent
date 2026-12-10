@@ -22,6 +22,7 @@ from heagent.agent.run_lifecycle import (
     _hold_workspace_lock,
     _ResumeState,
     checkpoint,
+    enforce_output_contract,
     finish_run,
     init_or_resume,
     on_run_failed,
@@ -229,9 +230,20 @@ async def stream_run(  # noqa: C901
                     break  # 无 follow-up，外层退出
                 # 有 follow-up → 继续外层循环
 
-            # 真正完成：外层退出后统一收尾
+            # 真正完成：外层退出后统一收尾（P2 输出契约与非流式入口同一条收口）
+            response, accumulated, structured_output = await enforce_output_contract(
+                loop, init, state, run_context, accumulated, response
+            )
             final_answer = response.content if response is not None else ""
-            await finish_run(loop, run_context, init, state, accumulated, final_answer=final_answer)
+            await finish_run(
+                loop,
+                run_context,
+                init,
+                state,
+                accumulated,
+                final_answer=final_answer,
+                structured_output=structured_output,
+            )
             yield StreamEvent(type="done", final_answer=final_answer)
     except asyncio.CancelledError:
         # 用户显式取消 ⇒ 落 ``metadata["cancelled"]``（A81）；关停 / drain / 看门狗取消不置位 ⇒ 不写。

@@ -51,7 +51,10 @@ parallel_group = "p-self-report"
 write_set = [
   "src/heagent/agent/run_lifecycle.py",
   "src/heagent/agent/run_persist.py",
+  "src/heagent/agent/stream_runtime.py",
+  "src/heagent/engine/store.py",
   "tests/test_output_contract.py",
+  "tests/test_run_commits.py",
 ]
 
 [[entry]]

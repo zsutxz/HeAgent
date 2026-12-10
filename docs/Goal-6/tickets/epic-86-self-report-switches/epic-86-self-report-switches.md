@@ -33,6 +33,8 @@ refined: true
 - 不引入 provider response_format
 - 不新增第四套超时判据取代 6h 兜底
 
+- Decision: 2026-12-10 Step 06 重切（`/loop auto` 自动放行）—— E86-S03 的 `write_set` 追加 `src/heagent/engine/store.py` / `tests/test_run_commits.py` / `src/heagent/agent/stream_runtime.py`。依据：R2 要求结果落 `RunSnapshot.structured_output` ⇒ 必须给模型加字段（Spine 已列该字段，但 85.1 只落了三个 run 事实字段），而 `tests/test_run_commits.py::_legacy_payload` 断言「旧快照键集 == 原七字段」⇒ 加字段必红（同 85.1 的判例）；另外 `finish_run` 有两个调用方（非流式 `run_lifecycle.execute_run` 与流式 `stream_runtime.stream_run`），只在其中一边接线会让「开了 `output_tag` 的流式 run 静默不校验」。`description` / `verify` / `covers` / `after` / 表序与 R1–R5 逐字不动。
+
 ## Requirements
 
 - **R1** 四个新配置键（`output_tag=""` / `output_max_retries=1` / `completion_signal=""` / `run_idle_timeout_seconds=0.0`）落五处落点 + `tests/test_config_catalog.py` 两处字面同步，默认值共同构成「不配置 = 逐字旧行为」。

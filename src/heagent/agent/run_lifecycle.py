@@ -678,6 +678,60 @@ async def init_new_run(
 # ── 非流式主循环体 ──
 
 
+#: P2 纠正提示的固定抬头：模型只需要知道「格式不对、错在哪、按什么形状重答」。
+_OUTPUT_CONTRACT_HINT = (
+    "你的上一条回答没有满足输出契约：{problems}。"
+    "请重新回答，并把最终结果放进 <{tag}>…</{tag}> 里的**一个 JSON 对象**，形状为 "
+    '{{"tag": "<结果名>", "payload": {{ … }}}}。不要输出别的标签块。'
+)
+
+
+async def enforce_output_contract(
+    loop: AgentLoop,
+    init: _RunInit,
+    state: AgentState,
+    run_context: RunContext,
+    accumulated: TokenUsage,
+    response: ProviderResponse | None,
+) -> tuple[ProviderResponse | None, TokenUsage, dict[str, Any] | None]:
+    """P2 输出契约（E86 R2/R3）：``output_tag`` 为空 ⇒ 原样返回（零额外调用 / 零追加消息）。
+
+    开着时在**同一个 run 内**校验最后一条 assistant 文本：不合规则追加一条 user 纠正消息（带逐条
+    问题）重问，预算 ``output_max_retries``；成功 ⇒ 返回解析出的 payload；耗尽 ⇒ ``None`` + WARNING，
+    run 仍按 COMPLETED 正常收尾（「模型没按格式答」不是 run 的失败）。
+
+    重问用的是普通 `_call_provider`（哪怕外层是流式入口）：纠正轮不面向用户展示，不必再走流式管道。
+    """
+    from heagent.agent.output_contract import extract_tagged_json, validate_payload
+    from heagent.config import get_settings
+
+    settings = get_settings()
+    tag = settings.output_tag
+    if not tag:
+        return response, accumulated, None
+    retries = max(int(settings.output_max_retries), 0)
+    problems: list[str] = []
+    for attempt in range(retries + 1):
+        text = response.content if response is not None else ""
+        payload = extract_tagged_json(text, tag)
+        problems = [f"缺少可解析的 <{tag}> JSON 块"] if payload is None else validate_payload(payload)
+        if not problems:
+            return response, accumulated, payload
+        if attempt == retries:
+            break
+        logger.warning("output contract unmet (attempt %d/%d): %s", attempt + 1, retries + 1, "; ".join(problems))
+        state.messages.append(
+            Message(role=Role.USER, content=_OUTPUT_CONTRACT_HINT.format(problems="; ".join(problems), tag=tag))
+        )
+        response = await loop._call_provider(state, run_context=run_context)
+        if response.usage:
+            accumulated = loop._add_usage(accumulated, response.usage)
+        loop._append_assistant_message(state, response)
+        await checkpoint(loop, run_context, prompt=init.prompt, system=init.system_content, state=state)
+    logger.warning("output contract unmet after %d retries (tag=%s): %s", retries, tag, "; ".join(problems))
+    return response, accumulated, None
+
+
 async def execute_run(
     loop: AgentLoop,
     prompt: str,
@@ -743,8 +797,20 @@ async def execute_run(
                     break  # 无 follow-up，外层退出
                 # 有 follow-up → 继续外层循环，启动新一轮 LLM 调用
 
+            # P2 输出契约（关闭档零开销）：不合规会在同一 run 内重问，结果随收尾写进快照。
+            response, accumulated, structured_output = await enforce_output_contract(
+                loop, init, state, run_context, accumulated, response
+            )
             final_answer = response.content if response is not None else ""
-            await finish_run(loop, run_context, init, state, accumulated, final_answer=final_answer)
+            await finish_run(
+                loop,
+                run_context,
+                init,
+                state,
+                accumulated,
+                final_answer=final_answer,
+                structured_output=structured_output,
+            )
             return final_answer
     except asyncio.CancelledError:
         # 用户显式取消（双 Esc / Ctrl+C / HTTP DELETE / GUI 停止）⇒ 落 ``metadata["cancelled"]``，

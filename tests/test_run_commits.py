@@ -36,8 +36,10 @@ from heagent.pub.types import Message, ProviderResponse, Role, TokenUsage
 
 #: 85.1 之前的「原七字段」= 旧快照 JSON 的键集（本 entry 新增的三字段不在其中）。
 _LEGACY_FIELD_SET = {"context", "prompt", "system", "messages", "results", "final_answer", "error"}
-#: 本 entry 新增的三字段（R1）；顺序与 store.py 的声明一致。
-_FACT_FIELDS = ("commits", "dirty_files", "base_head")
+#: 「run 事实 + 输出契约」新增字段；顺序与 store.py 的声明一致。
+#: 前三项是 E85-R1 的三字段，`structured_output` 是 E86-R2（P2 输出契约）补的第四个——
+#: 这里一并列出，`_legacy_payload()` 才会把它剥掉、旧快照口径仍成立。
+_FACT_FIELDS = ("commits", "dirty_files", "base_head", "structured_output")
 _PROMPT = "跑一遍门禁并报告结果"
 
 

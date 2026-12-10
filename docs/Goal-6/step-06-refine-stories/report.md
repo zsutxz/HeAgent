@@ -86,3 +86,16 @@ E84 收口三审的共同命中项是**规格层缺陷**：AD-84-2 的「按文�
   起点只用它；收尾仍走 `collect_vcs_state`（唯一完整采集点与失败姿态出口）。
 - 不动面：`description` / `verify` / `covers` / `after` / 表序、E85 的 R1–R4、E84 / E86 / E87 的全部声明。
 - 处置：`/loop auto` 自动放行，Decision 记 E85 的 Notes。改后 `tests/test_agent_loop.py` = `54 passed in 45.26s`。
+
+## 追加重切（2026-12-10 第五次，E86-S03 实现期）
+
+R2 要求 P2 的校验结果落 `RunSnapshot.structured_output`，而 85.1 只给快照加了三个 run 事实字段（Spine 的字段
+清单里 `structured_output` 是 P2 的）。同时 `finish_run` 有**两个**调用方（非流式 `execute_run` 与流式
+`stream_runtime.stream_run`）——只接一边会让「开了 `output_tag` 的流式 run 静默不校验」，而票面的
+`write_set` 只列了 `run_lifecycle.py`。
+
+- **E86-S03 的 `write_set` 追加**：`src/heagent/engine/store.py`（新字段 `structured_output`）、
+  `tests/test_run_commits.py`（`_legacy_payload` 的「原七字段」键集断言会随新字段变红，属实现必然触达的判据面）、
+  `src/heagent/agent/stream_runtime.py`（同一条收口在流式路径上也调用）。
+- 不动面：`description` / `verify` / `covers` / `after` / 表序、E86 的 R1–R5、E84 / E85 / E87 的全部声明。
+- 处置：`/loop auto` 自动放行，Decision 记 E86 的 Notes。

@@ -17,12 +17,12 @@ import asyncio
 import logging
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from heagent.agent.auto_resume import AUTO_RESUME_ERROR_PREFIX, AUTO_RESUME_METADATA_KEY, is_auto_resume
 from heagent.engine import RunStatus
 from heagent.engine.hooks import SESSION_END
-from heagent.engine.vcs_state import collect_vcs_state, current_head
+from heagent.engine.vcs_state import VcsState, collect_vcs_state, current_head
 from heagent.events.protocol import error_kind_for
 from heagent.pub.safe_logging import safe_log
 from heagent.pub.types import Role
@@ -69,29 +69,36 @@ async def _capture_vcs_base(run_context: RunContext) -> None:
         run_context.metadata[_VCS_BASE_HEAD_KEY] = head
 
 
-async def _record_vcs_facts(loop: AgentLoop, run_context: RunContext) -> None:
-    """收尾时采集一次 run 事实，写回快照的 ``commits`` / ``dirty_files`` / ``base_head``。
+async def _record_vcs_facts(
+    loop: AgentLoop, run_context: RunContext, *, structured_output: dict[str, Any] | None = None
+) -> None:
+    """收尾时采集一次 run 事实（三字段）并把 P2 的 ``structured_output`` 一并补写进快照。
 
-    **只补写这三个字段**：先让 ``checkpoint`` 按既有写只读契约落一次快照，再 load → 赋三字段 →
-    save。为什么不把三字段加进 ``RunStore.checkpoint`` 的签名：那会让每轮中途 checkpoint 都必须
-    交一份「事实值」，而中途根本没有可信的采集点（85.1 的既定口径）。代价是收尾多一次读 + 写。
+    **只补写这几个字段**：先让 ``checkpoint`` 按既有写只读契约落一次快照，再 load → 赋值 → save。
+    为什么不把这些字段加进 ``RunStore.checkpoint`` 的签名：那会让每轮中途 checkpoint 都必须交一份
+    「事实值」，而中途根本没有可信的采集点（85.1 的既定口径）。代价是收尾多一次读 + 写。
 
     ``base_head`` 取 run 起点记下的 HEAD（:func:`_capture_vcs_base`）；缺失时
     ``collect_vcs_state`` 退化为「收尾时的 HEAD + 空 commits」，不猜区间。
-    采集失败 / 快照已被删 / 落盘异常一律只 WARNING：事实是**附属**信息，不影响 run 的终态。
+    采集失败 / 快照已被删 / 落盘异常一律只 WARNING：事实与输出契约都是**附属**信息，不影响 run 的终态。
+
+    ``structured_output`` 与「事实是否采集到」**互不牵连**：非 git 工作区（采集为空）时它仍要落盘，
+    否则开了 ``output_tag`` 的 run 在非 git 项目里永远读不到自己的结构化输出。
     """
     root = _run_workspace_root(run_context)
-    if root is None:  # 显式「没采集」：三字段保持快照默认（dirty_files/base_head 为 None）
-        return
-    raw_base = run_context.metadata.get(_VCS_BASE_HEAD_KEY)
-    base_head = raw_base if isinstance(raw_base, str) and raw_base else None
-    try:
-        facts = await asyncio.to_thread(collect_vcs_state, root, base_head=base_head)
-    except Exception:  # 采集是附属信息：任何异常都不许改写 run 的终态
-        safe_log(logger, logging.WARNING, "Failed to collect run facts for '%s'", run_context.run_id, exc_info=True)
-        return
-    if facts.dirty_files is None and not facts.commits and facts.base_head is None:
-        return  # 非 git / 采集失败 ⇒ 保持默认值，不写「假的干净」
+    facts = VcsState()  # 默认 = 未采集（dirty_files/base_head 为 None、commits 为空）
+    if root is not None:
+        raw_base = run_context.metadata.get(_VCS_BASE_HEAD_KEY)
+        base_head = raw_base if isinstance(raw_base, str) and raw_base else None
+        try:
+            facts = await asyncio.to_thread(collect_vcs_state, root, base_head=base_head)
+        except Exception:  # 采集是附属信息：任何异常都不许改写 run 的终态
+            safe_log(logger, logging.WARNING, "Failed to collect run facts for '%s'", run_context.run_id, exc_info=True)
+            facts = VcsState()
+        if facts.dirty_files is None and not facts.commits and facts.base_head is None:
+            facts = VcsState()  # 非 git / 采集失败 ⇒ 保持默认值，不写「假的干净」
+    if structured_output is None and facts.dirty_files is None and not facts.commits and facts.base_head is None:
+        return  # 既没采到事实、也没有输出契约结果 ⇒ 快照保持 checkpoint 写出的原样
     try:
         snapshot = await loop.engine.run_store.load(run_context.run_id)
         if snapshot is None:
@@ -99,6 +106,8 @@ async def _record_vcs_facts(loop: AgentLoop, run_context: RunContext) -> None:
         snapshot.commits = list(facts.commits)
         snapshot.dirty_files = facts.dirty_files
         snapshot.base_head = facts.base_head
+        if structured_output is not None:
+            snapshot.structured_output = structured_output
         await loop.engine.run_store.save(snapshot)
     except Exception:
         safe_log(logger, logging.WARNING, "Failed to persist run facts for '%s'", run_context.run_id, exc_info=True)
@@ -146,6 +155,7 @@ async def finish_run(
     accumulated: TokenUsage,
     *,
     final_answer: str,
+    structured_output: dict[str, Any] | None = None,
 ) -> None:
     """正常完成的统一收尾（``run``/``run_stream`` 共用）。
 
@@ -175,7 +185,7 @@ async def finish_run(
     loop.cumulative_tokens += accumulated.total_tokens
     loop.last_iteration = state.iteration
     # 事实采集排在终态与 run_completed 之后：即使采集慢 / 失败，run 的「已完成」也已经对外可见。
-    await _record_vcs_facts(loop, run_context)
+    await _record_vcs_facts(loop, run_context, structured_output=structured_output)
 
 
 def _session_messages_for_save(state: AgentState) -> list[Message]:

@@ -42,6 +42,7 @@ from contextlib import AsyncExitStack
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -127,6 +128,9 @@ class RunSnapshot(BaseModel):
     # run 事实（E85 R1）：采集基线 = run 开始时的 HEAD（commit sha）；``None`` = 未采集。
     # 三字段都带默认值 ⇒ 旧七字段 JSON 缺键仍能 ``model_validate``。
     base_head: str | None = None
+    # 输出契约（E86 R2）：``output_tag`` 非空时模型自报的结构（``{"tag": …, "payload": …}``）；
+    # ``None`` = 未启用 / 校验耗尽。默认 ``None`` ⇒ 旧快照与关闭档都原样可读。
+    structured_output: dict[str, Any] | None = None
 
 
 class RunNode(BaseModel):
