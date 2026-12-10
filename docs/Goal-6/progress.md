@@ -62,14 +62,16 @@
 - 2026-12-10 **85.4 完成（commit `161598c0`）**：新增 `scripts/verify_world.py`（四子命令 + 三档退出码 + `world.json` 清单）与 `tests/test_verify_world.py`（3 例，只走 CLI 面）；`docs/testing.md` §二 与 `scripts/verify_baseline.py` 头注释各一行分工。注入三注三红（`_unverifiable` 返 0 / LEAK 返 0 / doctor 忽略无 docker）。
 - 2026-12-10 **85.5 完成（commit `3ae98eec`，Step 06 第四次重切）：epic 三审落改**。三审（E85，宿主自做三镜头）命中 1 High + 2 Medium：① `cleanup --world <任意目录>` 可 rmtree 非 world 目录并报 CLEAN（实测复现）⇒ `_within_world_parent()` 围栏；② `Done when` ②「ledger 能列出 commit / dirty 事实」未交付 ⇒ 新增 `ledger --run <id> [--runs-dir]`；③ 头注释「零第三方依赖」不实 ⇒ 改为「不 import `heagent.config`，但 `WorkspacePaths` 仍需 pydantic」。同批把 `Done when` ①「两字段」订正为「三个 run 事实字段」。报告 `tickets/epic-85-run-facts-and-verify-world/epic-85-run-facts-and-verify-world-review.md` + `-retrospective.md`（含 `## 三审记录`，未闭合 0）。**E85 收口（epic `status: done`）**。
 
+- 2026-12-10 **86.5 完成（commit `ec731871`）**：`agent/run_lifecycle.py` 每轮回复落上下文 + checkpoint 后调 `marker_short_circuits`（`completion_signal` 空 ⇒ 早退、连 `output_contract` 都 `import`不到；非空 ⇒ `detect_marker` 只看结尾 200 字符），命中写 `RunContext.metadata["completion_signal"]` 并置 `shortcut`，工具与 follow-up 都不再跑，收尾仍走既有 `finish_run`；命中轮请求的工具由 `record_skipped_tool_calls` 补 `role=tool` 占位（不补会留无配对 `tool_call`，同会话后续 run 的 provider 会拒收、auto_resume 的 `_in_flight_tool_id` 会误判在途）。`tests/test_completion_signal.py` 7 例（票面四例 + 命中带工具 + 空白 marker 两档参数化）；注入四注四红（永不短路 / 改扫全文 / 不发 metadata / 不补占位），还原 7 passed。**entry 级审查**：规格与 epic 边界「不接线 P3」核对通过，代码质量镜抓出 `marker_short_circuits` 的 `loop` 形参未使用 ⇒ 当轮删除并复跑（95 passed）。**已知边界（写进 plan）**：`stream_run` 未接同一判定（`write_set` 不含 `stream_runtime.py`），流式入口下该键暂无效。
+
 ## 交接块（下一轮入口）
 
-- 下一条：**86.1 E86-S01**（四个配置键五处落点；E86 其余五条 `after` 依赖它）
-- 票树实测：`counts {total: 19, review: 11, dropped: 1, planned: 7}` / `problems` 空 / `unpinned_after` · `undeclared_after` · `order_conflict` 全空；epics：E84 `done`、E85 `done`、E86 / E87 未开；`next.ready_to_start` = `86.1`
-- 必读：`docs/Goal-6/tickets/epic-86-self-report-switches/`（epic R1–R5）· 同 epic 的 `tickets/tickets.toml`（六条 entry 的 write_set / parallel_group）· `config/catalog/groups.py` 与 `tests/test_config_catalog.py`（新增配置键的既有五处落点 + 白名单字数）· `docs/frame/config.md`
-- 未关闭的门：无审批门 / 无 `hitl`；台账三笔仍挂：A89 `frozen`（待用户裁决）、A90 `active`（文件型随 A89）、A91 `active`（宿主 docker 凭证，E85 `Done when` ③ 的真实容器取证面）
-- 本轮结论：① E85 全收口：run 事实三字段（采集 → 起点基线 → 收尾补写）与 `verify_world` 骨架（三档退出码 + `ledger --run` + `cleanup` 围栏）都已交付；② **破坏性动作必须自带围栏**（`cleanup --world` 曾能删任意目录，实测复现）；③ 起点只跑 `rev-parse`（`current_head`），完整采集只在收尾；④ `Done when` 逐字判据在 S04 之后仍缺一条（ledger 读 run 事实），由三审 R1 抓出并追加 entry 收掉；⑤ 本机子会话无工具面 ⇒ 三镜头与注入反证由宿主串行完成
-- 宿主上下文水位：**高**（判据：本会话已收口 5 条 entry + 一次 epic 三审、多轮门禁与四组注入反证；建议 `/clear` 或另开会话后发 `/loop next`）
+- 下一条：**86.6 E86-S06**（无进展看门狗 = 唯一 `hitl: false` 的 `risk: high` 条目；`write_set` 含 `docs/frame/agent.md` 的静默三档表）
+- 票树实测：`counts {total: 19, review: 16, dropped: 1, planned: 2}` / `problems` 空 / `unpinned_after` · `undeclared_after` · `order_conflict` 全空；epics：E84 `done`、E85 `done`、E86 / E87 未开；剩余 `planned` = `86.6` 与 `87.1`（后者 `gated_by` E86 收口）
+- 必读：`docs/Goal-6/tickets/epic-86-self-report-switches/`（R5 与 `Done when`「P4 挂死 FAILED 且长工具不误杀」）· `tickets/tickets.toml` 的 86.6 票面 · `docs/frame/agent.md`（静默三档表落点）· `src/heagent/agent/run_lifecycle.py`（本轮已 900 行，**看门狗落地后必须复查 1000 行上限**，超了先拆 `run_persist` 同型子模块）
+- 未关闭的门：无审批门 / 无 `hitl`；台账三笔仍挂：A89 `frozen`（待用户裁决）、A90 `active`（文件型随 A89）、A91 `active`（宿主 docker 凭证）
+- 本轮结论：① P2/P3 两条「默认关的自觉能力」已交付且各有消费方（P2 → ledger，P3 → 短路 + metadata 证据）；② **关闭档证明要落在「零调用」上**（P3 用 `caplog` 零 `completion_signal` 行 + 3 轮跑满来钉，才不是「看起来一样」）；③ 命中即停会制造无配对 `tool_call`，这类转录不变量必须当轮补齐（否则脏数据留在会话文件里，跨 run 才炸）；④ `run_lifecycle.py` 已到 900 行，86.6 的看门狗是最后一条能塞进去的事项
+- 宿主上下文水位：**高**（判据：本会话已收口 86.1–86.5 五条 entry、多轮门禁与四组注入反证；建议 `/clear` 或另开会话后发 `/loop next`）
 
 ## 开放问题
 
