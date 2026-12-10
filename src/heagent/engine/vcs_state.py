@@ -113,7 +113,7 @@ def _run_git(root: Path, args: tuple[str, ...], timeout_seconds: float) -> tuple
     """
     command = ["git", "-c", f"safe.directory={root}", "-C", str(root), *args]
     try:
-        completed = subprocess.run(  # noqa: S603  # nosec B603 - argv 由本模块构造，不经 shell，路径只作参数
+        completed = subprocess.run(  # noqa: S603  # nosec B603 - 命令由本模块拼成、不经壳层、路径只作位置参数
             command,
             capture_output=True,
             text=True,

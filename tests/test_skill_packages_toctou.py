@@ -343,10 +343,30 @@ def test_non_regular_resource_is_rejected(tmp_path: Path) -> None:
 
 
 def test_fifo_descriptor_is_rejected_without_reading(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """资源 fd 被认成 FIFO ⇒ 拒读（且**不**真去读那个描述符）。
+
+    ``os.fstat`` 的替身只对本测试打开的 fd 生效：全局替身会连 pytest 自己的捕获 fd 一起骗掉
+    （捕获层在收尾时读 ``st_size`` ⇒ ``AttributeError``），失败点会落到与被测行为无关的地方。
+    """
     package = _make_package(tmp_path)
     resource = tmp_path / "fifo"
     resource.write_text("unused", encoding="utf-8")
-    monkeypatch.setattr(os, "fstat", lambda _fd: SimpleNamespace(st_mode=stat.S_IFIFO))
+    real_fstat = os.fstat
+    real_open = os.open
+    opened: list[int] = []
+
+    def hooked_open(path: str | os.PathLike[str], flags: int, *args: object, **kwargs: object) -> int:
+        fd = real_open(path, flags, *args, **kwargs)
+        opened.append(fd)
+        return fd
+
+    def hooked_fstat(fd: int) -> object:
+        if fd in opened:
+            return SimpleNamespace(st_mode=stat.S_IFIFO)
+        return real_fstat(fd)  # 其它 fd（含 pytest 捕获）原样转发
+
+    monkeypatch.setattr(os, "open", hooked_open)
+    monkeypatch.setattr(os, "fstat", hooked_fstat)
 
     with pytest.raises(SkillPackageResourceError, match="cannot read resource"):
         package.read_resource("fifo")
