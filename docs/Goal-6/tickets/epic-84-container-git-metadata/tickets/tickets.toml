@@ -80,3 +80,44 @@ write_set = [
   "docs/sandbox.md",
   "docs/frame/tools.md",
 ]
+
+[[entry]]
+id = 6
+type = "story"
+title = "E84-S06 · `.git` 改 deny-by-default（整目录 ro + 写路径 rw 放行 + 缺失项占位）"
+description = "`_git_metadata_mounts` 产出改成三段：① `.git` 整目录 `--mount type=bind,…,readonly`（目录自身成 mountpoint ⇒ rename / 替换返回 `EBUSY`）；② 写路径白名单（`index` / `HEAD` / `packed-refs` / `ORIG_HEAD` / `COMMIT_EDITMSG` / `FETCH_HEAD` / `objects` / `refs` / `logs` / `worktrees/<name>/{index,HEAD,ORIG_HEAD,logs}`）逐项 rw 覆盖放行（清单单处决定、字面判据钉住）；③ 白名单里宿主**不存在**的路径挂 `--mount type=tmpfs,destination=<容器路径>,readonly` 占位（不造宿主文件，也不留自建通道）。符号链接解析后落在 workspace 之外 ⇒ 跳过 + WARNING；`worktrees/*` 展开上限 64 + 截断 WARNING。`build_run_argv` 与 `tools/mcp/stdio_sandbox.py` 仍只调用这一处。三处文档同批更新并删除 `docs/sandbox.md` 的覆盖面边界段；台账 A89 / A90 闭合（正文迁 `retrospective-all-cycles.md` §三、四处计数同步）。"
+verify = "`pytest tests/test_sandbox_docker.py tests/test_mcp_stdio_sandbox.py tests/test_sandbox_git_metadata_probe.py -q` 全绿；断言 `.git` 整目录片段是 `--mount` 形态且 `readonly`、rw 放行清单逐项字面相等、缺失项产出 tmpfs 占位、`worktrees` 超 64 条截断并 WARNING、symlink 逃出 workspace 时跳过并 WARNING；`grep -c E88 docs/sandbox.md docs/frame/tools.md` 各 0 命中且覆盖面边界段已删；`pytest tests/test_deferred_ledger.py tests/test_deferred_id_registry.py tests/test_docs_links.py -q` 绿"
+covers = ["R5", "R6"]
+after = [3]
+risk = "medium"
+hitl = false
+parallel_group = "p-gitmeta2"
+write_set = [
+  "src/heagent/tools/sandbox/docker.py",
+  "src/heagent/tools/mcp/stdio_sandbox.py",
+  "tests/test_sandbox_docker.py",
+  "tests/test_mcp_stdio_sandbox.py",
+  "tests/test_sandbox_git_metadata_probe.py",
+  "docs/sandbox.md",
+  "docs/frame/tools.md",
+  "docs/framework.md",
+  "_bmad-output/open-items.md",
+  "_bmad-output/retrospective-all-cycles.md",
+  "_bmad-output/epic-overview.md",
+  "_bmad-output/README.md",
+]
+
+[[entry]]
+id = 7
+type = "story"
+title = "E84-S07 · 真容器判据：改名免疫 + 缺失项不可自建（宿主跑）"
+description = "在 `tests/test_sandbox_docker_integration.py` 扩一例：① `mv .git .git.bak` 失败（`EBUSY`，`.git` 是 mountpoint）；② 宿主预删 `hooks` 后，容器 `mkdir .git/hooks && echo x > .git/hooks/pre-commit` 失败；③ `git add -A && git commit` 仍成功；④ 宿主侧复核 `.git/hooks` 未被容器创建、`git log` 见容器提交。docker 不可用或宿主无 `git` 时显性 skip。"
+verify = "宿主 `pytest -m integration tests/test_sandbox_docker_integration.py -q -k git_metadata -rs`：docker 可用时 `2 passed`；不可用时 `2 skipped` 且 `-rs` 显示原因。`-m integration` 必需（`addopts` 默认排除 integration，不带它整文件 deselect ⇒ 假绿）"
+covers = ["R6"]
+after = [6]
+risk = "medium"
+hitl = false
+parallel_group = "p-gitmeta2"
+write_set = [
+  "tests/test_sandbox_docker_integration.py",
+]

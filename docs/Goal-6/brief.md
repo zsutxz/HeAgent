@@ -70,6 +70,19 @@ R1–R9 与上文「总结的需求」同号同义（不在此重复正文）；
 - `Decision: 2026-12-10 执行序把 P7 骨架提到 P2 之前 —— P7 的 ledger 是 P2 的唯一消费方，先有可核的 run 事实审计面，P2 的契约校验才有落点；代价只是 P2 收益晚一个 epic。`
 - `Decision: 2026-12-10 Epic 编号取 E84–E87（承接 Goal-5 的 E80–E83，跨 goal 共用序列、永不复用）；epic 目录沿用本仓票树脚本 EPIC_RE 要求的 epic-<编号>-<slug> 形态。`
 
+### 延期项（出 goal 三类例外）
+
+> 只有「外部前置 / 待用户裁决 / 真实联调与证据缺口」三类可留在 goal 外；其余发现一律按闭环标准在 story / epic / goal 内解决。
+> 每条带日期、类别、来源与判据；仓库的未闭合项索引（`_bmad-output/open-items.md`）同步登记。
+
+- **2026-12-10 · 真实联调与证据缺口 · A91** · `source_plan` = `tickets/epic-84-container-git-metadata/tickets/E84-S04-docker-integration-plan.md`
+  · `summary` = E84 的 `Done when` 第一条要求「宿主跑的 docker 判据显示危险元数据为只读」，本仓所有门禁都在容器沙箱内执行
+  （`docker` CLI 与 socket 均不可用）⇒ 只能取到 `1 skipped`，`1 passed` 必须在装了 docker daemon 的宿主取
+  · `evidence` = 判据用例 `tests/test_sandbox_docker_integration.py::test_real_git_metadata_mounts_are_read_only` 已就绪；
+  判据**逻辑**由离线单测 `tests/test_sandbox_git_metadata_probe.py`（12 例）覆盖，缺的只是「真 daemon 下这条命令串真能跑通」
+  · `判据` = 宿主执行 `pytest -m integration tests/test_sandbox_docker_integration.py -q -k git_metadata -rs` 取 `1 passed`
+  （E84-S07 交付后为 `2 passed`），并把输出摘要回填 A91 与本文件。
+
 ## 用户补充（User Responses）
 
 <工作流中记录的补充决策或用户回答；裁决原文一并写进 `progress.md` 的决策日志>

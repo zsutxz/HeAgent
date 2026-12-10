@@ -31,7 +31,9 @@ refined: true
 
 - 只挂已知危险元数据文件，不挂整个 .git 目录
 - 不新增沙箱后端、不改 hardening_flags 的旗标顺序约束
-- 不引入 .git 全量只读（会挡掉 git worktree add）
+- 不引入**没有 rw 放行面**的 `.git` 全量只读（会挡掉 `git add` / `git commit`）；带写路径白名单放行的
+  整目录只读属 R5 的形态（2026-12-10 重切，见 Notes）。容器内 `git worktree add` 若与 ro 面冲突，
+  以「不削弱只读面」为先，把限制成文（原「会挡掉 git worktree add」的顾虑由此显式化）
 
 ## Requirements
 
@@ -39,6 +41,16 @@ refined: true
 - **R2** argv 顺序与形态不回退：硬化旗标与全部 `-v` 都在 IMAGE 之前、workspace 挂载在 git 只读挂载之前；非 git 工作区与 Windows 盘符 posix 形态下不产生空 spec；MCP stdio 复用同一清单。
 - **R3** 真容器判据：容器内改 `.git/hooks/*` 被拒（`Read-only file system` 或等价失败）、`git config --local` 失败，而 `git add` / `git commit` 仍成功；docker 不可用时显性 skip，不得假绿。
 - **R4** 方案文档计数订正为「7 条 / S=3 · M=2 · M–L=1 · L=1」：正文不再出现「八条 / 8 条采纳项」与「S×3 / M×4 / L×1」，且不采纳表 11 条与各采纳项判据逐字不动。
+- **R5**（2026-12-10 重切）容器内 git 元数据改为 **deny-by-default**：`.git` 整目录只读覆盖挂载（目录本身成为
+  mountpoint ⇒ 改名 / 替换返回 `EBUSY`），git 正常写路径（`index` / `HEAD` / `packed-refs` / `ORIG_HEAD` /
+  `COMMIT_EDITMSG` / `FETCH_HEAD` / `objects` / `refs` / `logs` / `worktrees/<name>/{index,HEAD,ORIG_HEAD,logs}`）
+  以 rw 覆盖逐项放行（清单单处决定、字面判据钉住）；白名单里宿主**不存在**的路径挂 tmpfs ro 占位（不造宿主
+  文件，也不给容器留自建通道）；bind 挂载改 `--mount type=bind,source=…,destination=…`（消除 `-v` 的 `:`
+  歧义与缺失源自动建目录）；符号链接解析后落在 workspace 之外 ⇒ 跳过 + WARNING；`worktrees/*` 展开上限 64。
+- **R6**（2026-12-10 重切）判据：离线单测覆盖 argv 形态 / 顺序 / 占位 / 上限 / symlink / 盘符形态；真容器判据
+  （宿主跑）覆盖「改名或替换 `.git` 失败」「宿主删掉 hooks 后容器无法创建同名 hook」「`git add` / `commit` 仍成功」。
+  三处文档（`docs/sandbox.md` §3、`docs/frame/tools.md`、`docs/framework.md` §4.18 要素 2）同批更新，
+  `docs/sandbox.md` 的覆盖面边界段随之删除，台账 A89 / A90 闭合。
 
 ## Notes
 

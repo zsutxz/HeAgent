@@ -216,7 +216,10 @@ def _probe_segment(result: str, name: str) -> list[str]:
 
 
 def _probe_rcs(result: str) -> dict[str, int]:
-    """抽 ``<段名>_rc=<数字>`` 行——三段判据各用各自的 rc，互不遮蔽。"""
+    """抽 ``<段名>_rc=<数字>`` 行——三段判据各用各自的 rc，互不遮蔽。
+
+    实际是 4 个 key：`config` 段承载两条写路径（`config` + `config_write`），故 key 数多于段数。
+    """
     rcs: dict[str, int] = {}
     for line in result.splitlines():
         key, sep, value = line.partition("_rc=")
@@ -276,8 +279,14 @@ async def test_real_git_metadata_mounts_are_read_only(tmp_path: Path):
     容器内 git 一律带 ``-c safe.directory=/workspace``——挂载后容器 uid 与宿主属主不匹配
     （``docs/sandbox.md`` §6），不带它三段都会被 ownership 检查挡在 git 之前，判据就退化成
     「git 根本没跑起来」。
+
+    宿主前提（缺则显性 skip，不计入判据）：① 宿主有 `git`（造基线仓库）；② 宿主属主与容器
+    ``sandbox`` uid 对齐（Linux 宿主上不齐会让 ③ 段的 `git add` 因权限失败——那是环境红，不是
+    INV-5 回归；Windows / Docker Desktop 的 9p 映射天然满足）。
     """
     _ensure_image()
+    if shutil.which("git") is None:  # 宿主无 git ⇒ 造不出基线仓库，显性 skip（别报成 INV-5 回归）
+        pytest.skip("host git unavailable")
     from heagent.tools.sandbox import DockerRunner, bind_sandbox_workspace
 
     def host_git(*args: str) -> subprocess.CompletedProcess[str]:

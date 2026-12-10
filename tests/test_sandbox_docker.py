@@ -246,16 +246,31 @@ def test_git_metadata_mounts_worktree_entries(tmp_path: Path):  # 判据26c：wo
 
 
 def test_git_metadata_mounts_single_oserror_only_skips_that_entry(  # 判据26g：fail-soft 作用域
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
-    """坏条目只跳过自己：其后的白名单条目照常产出（`try` 不得包住整个循环）。"""
+    """坏条目只跳过自己：其后的白名单条目照常产出（`try` 不得包住整个循环），且跳过必须留 WARNING。
+
+    注入方式是**平台无关**的 `Path.exists` 替身——旧做法拿 5000 字符名撞 ENAMETOOLONG，依赖
+    「`exists()` 对超长名 re-raise」这一 POSIX 行为（Windows 上可能返回 False ⇒ 本例空转绿）。
+    """
     (tmp_path / ".git" / "hooks").mkdir(parents=True)
     (tmp_path / ".git" / "config").write_text("", encoding="utf-8")
-    bad = "x" * 5000  # ENAMETOOLONG：Path.exists() 会 re-raise OSError（不是被忽略的 errno）
+    bad = "unreadable-entry"
     monkeypatch.setattr(f"{MODULE}._GIT_METADATA_WHITELIST", ("config", bad, "hooks"))
+    real_exists = Path.exists
+
+    def fake_exists(self: Path) -> bool:
+        if self.name == bad:
+            raise OSError(13, "permission denied", str(self))
+        return real_exists(self)
+
+    monkeypatch.setattr(Path, "exists", fake_exists)
+    caplog.set_level(logging.WARNING, logger="heagent.tools.sandbox.docker")
 
     relatives = [fragment[1].rsplit(":", 2)[1].split("/.git/")[1] for fragment in _git_metadata_mounts(tmp_path)]
     assert relatives == ["config", "hooks"]  # 坏条之后仍然照常，不是整循环被吞
+    warnings = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+    assert any(bad in message for message in warnings), f"跳过的条目必须留 WARNING 痕迹: {warnings}"
 
 
 def test_git_metadata_mounts_skip_git_file(
@@ -273,7 +288,11 @@ def test_git_metadata_mounts_skip_git_file(
 
 
 def test_git_metadata_mounts_spec_shape_never_regresses(tmp_path: Path):  # 判据26e：形态不回退
-    """posix 宿主段 / 恰好一个 `:ro` 结尾 / 整目录 `.git` 项永不出现（否则挡掉 `git worktree add`）。"""
+    """posix 宿主段 / 恰好一个 `:ro` 结尾 / 整目录 `.git` 项永不出现（否则挡掉 `git worktree add`）。
+
+    宿主段「一定 posix」由另一条判据（26h 的盘符形态）钉住：本用例的 ``tmp_path`` 在 POSIX 上
+    ``as_posix()`` 恒不含反斜杠，对它断言「反斜杠不出现」是恒真式、没有牙。
+    """
     (tmp_path / ".git" / "hooks").mkdir(parents=True)
     (tmp_path / ".git" / "config").write_text("", encoding="utf-8")
     base = tmp_path.as_posix()
@@ -282,13 +301,47 @@ def test_git_metadata_mounts_spec_shape_never_regresses(tmp_path: Path):  # 判�
     assert specs  # 有元数据就必须有片段（不产生空 spec 的另一面）
 
     for spec in specs:
-        assert "\\" not in spec  # 宿主段一律 as_posix()：Windows 盘符形态也不带反斜杠
         assert spec.count(":ro") == 1 and spec.endswith(":ro")  # `:ro` 单处拼一次
         _, container_seg, _mode = spec.rsplit(":", 2)
         assert container_seg != "/workspace/.git", "整目录 .git 只读会挡掉 git worktree add"
         assert container_seg.startswith("/workspace/.git/")
         assert container_seg.rstrip("/.") != "/workspace/.git"  # `.` 形态的整目录项也挡住
-    assert f"{base}/.git:/workspace/.git" not in specs  # INV-5：永不出现整目录项
+    # INV-5：整目录项永不出现（`:ro` 必须写全——不带 `:ro` 的字面永不可能命中，是恒真式）
+    assert f"{base}/.git:/workspace/.git:ro" not in specs
+
+
+def test_git_metadata_mounts_spec_for_drive_letter_workspace(  # 判据26h：盘符形态宿主段
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Windows 盘符工作区（`E:/repo`）在宿主段仍是 posix 形态、容器段固定 `/workspace/.git`。
+
+    POSIX 上造不出真正的 ``WindowsPath``，但只要**不**把挂载值改写成绝对路径 / `str(path)`，
+    盘符字面就会原样留在宿主段；本用例钉住这条（代码里出现 `os.path.abspath` / `str()` 即红）。
+    """
+    (tmp_path / "E:" / "demo" / "ws" / ".git" / "hooks").mkdir(parents=True)
+    (tmp_path / "E:" / "demo" / "ws" / ".git" / "config").write_text("", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)  # 相对 cwd 解析 `E:/demo/ws`（POSIX 上它就是普通相对目录）
+
+    specs = _git_specs(_git_metadata_mounts(Path("E:/demo/ws")))
+
+    assert specs == [
+        "E:/demo/ws/.git/config:/workspace/.git/config:ro",
+        "E:/demo/ws/.git/hooks:/workspace/.git/hooks:ro",
+    ]
+    assert all("\\" not in spec for spec in specs)  # 反斜杠出现在宿主段 = 有人改用了 str(path)
+
+
+def test_docs_list_every_whitelisted_metadata_path():  # 判据26i：文档 ↔ 代码白名单
+    """`docs/sandbox.md` 必须逐项列出白名单 8 项——代码加第 9 项时文档静默漂移就没有牙了。
+
+    比对**叶名**（`config.worktree` / `gitdir` / `commondir` …）而非整条 pattern：成文用的是
+    `.git/worktrees/*/{config.worktree,gitdir,commondir}` 这类归并写法，逐字比 pattern 会误判。
+    """
+    docs = (Path(__file__).resolve().parents[1] / "docs" / "sandbox.md").read_text(encoding="utf-8")
+    leaves = {item.rsplit("/", 1)[-1] for item in _GIT_METADATA_WHITELIST}
+    missing = sorted(leaf for leaf in leaves if leaf not in docs)
+    assert missing == [], f"docs/sandbox.md 缺这些白名单项的成文：{missing}"
+    assert ".git/worktrees/*/" in docs, "worktrees/* 的展开形态必须成文"
 
 
 def _git_workspace(root: Path) -> Path:

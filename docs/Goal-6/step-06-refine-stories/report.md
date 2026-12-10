@@ -37,3 +37,26 @@
 **并行面**（`parallel_group`）：`p-doc`（84.1 / 84.5 / 87.1）、`p-argv`（84.2 → 84.3 串行）、`p-verify`（84.4）、`p-facts`（85.1 → 85.2 → 85.3 串行）、`p-script`（85.4 / 86.4）、`p-config`（86.1）、`p-self-report`（86.2 → 86.3；86.5 / 86.6 与 86.3 同改 `run_lifecycle.py` ⇒ 跨组串行）。
 
 **跨 epic 串行**：`epic-85.after = E84`、`epic-86.after = E85`、`epic-87.after = E86`（表序即构建序）。
+
+## 追加重切（2026-12-10，E84 收口三审的闭环门）
+
+E84 收口三审的共同命中项是**规格层缺陷**：AD-84-2 的「按文件 ro 覆盖」只锁「已存在路径的就地写」，`.git` 目录
+本身仍可改名 / 替换后重建（台账 A89），白名单项在宿主不存在时容器也能自建（A90）。E84 原 Boundaries 明令
+「不引入 .git 全量只读」⇒ 不能在原 entry 内修，按闭环标准在**同一 epic** 重切（`/loop auto` 自动放行）：
+
+- **E84 Boundaries 第一条改写**：从「不引入 .git 全量只读（会挡掉 git worktree add）」改为「不引入**没有 rw 放行面**的
+  `.git` 全量只读」——带写路径白名单放行的整目录只读属新 R5 的形态；`git worktree add` 的顾虑显式化为「冲突时以不削弱
+  只读面为先并成文」。
+- **E84 追加 R5 / R6**：R5 = deny-by-default 机制（整目录 ro + 写路径 rw 放行清单 + 缺失项 tmpfs 占位 + `--mount` 形态 +
+  symlink 逃逸跳过 + `worktrees/*` 上限 64）；R6 = 判据（离线单测 + 真容器 rename 免疫 / 缺失项不可自建 + 三处文档同批）。
+- **E84 追加两条 entry**（表序排在 5 之后，`id` 6 / 7 不复用）：
+
+| ref | entry | after | risk | checkpoint |
+| --- | --- | --- | --- | --- |
+| 84.6 | E84-S06 `.git` 改 deny-by-default（整目录 ro + 写路径 rw 放行 + 缺失项占位） | 84.3 | medium | 无 |
+| 84.7 | E84-S07 真容器判据：改名免疫 + 缺失项不可自建（宿主跑） | 84.6 | medium | 无 |
+
+- 不动面：epic 表序（E84 → E85 → E86 → E87）、E85–E87 的 Requirements / entry 清单 / `after` / 三条 epic 门、
+  E84 原五条 entry 的 `description` / `verify` / `covers` / `after`。票树实测 `problems` 空、四项检查空。
+- 处置说明：`tickets.py` 的 epic 级 `after` 一律等「该 epic 置 `done`」⇒ 跨 epic 依赖只能表达成 epic 门（entry 级
+  跨 epic 引用会让 `undeclared_after` 红）；因此依赖链的推进方式是「epic 收口时写 `status: done`」，不是「entry 收口即放行」。

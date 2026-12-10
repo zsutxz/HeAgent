@@ -106,9 +106,16 @@ _execute_in_sandbox()
 - **危险 git 元数据只读覆盖挂载**（AD-84-1 / AD-84-2）：`.git/config`、`.git/config.worktree`、
   `.git/hooks`、`.git/info`、`.git/commondir` 与 `.git/worktrees/*/{config.worktree,gitdir,commondir}`
   以 `:ro` 覆盖挂载注入（宿主路径不存在则跳过、不凭空造文件）；`.git` 其余部分（`index` / `refs` /
-  `objects`）**仍可写** ⇒「容器内改 `.git/config` / hooks 让宿主 git 执行任意命令」这条路被堵住，
-  而 `git add` / `git commit` / `git worktree add` 不受影响。清单单处决定在
+  `objects`）**仍可写** ⇒ 容器**就地改这 8 类路径**（写 `core.hooksPath` / `alias.*`、塞 hook）被内核拒，
+  而 `git add` / `git commit` / `git worktree add` 不受影响；代价是 `git config --local` /
+  `git remote add` / `git submodule add` 也会被拒（都写 `.git/config`，设计如此）。清单单处决定在
   `tools/sandbox/docker.py::_git_metadata_mounts`，MCP stdio 容器复用同一函数（§3.1）。
+  **覆盖面边界**（已知缺口，台账 A89 / A90 / A91，强化机制拆成 `E84-S06` / `E84-S07`（`/loop` 收口三审后按闭环门在同 epic 追加））：① 锁的是「已存在的那 8 类
+  路径的**就地**写入」，不锁 `.git` 目录本身——经 rw 的 workspace 挂载改名 / 替换 `.git` 再重建同名目录，
+  仍能让宿主 git 执行容器写的 hook；② `.git` 是**文件**时（linked worktree / submodule 工作树）元数据在
+  workspace 之外，**零覆盖**（每次启动一条 INFO）；③ 宿主 `core.hooksPath` 指向 workspace 内某目录时
+  不在覆盖面；④ submodule 的 `.git/modules/*` 不在白名单；⑤ 白名单项在宿主**不存在**时被跳过 ⇒
+  容器可经 rw 的 workspace 自建该项（随后宿主 git 会执行它）。
 
 协议契约（`contracts.py`，四后端全实现）：`tier` / `available` / `run` / `isolates_network`。
 `SandboxTier.can_relax_approval` 仅 `container` 为 True（弱后端不得因档位跳过审批）。
@@ -126,10 +133,12 @@ MCP stdio 不放松）；② 后端 `tier.can_relax_approval` 为真；③ 后�
 
 - 形状：把 SDK 的 stdio 子进程换成 **docker CLI** —— `docker run -i --rm --pull=never
   --cap-drop=ALL --security-opt no-new-privileges --user sandbox --network <none|bridge>
-  [--memory/--pids-limit] [-e KEY…] [-v <ws>:/workspace -w /workspace] <image> <cmd> <args…>`；
+  [--memory/--pids-limit] [-e KEY…] [-v <ws>:/workspace -w /workspace]
+  [-v <ws>/.git/<项>:/workspace/.git/<项>:ro …] <image> <cmd> <args…>`；
   `-i` 保持 stdin ⇒ 容器内进程的 stdin/stdout 就是 JSON-RPC 管道（**长命双向**，刻意不复用
   `CommandRunner` 的 `sh -c` 短命形状）。实现在 `tools/mcp/stdio_sandbox.py`，接入点
-  `client.default_transport_opener(stdio_sandbox=…)`。
+  `client.default_transport_opener(stdio_sandbox=…)`；git 只读片段与 `DockerRunner` **同源**
+  （同一函数、同一白名单，见 §3 的覆盖面边界）。
 - env：只对 `.mcp.json` 里该 server **显式声明**的 env 名发 `-e KEY`（不带值 ⇒ docker 从 CLI
   进程 env 取值；**值不进 argv**，`ps` 不可见）；宿主其它变量不进容器。
 - 降级（用户 2026-11-03 裁定 = **显性降级**）：CLI 缺席 / daemon 不应答 / 探测抛错 ⇒ 仍按原样

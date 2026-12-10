@@ -192,7 +192,8 @@ def _git_metadata_mounts(workspace: Path | None) -> list[list[str]]:
     - 只列 :data:`_GIT_METADATA_WHITELIST`，**不**挂整个 ``.git``（会挡掉 ``git worktree add``）；
     - 逐条 ``exists()`` 判定，不存在就跳过——**不** mkdir / touch（不凭空造宿主文件）；
     - 单条 ``OSError``（权限不足、枚举过程中被删的竞态）只跳过该条，不抛出、不中断其余条目：
-      这是环境噪声，抛出去会让整个 run 起不来（fail-soft 而非 fail-loud）；
+      这是环境噪声，抛出去会让整个 run 起不来（fail-soft 而非 fail-loud），但**每条跳过都打一条
+      WARNING**（含相对路径与异常）——安全面降级必须可对账，不能静默变成「零挂载」；
     - ``workspace`` 为 ``None`` 或没有 ``.git`` ⇒ ``[]``（非 git 工作区是常态，不打 WARNING）；
     - ``.git`` 是**文件**（worktree / submodule 的 ``gitdir:`` 指针）⇒ ``[]`` + 一条 INFO：其元数据
       在 workspace 之外，本机制不覆盖，留痕便于对账；
@@ -213,11 +214,17 @@ def _git_metadata_mounts(workspace: Path | None) -> list[list[str]]:
         return []
 
     # ``worktrees/*`` 展开为排序后的目录列表（输出稳定 ⇒ 逐 run 的 argv 可比对）。
+    # 先判目录存在再枚举：绝大多数仓库没有 ``worktrees/``，靠异常接住会给每个 run 留一份无意义 traceback
+    # （把「不存在」与「读不了」混成一条日志）。
     worktrees: list[str] = []
-    try:
-        worktrees = sorted(item.name for item in (git_dir / "worktrees").iterdir() if item.is_dir())
-    except OSError:
-        logger.debug("cannot enumerate %s; skipping worktree metadata", git_dir / "worktrees", exc_info=True)
+    worktree_root = git_dir / "worktrees"
+    if worktree_root.is_dir():
+        try:
+            worktrees = sorted(item.name for item in worktree_root.iterdir() if item.is_dir())
+        except OSError as exc:
+            logger.warning(
+                "cannot enumerate %s; worktree metadata not mounted: %s", worktree_root, exc, exc_info=True
+            )
 
     mounts: list[list[str]] = []
     for pattern in _GIT_METADATA_WHITELIST:
@@ -227,7 +234,13 @@ def _git_metadata_mounts(workspace: Path | None) -> list[list[str]]:
                 host = git_dir / relative
                 if not host.exists():
                     continue
-            except OSError:
+            except OSError as exc:
+                # fail-soft：坏条目只跳过自己（见 docstring），但**安全面降级必须留痕**——
+                # 「本该挂却挂不上」的 run 与正常态在 argv 上逐字节无法区分，只有日志能对账
+                # （framework §8.4：空 catch 具名；不写这一行就是静默把控制关掉）。
+                logger.warning(
+                    "git metadata mount skipped for %s: %s", relative, exc, exc_info=True
+                )
                 continue
             mounts.append(["-v", f"{host.as_posix()}:{_GIT_MOUNT_ROOT}/{relative}:ro"])
     return mounts

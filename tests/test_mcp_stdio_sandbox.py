@@ -120,11 +120,13 @@ class TestArgvShape:
         assert len(expected) == 8, sorted(expected)
         assert any("/.git/worktrees/wt1/gitdir:" in spec for spec in expected)
         assert set(argv[index + 1] for index in ro_at) == expected  # 同源：无第二份清单
-        # 同一函数产出：stdio 侧另写一份清单函数（复制粘贴白名单）时本行红
+        # 同一函数产出：stdio 侧另写一份清单函数（复制粘贴白名单）时本行红。
+        # 本行只钉 from-import 这一种绑定形态：保留同对象绑定却实调本地副本的构造由下方哨兵判据兜底；
+        # 等价但形态不同的合法实现（模块式委托）会误红，改判据前先读那条哨兵。
         assert stdio_module._git_metadata_mounts is docker_module._git_metadata_mounts
         assert all(argv[index + 1].count(":ro") == 1 for index in ro_at)  # `:ro` 单处拼一次
 
-        image_at = argv.index("heagent-sandbox:3.11")
+        image_at = argv.index(_spec().image)  # 单一真源：默认镜像名只在 `_spec()` 写一处
         assert max(dash_v) < image_at  # 所有 `-v` 都在 IMAGE 之前
         workspace_at = argv.index(f"{tmp_path.as_posix()}:/workspace")
         assert workspace_at < min(ro_at)  # workspace 挂载先于 git 覆盖挂载

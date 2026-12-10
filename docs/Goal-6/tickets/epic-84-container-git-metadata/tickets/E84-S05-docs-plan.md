@@ -74,5 +74,4 @@ mkdocs build --strict 2>&1 | tail -3
 
 - 2026-12-10 建 plan（`ready-for-dev`）：源自 E84 `tickets.toml` 第 5 条；两处文档各一句，canonical 口径不动。
 - 2026-12-10 entry 级审查一次通过；F1（不存在项可被容器新建 hooks）登记为 epic 三审裁定项。
-
-- 2026-12-10 建 plan（`ready-for-dev`）：源自 E84 `tickets.toml` 第 5 条；两处文档各一句，canonical 口径不动。
+- 2026-12-10 epic 收口三审：F1 的裁定 = 同 epic 追加 `E84-S06` / `E84-S07`（台账 A89 / A90）；两处文档的措辞已收窄为「锁就地写入」+ 五条覆盖面边界（本 plan 的 verify 已随三审落改同步）。

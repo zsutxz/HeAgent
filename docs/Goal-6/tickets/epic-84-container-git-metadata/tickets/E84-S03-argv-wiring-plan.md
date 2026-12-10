@@ -73,7 +73,7 @@ mypy src/heagent/tools/sandbox/docker.py src/heagent/tools/mcp/stdio_sandbox.py
 
 **实测结果（宿主 2026-12-10，基线 `d910329a` 之上）**
 
-- `pytest tests/test_sandbox_docker.py tests/test_mcp_stdio_sandbox.py -q` ⇒ `80 passed in 11.35s`（写集基线 63 ⇒ +17 例：判据 27 / 27b + stdio 侧同源 / 哨兵 / 无 workspace / 空串四例）。
+- `pytest tests/test_sandbox_docker.py tests/test_mcp_stdio_sandbox.py -q` ⇒ `80 passed in 11.35s`（2026-12-10 三审复核订正：基线 `tests/test_sandbox_docker.py` 58 例 + `tests/test_mcp_stdio_sandbox.py` 16 例 = 74 ⇒ 新增 6 例；原记「基线 63 ⇒ +17」与收集数不符。新增项：判据 27 / 27b + stdio 侧同源 / 哨兵 / 无 workspace / 空串四例）。
 - `pytest tests/test_architecture_contracts.py -q` ⇒ `43 passed`；`ruff check`（4 文件）⇒ `All checks passed!`；`ruff format --check` ⇒ `4 files already formatted`；`mypy` 两源文件 ⇒ `Success`。
 - `grep -rn "_git_metadata_mounts" src/heagent --include=*.py | wc -l` ⇒ **4**（定义 + 两个调用点 + stdio 的 import 行；entry verify 的「≥2」达标，plan 里预估的「3」低估了 import 行）。
 - 真仓库 sanity（`workspace=Path.cwd()`）：产出 5 条只读片段（`config` / `hooks` / `info` / `worktrees/heagent-head/{gitdir,commondir}`），与 `_git_metadata_mounts` 逐条一致，全部在 IMAGE 之前（`max -v idx 25 < image idx 27`）。
