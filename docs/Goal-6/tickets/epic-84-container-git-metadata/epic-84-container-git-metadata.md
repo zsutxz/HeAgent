@@ -43,3 +43,4 @@ refined: true
 ## Notes
 
 - `Decision: 2026-12-10 Step 06 重切（`/loop auto` 自动放行）—— E84-S03 的 write_set 追加 `tests/test_mcp_stdio_sandbox.py`。` 依据：该 entry 的 description 本身要求「stdio 侧断言片段与 docker 侧同源」，实现必然要改这个测试文件，原声明漏列属声明面笔误；只加一行，`id` / `covers` / `after` / 表序与各 Requirement 逐字不动。
+- `Decision: 2026-12-10 Step 06 重切（`/loop auto` 自动放行）—— E84-S04 的 `verify` 命令补 `-m integration`。` 依据：`pyproject.toml` 的 `addopts` 默认 `-m "not integration and not benchmark"`，票面原字面不带 `-m integration` 会 `8 deselected` + exit 0（跑成功但一例没跑 = 假绿）。只订正命令形态，判据强度（docker 可用 1 passed / 不可用 1 skipped）与 `description` / `covers` / `after` / 表序逐字不动。

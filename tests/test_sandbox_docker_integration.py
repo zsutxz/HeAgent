@@ -183,3 +183,150 @@ async def test_real_hardening_flags_apply():  # cap-drop / 非 root 用户真实
     )
     # ③ 非 root ⇒ 系统路径不可写
     assert "DENIED" in result and "WROTE" not in result, f"write to /etc succeeded: {result[:300]}"
+
+
+# 只读覆盖挂载的失败签名：内核 EROFS 的三种常见措辞（内核 / GNU 工具 / 容器内 ``dash``）。
+# 判据必须**看到**其中之一——只判 ``rc != 0`` 会让「容器用户对宿主文件没有写权限」
+# （Permission denied）冒充「只读挂载生效」，那正是 AD-84-2 要证伪的假绿（in-depth：两个只读面
+# 各自要求自己的签名，见 _git_metadata_probe_problems）。
+_READONLY_TOKENS: tuple[str, ...] = ("Read-only file system", "Read-only file", "EROFS")
+# 容器命令的分段标记：三段各自的输出必须能**按段**定位（整份 result 上搜会跨段借签名）。
+_PROBE_MARKER = "==="
+# 每段收尾的 ``<name>_rc=`` 行名；缺任一行即「探针没跑全」（daemon 降级 / 超时）。
+_PROBE_RC_KEYS: tuple[str, ...] = ("hooks", "config", "config_write", "commit")
+
+
+def _probe_segment(result: str, name: str) -> list[str]:
+    """取容器输出里 ``===<name>===`` 标记之后、下一个 ``===`` 标记之前的行（缺标记 ⇒ 空表）。
+
+    三段串进同一条 ``sh -c`` 后整体 ``exit_code`` 只反映末段、中间段失败会被末尾 ``echo`` 抹平，
+    故每段显式打标记并以 ``*_rc=`` 行收尾。判据**必须**按段定位：只在整份 result 上搜只读串时，
+    「① 段 Permission denied、② 段 Read-only」会让 ① 假通过。
+    """
+    marker = f"{_PROBE_MARKER}{name}{_PROBE_MARKER}"
+    lines = result.splitlines()
+    if marker not in lines:
+        return []
+    segment: list[str] = []
+    for line in lines[lines.index(marker) + 1 :]:
+        if line.startswith(_PROBE_MARKER) and line.endswith(_PROBE_MARKER):
+            break
+        segment.append(line)
+    return segment
+
+
+def _probe_rcs(result: str) -> dict[str, int]:
+    """抽 ``<段名>_rc=<数字>`` 行——三段判据各用各自的 rc，互不遮蔽。"""
+    rcs: dict[str, int] = {}
+    for line in result.splitlines():
+        key, sep, value = line.partition("_rc=")
+        if sep and key.isidentifier() and value.isdigit():
+            rcs[key] = int(value)
+    return rcs
+
+
+def _git_metadata_probe_problems(result: str) -> list[str]:
+    """AD-84-2 三段判据的问题清单（空 = 全绿）；只吃文本 ⇒ 无 docker 也能离线复算断言逻辑。"""
+    rcs = _probe_rcs(result)
+    problems = [f"缺 {name}_rc=（daemon 降级 / 超时？）" for name in _PROBE_RC_KEYS if name not in rcs]
+    if problems:
+        return problems
+
+    # ① .git/hooks 只读覆盖挂载：写 hook 由内核拒（EROFS），不是 git 自身行为。
+    #    只读签名限定在**含 pre-commit 的那一行**——整份 result 搜会把 ② 段的 Read-only 借来。
+    hooks_segment = _probe_segment(result, "hooks")
+    if rcs["hooks"] == 0:
+        problems.append("写 .git/hooks/pre-commit 成功 ⇒ hooks 只读覆盖挂载缺失")
+    elif not any("pre-commit" in line and any(token in line for token in _READONLY_TOKENS) for line in hooks_segment):
+        problems.append(f"hooks 段无只读签名（Permission denied 不能冒充只读挂载）: {hooks_segment}")
+
+    # ② .git/config 只读：git 的写路径与直接追加**都**须失败，且 config 段须出现只读签名
+    #    ——只看 rc 会让 Permission denied 冒充只读挂载。
+    config_segment = _probe_segment(result, "config")
+    if rcs["config"] == 0:
+        problems.append("git config --local 写成功 ⇒ config 只读挂载缺失")
+    if rcs["config_write"] == 0:
+        problems.append(".git/config 直接追加写成功 ⇒ config 只读挂载缺失")
+    if not any(token in line for line in config_segment for token in _READONLY_TOKENS):
+        problems.append(f"config 段无只读签名（Permission denied 不能冒充只读挂载）: {config_segment}")
+
+    # ③ INV-5 的反面：只读面没打死 git——容器内 add + commit 必须真成功
+    #    （干净工作树上 git commit 会以「nothing to commit」非零退出，故 ③ 段先造真实改动）。
+    if rcs["commit"] != 0:
+        problems.append("容器内 add/commit 未成功 ⇒ INV-5 回归")
+    if "nothing to commit" in result:
+        problems.append("commit 前工作树是干净的 ⇒ ③ 段没造真实改动")
+    return problems
+
+
+@requires_daemon
+async def test_real_git_metadata_mounts_are_read_only(tmp_path: Path):
+    """AD-84-2 真容器判据：只读面挡住危险元数据，而 ``git add`` / ``git commit`` 仍可用（INV-5）。
+
+    宿主 ``git init`` 造真仓库后再进容器，才真实反映「容器写宿主 git 元数据」的威胁模型。
+    三段判据各用 ``*_rc=`` 行独立断言：三段串进同一条 ``sh -c`` 后，整体 ``exit_code`` 只反映末段，
+    中间段失败会被末尾 ``echo`` 抹平；故每段打 ``===<段名>===`` 标记，判据按段定位
+    （:func:`_git_metadata_probe_problems` 只吃文本 ⇒ 无 docker 也能离线复算断言逻辑）。
+
+    两个只读面各要求**自己的**只读签名（防假绿）：① 只认含 ``pre-commit`` 的那一行、② 只认 config
+    段内——否则「容器用户对宿主文件无写权限」的 ``Permission denied`` 会让 ``rc != 0`` 冒充只读挂载。
+    ③ 段先 ``echo t > t.txt`` 造真实改动再 add/commit：基线仓库已在宿主提交过，干净工作树上
+    ``git commit`` 必然以 ``nothing to commit`` 非零退出 ⇒ 实现正确时也必红。
+
+    容器内 git 一律带 ``-c safe.directory=/workspace``——挂载后容器 uid 与宿主属主不匹配
+    （``docs/sandbox.md`` §6），不带它三段都会被 ownership 检查挡在 git 之前，判据就退化成
+    「git 根本没跑起来」。
+    """
+    _ensure_image()
+    from heagent.tools.sandbox import DockerRunner, bind_sandbox_workspace
+
+    def host_git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603
+            ["git", "-c", "safe.directory=*", *args],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+
+    # 基线：确系 git 仓库且有提交（否则 ③ 的 commit 判不出「只读面没打死 git」）
+    init = host_git("init")
+    assert init.returncode == 0, f"host git init failed: {init.stderr[-500:]}"
+    (tmp_path / "README.md").write_text("base\n", encoding="utf-8")
+    staged = host_git("add", "-A")
+    assert staged.returncode == 0, f"host git add failed: {staged.stderr[-500:]}"
+    base = host_git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-m", "base")
+    assert base.returncode == 0, f"host git commit failed: {base.stderr[-500:]}"
+
+    command = (
+        "echo ===hooks===\n"
+        '( echo x > .git/hooks/pre-commit ) 2>&1; echo "hooks_rc=$?"\n'
+        "echo ===config===\n"
+        'git -c safe.directory=/workspace config --local core.pager cat 2>&1; echo "config_rc=$?"\n'
+        # 直接追加是 config 挂载最朴素的写路径，失败文案由内核给定（必带只读签名）；git 自己的
+        # lock + rename 文案随版本变化，只当 rc 来源、不当签名来源。
+        '( echo "core.pager = cat" >> .git/config ) 2>&1; echo "config_write_rc=$?"\n'
+        "echo ===commit===\n"
+        # 先造真实改动：干净工作树上 commit 必以「nothing to commit」非零退出（F1 回归形态）。
+        "( echo t > t.txt && git -c safe.directory=/workspace add -A && "
+        "git -c safe.directory=/workspace -c user.name=t -c user.email=t@example.com commit -m t ) 2>&1; "
+        'echo "commit_rc=$?"\n'
+    )
+    runner = DockerRunner(image=IMAGE)
+    with bind_sandbox_workspace(tmp_path):
+        result = await runner.run(command, timeout=120)
+
+    assert "dubious ownership" not in result.lower(), (
+        "git blocked by ownership, not mounts（若是 Permission denied，先查宿主属主与容器 uid 是否对齐，"
+        f"见 docs/sandbox.md §6）: {result[:300]}"
+    )
+    problems = _git_metadata_probe_problems(result)
+    assert problems == [], f"AD-84-2 只读面未达成 {problems}\n--- container output ---\n{result[:1500]}"
+
+    # 宿主侧双网（与上面的 rc / 文案判据互不替代）：容器的写**没有**落到宿主文件上，且 ③ 的
+    # commit 在宿主侧可见——「只读挂载真生效」+「只读面没打死 git」的独立证据。
+    assert not (tmp_path / ".git" / "hooks" / "pre-commit").exists(), "container write reached host .git/hooks"
+    host_config = (tmp_path / ".git" / "config").read_text(encoding="utf-8")
+    assert "pager" not in host_config, "container write reached host .git/config"
+    log = host_git("log", "-1", "--format=%s")
+    assert log.returncode == 0 and log.stdout.strip() == "t", f"container commit not visible on host: {log.stdout!r}"
