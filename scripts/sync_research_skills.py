@@ -1,8 +1,8 @@
-"""把 `.claude/skills/research*` 的三个调研技能同步成 HeAgent 技能包（落 `.heagent/skills/`）。
+"""把 `.claude/skills/research*` 的调研技能同步成 HeAgent 技能包（落 `.heagent/skills/`）。
 
 为什么需要：HeAgent 的技能根只有 `~/.heagent/skills` 与 `<repo>/.heagent/skills`，`.claude/skills/`
-对它不可见；而 `researchdeep` / `researchclaude` / `researchskill` 的真源在 `.claude/skills/`
-（Claude Code 项目级技能）。不同步就 `skill_load` 解析不到、cron 与手工点名单也点不到。
+对它不可见；而 `researchdeep` / `researchclaude` / `researchskill` / `researchanthropic` 的真源在
+`.claude/skills/`（Claude Code 项目级技能）。不同步就 `skill_load` 解析不到、cron 与手工点名单也点不到。
 
 做法（幂等，可反复跑）：
 1. 读 `.claude/skills/<name>/SKILL.md`，取 frontmatter 的 `description` 与正文；
@@ -136,6 +136,37 @@ SPECS: tuple[SkillSpec, ...] = (
             "researchagent",
         ),
         tags=("research", "skill", "写作方法", "gitHub 案例"),
+        priority=2,
+    ),
+    SkillSpec(
+        name="researchanthropic",
+        pattern="anthropic 官方|anthropic 博客|anthropic 教程|anthropic 指南|anthropic 最佳实践|anthropic engineering|anthropic 译文",
+        triggers=(
+            "anthropic 官方",
+            "anthropic 博客",
+            "anthropic 教程",
+            "anthropic 指南",
+            "anthropic 最佳实践",
+            "anthropic engineering",
+            "researchanthropic",
+        ),
+        negative_triggers=(
+            "新闻",
+            "新闻日报",
+            "claude code 版本",
+            "claude 新功能",
+            "运行数据统计",
+            "模型用量统计",
+            "代码评审",
+            "提交代码",
+            "端口排查",
+            "深度调研",
+            "skill 写作",
+            "researchclaude",
+            "researchdeep",
+            "researchskill",
+        ),
+        tags=("research", "anthropic", "官方文档", "教程", "译文"),
         priority=2,
     ),
 )
