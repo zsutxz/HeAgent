@@ -15,6 +15,7 @@ parallel_group = "p-facts"
 write_set = [
   "src/heagent/engine/store.py",
   "tests/test_run_commits.py",
+  "tests/test_auto_resume_contract.py",
 ]
 
 [[entry]]

@@ -2,7 +2,8 @@
 
 本模块属于 ``engine/`` 运行时治理层（见 ``docs/frame/engine.md`` 4.12）。``RunStore`` 把一次 run
 的完整可恢复状态写到 ``<root>/.heagent/runs/<run_id>.json``：context / prompt / system /
-messages / results / final_answer / error。AgentLoop 在 ``run()`` 中经 ``start()`` 起始、
+messages / results / final_answer / error，以及 run 事实三字段 commits / dirty_files / base_head
+（E85 R1，全带默认值 ⇒ 旧快照缺键仍可读；采集逻辑不在此处，见 ``engine/vcs_state.py``）。AgentLoop 在 ``run()`` 中经 ``start()`` 起始、
 迭代中经 ``checkpoint()`` 持续落盘，使崩溃 / resume 成为可能。
 
 另提供 :class:`RunNode` + :meth:`RunStore.build_run_tree`，按 ``parent_run_id`` 把多次 run
@@ -117,6 +118,15 @@ class RunSnapshot(BaseModel):
     final_answer: str | None = None
     # 错误信息（run 失败时）。
     error: str | None = None
+    # run 事实（E85 R1）：本次 run 内新增提交的 ``"<sha>\t<subject>"`` 行（按时间序）。默认空列表 ⇒
+    # 旧七字段快照缺该键时取默认，原样可读（向后兼容；采集逻辑在 engine/vcs_state.py，不在本模块）。
+    commits: list[str] = Field(default_factory=list)
+    # run 事实（E85 R1）：收尾时工作树未提交改动的文件数（``git status --porcelain`` 行数）；
+    # ``None`` = 未采集（旧快照缺键 / 非 git / 采集失败），与「真的是 0 个改动文件」区分开。
+    dirty_files: int | None = None
+    # run 事实（E85 R1）：采集基线 = run 开始时的 HEAD（commit sha）；``None`` = 未采集。
+    # 三字段都带默认值 ⇒ 旧七字段 JSON 缺键仍能 ``model_validate``。
+    base_head: str | None = None
 
 
 class RunNode(BaseModel):

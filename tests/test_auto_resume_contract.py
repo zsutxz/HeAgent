@@ -340,12 +340,27 @@ def test_engine_carries_no_auto_resume_domain() -> None:
 # ── R5 ④：旧快照夹具可加载并走通续跑 ──
 
 
+#: E80 期旧快照的七个字段（夹具必须**恰好**覆盖它们，见下方双向断言）。
+_LEGACY_SNAPSHOT_FIELDS = {"context", "prompt", "system", "messages", "results", "final_answer", "error"}
+#: run 事实字段（E85 起）；旧快照夹具必须不带它们。加字段时与 `tests/test_run_commits.py` 同批扩。
+_RUN_FACT_FIELDS = {"commits", "dirty_files", "base_head"}
+
+
 def test_legacy_snapshot_matches_the_current_v2_field_set(fixtures_dir: Path) -> None:
     """夹具字段集 == 现行 v2（``model_fields``），且不含 80.x 新增的两个 metadata 键。"""
     assert fixtures_dir / "run_snapshots" / _LEGACY_SNAPSHOT.name == _LEGACY_SNAPSHOT, "夹具必须住 fixtures 数据宿"
 
     payload = json.loads(_LEGACY_SNAPSHOT.read_text(encoding="utf-8"))
-    assert set(payload) == set(RunSnapshot.model_fields), "夹具字段集漂了：它必须与现行 v2 逐键相同"
+    # 夹具是 E80 期的**旧快照**：允许它是现行字段集的**子集**（缺新键 ⇒ 取默认，那正是「旧快照仍可读」
+    # 的承兑面），但绝不允许出现现行模型没有的键（那意味着字段被删 / 夹具漂了）。E85-S01 加 run 事实
+    # 三字段后这里从「逐键相同」放宽为「子集」，兼容判据由 `tests/test_run_commits.py` 承接。
+    assert set(payload) <= set(RunSnapshot.model_fields), "夹具出现现行模型没有的键：字段被删或夹具漂了"
+    # 反方向也要有牙：等值放宽成子集后，若有人从夹具里删掉 `system` / `error` 这类可空键，
+    # `model_validate` 仍会绿 ⇒ 夹具可以退化成「残缺旧快照」而无人发觉。
+    assert set(payload) >= _LEGACY_SNAPSHOT_FIELDS, "旧快照夹具缺键：它必须就是 E80 期那份七字段快照"
+    # run 事实三字段必须**缺席**（夹具承兑的正是「缺键取默认」）；加第四个 run 事实字段时
+    # 记得同步 `_RUN_FACT_FIELDS` 与 `tests/test_run_commits.py` 的 `_FACT_FIELDS`。
+    assert _RUN_FACT_FIELDS.isdisjoint(payload), "旧快照夹具不得带 run 事实字段——它承兑的正是「缺键取默认」"
 
     snapshot = RunSnapshot.model_validate(payload)
     assert snapshot.context.status is RunStatus.RUNNING, "崩溃快照停在 running（sweep 的输入形状）"
