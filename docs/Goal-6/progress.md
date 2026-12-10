@@ -54,12 +54,12 @@
 
 ## 交接块（下一轮入口）
 
-- 下一条：**84.6 E84-S06**（`epic-84-container-git-metadata`，deny-by-default 机制）→ 84.7 E84-S07（真容器判据）→ 回补三审报告后 E84 收口 → 再取 85.1
-- 票树实测：`counts {total: 18, review: 5, planned: 13}` / `problems` 空 / `unpinned_after` · `undeclared_after` · `order_conflict` 全空；`next` 的 `ready_to_start` = `84.6`（84.7 待 84.6）
-- 必读：`tickets/epic-84-container-git-metadata/epic-84-container-git-metadata.md`（新 R5 / R6 与改写后的 Boundaries）· 同目录 `epic-84-container-git-metadata-review.md` 的「落改清单」· `-retrospective.md` 的「教训」5 条 · `src/heagent/tools/sandbox/docker.py` 的 `_git_metadata_mounts`
-- 未关闭的门：无审批门 / 无 `hitl`。**E84 保持 `in-review`**（三审未闭合 2 = F3 rename/替换绕过 + F4 缺失项自建，由 84.6 / 84.7 收）；84.4 与 84.7 的 `1 passed` / `2 passed` 只能在装 docker 的宿主取（台账 A91，出 goal 三类）
-- 本轮结论：① 三审把「AD-84-2 可被 `.git` 改名绕过」定成规格层缺陷，处置 = E84 追加 R5 / R6 + 84.6 / 84.7（不动 E85–E87 任何声明）；② 常驻门禁新增第 13 个文件 `tests/test_sandbox_git_metadata_probe.py`（12 例，纯文本判据内核，无 docker 可跑）；③ `docker.py` 的安全面 fail-soft 现在**必须留 WARNING**（判据 26g 钉住），新基线 = docker 62 / stdio 20 / probe 12 / docs_links 5 / ledger 16；④ 两处文档的机制声明已收窄为「锁就地写入」+ 五条覆盖面边界，84.6 交付后要删掉该段；⑤ 台账活动项 5 → 8（A89 / A90 `scheduled`、A91 `active`）
-- 宿主上下文水位：**高**（判据：本会话收口 5 条 entry 的三审 + 15 条落改 + 1 次 Step 06 重切 + 3 轮全量门禁；建议 `/clear` 或另开会话后发 `/loop next`，下一轮开工先重读本交接块与 `-review.md` 的落改清单）
+- 下一条：**85.1 E85-S01**（`epic-85-run-facts-and-verify-world`：`RunSnapshot` 三字段 + 旧快照兼容）
+- 票树实测：`counts {total: 18, review: 6, dropped: 1, planned: 11}` / `problems` 空 / `unpinned_after` · `undeclared_after` · `order_conflict` 全空；`next` 的 `ready_to_start` = `85.1`（85.2 / 85.3 待前一条 built）
+- 必读：`tickets/epic-85-run-facts-and-verify-world/`（epic 文件 + `tickets/tickets.toml` 的四条 entry）· `src/heagent/engine/store.py`（`RunSnapshot`）· `docs/frame/engine.md` 的快照段 · `tickets/epic-84-container-git-metadata/epic-84-container-git-metadata-retrospective.md` 的「教训」6 条（尤其第 6 条：机制类 Requirement 先画写路径图）
+- 未关闭的门：无审批门 / 无 `hitl`。**台账三笔**：A89 `frozen`（待用户裁决：是否引入 overlayfs / FUSE 换 rename 免疫；已写恢复条件）、A90 `active`（目录型已封，文件型随 A89）、A91 `active`（E84 的真容器 `1 passed` 只能在装 docker 的宿主取，命令与判据都已写进 A91）
+- 本轮结论：① **E84 收口**（七条：84.1–84.6 `built`、84.7 `dropped`；epic 置 `status: done`），三审 + 回顾的未闭合计数归零；② 判据新基线 = `tests/test_sandbox_docker.py` 68 / `tests/test_mcp_stdio_sandbox.py` 20 / `tests/test_sandbox_git_metadata_probe.py` 12（离线，无 docker 可跑）；③ 三条「安全面必须留痕」的口径已用判据钉住：跳过条目 WARNING、worktrees 不可枚举 WARNING、挂载条数 INFO；④ 占位片段（`--mount type=tmpfs,…`）必须排在 IMAGE 之前，判据 27c 专盯这条；⑤ `.git` 整目录 ro **不可行**（`index.lock` 等瞬态锁文件）——别再按「全量只读」重构，先读 A89；⑥ `tickets.py` 的 epic 门只有在 epic 文件写 `status: done` 时才放行下游 epic
+- 宿主上下文水位：**高（已到边界）**（判据：本会话完成 E84 三审 + 2 次 Step 06 重切 + 2 条 entry 的实装与审查 + 4 次提交 + 4 轮门禁；建议 `/clear` 或另开会话后发 `/loop next`，下一轮开工先重读本交接块与 E85 的 epic 文件）
 
 ## 开放问题
 
