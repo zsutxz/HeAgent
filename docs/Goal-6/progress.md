@@ -55,14 +55,18 @@
 - 2026-12-10 **85.1 完成（commit 见下）**：`RunSnapshot` 加 `commits` / `dirty_files` / `base_head` 三字段（全带默认值 ⇒ 旧七字段快照仍可 `model_validate`）；新增 `tests/test_run_commits.py`（4 例：旧七字段兼容、参数化往返、有牙反证）。**跨 entry 冲突当轮处置**：`tests/test_auto_resume_contract.py::test_legacy_snapshot_matches_the_current_v2_field_set` 原本断言「夹具键集 == `model_fields`」，加字段后必红 ⇒ 先 `mark 85.1 blocked`…（不需要）改为走 **Step 06 重切**把该文件加进 85.1 的 `write_set`（Decision 记 E85 Notes），修法 = 等值放宽成「双向」：`set(payload) <= model_fields`（抓「夹具出现多余键」）+ `set(payload) >= _LEGACY_SNAPSHOT_FIELDS`（抓「夹具缺键」，等值放宽后丢的那一方向）+ `_RUN_FACT_FIELDS.isdisjoint(payload)`（旧快照必须不带 run 事实键）。**entry 级审查** 2 Low + 4 Info 全部当轮落改。
 - 2026-12-10 **85.2 的实现要点（下一轮必读）**：`dirty_files` 的三态别塌（`None` = 未采集 / `0` = 确实干净）；非 git 要**先判 `.git` 存在性**（0 次 spawn，用记录型替身断言）；超时/失败 ⇒ 空值 + WARNING `vcs_state event=collect_failed reason=…`；`engine/` 不得导入 `agent/` 与 `goal/`（`tests/test_architecture_contracts.py` 与 `tests/test_auto_resume_contract.py` 的 INV-2 都盯这类字样）；采集器落 `engine/vcs_state.py`，`store.py` 的注释已前向引用该路径（改名要同批改注释）。
 
+- 2026-12-10 **85.2 完成（commit `a9c1b00d`）**：新增 `engine/vcs_state.py`（`VcsState` + `collect_vcs_state`，143 行）+ `tests/test_run_commits.py` 9 例（真仓库三档 / 非 git 0-spawn / 超时 / 无 git / 无提交 / 坏参数两档）。两处与票面字面不一致并在 plan 具名记录：`--format=%H%t%s` → `%H%x09%s`（`%t` 是 tree hash，TAB 是 `%x09`）+ `--reverse` 给时间序；`collect_vcs_state` 多一个可选 `base_head`（区间左端，否则 `commits` 恒空）。**Step 06 重切（第二次）**：`write_set` 补 `tests/test_architecture_contracts.py` / `docs/frame/layout.md` / `docs/frame/engine.md`——`test_engine_layout_is_pinned` 把 `engine/*.py` 清单钉成字面量，新增模块必然触发。entry 级审查（宿主自做，子会话无工具面）注入四注四红：`dirty_files=0` 塌陷 ⇒ 3 红、去掉 `.git` 前置 ⇒ 1 红、去 `--reverse` ⇒ 1 红、`%t` 换分隔符 ⇒ 1 红。
+- 2026-12-10 **子会话工具面实测（影响 Step 07 形态）**：`task_delegate` 的 role 子会话只有委派三件套（无 shell / 读文件 / pytest），把工具调用写进正文时 `iterations: 1` 即收尾、再下探撞 `depth limit`；⇒ 本条与后续 entry 的**实现、只读审查、注入反证全由宿主承担**（已记长期记忆）。
+- 2026-12-10 **85.3 完成（commit `a35f2569`）**：`start_run_record` 用 `current_head` 记基线进 `RunContext.metadata["vcs_base_head"]`（排在 `run_store.start` 之前），`finish_run` 末尾 `_record_vcs_facts` 采集后 load → 赋三字段 → save。**Step 06 重切（第三次）**：`write_set` 补 `src/heagent/engine/vcs_state.py`——首版把整份采集放起点，实测 `status` 在本仓 9p 上 1.2s ⇒ `tests/test_agent_loop.py` 三条 `wait_for(timeout=2)` 超时（`3 failed, 51 passed in 96.71s`），改 `current_head` 后 `54 passed in 45.26s`。注入反证：去收尾采集 / 去起点基线 / 绕过 early-return 且 `or 0` 三注三红；只把 `dirty_files or 0` 单注仍绿（被 early-return 冗余挡住，记 Info 并写明「别再单独放宽」）。
+
 ## 交接块（下一轮入口）
 
-- 下一条：**85.2 E85-S02**（`engine/vcs_state.py` 采集模块 + 单测）
-- 票树实测：`counts {total: 18, review: 7, dropped: 1, planned: 10}` / `problems` 空 / `unpinned_after` · `undeclared_after` · `order_conflict` 全空；`next` 的 `ready_to_start` = `85.2`（85.3 待 85.2、85.4 待 85.1）
-- 必读：`tickets/epic-85-run-facts-and-verify-world/`（epic 的 R1–R4 + 本轮 Notes 的 Step 06 重切 Decision）· `tickets/epic-85-run-facts-and-verify-world/tickets/E85-S01-runsnapshot-plan.md`（`## Implementation Notes` 的「已知冲突」与三态口径）· `src/heagent/engine/store.py:103-131`（三字段与注释里的采集落点）· `docs/frame/engine.md` 的快照段
-- 未关闭的门：无审批门 / 无 `hitl`。台账三笔仍挂：A89 `frozen`（待用户裁决）、A90 `active`（文件型随 A89）、A91 `active`（宿主 docker 凭证）
-- 本轮结论：① 85.1 交付：`RunSnapshot` 十字段（七 + run 事实三），`dirty_files` 三态语义（`None` = 未采集 / `0` = 确实干净）已写进注释与参数化用例；② 新增判据基线 `tests/test_run_commits.py` 4 例；③ **跨 entry 判据面的教训**：加模型的字段会打红「夹具键集 == model_fields」这类等值守卫 ⇒ 先 grep `model_fields` 再定 write_set；等值放宽时必须补反方向断言（`>=` 原键集），否则「夹具缺键」悄悄漏过；④ `tests/test_auto_resume_contract.py` 现有 16 例全绿（放宽后仍双向有牙）
-- 宿主上下文水位：**高**（判据：本会话已完成 E84 全套收口 + 85.1 实装与审查 + 6 次提交 + 多轮门禁；建议 `/clear` 或另开会话后发 `/loop next`）
+- 下一条：**85.4 E85-S04**（`scripts/verify_world.py` 骨架 + 三档退出码 + 文档分工；E85 最后一条，之后自动进入 epic 收口三审）
+- 票树实测：`counts {total: 18, review: 9, dropped: 1, planned: 8}` / `problems` 空 / `unpinned_after` · `undeclared_after` · `order_conflict` 全空；`next.ready_to_start` = `85.4`
+- 必读：`docs/Goal-6/tickets/epic-85-run-facts-and-verify-world/tickets/E85-S04-*.md`（待建）· epic 的 R3 / R4 · `scripts/verify_baseline.py`（VERDICT 词汇与头注释分工）· `docs/testing.md` §门禁 · `docs/Goal-6/tickets/epic-85-run-facts-and-verify-world/tickets/E85-S02-vcs-state-plan.md`（采集器失败姿态可复用）
+- 未关闭的门：无审批门 / 无 `hitl`；台账三笔仍挂：A89 `frozen`（待用户裁决）、A90 `active`（文件型随 A89）、A91 `active`（宿主 docker 凭证）
+- 本轮结论：① run 事实已闭环：起点 `current_head` 记 `metadata["vcs_base_head"]`、收尾 `_record_vcs_facts` 补写快照三字段（commit `a35f2569`）；② 起点**只**跑 `rev-parse`，完整采集只在收尾（性能判据：起点 0.02s vs 1.2s）；③ 三态 `None`/`0` 的牙在 `vcs_state._failed()`，接线层「early-return + 直赋」是刻意冗余（单注不红，双注才红）；④ `AgentLoop` 的 `context_dir` 就是 `workspace_root`（E2E 夹具必须把 context_dir 指向被测仓库）
+- 宿主上下文水位：**高**（判据：本会话已收口 2 条 entry、多轮门禁与两次注入反证、上下文已接近边界；建议 `/clear` 或另开会话后发 `/loop next`）
 
 ## 开放问题
 
