@@ -291,6 +291,90 @@ def test_git_metadata_mounts_spec_shape_never_regresses(tmp_path: Path):  # 判�
     assert f"{base}/.git:/workspace/.git" not in specs  # INV-5：永不出现整目录项
 
 
+def _git_workspace(root: Path) -> Path:
+    """造**深**git 工作区：白名单 8 项全在场（含 ``worktrees/wt1`` 展开），不跑 git 命令。
+
+    只造 ``config`` + ``hooks``（+ ``info``）会让「漏 worktree 展开 / 漏 ``commondir``」的副本
+    产出与真函数**完全相同** ⇒ 同源判据无从分辨。加深到 worktree 形态后，这类副本在下游
+    断言里立刻可见（判据27 的集合比对与 ``-v`` 计数都跟着变）。
+    """
+    git = root / ".git"
+    (git / "hooks").mkdir(parents=True)
+    (git / "info").mkdir()
+    (git / "config").write_text("[core]\n\tbare = false\n", encoding="utf-8")
+    (git / "config.worktree").write_text("[core]\n\tworktree = true\n", encoding="utf-8")
+    (git / "commondir").write_text("../..\n", encoding="utf-8")
+    wt = git / "worktrees" / "wt1"
+    wt.mkdir(parents=True)
+    for name in ("config.worktree", "gitdir", "commondir"):
+        (wt / name).write_text("gitdir: /elsewhere/.git/worktrees/wt1\n", encoding="utf-8")
+    return root
+
+
+def _dash_v_indexes(argv: list[str]) -> list[int]:
+    """argv 里所有 ``-v`` 选项的索引（挂载值在 ``index + 1``）。"""
+    return [index for index, item in enumerate(argv) if item == "-v"]
+
+
+def test_build_run_argv_appends_git_metadata_mounts_before_image(tmp_path: Path):  # 判据27
+    """接线位置：git 片段在 workspace 挂载**之后**、IMAGE **之前**（镜像后的选项成容器内命令参数）。"""
+    workspace = _git_workspace(tmp_path)
+    argv = build_run_argv(
+        docker_path="docker",
+        image="img:1",
+        network="none",
+        name="n",
+        workspace=workspace,
+        command="true",
+    )
+    image_at = argv.index("img:1")
+
+    dash_v = _dash_v_indexes(argv)
+    ro_at = [index for index in dash_v if argv[index + 1].endswith(":ro")]
+    assert ro_at, "有 .git 元数据就必须有只读片段"
+
+    # 所有 `-v` 与硬化旗标都在 IMAGE 之前
+    assert max(dash_v) < image_at
+    for flag in ("--cap-drop=ALL", "--security-opt", "--user", "-w"):
+        assert argv.index(flag) < image_at, flag
+    # workspace 挂载在第一条 git 只读挂载之前（覆盖优先级）
+    workspace_at = argv.index(f"{workspace.as_posix()}:/workspace")
+    assert workspace_at < min(ro_at)
+    # 只读 spec 逐条来自单处清单（同源、顺序一致、`:ro` 单处拼一次）
+    assert [argv[index + 1] for index in ro_at] == _git_specs(_git_metadata_mounts(workspace))
+    assert all(argv[index + 1].count(":ro") == 1 for index in ro_at)
+    # 片段自带 `-v`：接线处不补第二个 ⇒ `-v` 总数恰好是 workspace 一条 + git 条目数
+    assert len(dash_v) == 1 + len(ro_at)
+
+
+def test_build_run_argv_without_git_metadata_emits_no_ro_mounts(tmp_path: Path):  # 判据27b
+    """`workspace=None` / 无 `.git` / **空 `.git` 目录** ⇒ 零只读片段（默认关、kg 不变）。
+
+    第三档专钉「`.git` 是目录但一条元数据都没有」：`is_dir()` 为真、白名单逐条 `exists()` 全假
+    ⇒ 片段列表空，`-v` 只剩 workspace 那一条。若代码把 `.git` 目录本身当成元数据（或对空目录
+    兜底挂载），这里会多出 `-v` 与 `:ro` 片段。
+    """
+    no_ws = build_run_argv(docker_path="docker", image="img", network="none", name="n", workspace=None, command="true")
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    (plain / "README.md").write_text("hi\n", encoding="utf-8")
+    no_git = build_run_argv(
+        docker_path="docker", image="img", network="none", name="n", workspace=plain, command="true"
+    )
+    empty_git = tmp_path / "empty-git"
+    (empty_git / ".git").mkdir(parents=True)  # 只有空 .git/：目录在、元数据一条都没有
+    bare_git = build_run_argv(
+        docker_path="docker", image="img", network="none", name="n", workspace=empty_git, command="true"
+    )
+
+    for argv in (no_ws, no_git, bare_git):
+        assert not [value for index in _dash_v_indexes(argv) if (value := argv[index + 1]).endswith(":ro")]
+    assert _dash_v_indexes(no_ws) == []  # 无 workspace ⇒ 连 workspace 挂载都没有
+    assert len(_dash_v_indexes(no_git)) == 1  # 有 workspace 无 .git ⇒ 只有 workspace 那一条
+    assert len(_dash_v_indexes(bare_git)) == 1  # 空 .git 目录 ⇒ 同样只有 workspace 那一条
+    assert [bare_git[index + 1] for index in _dash_v_indexes(bare_git)] == [f"{empty_git.as_posix()}:/workspace"]
+
+
 async def test_run_uses_bound_workspace_and_formats_result(  # 判据6：会话目录挂载 + 结果如实回传
     monkeypatch: pytest.MonkeyPatch,
 ):

@@ -283,6 +283,10 @@ def build_run_argv(
     mount = _mount_spec(workspace)
     if mount is not None:
         argv += ["-v", mount, "-w", CONTAINER_WORKDIR]
+    # git 危险元数据只读覆盖挂载（AD-84-1 单处清单）：片段自带 `-v`，这里不再补第二个。
+    # 顺序要求：workspace 挂载之后（覆盖优先级）、IMAGE 之前（镜像名后的选项会被当容器内命令参数）。
+    for fragment in _git_metadata_mounts(workspace):
+        argv += fragment
     argv += [image, "sh", "-c", command]
     return argv
 

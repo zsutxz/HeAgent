@@ -39,3 +39,7 @@ refined: true
 - **R2** argv 顺序与形态不回退：硬化旗标与全部 `-v` 都在 IMAGE 之前、workspace 挂载在 git 只读挂载之前；非 git 工作区与 Windows 盘符 posix 形态下不产生空 spec；MCP stdio 复用同一清单。
 - **R3** 真容器判据：容器内改 `.git/hooks/*` 被拒（`Read-only file system` 或等价失败）、`git config --local` 失败，而 `git add` / `git commit` 仍成功；docker 不可用时显性 skip，不得假绿。
 - **R4** 方案文档计数订正为「7 条 / S=3 · M=2 · M–L=1 · L=1」：正文不再出现「八条 / 8 条采纳项」与「S×3 / M×4 / L×1」，且不采纳表 11 条与各采纳项判据逐字不动。
+
+## Notes
+
+- `Decision: 2026-12-10 Step 06 重切（`/loop auto` 自动放行）—— E84-S03 的 write_set 追加 `tests/test_mcp_stdio_sandbox.py`。` 依据：该 entry 的 description 本身要求「stdio 侧断言片段与 docker 侧同源」，实现必然要改这个测试文件，原声明漏列属声明面笔误；只加一行，`id` / `covers` / `after` / 表序与各 Requirement 逐字不动。

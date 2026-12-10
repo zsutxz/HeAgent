@@ -33,7 +33,13 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, PrivateAttr
 
 from heagent.tools.mcp.sdk import import_mcp
-from heagent.tools.sandbox.docker import CONTAINER_USER, CONTAINER_WORKDIR, docker_available, hardening_flags
+from heagent.tools.sandbox.docker import (
+    CONTAINER_USER,
+    CONTAINER_WORKDIR,
+    _git_metadata_mounts,
+    docker_available,
+    hardening_flags,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -117,6 +123,11 @@ def build_run_argv(spec: StdioSandboxSpec, cfg: StdioServerConfig) -> list[str]:
     for key in sorted(cfg.env):
         argv += ["-e", key]
     argv += _mount_arg(spec.workspace)
+    # git 危险元数据只读覆盖挂载：与 DockerRunner 同源，直接调用 docker 侧那个清单函数，
+    # 不在此维护第二份清单（AD-84-1）。``spec.workspace`` 为 None 时不得调用（``Path(None)`` 会炸）。
+    if spec.workspace:
+        for fragment in _git_metadata_mounts(Path(spec.workspace)):
+            argv += fragment
     argv += [spec.image, cfg.command, *cfg.args]
     return argv
 

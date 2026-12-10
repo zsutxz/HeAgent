@@ -47,6 +47,7 @@ write_set = [
   "src/heagent/tools/sandbox/docker.py",
   "src/heagent/tools/mcp/stdio_sandbox.py",
   "tests/test_sandbox_docker.py",
+  "tests/test_mcp_stdio_sandbox.py",
 ]
 
 [[entry]]
