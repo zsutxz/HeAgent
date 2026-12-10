@@ -186,6 +186,29 @@ class TestWebFetch:
         assert len(result) < 150000
 
     @pytest.mark.asyncio
+    async def test_offset_pages_reconstruct_unicode_content(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        body = "中文abc" * 65
+        pages = []
+        for offset in (0, 100, 200, 300):
+            with monkeypatch.context() as patch:
+                _make_mock(patch, body=body)
+                result = await web_fetch(url="https://example.com", max_length=100, offset=offset)
+            content, metadata = result.rsplit("\n\n[分片: ", 1)
+            pages.append(content)
+            assert f"字符范围 [{offset}, {min(offset + 100, len(body))})" in metadata
+            assert f"已读取 {len(body)} 字符" in metadata
+            assert "SHA-256" in metadata
+        assert "".join(pages) == body
+
+    @pytest.mark.asyncio
+    async def test_offset_out_of_range_and_negative(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _make_mock(monkeypatch, body="hello")
+        result = await web_fetch(url="https://example.com", offset=100)
+        assert "字符范围 [5, 5)" in result
+        with pytest.raises(ValueError, match="offset"):
+            await web_fetch(url="https://example.com", offset=-1)
+
+    @pytest.mark.asyncio
     async def test_content_type_no_charset_variant(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _make_mock(monkeypatch, body="plain text", content_type="text/plain")
         result = await web_fetch(url="https://example.com")
@@ -227,6 +250,7 @@ class TestWebFetch:
         with caplog.at_level(logging.WARNING, logger="heagent.tools.builtins.web"):
             result = await web_fetch(url="https://example.com", max_length=100000)
         assert "内容过大" in caplog.text
+        assert "内容不完整，原文总长度未知" in result
         assert len(result) < 3 * 1024 * 1024
 
     @pytest.mark.asyncio
@@ -382,6 +406,7 @@ class TestWebToolRegistration:
         props = schema.parameters["properties"]
         assert "url" in props
         assert "max_length" in props
+        assert "offset" in props
 
     def test_web_fetch_readonly(self) -> None:
         """web_fetch 标记 readOnlyHint=True（注解为信息性，见 web.py 模块文档）。"""

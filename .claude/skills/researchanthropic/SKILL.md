@@ -30,20 +30,20 @@ description: 采集 Anthropic 官方「指导 / 教学 / 实践」类文章与�
 ## 二、取源通道（2026-12-10 实测，别猜）
 
 - **文档页加 `.md` 后缀拿纯 Markdown**：`https://code.claude.com/docs/en/<page>.md`（如 `best-practices.md`）。带主题站点前缀的旧链接会自动跳到 docs，直接用 docs 的 `.md` 地址。
-- **文档全景索引**：`https://code.claude.com/docs/llms.txt`（实测 53,875 字符，按 `####` 分组，每页一行「标题 + 一句话摘要」）⇒ 选篇与推荐语的一手依据，`max_length` 给 8000–15000 反复取分组。
+- **文档全景索引**：`https://code.claude.com/docs/llms.txt`（按 `####` 分组，每页一行「标题 + 一句话摘要」）⇒ 选篇与推荐语的一手依据；用 `max_length=100000, offset=0` 取首片，超出时按下面的分片规则续取，再按分组筛选。
 - **工程博客列表**：`https://www.anthropic.com/engineering`，`max_length` 给 30000 可拿到 hero 与前 3 篇（标题 / 日期 / 摘要）；再往后是滚动加载，别加大参数硬啃。
 - **正文页**：`https://www.anthropic.com/research/<slug>`（Next.js）。正文从约 14K 字符处开始，`max_length=40000` 能取到主体前半段；`<meta property="article:published_time">` 与 `og:description` 在 head，取日期与摘要靠它。
 - **news 列表**：`https://www.anthropic.com/news` 需 `max_length≈46000` 才越过导航到「Latest news」。
 - **失败与候选发现**：`web_search` 在本仓出口常超时；发现候选优先用上面两个列表页与 `llms.txt`，别靠搜索摘要。`platform.claude.com` 对本出口返回「App unavailable in region」属区域封锁，不是页面下线。
-- **`web_fetch` 只能取前缀、不能偏移 ⇒ 一开始就把 `max_length` 定够**：每次响应末尾都有「原文 N 字符」提示，**按 N 设 `max_length`**（文档 `.md` 页 5 万字符级 ⇒ 给 60000 一次全取；短页按 N 给）。实测一次返回 12 万字符可用，所以绝大多数文章**一次就能取全**，不要先用 20000/40000 再续。
-- **只有 N 超过单次上限才分片**：按「递增 `max_length` 重抓、比对已存 `captured_chars`」推进，分片期间 `status: 节选` 并写明缺哪几节；补齐后必须改回 `status: 全文`。
-- **别把「每节首段」当原文交付**：`sources/` 存的是完整正文；若正文比 `max_length` 长，就继续加大 `max_length` 重抓，而不是退化成摘要。
+- **分片取完整响应**：使用 HeAgent 的 `web_fetch(url, max_length=100000, offset=0)`；`offset` 是解码后字符的零起始偏移。响应末尾给出半开字符范围 `[start, end)`、已读取字符数和 SHA-256；按上一片 `end` 作为下一片 `offset`，直到 `end` 等于已读取字符数。去掉每片工具附加的分片提示再拼接；逐片核对范围连续、总字符数和 SHA-256 一致，若页面变动则丢弃分片并重新抓取。
+- **响应体上限**：若工具提示超过 2 MB，已读取字符数不是原文总长度，偏移读取也不能越过该上限。记录缺口并标为 `节选`，或另寻可分页的官方来源；禁止标记全文。
+- **正文完整性**：HTML 响应包含导航等非正文，分片范围和 SHA-256 用于验证完整响应，不等同于抽取后正文的字符数。抽取正文后记录正文的 `captured_chars`；只有完整响应且正文完整时才标 `全文`，无法核实正文总字符数就标 `节选` 并记录原因。
 
 ## 三、工作流程
 
 1. **定轮**：开工先核实本机日期（CST）；`index.md` 与 `log.md` 都存在 ⇒ 增量轮，先读两者再决定本轮补哪一片（新发布优先，其次续译 `status: 节选` 的旧条）。
 2. **发现**：拉 `llms.txt` 或工程博客列表，列 5–10 个候选，逐条判类型是否在「收」的范围；在 `log.md` 记候选清单与取舍理由（一行一个）。
-3. **下载**：按上节通道 `web_fetch`，先按「原文 N 字符」把 `max_length` 设够、一次取全（同一 URL 最多重试一次，换 `max_length` 或换 `.md` 形态）；把英文原文**整份**按 `sources/` 规格落盘（原文只进 `sources/`），记 `captured_chars` / `total_chars`。落完回读文件自证：`captured_chars` 与 `total_chars` 的关系必须与 `status` 自洽（全文 ⇒ 两者相等），对不上就回到抓取步骤补，不许带到翻译。
+3. **下载**：按上节通道 `web_fetch`，按上节规则分片取全（正常续片不算重试；失败可重试一次或换 `.md` 形态）；把英文原文**整份**按 `sources/` 规格落盘（原文只进 `sources/`），记 `captured_chars` / `total_chars`。落完回读文件自证：`captured_chars` 与 `total_chars` 的关系必须与 `status` 自洽（全文 ⇒ 两者相等），对不上就回到抓取步骤补，不许带到翻译。
 4. **翻译**：把本次取到的正文译成中文写 `zh/<slug>.md`（中文只进 `zh/`）。取到的不是全文时 `status: 节选`，并在文末加 `## 待续`写明「已译到哪一节、下次从哪句续」；后续轮次补齐后改 `status: 全文` 并删 `## 待续`。
 5. **更新推荐目录**：`index.md` 每条一行，字段顺序固定：
    `- **[评级/10] 中文标题**（English title）· YYYY-MM-DD · 来源类型 · [原文](URL) · [译文](zh/x.md) · 一句话：什么时候该读它`

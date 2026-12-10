@@ -16,6 +16,7 @@ web_search 走固定引擎端点（无用户 URL，无 SSRF 校验面）；返�
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import ipaddress
 import logging
 import socket
@@ -115,16 +116,18 @@ async def _read_capped(response: httpx.Response) -> tuple[bytes, bool]:
     total = 0
     exceeded = False
     async for chunk in response.aiter_bytes():
-        total += len(chunk)
-        if total > _MAX_CONTENT_BYTES:
+        remaining = _MAX_CONTENT_BYTES - total
+        if len(chunk) > remaining:
+            chunks.append(chunk[:remaining])
             exceeded = True
             break
         chunks.append(chunk)
+        total += len(chunk)
     return b"".join(chunks), exceeded
 
 
 @tool(read_only=True)
-async def web_fetch(url: str, max_length: int = 50000) -> str:
+async def web_fetch(url: str, max_length: int = 50000, offset: int | None = None) -> str:
     """Fetch text content (HTML/JSON/XML/plain) from an http(s) URL. Read-only; binary types rejected.
 
     非公网/私网/loopback/元数据地址、userinfo URL、HTTPS→HTTP 降级一律拒绝（SSRF 防护，
@@ -133,7 +136,10 @@ async def web_fetch(url: str, max_length: int = 50000) -> str:
     Args:
         url: The URL to fetch (must be http:// or https://).
         max_length: 返回字符上限（默认 50000，钳位到 [100, 100000]）。
+        offset: 可选的零起始字符偏移；显式指定时返回范围和响应内容 SHA-256，供分片核对。
     """
+    if offset is not None and offset < 0:
+        raise ValueError("offset 必须大于或等于 0")
     url = url.strip()
     pin_scheme = urlparse(url).scheme.lower() or None
     cap = min(max(max_length, 100), 100000)
@@ -179,9 +185,17 @@ async def web_fetch(url: str, max_length: int = 50000) -> str:
         text = content_bytes.decode("utf-8", errors="replace")
 
     total_chars = len(text)
-    if total_chars > cap:
+    if offset is not None:
+        digest = hashlib.sha256(content_bytes).hexdigest()
+        end = min(offset + cap, total_chars)
+        start = min(offset, total_chars)
+        text = text[start:end]
+        text += f"\n\n[分片: 字符范围 [{start}, {end})，已读取 {total_chars} 字符，SHA-256 {digest}]"
+    elif total_chars > cap:
         text = text[:cap]
         text += f"\n\n[已截断: 原文 {total_chars} 字符，显示前 {cap} 字符]"
+    if exceeded:
+        text += f"\n\n[响应体已超过 {_MAX_CONTENT_BYTES} 字节上限；内容不完整，原文总长度未知]"
 
     # 注入启发式围栏：与 MCP bridge_result 对齐——命中内置注入签名则加
     # warning 标记后透传（不阻断）。非真正安全边界，须 OS 级沙箱兜底（见 CLAUDE.md）。
