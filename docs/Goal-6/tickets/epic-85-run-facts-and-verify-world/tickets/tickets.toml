@@ -32,6 +32,9 @@ parallel_group = "p-facts"
 write_set = [
   "src/heagent/engine/vcs_state.py",
   "tests/test_run_commits.py",
+  "tests/test_architecture_contracts.py",
+  "docs/frame/layout.md",
+  "docs/frame/engine.md",
 ]
 
 [[entry]]

@@ -60,3 +60,16 @@ E84 收口三审的共同命中项是**规格层缺陷**：AD-84-2 的「按文�
   E84 原五条 entry 的 `description` / `verify` / `covers` / `after`。票树实测 `problems` 空、四项检查空。
 - 处置说明：`tickets.py` 的 epic 级 `after` 一律等「该 epic 置 `done`」⇒ 跨 epic 依赖只能表达成 epic 门（entry 级
   跨 epic 引用会让 `undeclared_after` 红）；因此依赖链的推进方式是「epic 收口时写 `status: done`」，不是「entry 收口即放行」。
+
+## 追加重切（2026-12-10 第二次，E85-S02 实现期）
+
+85.2 实现时实测 `tests/test_architecture_contracts.py::test_engine_layout_is_pinned` 必红：该用例把 `engine/` 的
+平铺模块清单**钉死**（`sorted(engine/*.py)` 与字面量表相等），而 R2 明令新模块落 `engine/vcs_state.py` ⇒ 新增文件必然
+触发清单同步；其 docstring 同时要求同步 `docs/frame/layout.md` 的目录树，`docs/frame/engine.md` 的模块表也有一行
+「其余七个模块」会随之失真。三处都属「实现必然触达的判据 / 文档面」，原 `write_set` 漏列。
+
+- **E85-S02 的 `write_set` 追加**：`tests/test_architecture_contracts.py`（`test_engine_layout_is_pinned` 清单 +
+  `docs/frame/layout.md`）、`docs/frame/layout.md`（`engine/` 目录树新增一行）、`docs/frame/engine.md`（模块表新增一行）。
+- 不动面：`description` / `verify` / `covers` / `after` / `title` / 表序、E85 的 R1–R4、E84 / E86 / E87 的全部声明。
+- 处置同 85.1 的先例：`/loop auto` 自动放行，Decision 记 E85 的 Notes（`mark 85.2 blocked` 不适用——缺口只影响判据
+  面，不影响实现路线，属纯 `write_set` 声明补全）。

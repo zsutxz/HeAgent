@@ -37,6 +37,8 @@ run 事实可核：事后一条命令说清一次 run 的文件事实，ledger �
 
 - Decision: 2026-12-10 Step 06 重切（`/loop auto` 自动放行）—— E85-S01 的 `write_set` 追加 `tests/test_auto_resume_contract.py`。 依据：该文件的 `test_legacy_snapshot_matches_the_current_v2_field_set` 断言「旧快照夹具字段集 == `RunSnapshot.model_fields`」，R1 加三字段后必然失配（实测 `1 failed, 15 passed`）；修法是把相等放宽成「子集 + 三键必须缺席」（旧快照承兑的正是「缺键取默认」），属实现必然触达的判据面，原声明漏列。`description` / `verify` / `covers` / `after` / 表序与 R1–R4 逐字不动。
 
+- Decision: 2026-12-10 Step 06 重切（`/loop auto` 自动放行）—— E85-S02 的 `write_set` 追加 `tests/test_architecture_contracts.py` / `docs/frame/layout.md` / `docs/frame/engine.md`。依据：R2 明令新模块落 `engine/vcs_state.py`，而 `test_engine_layout_is_pinned` 把 `engine/` 平铺模块清单钉成字面量表（实测 `vcs_state` ≠ `workflow_events` 必红），其 docstring 同时要求同步 `docs/frame/layout.md` 目录树；`docs/frame/engine.md` 模块表另有一行「其余七个模块」会失真。三处均属实现必然触达的判据 / 文档面，原声明漏列。`description` / `verify` / `covers` / `after` / 表序与 R1–R4 逐字不动。
+
 ## Requirements
 
 - **R1** `RunSnapshot` 新增 `commits: list[str] = []` / `dirty_files: int | None = None` / `base_head: str | None = None`，全带默认值 ⇒ 旧七字段快照仍可 `model_validate`。

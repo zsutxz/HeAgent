@@ -950,6 +950,7 @@ def test_engine_layout_is_pinned() -> None:
         "store",
         "story_batch",
         "tasks",
+        "vcs_state",
         "workflow_events",
         "workflow_resource",
         "workflow_runner",

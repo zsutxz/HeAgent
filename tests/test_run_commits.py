@@ -1,27 +1,36 @@
-"""run 事实三字段（E85 R1）：``RunSnapshot`` 的 commits / dirty_files / base_head 与旧快照兼容。
+"""run 事实（E85 R1 / R2）：``RunSnapshot`` 的 commits / dirty_files / base_head 与采集器。
 
-本 entry 只交付**字段 + 兼容判据**（采集属 85.2 的 ``engine/vcs_state.py``、收尾接线属 85.3），
-故用例都只碰 ``RunSnapshot`` 本身，不起 engine / store，也不跑真 git。
-
-钉死三件事：
+上半部分（R1，85.1）只用 ``RunSnapshot`` 本身、不起 engine / store、不跑真 git：
 1. 旧七字段 JSON（无新键）仍能 ``model_validate``，三字段取默认（``commits == []`` /
    ``dirty_files is None`` / ``base_head is None``）；
 2. 三字段写进快照后能序列化回写、再读一致（``model_dump`` → ``model_validate`` 真往返），
    且 ``dirty_files=0``（真的干净）不会塌成 ``None``（未采集）；
 3. 判据**有牙**：三字段确实进了 ``model_fields`` 且形状不合法时显性 ``ValidationError``——
    否则「旧快照能读」这条对「压根没加字段、键被 extra=ignore 吞掉」的实现也恒真。
+
+下半部分（R2，85.2）钉 ``engine/vcs_state.collect_vcs_state`` 的采集与失败姿态：
+4. 真仓库（``tmp_path`` 现造）能取到 ``base_head..HEAD`` 的提交行（``"<sha>\\t<subject>"``，时间序）
+   与 ``dirty_files``；未给基线时 ``commits`` 为空、``base_head`` 退化为采集时的 HEAD；
+5. **非 git 工作区 0 次 spawn**且不打 WARNING（记录型替身直接断言调用次数）；
+6. 超时 / 宿主无 git / 非零退出 ⇒ 空值 + 具名 WARNING ``vcs_state event=collect_failed reason=…``，
+   不抛、不阻断（``dirty_files`` 保持 ``None`` 而不是 ``0``）；``timeout_seconds <= 0`` 显性 ``ValueError``。
 """
 
 from __future__ import annotations
 
+import logging
+import shutil
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
-from heagent.engine import RunStatus
+from heagent.engine import RunStatus, vcs_state as vcs_state_module
 from heagent.engine.context import RunContext
 from heagent.engine.store import RunSnapshot
+from heagent.engine.vcs_state import VcsState, collect_vcs_state
 from heagent.pub.types import Message, Role
 
 #: 85.1 之前的「原七字段」= 旧快照 JSON 的键集（本 entry 新增的三字段不在其中）。
@@ -111,3 +120,183 @@ def test_fact_fields_are_real_model_fields_and_validate_shapes() -> None:
         RunSnapshot.model_validate(_legacy_payload() | {"commits": "不是列表"})
     with pytest.raises(ValidationError):
         RunSnapshot.model_validate(_legacy_payload() | {"dirty_files": "两个"})
+
+
+# ── 85.2（E85 R2）：采集器 engine/vcs_state.py ──────────────────────────────────────────────
+#
+# 采集器是**收尾路径**上的附属信息：真仓库要能取到事实，非 git / 失败要 0 次无谓 spawn 或
+# 确定性空值 + 具名 WARNING。真 git 的用例一律现场造仓（`tmp_path`），不依赖宿主已有仓库。
+
+_VCS_LOGGER = "heagent.engine.vcs_state"
+_GIT_MISSING = shutil.which("git") is None
+
+
+def _git(root: Path, *args: str) -> str:
+    """在 ``root`` 上跑一条测试用 git 命令（真跑；失败即断言失败，别让夹具静默坏掉）。"""
+    completed = subprocess.run(  # noqa: S603  # nosec B603 - 测试夹具，argv 为固定模板
+        ["git", "-C", str(root), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+        check=False,
+    )
+    assert completed.returncode == 0, f"git {' '.join(args)} failed: {completed.stderr.strip()}"
+    return completed.stdout.strip()
+
+
+def _commit(root: Path, message: str) -> str:
+    """提交当前索引（空提交也允许），返回新 HEAD 的 sha。"""
+    _git(
+        root,
+        "-c",
+        "user.name=tester",
+        "-c",
+        "user.email=tester@example.com",
+        "commit",
+        "-m",
+        message,
+        "--allow-empty",
+    )
+    return _git(root, "rev-parse", "HEAD")
+
+
+def _init_repo(root: Path) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    _git(root, "init", "-q")
+    _commit(root, "chore: 初始化")
+
+
+def _collect_failed_records(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """本进程内 ``vcs_state event=collect_failed`` 的消息体（用来断言 reason）。"""
+    return [r.getMessage() for r in caplog.records if "vcs_state event=collect_failed" in r.getMessage()]
+
+
+@pytest.mark.skipif(_GIT_MISSING, reason="宿主没有 git")
+def test_collect_reports_commits_between_base_and_head(tmp_path: Path) -> None:
+    """有基线的真仓库：``commits`` 只含区间内提交（时间序、TAB 分隔）、``dirty_files == 0``。"""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    base = _git(repo, "rev-parse", "HEAD")
+
+    (repo / "a.txt").write_text("hello\n", encoding="utf-8")
+    _git(repo, "add", "a.txt")
+    first = _commit(repo, "feat(engine): 加一个文件")
+    second = _commit(repo, "test(engine): 再来一条")
+
+    state = collect_vcs_state(repo, base_head=base)
+
+    assert state.base_head == base
+    assert state.dirty_files == 0  # 采集成功且干净 ⇒ 0，不是 None
+    assert state.commits == [f"{first}\tfeat(engine): 加一个文件", f"{second}\ttest(engine): 再来一条"]  # 时间序
+
+
+@pytest.mark.skipif(_GIT_MISSING, reason="宿主没有 git")
+def test_collect_without_base_head_keeps_commits_empty(tmp_path: Path) -> None:
+    """未给基线：区间退化为 ``HEAD..HEAD`` ⇒ ``commits`` 为空，``base_head`` 取采集时的 HEAD。"""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    _commit(repo, "feat: 第二条")
+
+    state = collect_vcs_state(repo)
+
+    assert state.commits == []
+    assert state.base_head == _git(repo, "rev-parse", "HEAD")
+    assert state.dirty_files == 0
+
+
+@pytest.mark.skipif(_GIT_MISSING, reason="宿主没有 git")
+def test_collect_counts_dirty_files(tmp_path: Path) -> None:
+    """``dirty_files`` = ``git status --porcelain`` 的行数（改一个已跟踪文件 + 一个未跟踪文件 ⇒ 2）。"""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    (repo / "tracked.txt").write_text("v1\n", encoding="utf-8")
+    _git(repo, "add", "tracked.txt")
+    _commit(repo, "feat: 已跟踪文件")
+
+    (repo / "tracked.txt").write_text("v2\n", encoding="utf-8")
+    (repo / "untracked.txt").write_text("new\n", encoding="utf-8")
+
+    state = collect_vcs_state(repo)
+
+    assert state.dirty_files == 2
+
+
+def test_collect_on_non_git_workspace_never_spawns(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """非 git（无 ``.git``）：**0 次 spawn**、空值、不打 WARNING——那不是故障。"""
+    calls: list[tuple[object, ...]] = []
+
+    def _record(*args: object, **kwargs: object) -> None:
+        calls.append(args)
+        raise AssertionError("非 git 工作区不应 spawn git")
+
+    monkeypatch.setattr(vcs_state_module.subprocess, "run", _record)
+
+    with caplog.at_level(logging.WARNING, logger=_VCS_LOGGER):
+        state = collect_vcs_state(tmp_path)
+
+    assert state == VcsState()
+    assert state.dirty_files is None  # 未采集，不是「干净」
+    assert calls == []
+    assert _collect_failed_records(caplog) == []
+
+
+def test_collect_swallows_timeout_with_a_named_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """超时 ⇒ 空值 + ``reason=timeout`` 的 WARNING，绝不向上抛（收尾不得被采集拖失败）。"""
+    (tmp_path / ".git").mkdir()  # 让它过「是不是 git」这一关，但真 git 一条都不跑
+
+    def _timeout(*args: object, **kwargs: object) -> None:
+        raise subprocess.TimeoutExpired(cmd="git", timeout=1)
+
+    monkeypatch.setattr(vcs_state_module.subprocess, "run", _timeout)
+
+    with caplog.at_level(logging.WARNING, logger=_VCS_LOGGER):
+        state = collect_vcs_state(tmp_path)
+
+    assert state == VcsState()
+    assert state.dirty_files is None
+    assert any(message.endswith("reason=timeout") for message in _collect_failed_records(caplog))
+
+
+def test_collect_reports_missing_git_binary(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """宿主没有 git（``FileNotFoundError``）⇒ ``reason=no_git`` 的具名降级，不是静默。"""
+    (tmp_path / ".git").mkdir()
+
+    def _missing(*args: object, **kwargs: object) -> None:
+        raise FileNotFoundError(2, "No such file or directory", "git")
+
+    monkeypatch.setattr(vcs_state_module.subprocess, "run", _missing)
+
+    with caplog.at_level(logging.WARNING, logger=_VCS_LOGGER):
+        state = collect_vcs_state(tmp_path)
+
+    assert state == VcsState()
+    assert any(message.endswith("reason=no_git") for message in _collect_failed_records(caplog))
+
+
+@pytest.mark.skipif(_GIT_MISSING, reason="宿主没有 git")
+def test_collect_reports_error_when_repository_has_no_commit(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """``git init`` 之后没有提交（HEAD 未出生）：``rev-parse`` 非零退出 ⇒ 空值 + ``reason=error``。"""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+
+    with caplog.at_level(logging.WARNING, logger=_VCS_LOGGER):
+        state = collect_vcs_state(repo)
+
+    assert state == VcsState()
+    assert any(message.endswith("reason=error") for message in _collect_failed_records(caplog))
+
+
+@pytest.mark.parametrize("timeout_seconds", [0, -1.0])
+def test_collect_rejects_non_positive_timeout(tmp_path: Path, timeout_seconds: float) -> None:
+    """``timeout_seconds <= 0`` 是调用方写错参数 ⇒ 显性 ``ValueError``（fail-loud，不降级为不超时）。"""
+    with pytest.raises(ValueError, match="positive"):
+        collect_vcs_state(tmp_path, timeout_seconds=timeout_seconds)

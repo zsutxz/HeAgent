@@ -191,6 +191,7 @@ src/heagent/
 │   ├── approval.py          # 交互式审批协议与状态
 │   ├── hooks.py             # 生命周期 Hook 调度
 │   ├── tasks.py             # 后台任务进度注册表（四态 + 百分比单调 + TTL/条数淘汰）
+│   ├── vcs_state.py         # run 收尾的只读 git 事实采集（commits / dirty_files / base_head，失败只 WARNING）
 │   └── observability.py     # EventBus / 事件
 ├── events/                  # 事件传输层（JSONL 契约 / rollout 落盘 / replay）
 │   ├── protocol.py          # RunEvent + EngineEvent → RunEvent 映射
