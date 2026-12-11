@@ -43,7 +43,7 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 
 - **提交前必须呈报**：每次 `git commit` 前呈报提交信息与文件清单，得到明确同意后才执行；`提交代码` / `确认` 同样是触发词，不因措辞不同就自行提交。
 - 提交信息用**中文** Conventional Commit（`feat(provider): 增加模型回退`）；只写修改点（改了什么 / 为什么），不写开发过程叙事（评审轮次、triage 统计、plan 闭合状态）——过程记录归 plan 与台账。提交前跑相关测试 + `ruff check` + `mypy`；PR 说明问题、方案、测试命令与兼容性影响。
-- **monkeypatch 缝是搬移红线**：搬代码前先 `grep` patch 用的字符串路径（如 `heagent.cli.console._run_prompt`）。
+- **monkeypatch 缝是搬移红线**：搬代码前先 `grep` patch 用的字符串路径（如 `heagent.cli.console._run_prompt`）。该约定现已由 `tests/test_patch_targets_resolve.py` 自动校验——`tests/` 里指向 `heagent.*` 的点分字符串目标解析不到即红，人工 `grep` 只作搬移时的定位辅助。
 - 信任「读到的」而不是「记得的」：动包边界、新增 `cli/*.py` 子模块、改台账之前，先读对应契约测试（`tests/test_architecture_contracts.py`、`tests/test_deferred_*.py`）的头部注释与本文档指里的落点。
 
 ## 硬约束（违反即架构错误；判据 = `tests/test_architecture_contracts.py`）
