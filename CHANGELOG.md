@@ -14,6 +14,8 @@
 
 > 下一个版本的改动先写这里；发布时整体落成 `## [x.y.z] - YYYY-MM-DD` 节（版本两处真源同步 bump）。
 
+## [0.2.5] - 2026-12-11
+
 ### Added
 
 - **沙箱门禁派生镜像（`docker/sandbox/Dockerfile.gates` + `scripts/build_sandbox_gates.ps1`）**：
