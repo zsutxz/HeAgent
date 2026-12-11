@@ -1,7 +1,7 @@
 ---
 title: "E87-S01 · P5 取舍文档 + 反向断言"
 ticket: 1
-status: built
+status: done
 baseline_revision: "2af7afe2"
 ---
 

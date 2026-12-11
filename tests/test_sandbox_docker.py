@@ -1460,6 +1460,13 @@ def test_run_argv_is_byte_exact_and_reuses_no_container(tmp_path: Path) -> None:
     assert "--rm" in argv
 
 
+def test_sandbox_tiers_are_still_the_four_declared_ones() -> None:
+    """`SandboxTier` 仍是四档字面（R3 第三项）：共享容器若被落地，最省事的写法就是加第五档。"""
+    from heagent.tools.sandbox.contracts import SandboxTier
+
+    assert [tier.value for tier in SandboxTier] == ["passthrough", "job", "firejail", "container"]
+
+
 def test_no_per_run_container_mode_in_source() -> None:
     """`src/heagent` 里不得出现 `per_run` / `shared_container` 这类共享容器档位字面（零代码改动的守卫）。"""
     root = Path(__file__).resolve().parents[1] / "src" / "heagent"

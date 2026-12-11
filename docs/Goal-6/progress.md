@@ -15,12 +15,12 @@
 | 04 | define-product-scope | completed（2026-12-10；**审批门待放行**） | `prd-sandcastle-adoption/prd-sandcastle-adoption.md` + `brief.md`「目标与产出」（R1–R12 / C1–C5 / D-1–D-5 / B1–B5 / 6 条 Decision）+ `tickets/tickets.toml`（E84–E87 四个 epic 薄文件，`refined: false`） |
 | 05 | design-architecture | completed（2026-12-10） | `architecture-sandcastle-adoption/architecture-sandcastle-adoption.md`（AD-84-1…9 / INV-1…6 / 接口形状 / 失败处理 / 5 条刻意留开）；四个 epic 已把 spine 记进 `sources:` |
 | 06 | refine-stories | completed（2026-12-10） | `step-06-refine-stories/report.md` + 四个 epic `refined: true`（Requirements R1–R4 / R1–R4 / R1–R5 / R1–R3）+ 四份 entry `tickets.toml`（16 条） |
-| 07 | implement-story | in-progress（E84 七条收口：84.1–84.6 `built`、84.7 `dropped`；E85：85.1 `built`、85.2–85.4 待做） | 见各 entry 的 plan（`tickets/epic-84-container-git-metadata/tickets/`）+ `epic-84-container-git-metadata-review.md` + `-retrospective.md` |
-| 08 | system-integration-test | pending | |
+| 07 | implement-story | completed（2026-12-11）：18 条 entry 全部 `done`、84.7 `dropped`；四次 epic 收口三审 + 回顾 | 各 entry 的 plan（四个 `tickets/` 目录）+ 四份 `-review.md` / `-retrospective.md` / `-integration-report.md` |
+| 08 | system-integration-test | completed（2026-12-11，`auto` 自动放行） | `step-08-system-integration-test/report.md`（S1 跨 epic 端到端 4/4 PASS / S2–S10 集成场景 / 质量门禁 6482 passed） |
 
 ## Epic 与 entry（Step 06 后维护，状态抄自 `tickets.py status`）
 
-- 票树实测 2026-12-10（E85-S01 收口后）：`counts {total: 18, review: 7, dropped: 1, planned: 10}`、四项检查全空、无 `problems`；E84 七条 / E85 四条 / E86 六条 / E87 一条
+- 票树实测 2026-12-11（Step 08 放行后）：`counts {total: 19, done: 18, dropped: 1}`、`problems` 三项全空、无 `blocked` / `unknown`；四个 epic 全 `done`
 
 - E84 `epic-84-container-git-metadata`：P1 容器内 `.git` 危险元数据只读 + 源文档计数订正；`covers R2/R3/R4/R8/R10`；`refined: false`
 - E85 `epic-85-run-facts-and-verify-world`：P6 快照 `commits`/`dirty_files` + P7 `verify_world.py` 四子命令与三档台账；`after E84`；`refined: false`
@@ -66,14 +66,16 @@
 
 - 2026-12-10 **86.6 完成（commit `778b497a`，前置红修复 `9e71c194`）**：新增 `agent/idle_watchdog.py`（run 级无进展看门狗，默认关）：阈值内无进展点 ⇒ 写 `metadata["idle_timeout_seconds"]` + `task.cancel()`；run 体 `except asyncio.CancelledError` 用 `idle_timeout_error_from` 分流——看门狗档走**既有** `on_run_failed` 收尾成 FAILED（`idle timeout after Ns (no progress)`），用户档照旧 `record_user_cancel`（看门狗从不置 `user_cancel_requested` ⇒ 不会误写 `cancelled`）。进展点：每轮 LLM 调用前 / 工具批次前后 / **每个流式 chunk**；`hold()` 在途区间不计静默（长工具不误杀），挂死工具仍归 ledger 120s 租约 + 6h 兜底。`docs/frame/agent.md` 补「静默三档」表（P4 / 6h 陈旧收尾 / ledger 租约的分工 + 三条边界）。判据 `tests/test_run_idle_watchdog.py` 9 例（挂死非流式 / 挂死流式 / 长工具 / 慢速流 chunk 计进展 / 默认 0 零任务 / 告警节拍 / hold 暂停计时 / 6h 判据不变 / 消息类型守卫）；注入五注五红（不 cancel / hold 不暂停 / 取消不转 FAILED / chunk 不刷进展 / 非流式不起看门狗），还原 9 passed。**Step 06 重切（第五次，已记 epic Decision）**：`write_set` 追加 `idle_watchdog.py` / `stream_runtime.py`（R5 明写「流式 chunk」是进展点，只在非流式接线 = 流式面完全不设防）+ `tests/fixtures/contract_baselines/exception_types.json`（`IdleTimeoutError` 名字以 `Error` 结尾 ⇒ 进契约快照）。**全量回归首跑 4 红的分诊**：2 条是本 entry 的契约快照漂移（重生成基线），2 条是**前置红**（`engine/vcs_state.py` 的 `# nosec` 理由含 ASCII 词、`tests/test_skill_packages_toctou.py` 的 `os.fstat` 全局替身连 pytest 捕获层的 fd 一起骗掉）⇒ 单列 `fix(engine,tests)` 提交修掉；修后全量 `6472 passed, 68 skipped, 1 xfailed`（0 红）、`mkdocs build --strict` exit 0 / 0 warning、bandit 0 Medium / 0 High。**实现期两处实测修正**（已写进 plan）：告警节拍必须 ≥ 自检节拍（否则注入短节拍时一条 WARNING 都打不出来）；流式 chunk 的载体是**部分 `ProviderResponse`**（`usage` 必填），不是独立 chunk 类型。
 
+- 2026-12-11 **Step 08 放行（`auto` 模式自动放行：最终放行门，默认处置 = 核对通过即逐条 `mark done` + goal 置 `done`）**：Step 08 报告 `step-08-system-integration-test/report.md` 三段齐备（`## 评审发现` Critical 0 / `## 质量门禁` 全绿 / `## 系统集成结论` 通过），跨 epic 端到端 S1（E86 P2 → E85 ledger）4/4 PASS，四个 epic 的 `-review.md` 「未闭合 0」，`brief.md`「延期项」只剩 2 条出 goal 三类（A89 待裁决 / A91 真实联调与证据缺口）。逐条 `mark done` 18 条（84.1–84.6 / 85.1–85.5 / 86.1–86.6 / 87.1），四个 epic 已 `done`，goal 置 `done`。用户当轮指令原话：`/loop2 auto`（按 `/loop auto` 解释：goal 级自主，从当前步连跑到 Step 08 放行与收口）。
+
 ## 交接块（下一轮入口）
 
-- 下一条：**E86 收口三审**（86.1–86.6 六条 entry 全部 `built`；E86 之前 84 / 85 都是这样收口的：三镜头只读并行 → 合并去重 → 宿主串行落改 → 写 `-review.md` + `-retrospective.md` → epic 置 `status: done`）
-- 票树实测：`counts {total: 19, review: 17, dropped: 1, planned: 1}` / `problems` 空 / `unpinned_after` · `undeclared_after` · `order_conflict` 全空；epics：E84 `done`、E85 `done`、E86 未 done（六条 entry 全 review）、E87 未开；剩余 `planned` 仅 `87.1`（`gated_by` E86 ⇒ 收口后自动解锁）
-- 必读：`docs/Goal-6/tickets/epic-86-self-report-switches/`（R1–R5 与 `Done when` 五条）· 六条 entry 的 plan（尤其三条 Decision：86.3 的 `write_set` 追加、86.5 的 stream 边界、86.6 的双重切）· `docs/frame/config.md`（四键五处落点）· `docs/frame/agent.md` 的「静默三档」表
-- 未关闭的门：无审批门 / 无 `hitl`；台账三笔仍挂：A89 `frozen`（待用户裁决）、A90 `active`（文件型随 A89）、A91 `active`（宿主 docker 凭证）
-- 本轮结论：① P2/P3/P4 三条「默认关的自觉能力」全部交付且**各有消费方/证据面**（P2 → ledger 声明写集；P3 → 短路 + metadata 证据；P4 → FAILED + `metadata["idle_timeout_seconds"]`）；② 关闭档的证明必须是**零副作用**（P3 零日志行、P4 `task is None`），「看起来一样」不算判据；③ 取消语义要分流：看门狗取消与用户取消**共用** `CancelledError` 通道，靠 `metadata` 标记区分，`record_user_cancel` 内部的 `user_cancel_requested` 门是第二道保险；④ 全量回归里混着**前置红**（本次 2 条）时先分诊再动 86.6 的代码，别把它们的红算进本 entry
-- 宿主上下文水位：**高**（判据：本会话已收口 86.1–86.6 六条 entry + 两轮全量回归 + 五组注入反证；建议 `/clear` 后发 `/loop next` 做 E86 收口三审）
+- 下一条：**none（Goal-6 已完成：四个 epic 全 `done`，18 条 entry 全 `done`，Step 08 已放行）**
+- 票树实测（2026-12-11 放行后）：`tickets.py status docs/Goal-6` ⇒ `counts {total: 19, done: 18, dropped: 1}`；`problems` 三项全空、无 `blocked` / `unknown`
+- 必读：`step-08-system-integration-test/report.md` · 四份 `tickets/<E>/<E>-review.md` 与 `-retrospective.md` · `docs/sandbox.md` §3.3（P5 取舍）· `docs/frame/agent.md` 的「静默三档」「输出契约」「完成标记短路」三段
+- 未关闭的门：**无审批门**；台账三笔仍挂：A89 `frozen`（`.git` 改名绕过，待用户裁决）、A90 `active`（文件型缺失项随 A89）、A91 `active`（宿主 docker：真容器 `1 passed` + E87 的三项成本数字）
+- 本轮结论（E86 + E87 收口 + Step 08，2026-12-11）：① E86 三审把三条 **High** 全部当轮修掉——P3 只接了非流式入口（GUI/HTTP/交互 CLI 全走 `run_stream`）、P4 把「暂停 / 等用户输入」算成无进展、看门狗判据读会被 `resume()` 恢复的 `metadata` 键（续跑里用户取消会被误记成超时失败）；② E87 把 P5 写成「有理由的否决 + 三条反向断言 + 三项再评估阈值」，并在无外网的容器里用本地 wheel 实测出「装的依赖不跨命令」；③ Step 08 的跨 epic 端到端（P2 → ledger 三档）4/4 PASS，全量 6482 passed、契约五份 `[OK]`、`mkdocs --strict` rc 0；④ 顺带修掉两处**前置红**（`# nosec` 理由含 ASCII、`os.fstat` 全局替身骗 pytest 捕获）与一处本地技能 frontmatter（多行 flow sequence）
+- 宿主上下文水位：**高**（本会话：86.5 / 86.6 两条 entry + E86 三审落改 + E87 全条 + Step 08 + 五轮全量回归；建议 `/clear`）
 
 ## 开放问题
 

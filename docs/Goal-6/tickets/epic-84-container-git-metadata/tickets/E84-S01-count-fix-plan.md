@@ -7,7 +7,7 @@ risk: low
 hitl: false
 covers: ["R4"]
 baseline_revision: 55283e2d99adc68346d7269ac8150f0b25862724
-status: built
+status: done
 ---
 
 # E84-S01 · 方案文档计数订正（8 → 7 条，规模按实表）

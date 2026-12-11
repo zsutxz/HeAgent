@@ -1,7 +1,7 @@
 ---
 title: "E85-S05 · `ledger` 列出 run 事实 + `cleanup` 路径围栏（epic 三审落改）"
 ticket: 5
-status: built
+status: done
 baseline_revision: "161598c0"
 ---
 

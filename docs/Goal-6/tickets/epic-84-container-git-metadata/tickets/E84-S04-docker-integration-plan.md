@@ -7,7 +7,7 @@ risk: medium
 hitl: false
 covers: ["R3"]
 baseline_revision: ee9fb003
-status: built
+status: done
 ---
 
 # E84-S04 · 真容器 integration（宿主跑）

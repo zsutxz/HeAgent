@@ -90,6 +90,9 @@ R1–R9 与上文「总结的需求」同号同义（不在此重复正文）；
   判据**逻辑**由离线单测 `tests/test_sandbox_git_metadata_probe.py`（12 例）覆盖，缺的只是「真 daemon 下这条命令串真能跑通」
   · `判据` = 宿主执行 `pytest -m integration tests/test_sandbox_docker_integration.py -q -k git_metadata -rs` 取 `1 passed`
   （E84-S07 交付后为 `2 passed`），并把输出摘要回填 A91 与本文件。
+  **2026-12-11（E87 追加，同一根因）**：`docs/sandbox.md` §3.3 的派生镜像三项（`docker build` 时间 / 层数 / 容器冷启动中位）
+  同样只能在宿主取数；四条可粘命令已写在 §3.3，取到后回填那张表并顺带闭合本行。P5 的结论（不做 `per_run` 共享容器）
+  不依赖这三个数字，它们只用于校准「再评估条件」的三项阈值。
 
 ## 用户补充（User Responses）
 

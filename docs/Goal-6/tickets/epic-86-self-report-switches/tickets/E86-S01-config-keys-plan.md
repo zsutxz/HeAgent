@@ -1,7 +1,7 @@
 ---
 title: "E86-S01 · 四个配置键五处落点"
 ticket: 1
-status: built
+status: done
 baseline_revision: "26f7fc5b"
 ---
 

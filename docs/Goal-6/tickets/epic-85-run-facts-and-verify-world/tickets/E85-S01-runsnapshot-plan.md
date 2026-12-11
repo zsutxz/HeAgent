@@ -1,7 +1,7 @@
 ---
 title: "E85-S01 · RunSnapshot 三字段 + 旧快照兼容"
 ticket: 1
-status: built
+status: done
 baseline_revision: dadb423afd59dcf3e545a0dba51e5732bc5a9b9b
 ---
 

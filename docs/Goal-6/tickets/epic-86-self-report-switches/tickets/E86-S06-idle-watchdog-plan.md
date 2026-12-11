@@ -1,7 +1,7 @@
 ---
 title: "E86-S06 · 无进展看门狗 + 静默三档表成文"
 ticket: 6
-status: built
+status: done
 baseline_revision: "65e579d6"
 ---
 

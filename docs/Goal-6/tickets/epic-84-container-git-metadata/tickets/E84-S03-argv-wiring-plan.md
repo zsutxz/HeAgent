@@ -7,7 +7,7 @@ risk: medium
 hitl: false
 covers: ["R1", "R2"]
 baseline_revision: d910329a
-status: built
+status: done
 ---
 
 # E84-S03 · `build_run_argv` 接线 + MCP stdio 复用 + 顺序断言

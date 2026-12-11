@@ -1,7 +1,7 @@
 ---
 title: "E85-S02 · `engine/vcs_state.py` 采集模块 + 单测"
 ticket: 2
-status: built
+status: done
 baseline_revision: 0bfd91db332a620d6385b7c1b18428b5fe1a6b10
 ---
 

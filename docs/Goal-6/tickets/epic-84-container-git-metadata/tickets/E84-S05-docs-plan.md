@@ -7,7 +7,7 @@ risk: low
 hitl: false
 covers: ["R1"]
 baseline_revision: bf8338da
-status: built
+status: done
 ---
 
 # E84-S05 · 安全口径成文（两处文档各一句）

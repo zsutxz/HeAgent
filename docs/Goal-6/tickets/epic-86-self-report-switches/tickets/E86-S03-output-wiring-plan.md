@@ -1,7 +1,7 @@
 ---
 title: "E86-S03 · run 内重问接线 + `structured_output` 落快照"
 ticket: 3
-status: built
+status: done
 baseline_revision: "5fa386b4"
 ---
 

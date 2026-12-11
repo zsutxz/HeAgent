@@ -1,7 +1,7 @@
 ---
 title: "E85-S04 · `scripts/verify_world.py` 骨架 + 三档退出码 + 文档分工"
 ticket: 4
-status: built
+status: done
 baseline_revision: "9469709a"
 ---
 

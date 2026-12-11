@@ -1,7 +1,7 @@
 ---
 title: "E86-S05 · 完成信号短路接线"
 ticket: 5
-status: built
+status: done
 baseline_revision: "56b72387"
 ---
 

@@ -1,7 +1,7 @@
 ---
 title: "E86-S02 · `agent/output_contract.py` 纯函数 + 单测"
 ticket: 2
-status: built
+status: done
 baseline_revision: "3fe59238"
 ---
 

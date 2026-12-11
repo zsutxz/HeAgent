@@ -1,7 +1,7 @@
 ---
 title: "E85-S03 · 收尾接线（`agent/run_persist.py`）"
 ticket: 3
-status: built
+status: done
 baseline_revision: "a9c1b00d"
 ---
 

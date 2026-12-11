@@ -207,7 +207,8 @@ MCP stdio 不放松）；② 后端 `tier.can_relax_approval` 为真；③ 后�
 
 | 判据 | 命令 | 结果 |
 | --- | --- | --- |
-| 一次性容器口径成立（命令间无残留状态） | 命令 A：`echo x > /tmp/heagent-ephemeral-probe.txt && ls -l /tmp/heagent-ephemeral-probe.txt`；命令 B：`ls -l /tmp/heagent-ephemeral-probe.txt` | A 写出成功（19 B）；**B 报 `No such file or directory`** ⇒ 每条命令 = 一台新容器，`/tmp` 与 `site-packages` 都不跨命令 |
+| 一次性容器口径成立（命令间无残留状态） | 命令 A：`echo x > /tmp/heagent-ephemeral-probe.txt && ls -l /tmp/heagent-ephemeral-probe.txt`；命令 B：`ls -l /tmp/heagent-ephemeral-probe.txt` | A 写出成功（19 B）；**B 报 `No such file or directory`** ⇒ 每条命令 = 一台新容器 |
+| **命令 A 装的依赖对命令 B 不可见**（R1 的字面形态） | 命令 A：现造一个零依赖包 + `python -m pip install --no-index --no-build-isolation --no-deps --target /tmp/ephem-lib /tmp/ephem-pkg` + `PYTHONPATH=/tmp/ephem-lib python -c "import ephemmod"`；命令 B：同一条 `PYTHONPATH=… … -c "import ephemmod"` | A：`Successfully installed ephemmod-0.0.0` + `导入成功 VALUE = 42`；**B：`ModuleNotFoundError: No module named 'ephemmod'`，且 `/tmp/ephem-lib` 整个目录都不存在** ⇒ 「装进容器的东西随容器消失」是实测而非推断（无外网也能测：走本地 wheel 目录 + `--no-index`） |
 | 镜像内已装依赖时门禁可跑 | `pip list` + 当日实跑 | `pytest 9.2.0` / `ruff 0.16.10` / `mypy 2.3.1` / `mkdocs 1.6.1` / `mkdocstrings 1.0.8` / `bandit 1.9.4` / `coverage 7.18.0` 均在镜像里；`python -m pytest -m "not integration and not benchmark" -q` = **6479 passed, 68 skipped, 1 xfailed**、`ruff check src tests` 通过、`mypy src` 251 files 无问题、`mkdocs build --strict` exit 0、`bandit -r src -ll` 0 Medium 0 High |
 
 **未实测（必须宿主 docker daemon，指向台账 A91）**：`docker build` 时间、镜像层数、容器冷启动三项**没有**在
@@ -317,10 +318,11 @@ Measure-Command { powershell -ExecutionPolicy Bypass -File scripts\build_sandbox
 - `firejail` 路径：本机（Windows 宿主）不可用。
 - `sandbox_backend=auto` 的选档：`auto` **只探 firejail**，在 Windows（或镜像内）永远落到 `passthrough`，
   **不会**自动选 `docker` / `winjob`；要用容器档必须显式配置。
-- 「容器内门禁」的边界：§3.2 的派生镜像能跑 `pytest` / `ruff` / `mypy`，但 ① 它跑的是挂载进来、
-  agent 可写的源码（`tests/conftest.py` 也在其中）⇒ 绿不等于宿主门禁绿，收口仍走宿主
-  `scripts/quality_gate.py`；② 文档门（`mkdocs` + `mkdocstrings`）、`docker` / `firejail` 探针、
-  `sandbox_backend=auto` 的选档在容器内**仍然不可验证**。
+- 「容器内门禁」的边界：§3.2 的派生镜像能跑 `pytest` / `ruff` / `mypy` / **`mkdocs build --strict`**
+  （2026-12-11 起文档门也在镜像里，见 §3.2 的订正说明），但它 ① 跑的是挂载进来、agent 可写的源码
+  （`tests/conftest.py` 也在其中）⇒ 绿不等于宿主门禁绿，收口仍走宿主 `scripts/quality_gate.py`；
+  ② `docker` / `firejail` 探针、`sandbox_backend=auto` 的选档、以及 §3.3 的派生镜像三项成本
+  （build 时间 / 层数 / 冷启动）在容器内**仍然不可验证**（同 A91）。
 
 ## 8. 判据位置
 

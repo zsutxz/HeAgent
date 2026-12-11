@@ -1,7 +1,7 @@
 ---
 title: "E86-S04 · `ledger` 消费 `structured_output`"
 ticket: 4
-status: built
+status: done
 baseline_revision: "39bd31e7"
 ---
 

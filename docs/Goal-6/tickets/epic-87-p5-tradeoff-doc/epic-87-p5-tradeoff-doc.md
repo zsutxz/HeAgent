@@ -9,6 +9,7 @@ sources: [
 after: ["epic-86-self-report-switches"]
 risk: medium
 refined: true
+status: done
 ---
 
 # E87 · P5 取舍：派生镜像实测 + 书面结论（不做 per_run 共享容器）

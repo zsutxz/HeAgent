@@ -7,7 +7,7 @@ risk: medium
 hitl: false
 covers: ["R1", "R2"]
 baseline_revision: 9e3f6e7723427d872f2142e71cdf2c9e085a89c3
-status: built
+status: done
 ---
 
 # E84-S02 · `_git_metadata_mounts` 纯函数 + 单测

@@ -1,7 +1,7 @@
 ---
 title: "E84-S06 · 缺失目录型受保护项 tmpfs 占位 + 挂载条数可观测"
 ticket: 6
-status: built
+status: done
 ---
 
 # E84-S06 · 缺失目录型受保护项 tmpfs 占位 + 挂载条数可观测
