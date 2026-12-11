@@ -64,23 +64,6 @@ def idle_timeout_message(seconds: float) -> str:
     return f"idle timeout after {seconds:g}s (no progress)"
 
 
-def idle_timeout_error_from(run_context: RunContext) -> IdleTimeoutError | None:
-    """看门狗是否判过本条 run 超时；是 ⇒ 返回待抛的异常，否 ⇒ ``None``。
-
-    run 体的 ``except asyncio.CancelledError`` 分支据此把「看门狗取消」与「用户取消」分开：
-    看门狗档走既有 ``on_run_failed``，用户档照旧 ``record_user_cancel``。判据只认
-    ``metadata`` 上的键（跨任务单写点，不额外引共享布尔）。
-    """
-    raw = (run_context.metadata or {}).get(IDLE_TIMEOUT_METADATA_KEY)
-    if raw is None:
-        return None
-    try:
-        seconds = float(raw)
-    except (TypeError, ValueError):  # 盘上快照里被手工改坏：按「没超时」处理，不误杀
-        return None
-    return IdleTimeoutError(idle_timeout_message(seconds))
-
-
 class IdleWatchdog:
     """一次 run 的无进展看门狗（一条 asyncio 任务；阈值 ``<= 0`` 时**不建**任务）。"""
 
@@ -98,6 +81,7 @@ class IdleWatchdog:
         self._warning_interval = max(warning_interval, 0.0)
         self._task: asyncio.Task[None] | None = None
         self._run_task: asyncio.Task[object] | None = None
+        self._fired = False
         self._last_progress = 0.0
         self._last_warning = 0.0
         self._holds = 0
@@ -105,9 +89,15 @@ class IdleWatchdog:
     # ── 生命周期 ──
 
     def start(self) -> None:
-        """建任务（阈值 ``<= 0`` ⇒ 什么都不做：零任务、零日志、零开销）。幂等。"""
+        """建任务（阈值 ``<= 0`` ⇒ 什么都不做：零任务、零日志、零开销）。幂等。
+
+        **先清掉 ``metadata`` 上的残留标记**：``resume()`` 从盘上快照重建 context 时会连同上一次尝试留下的
+        ``idle_timeout_seconds`` 一起恢复 —— 不清的话，本次 run 里用户按 Ctrl+C 会被
+        :meth:`timeout_error` 的同名判断误读成「看门狗击杀」，取消变成 idle timeout 失败。
+        """
         if self._task is not None:
             return
+        self.run_context.metadata.pop(IDLE_TIMEOUT_METADATA_KEY, None)
         timeout = self._timeout_arg if self._timeout_arg is not None else _configured_timeout()
         if timeout <= 0:
             return
@@ -137,6 +127,25 @@ class IdleWatchdog:
     def timeout(self) -> float:
         """生效阈值（0 = 关）。"""
         return self._timeout
+
+    @property
+    def fired(self) -> bool:
+        """本次 run 是否已被看门狗判过超时（内存态，**不**读盘上 metadata）。"""
+        return self._fired
+
+    def timeout_error(self) -> IdleTimeoutError | None:
+        """本实例是否亲手判过超时；是 ⇒ 返回待抛的异常，否 ⇒ ``None``。
+
+        run 体的 ``except asyncio.CancelledError`` 分支据此把「看门狗击杀」与「用户取消」分开：
+        看门狗档走既有 ``on_run_failed``，用户档照旧 ``record_user_cancel``。
+
+        **判据是内存态的 ``fired`` 而不是 ``metadata`` 上的键**：键会随快照持久化并在 ``resume()`` 时
+        被恢复，拿它当判据会让「续跑一条曾被看门狗击杀的 run、之后用户自己取消」被误记成 idle timeout
+        失败（用户取消标记 ``metadata["cancelled"]`` 丢失 ⇒ 自动续跑会把它续起来）。
+        """
+        if not self._fired:
+            return None
+        return IdleTimeoutError(idle_timeout_message(self._timeout))
 
     # ── 进展点 ──
 
@@ -189,6 +198,7 @@ class IdleWatchdog:
 
     def _fire(self, idle: float) -> None:
         """超阈值：写标记 + 取消 run 任务（转 FAILED 的责任在 run 体的取消分支）。"""
+        self._fired = True
         self.run_context.metadata[IDLE_TIMEOUT_METADATA_KEY] = self._timeout
         safe_log(
             logger,

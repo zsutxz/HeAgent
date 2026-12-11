@@ -31,7 +31,7 @@ from heagent.agent.auto_resume import (
     workspace_lock_path,
 )
 from heagent.agent.cancel_runtime import record_init_cancel, record_user_cancel
-from heagent.agent.idle_watchdog import IdleWatchdog, idle_timeout_error_from
+from heagent.agent.idle_watchdog import IdleWatchdog
 
 # 终结与持久化策略住在更低一层 ``run_persist``（单文件 ≤1000 行硬线）。此处**再导出**而不是改调用点：
 # ``heagent.agent.loop`` / ``stream_runtime`` / ``context_runtime`` 与 tests 都按
@@ -817,7 +817,9 @@ async def execute_run(
                 # ── 内层循环：steering + 工具执行 ──
                 while True:
                     # 暂停检查点（协作式）：pause() 后挂在此处，unpause() 继续。
-                    await loop._wait_if_paused(run_context)
+                    # 暂停是**用户行为**——等待期间不计静默，否则 P4 会把「用户按了暂停」判成挂死。
+                    with watchdog.hold():
+                        await loop._wait_if_paused(run_context)
 
                     # steering 注入的消息作为用户指令进入下一轮上下文
                     await loop._inject_steering(state)
@@ -855,8 +857,13 @@ async def execute_run(
                     )
 
                 # ── follow-up 检查 ──
-                if shortcut or not await loop._inject_follow_up(state):
-                    break  # P3 已短路 / 无 follow-up ⇒ 外层退出
+                if shortcut:
+                    break  # P3 已短路
+                # 等用户输入（stdin / 回调）期间同样不计静默：那不是「模型卡住」。
+                with watchdog.hold():
+                    has_follow_up = await loop._inject_follow_up(state)
+                if not has_follow_up:
+                    break  # 无 follow-up，外层退出
                 # 有 follow-up → 继续外层循环，启动新一轮 LLM 调用
 
             # P2 输出契约（关闭档零开销）：不合规会在同一 run 内重问，结果随收尾写进快照。
@@ -877,7 +884,7 @@ async def execute_run(
     except asyncio.CancelledError:
         # P4 看门狗取消 ≠ 用户取消：走**既有** ``on_run_failed`` 收尾成 FAILED（错误文本由
         # ``IdleTimeoutError`` 给），并把失败**抛出去**——调用方看到的是一次失败，不是 Ctrl+C。
-        timeout_exc = idle_timeout_error_from(run_context)
+        timeout_exc = watchdog.timeout_error()  # 只认**本次** run 的击杀（盘上残留标记不算）
         if timeout_exc is not None:
             await on_run_failed(loop, run_context, init.prompt, system_content, state, timeout_exc)
             raise timeout_exc from None

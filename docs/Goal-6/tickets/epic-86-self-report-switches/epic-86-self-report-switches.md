@@ -15,7 +15,7 @@ refined: true
 
 ## Description
 
-三个默认关的开关同时存在且配置面齐备（P2 output_tag/output_schema/output_max_retries、P3 completion_signal、P4 run_idle_timeout_seconds 五处落点同批 + 配置目录守卫字面同步）：P2 在指定标签内取 JSON 并按内置 schema 校验，不合规时在同一 run 内追加纠正消息重问（上限有界，不做 session resume、不用 provider response_format），结果落快照并被 scripts/verify_world.py 的 ledger 消费；P3 只看最后一条 assistant 文本结尾段是否含固定标记，命中即短路后续迭代（能力储备、不接线）；P4 以既有 120s 租约续租为「有进展」信号，超阈值走既有失败收尾落 FAILED、错误具名 idle timeout、每分钟一条 WARNING，默认 0 = 关，且不取代 run_stale_idle_hours=6.0 的陈旧兜底。
+三个默认关的开关同时存在且配置面齐备（P2 output_tag/output_max_retries（schema 内置、**不进**配置）、P3 completion_signal、P4 run_idle_timeout_seconds 五处落点同批 + 配置目录守卫字面同步）：P2 在指定标签内取 JSON 并按内置 schema 校验，不合规时在同一 run 内追加纠正消息重问（上限有界，不做 session resume、不用 provider response_format），结果落快照并被 scripts/verify_world.py 的 ledger 消费；P3 只看最后一条 assistant 文本结尾段是否含固定标记，命中即短路后续迭代（能力储备：默认空 = 不扫描，**两个入口**都接）；P4 以既有 120s 租约续租为「有进展」信号，超阈值走既有失败收尾落 FAILED、错误具名 idle timeout、每分钟一条 WARNING，默认 0 = 关，且不取代 run_stale_idle_hours=6.0 的陈旧兜底。
 
 ## Outcome
 

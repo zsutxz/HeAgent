@@ -17,7 +17,7 @@ import time
 from typing import TYPE_CHECKING
 
 from heagent.agent.cancel_runtime import record_user_cancel
-from heagent.agent.idle_watchdog import IdleWatchdog, idle_timeout_error_from
+from heagent.agent.idle_watchdog import IdleWatchdog
 from heagent.agent.run_lifecycle import (
     _deliver_pending_auto_resume,
     _hold_workspace_lock,
@@ -26,8 +26,10 @@ from heagent.agent.run_lifecycle import (
     enforce_output_contract,
     finish_run,
     init_or_resume,
+    marker_short_circuits,
     on_run_failed,
     persist_and_cache,
+    record_skipped_tool_calls,
 )
 from heagent.pub.types import ProviderResponse, StreamEvent, TokenUsage
 from heagent.tools.call_summary import summarize_tool_call
@@ -82,12 +84,15 @@ async def stream_run(  # noqa: C901
         lock = await _hold_workspace_lock(loop)
         watchdog.start()
         with loop._runtime_scope(run_context):
+            shortcut = False  # P3 完成标记是否在某一轮命中（命中后不再注入 follow-up）
             # ── 外层循环：follow-up 接续 ──
             while True:
                 # ── 内层循环：steering + 工具执行 ──
                 while True:
                     # 暂停检查点（协作式）：pause() 后挂在此处，unpause() 继续。
-                    await loop._wait_if_paused(run_context)
+                    # 暂停是**用户行为**——等待期间不计静默，否则 P4 会把「用户按了暂停」判成挂死。
+                    with watchdog.hold():
+                        await loop._wait_if_paused(run_context)
 
                     # steering 注入的消息作为用户指令进入下一轮上下文
                     await loop._inject_steering(state)
@@ -203,6 +208,10 @@ async def stream_run(  # noqa: C901
 
                     await checkpoint(loop, run_context, prompt=init.prompt, system=system_content, state=state)
 
+                    if marker_short_circuits(run_context, response):
+                        shortcut = True  # P3：命中完成标记 ⇒ 短路后续迭代（工具与 follow-up 都不再跑）
+                        record_skipped_tool_calls(loop, state, response)
+                        break
                     if not response.tool_calls:
                         break  # 退出内层，进入 follow-up 检查
 
@@ -237,7 +246,12 @@ async def stream_run(  # noqa: C901
                     )
 
                 # ── follow-up 检查 ──
-                if not await loop._inject_follow_up(state):
+                if shortcut:
+                    break  # P3 已短路
+                # 等用户输入（stdin / 回调）期间同样不计静默：那不是「模型卡住」。
+                with watchdog.hold():
+                    has_follow_up = await loop._inject_follow_up(state)
+                if not has_follow_up:
                     break  # 无 follow-up，外层退出
                 # 有 follow-up → 继续外层循环
 
@@ -259,7 +273,7 @@ async def stream_run(  # noqa: C901
     except asyncio.CancelledError:
         # P4 看门狗取消 ≠ 用户取消：走**既有** ``on_run_failed`` 收尾成 FAILED 并把失败抛出去
         # （与非流式入口逐字同口径）。
-        timeout_exc = idle_timeout_error_from(run_context)
+        timeout_exc = watchdog.timeout_error()  # 只认**本次** run 的击杀（盘上残留标记不算）
         if timeout_exc is not None:
             await on_run_failed(loop, run_context, init.prompt, system_content, state, timeout_exc)
             raise timeout_exc from None

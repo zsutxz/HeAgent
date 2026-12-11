@@ -292,6 +292,124 @@ async def test_streaming_chunks_count_as_progress(tmp_path: Any, monkeypatch: py
     assert IDLE_TIMEOUT_METADATA_KEY not in snapshot.context.metadata
 
 
+@pytest.mark.asyncio
+async def test_paused_run_is_not_killed(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """暂停是**用户行为**：挂起 3× 阈值也不判无进展（否则 P4 会把暂停当挂死）。"""
+    _enable(monkeypatch, 0.5)
+    loop = _loop(tmp_path, _ScriptedProvider(["好的"]))
+    loop.pause()
+    try:
+        task = asyncio.create_task(loop.run("暂停一会儿"))
+        await asyncio.sleep(1.5)  # 3× 阈值，全程处于暂停态
+        assert not task.done(), "暂停期间 run 不该结束"
+        loop.unpause()
+        answer = await asyncio.wait_for(task, timeout=20)
+    finally:
+        reset_settings()
+
+    assert answer == "好的"
+    snapshot = await loop.engine.run_store.load(loop.last_run_context.run_id)
+    assert snapshot is not None and snapshot.context.status is RunStatus.COMPLETED
+    assert IDLE_TIMEOUT_METADATA_KEY not in snapshot.context.metadata
+
+
+@pytest.mark.asyncio
+async def test_stream_paused_run_is_not_killed(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """流式入口的暂停同样不计静默（GUI / HTTP 走的就是这条路径）。"""
+    _enable(monkeypatch, 0.5)
+    loop = _loop(tmp_path, _ScriptedProvider(["好的"]))
+    loop.pause()
+
+    async def consume() -> None:
+        async for _ in loop.run_stream("暂停一会儿"):
+            pass
+
+    try:
+        task = asyncio.create_task(consume())
+        await asyncio.sleep(1.5)  # 3× 阈值，全程处于暂停态
+        assert not task.done(), "暂停期间流式 run 不该结束"
+        loop.unpause()
+        await asyncio.wait_for(task, timeout=20)
+    finally:
+        reset_settings()
+
+    snapshot = await loop.engine.run_store.load(loop.last_run_context.run_id)
+    assert snapshot is not None and snapshot.context.status is RunStatus.COMPLETED
+    assert IDLE_TIMEOUT_METADATA_KEY not in snapshot.context.metadata
+
+
+@pytest.mark.asyncio
+async def test_waiting_for_follow_up_is_not_idle(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """等用户输入（follow-up 回调）期间不计静默：回调慢 3× 阈值仍 COMPLETED 且真的续了下一轮。"""
+    _enable(monkeypatch, 0.5)
+    injected = 0
+
+    async def slow_follow_up() -> list[Message]:
+        nonlocal injected
+        if injected:
+            return []
+        injected += 1
+        await asyncio.sleep(1.5)  # 用户在终端里想了 1.5s
+        return [Message(role="user", content="补充一句")]
+
+    provider = _ScriptedProvider(["第一轮", "第二轮结束"])
+    loop = _loop(tmp_path, provider)
+    loop.follow_up_callback = slow_follow_up
+    try:
+        answer = await asyncio.wait_for(asyncio.create_task(loop.run("等我说完")), timeout=20)
+    finally:
+        reset_settings()
+
+    assert answer == "第二轮结束"
+    assert provider.calls == 2, "慢速 follow-up 之后的第二轮没跑到"
+    snapshot = await loop.engine.run_store.load(loop.last_run_context.run_id)
+    assert snapshot is not None and snapshot.context.status is RunStatus.COMPLETED
+    assert IDLE_TIMEOUT_METADATA_KEY not in snapshot.context.metadata
+
+
+@pytest.mark.asyncio
+async def test_stale_marker_from_a_previous_attempt_is_not_reused() -> None:
+    """续跑一条曾被看门狗击杀的 run：盘上残留的 ``idle_timeout_seconds`` 不得让**本次**判据为真。
+
+    否则用户在续跑里按 Ctrl+C 会被误记成 idle timeout 失败（`metadata["cancelled"]` 丢失 ⇒ 自动续跑会续它）。
+    """
+    context = _FakeContext("run-stale")
+    context.metadata[IDLE_TIMEOUT_METADATA_KEY] = 0.5  # 上一次尝试留下的
+    watchdog = IdleWatchdog(context, timeout=0.0)  # 本次关着
+    watchdog.start()
+
+    assert IDLE_TIMEOUT_METADATA_KEY not in context.metadata, "残留标记没被清掉"
+    assert watchdog.fired is False
+    assert watchdog.timeout_error() is None, "上次的标记被当成了这次的超时"
+
+    # 判据必须是**内存态的 fired**，不是 metadata 上的键：start 之后哪怕又有人写进这个键
+    # （盘上恢复 / 别的组件写），只要本实例没亲手判过超时，就不得把它当成本次的击杀。
+    context.metadata[IDLE_TIMEOUT_METADATA_KEY] = 0.7
+    assert watchdog.timeout_error() is None
+
+
+@pytest.mark.asyncio
+async def test_timeout_error_only_after_this_watchdog_fires() -> None:
+    """``timeout_error()`` 只在本实例真的判过超时后返回异常，文本即票面那句。"""
+    context = _FakeContext("run-fired")
+    watchdog = IdleWatchdog(context, timeout=0.2, warning_interval=600.0)
+    watchdog.start()
+    # 看门狗 cancel 的是「它启动时所在的任务」= 跑本测试的任务；换成哑任务，别把测试自己取消掉。
+    dummy = asyncio.create_task(asyncio.sleep(30))
+    watchdog._run_task = dummy
+    try:
+        await asyncio.sleep(0.5)
+        assert watchdog.fired is True
+        assert dummy.cancelled() or dummy.done()
+        error = watchdog.timeout_error()
+        assert error is not None
+        assert str(error) == "idle timeout after 0.2s (no progress)"
+        assert context.metadata[IDLE_TIMEOUT_METADATA_KEY] == 0.2
+    finally:
+        dummy.cancel()
+        await watchdog.stop()
+
+
 def test_stale_idle_hours_judgement_is_untouched(monkeypatch: pytest.MonkeyPatch) -> None:
     """6h 判据不变：P4 是**新增**判据，不取代也不改写 ``run_stale_idle_hours``。"""
     _disable(monkeypatch)

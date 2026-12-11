@@ -32,6 +32,25 @@
 
 **执行权锁（同一 `run_id` 只能有一个执行者，2026-12-06 修审查 H1）**：每次执行（`run()` / `run_stream()` / `resume()` / `resume_stream()`，含后台自动续跑）都**非阻塞**取一把按 run 的锁 `<项目>/.heagent/runs/<run_id>.run.lock`（落点由 `RunStore.execution_lock_path` 给、持有期 = 整次执行），由循环体的 `finally` 在**终态落盘之后**释放；`resume()` / `resume_stream()` 的锁在 façade 层（`resume_runtime.locked_resume_state`）就取，**先持锁再读快照**，随后经 `_ResumeState.execution_lock_held` 通知 `init_or_resume` 不要二次取锁（同一进程再 open 同一个锁文件会自己挡住自己），释放点仍是整次 `run()` 结束后。它是「这条 run 现在有没有人在跑」在 **`resume` 面**的唯一盘面信号（陈旧收尾与自动续跑的**候选**判定仍按 mtime / 心跳 / 快照元数据，见下方「跨进程唯一执行者」与 `frame/engine.md` 的 `store.py` 行）：`updated_at` 只在轮边界刷新、`.alive` 心跳只覆盖工具在途，两者都答不了「另一进程正在跑同一个 `run_id` 吗」——而这正是人工 resume 撞在途 run 的形状（两个执行者各自 checkpoint、互相覆写同一份快照，不需要时序巧合）。两条口径**方向相反、故意的**：`resume()` 拿不到锁 ⇒ `AgentResumeError` **fail-closed**，且闸门在写任何盘上数据（含 `run_started` 后的首个检查点）**之前**（续跑的正当理由就是「这条 run 已经没人跑了」，拿不到锁正是反证）；全新 run 拿不到锁 ⇒ 一条 WARNING 后**照常跑**（`run_id` 本次新铸、没有第二个执行者能持有它，前台 run 绝不为一把 advisory 锁让路）。崩溃时 advisory 锁随进程退出自动释放 ⇒ 死 run 没有持有者，人工恢复照旧可做（用 `updated_at` 判活会把 6 小时内的手工崩溃恢复一并拒掉，故不取那条路）。自动续跑的善后（`auto_resume._record_failed_before_start`：补 `error` 前缀 + 摘标记）**持锁覆盖整段读改写**——不是「探一下就放」，那会在探测与写盘之间留一个窗口，让对方刚好在那个窗口取的 checkpoint 被旧快照整份覆写；别人持有就一个字都不写（那条快照归在途的 run，往上写 `error` 只会让一条正跑着的 RUNNING 快照看起来「失败过」），已在别处跑完（`COMPLETED`）的快照同样跳过。**标记写入同理**（`auto_resume._mark_auto_resume`，2026-12-08 审查 L5）：`load → 写 metadata → save` 整段持同一把执行权锁，拿不到就一个字都不写并返回 `False` —— 否则它与人工续跑者刚落的 init checkpoint 是同一份快照的两次读改写，后写的赢。同一条口径的对外表现：`resume()` 因执行权锁被拒时，自动续跑把该 run 记成 `cross_process_claimed`（并发现实，与占位锁被拒同族）而**不是** `resume_failed`（失败面）；`_mark_auto_resume` 拿不到锁走同一个 reason、同一条逐 run WARNING。判据 `tests/test_run_execution_lock.py`。
 
+**输出契约（E86 R2，`output_tag`，默认关）**：收尾前 `run_lifecycle.enforce_output_contract` 取最后一条 assistant
+文本里 `<tag>…</tag>` 的 JSON（纯函数住 `agent/output_contract.py`：取**最后**一段、剥 ```json 围栏、坏输入返 `None`
+不抛），按**内置固定 schema**（`{tag: str, payload: object}`，`payload.declared_paths` 必须是字符串列表）校验；
+不合规则在**同一个 run 内**追加一条 user 纠正消息（带逐条问题）重问，预算 `output_max_retries`（0=不重问）。
+三条边界：① 重问**不推进 `iteration`**（格式返工不是新思路，否则迭代预算被格式问题偷走）；② 耗尽 ⇒
+`structured_output=None` + WARNING，run **照常 COMPLETED**（「模型没按格式答」不是 run 失败）；③ 结果经
+`run_persist._record_vcs_facts` 的收尾 `load → save` 落 `RunSnapshot.structured_output`，与 VCS 事实**互不牵连**
+（非 git 项目照样落盘）；④ `run` / `run_stream` 两个入口都调同一个函数。消费方 = `scripts/verify_world.py ledger --run`
+的声明写集（无值 ⇒ `UNVERIFIABLE`）。判据 `tests/test_output_contract.py`、`tests/test_verify_world.py`。
+
+**完成标记短路（E86 R4，`completion_signal`，默认关）**：每轮「assistant 回复已落上下文 + 已 checkpoint」之后问一次
+`marker_short_circuits`——只看最后一条 assistant 文本的**结尾 200 字符**（`detect_marker`；中段提及不算，如「等拿到
+DONE 再跑」）。命中 ⇒ 写 `RunContext.metadata["completion_signal"]`（审计痕迹）、置 `shortcut` 跳出内层与外层，
+**工具与 follow-up 都不再跑**，直接走既有 `finish_run`（不新造收尾路径）；命中那轮请求的工具由
+`record_skipped_tool_calls` 补一条 `role=tool`「not executed: completion signal observed」占位——不补就会在转录里
+留下无配对 `tool_call`，同会话的后续 run 会被 provider 拒收、`auto_resume._in_flight_tool_id` 也会误判在途。
+默认空 ⇒ 一次都不扫描（连 `output_contract` 都不 import）。**能力储备**：不接线到默认 prompt 面（不给模型提示存在
+这个标记），要用的用户自己在 prompt 里要求以该标记收尾。判据 `tests/test_completion_signal.py`。
+
 **静默三档（E86 R5，`agent/idle_watchdog.py`）**：run 卡住时三条判据**各管一段、互不取代**，别混用也别拿一条替代另一条。
 
 | 判据 | 触发条件 | 落地形态 | 默认 |

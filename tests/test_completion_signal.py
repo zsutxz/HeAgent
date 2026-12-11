@@ -186,3 +186,66 @@ async def test_marker_hit_skips_requested_tool_calls(tmp_path: Any, monkeypatch:
     tool_messages = [message for message in snapshot.messages if message.role is Role.TOOL]
     assert [message.tool_call_id for message in tool_messages] == ["call-1"]
     assert "not executed" in (tool_messages[0].content or "")
+
+
+async def _run_stream(
+    tmp_path: Any, provider: _ScriptedProvider, follow_up: _FollowUpGate, registry: Any = None
+) -> Any:
+    """流式入口跑一次 run（``run_stream`` 是 GUI / HTTP / 交互 CLI 的真实路径）。"""
+    store = RunStore(base_dir=str(tmp_path / "runs"))
+    engine = EngineContainer(run_store=store, workspace_root=str(tmp_path))
+    loop = AgentLoop(provider, engine=engine, context_dir=str(tmp_path), max_iterations=5, registry=registry)
+    loop._inject_follow_up = follow_up  # type: ignore[method-assign]
+
+    async def consume() -> None:
+        async for _ in loop.run_stream("做点事"):
+            pass
+
+    await consume()
+    snapshot = await store.load(loop.last_run_context.run_id)
+    assert snapshot is not None
+    return snapshot, loop
+
+
+async def test_stream_entry_short_circuits_on_marker(tmp_path: Any, monkeypatch: Any) -> None:
+    """流式入口同样短路：命中后不再问 follow-up（否则 GUI / HTTP / 交互 CLI 面上 P3 等于没接）。"""
+    monkeypatch.setenv("COMPLETION_SIGNAL", "DONE")
+    reset_settings()
+    try:
+        provider = _ScriptedProvider(["先汇报一下进度", "全部完成。\nDONE"])
+        follow_up = _FollowUpGate(times=2)  # 若没短路，会再跑第三轮
+        snapshot, _ = await _run_stream(tmp_path, provider, follow_up)
+    finally:
+        reset_settings()
+
+    assert len(provider.calls) == 2, "流式入口命中标记后仍继续了迭代"
+    assert follow_up.calls == 1, "流式入口命中后不该再问 follow-up"
+    assert snapshot.context.metadata.get(COMPLETION_SIGNAL_METADATA_KEY) == "DONE"
+
+
+async def test_stream_entry_skips_requested_tool_calls(tmp_path: Any, monkeypatch: Any) -> None:
+    """流式入口命中那轮请求的工具同样不执行，并补「未执行」占位（与逐字非流式同口径）。"""
+    monkeypatch.setenv("COMPLETION_SIGNAL", "DONE")
+    reset_settings()
+    executed: list[str] = []
+
+    async def probe() -> str:
+        executed.append("probe")
+        return "不该跑到这里"
+
+    registry = ToolRegistry()
+    registry.register(
+        ToolSchema(name="probe", description="probe", parameters={"type": "object", "properties": {}}),
+        probe,
+    )
+    try:
+        calls = [ToolCall(id="call-9", name="probe", arguments={})]
+        provider = _ScriptedProvider(["收尾前还想跑个工具。\nDONE"], tool_calls=[calls])
+        snapshot, _ = await _run_stream(tmp_path, provider, _FollowUpGate(times=1), registry=registry)
+    finally:
+        reset_settings()
+
+    assert executed == [], "流式入口命中完成标记后仍执行了工具"
+    tool_messages = [message for message in snapshot.messages if message.role is Role.TOOL]
+    assert [message.tool_call_id for message in tool_messages] == ["call-9"]
+    assert "not executed" in (tool_messages[0].content or "")
