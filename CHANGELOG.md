@@ -14,6 +14,21 @@
 
 > 下一个版本的改动先写这里；发布时整体落成 `## [x.y.z] - YYYY-MM-DD` 节（版本两处真源同步 bump）。
 
+### Fixed
+
+- **WS 拒绝面留痕：错误帧不再「只上线不落日志」**。此前所有命令拒绝（`invalid_request` /
+  `empty_prompt` / `run_conflict` / `project_channel_unavailable` / `unknown_project` / …）只往
+  线上发一条错误帧，服务端零日志、close 行的 `close_reason` 一律 `disconnect`——「客户端发消息
+  没反馈」在服务端无法判定。现在：① 每次发错误帧记一行 `ws event=command_rejected code=<稳定码>
+  path=<端点> peer=<来源>`（`_send_error_frame` 单点，码与线上帧同源）；② 帧没通过白名单记
+  `ws event=frame_rejected reason=<malformed|unknown_command|too_large|binary_frame>`，并把 close 行的
+  结束原因改写为新增档 `frame_rejected`（`_SessionOutcome`，四条命令循环经 `on_reject` 回传）。
+  顺带修掉两条静默路径：超长帧过去只 `close(1009)` 不回帧，现在先回 `request_too_large` 再关；
+  二进制帧过去冒成 `server_error` + 1011（把客户端错误记成服务端错误），现在按 `invalid_request`
+  + 1008 处置。判据 `tests/network/test_ws_server.py`（四条新用例）、
+  `tests/network/test_endpoint_security.py`、`tests/network/test_cli_ws_e2e.py`；说明见
+  `docs/frame/websocket.md`「拒绝面留痕」与 `docs/faq.md`「客户端发了消息、界面没有任何反馈」。
+
 ## [0.2.5] - 2026-12-11
 
 ### Added

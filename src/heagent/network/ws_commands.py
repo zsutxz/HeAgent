@@ -9,10 +9,12 @@
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
 from heagent.network.http_protocol import HttpErrorCode, HttpRunConflictError, RunRequest, error_envelope
+from heagent.network.ws_auth import client_source
 from heagent.network.ws_protocol import (
     WS_CLOSE_POLICY,
     WS_CLOSE_TOO_LARGE,
@@ -32,9 +34,28 @@ from heagent.network.ws_protocol import (
 
 _LOGGER = logging.getLogger(__name__)
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+
+def _reject_fields(websocket: WebSocketLike) -> str:
+    """拒绝日志的公共字段：``path``（哪条端点在拒）+ ``peer``（谁在连）。
+
+    两者都从 ASGI ``scope`` 读、缺失回落 ``-`` / ``unknown``——替身与单测里 scope 常常是空 dict，
+    日志字段退化不该改变判定。
+    """
+    path = websocket.scope.get("path") or "-"
+    return f"path={path} peer={client_source(websocket.scope)}"
+
 
 async def _send_error_frame(websocket: WebSocketLike, code: HttpErrorCode, message: str) -> None:
-    """只发一条错误帧、**不关闭**连接（客户端可以继续发命令后重试）。"""
+    """只发一条错误帧、**不关闭**连接（客户端可以继续发命令后重试）。
+
+    每发一条就记一行 WARNING（``ws event=command_rejected``）：错误帧只走线上，客户端不展示时
+    服务端此前**一个字都没有**——「客户端发消息没反馈」的排查因此无从下手（2026-12-11）。日志与
+    帧在同一处构造 ⇒ 码不会与线上漂移；``code`` 取 :class:`HttpErrorCode` 的稳定值。
+    """
+    _LOGGER.warning("ws event=command_rejected code=%s %s", code.value, _reject_fields(websocket))
     envelope = error_envelope(code, message)
     await websocket.send_text(WsErrorFrame(error=envelope).model_dump_json())
 
@@ -44,25 +65,58 @@ async def _send_error(websocket: WebSocketLike, code: HttpErrorCode, message: st
     await websocket.close(code=close_code)
 
 
-async def _next_command(websocket: WebSocketLike) -> WsCommandFrame | None:
+async def _next_command(
+    websocket: WebSocketLike,
+    *,
+    on_reject: Callable[[str], None] | None = None,
+) -> WsCommandFrame | None:
     """命令循环前导（四条 listener 共用）：收一帧并解析，异常一律收敛为「连接结束」信号。
 
     返回 ``None`` = 连接到此为止，调用方直接 ``return``：对端断开（``WebSocketDisconnect``）
-    静默结束；帧违规则已按口径处置——``TOO_LARGE`` 以 ``1009`` close，其余回
-    ``invalid_request`` 错误帧并以 ``WS_CLOSE_POLICY`` close。四条命令循环曾各抄一份
-    这段前导（逐字重复），收单处后协议变化只改这里。
+    静默结束；帧违规则**先留痕再处置**——一行 ``ws event=frame_rejected reason=<malformed |
+    unknown_command | too_large | binary_frame>``（含 path / peer），并回调 ``on_reject`` 让连接
+    骨架把 close 行的 ``close_reason`` 从 ``disconnect`` 改写成 ``frame_rejected``（否则「客户端
+    自己挂了」与「帧被协议层拒了」在日志里同形）。``TOO_LARGE`` 先回一条
+    ``request_too_large`` 错误帧再用 ``1009`` 关闭，二进制帧回 ``invalid_request`` + ``1008``，
+    其余回 ``invalid_request`` 并以 ``WS_CLOSE_POLICY`` 关闭；只 close 不回帧的旧口径让客户端与
+    服务端同时静默。
+
+    四条命令循环曾各抄一份这段前导（逐字重复），收单处后协议变化只改这里。
     """
     try:
         text = await websocket.receive_text()
     except Exception as exc:
         if type(exc).__name__ == "WebSocketDisconnect":
             return None
+        if isinstance(exc, KeyError):
+            # 二进制帧：Starlette 的 ``receive_text`` 对 bytes 消息取 ``message["text"]`` 抛
+            # ``KeyError``。旧口径把它当框架异常冒到骨架（``server_error`` + 1011 + traceback），
+            # 既误导成「服务端坏了」，客户端也只拿得到 1011。按帧违规处置：留痕、回
+            # ``invalid_request``、以 ``1008`` 关闭。
+            _LOGGER.warning("ws event=frame_rejected reason=binary_frame %s", _reject_fields(websocket))
+            if on_reject is not None:
+                on_reject("binary_frame")
+            await _send_error(
+                websocket,
+                HttpErrorCode.INVALID_REQUEST,
+                "only text frames are accepted",
+                close_code=WS_CLOSE_POLICY,
+            )
+            return None
         raise
     try:
         return parse_command_frame(text)
     except WsFrameError as exc:
+        _LOGGER.warning("ws event=frame_rejected reason=%s %s", exc.kind.value, _reject_fields(websocket))
+        if on_reject is not None:
+            on_reject(exc.kind.value)
         if exc.kind is WsFrameErrorKind.TOO_LARGE:
-            await websocket.close(code=WS_CLOSE_TOO_LARGE)
+            await _send_error(
+                websocket,
+                HttpErrorCode.REQUEST_TOO_LARGE,
+                "WebSocket frame is too large",
+                close_code=WS_CLOSE_TOO_LARGE,
+            )
         else:
             await _send_error(
                 websocket,
@@ -79,6 +133,7 @@ async def _handle_commands(
     run_id: str,
     *,
     readonly: bool = False,
+    on_reject: Callable[[str], None] | None = None,
 ) -> None:
     """处理单 run 连接上的 cancel / cancel_run / ping 三条命令（run / projects / runs 一律拒绝）；断线异常由调用方收敛为连接结束。
 
@@ -93,9 +148,12 @@ async def _handle_commands(
     run 比对——不等即 ``invalid_request``（一条连接只能控制它订阅的那条运行），同样**不断连**。
     目标已终止不算错误：``cancel_run`` 幂等返回当时的记录，ack 带的是端口**当时**返回的状态
     ——已终止即终态，仍在跑即 ``running``（取消是协作式的，不保证立即生效）。
+
+    ``on_reject`` 原样透传给 :func:`_next_command`（帧被拒时改写 close 行的结束原因），本循环
+    不解释它。
     """
     while True:
-        frame = await _next_command(websocket)
+        frame = await _next_command(websocket, on_reject=on_reject)
         if frame is None:
             return
         command = frame.command
@@ -270,6 +328,8 @@ async def _handle_submit_commands(
     websocket: WebSocketLike,
     service: RunWebSocketService,
     project_service: ProjectChannelService | None = None,
+    *,
+    on_reject: Callable[[str], None] | None = None,
 ) -> None:
     """集合级连接的命令循环：``run``（提交）、``cancel_run``（按 id 取消）、``projects``（项目列表）、
     ``runs``（run 列表，断线恢复）与 ``ping``。
@@ -285,9 +345,11 @@ async def _handle_submit_commands(
     ``project_service`` 是项目端口的注入点：提交侧原样转发给 :func:`_submit_run`（「未装配却带
     ``project_id``」的护栏住在 :func:`_start_project_run`，单处），``projects`` 侧交给
     :func:`_send_projects_frame`。本循环只做分派，不重复判装配态。
+
+    ``on_reject`` 与单 run 循环同义：透传给 :func:`_next_command`，本循环不解释它。
     """
     while True:
-        frame = await _next_command(websocket)
+        frame = await _next_command(websocket, on_reject=on_reject)
         if frame is None:
             return
 

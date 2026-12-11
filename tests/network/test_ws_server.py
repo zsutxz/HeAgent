@@ -24,6 +24,7 @@ from heagent.network.cli_event_hub import CliEventHub
 from heagent.network.http_protocol import (
     MAX_REQUEST_BYTES_FOR_MAX_PROMPT,
     HttpErrorCode,
+    HttpRunConflictError,
     RunOutcome,
 )
 from heagent.network.ws_server import build_runs_collection_endpoint, build_ws_endpoint
@@ -35,7 +36,13 @@ from heagent.network.ws_host import (
     WsStartupError,
     build_ws_app,
 )
-from heagent.network.ws_protocol import WS_MAX_FRAME_BYTES, WS_PING_INTERVAL_SECONDS, WS_PING_TIMEOUT_SECONDS
+from heagent.network.ws_protocol import (
+    WS_CLOSE_POLICY,
+    WS_CLOSE_TOO_LARGE,
+    WS_MAX_FRAME_BYTES,
+    WS_PING_INTERVAL_SECONDS,
+    WS_PING_TIMEOUT_SECONDS,
+)
 
 websockets = pytest.importorskip("websockets")
 
@@ -55,7 +62,10 @@ class _RecordingWebSocket:
         self.accepted = True
 
     async def close(self, code: int = 1000) -> None:
-        self.closed_code = code
+        # 真 socket 只关一次，之后的 close 是 no-op；骨架收尾会再 close 一次（1000），
+        # 「首个关闭码优先」才反映对端实际收到的码。
+        if self.closed_code is None:
+            self.closed_code = code
 
     async def receive_text(self) -> str:
         raise AssertionError("hello ordering test never reads inbound frames")
@@ -777,3 +787,139 @@ async def test_close_line_defaults_to_disconnect_on_peer_gone(caplog: Any) -> No
     assert len(close_lines) == 1
     assert "close_reason=disconnect" in close_lines[0]
     assert "peer=unknown" in close_lines[0]
+
+
+# ---- 拒绝面留痕（2026-12-11）：帧违例与命令拒绝都必须在服务端留一行 ----
+
+
+class WebSocketDisconnect(Exception):
+    """类名必须与 Starlette 的同名异常一致：``_next_command`` 按类名判「对端断开」。"""
+
+
+class _FramesThenGoneWebSocket(_RecordingWebSocket):
+    """按序列回帧，耗尽后以「对端断开」收场（命令循环的自然退出）。"""
+
+    def __init__(self, frames: list[str]) -> None:
+        super().__init__()
+        self._frames = list(frames)
+
+    async def receive_text(self) -> str:
+        if self._frames:
+            return self._frames.pop(0)
+        raise WebSocketDisconnect()
+
+
+class _IdleService:
+    """没有在途 run、也不该被调到的提交端口替身。"""
+
+    _closing = False
+
+    async def start_run(self, prompt: str, request_id: str | None = None) -> Any:
+        raise AssertionError("rejected frames must never reach start_run")
+
+    def list_runs(self) -> Any:
+        raise AssertionError("unexpected runs command")
+
+    async def cancel_run(self, run_id: str) -> Any:
+        raise AssertionError("unexpected cancel command")
+
+
+def _submit_endpoint(service: Any = None) -> Any:
+    return build_runs_collection_endpoint(
+        _IdleService() if service is None else service,
+        origin_violation=_origin_ok,
+        max_connections=4,
+        version="",
+    )
+
+
+def _rejection_lines(caplog: Any, event: str) -> list[str]:
+    return [r.getMessage() for r in caplog.records if f"ws event={event}" in r.getMessage()]
+
+
+@pytest.mark.asyncio
+async def test_frame_rejection_is_logged_and_marks_close_reason(caplog: Any) -> None:
+    """非法帧（多一个 ``type`` 键）：留 frame_rejected + command_rejected 两行，close 行不再是 disconnect。"""
+    ws = _FramesThenGoneWebSocket(['{"type":"command","command":"run","prompt":"hi"}'])
+    ws.scope = {"client": ("10.9.8.7", 5555), "path": "/api/runs/ws"}
+
+    with caplog.at_level(logging.INFO):
+        await _submit_endpoint()(ws)
+
+    assert _rejection_lines(caplog, "frame_rejected") == [
+        "ws event=frame_rejected reason=malformed path=/api/runs/ws peer=10.9.8.7"
+    ]
+    assert _rejection_lines(caplog, "command_rejected") == [
+        "ws event=command_rejected code=invalid_request path=/api/runs/ws peer=10.9.8.7"
+    ]
+    close_lines = [r.getMessage() for r in caplog.records if "event=submit_close" in r.getMessage()]
+    assert len(close_lines) == 1
+    assert "close_reason=frame_rejected" in close_lines[0]
+    assert ws.closed_code == WS_CLOSE_POLICY
+
+
+@pytest.mark.asyncio
+async def test_oversized_frame_gets_error_frame_before_the_close(caplog: Any) -> None:
+    """超长非 run 帧：先回 ``request_too_large`` 再以 1009 关闭——旧口径只 close，客户端与服务端同时静默。"""
+    ws = _FramesThenGoneWebSocket([json.dumps({"command": "ping", "x": "a" * 5000})])
+    ws.scope = {"client": ("10.9.8.7", 5555), "path": "/api/runs/ws"}
+
+    with caplog.at_level(logging.INFO):
+        await _submit_endpoint()(ws)
+
+    errors = [json.loads(text) for text in ws.sent if json.loads(text).get("type") == "error"]
+    assert len(errors) == 1
+    assert errors[0]["error"]["error"]["code"] == HttpErrorCode.REQUEST_TOO_LARGE.value
+    assert ws.closed_code == WS_CLOSE_TOO_LARGE
+    assert _rejection_lines(caplog, "frame_rejected")[0].startswith("ws event=frame_rejected reason=too_large")
+    close_lines = [r.getMessage() for r in caplog.records if "event=submit_close" in r.getMessage()]
+    assert "close_reason=frame_rejected" in close_lines[0]
+
+
+@pytest.mark.asyncio
+async def test_binary_frame_is_a_rejection_not_a_server_error(caplog: Any) -> None:
+    """二进制帧：Starlette 的 ``receive_text`` 抛 ``KeyError``——按帧违规处置（1008 + 错误帧），不冒成 server_error。"""
+
+    class _BinaryWebSocket(_RecordingWebSocket):
+        async def receive_text(self) -> str:
+            raise KeyError("text")
+
+    ws = _BinaryWebSocket()
+    ws.scope = {"client": ("10.9.8.7", 5555), "path": "/api/runs/ws"}
+
+    with caplog.at_level(logging.INFO):
+        await _submit_endpoint()(ws)
+
+    errors = [json.loads(text) for text in ws.sent if json.loads(text).get("type") == "error"]
+    assert len(errors) == 1
+    assert errors[0]["error"]["error"]["code"] == HttpErrorCode.INVALID_REQUEST.value
+    assert ws.closed_code == WS_CLOSE_POLICY
+    assert _rejection_lines(caplog, "frame_rejected") == [
+        "ws event=frame_rejected reason=binary_frame path=/api/runs/ws peer=10.9.8.7"
+    ]
+    close_lines = [r.getMessage() for r in caplog.records if "event=submit_close" in r.getMessage()]
+    assert "close_reason=frame_rejected" in close_lines[0]
+
+
+@pytest.mark.asyncio
+async def test_command_conflict_is_logged_but_keeps_the_connection_open(caplog: Any) -> None:
+    """名额类拒绝（``run_conflict``）走错误帧且**不断连**：留 command_rejected，close 原因仍是 disconnect。"""
+
+    class _ConflictService(_IdleService):
+        async def start_run(self, prompt: str, request_id: str | None = None) -> Any:
+            raise HttpRunConflictError("a run is already in flight", code=HttpErrorCode.RUN_CONFLICT)
+
+    ws = _FramesThenGoneWebSocket(['{"command":"run","prompt":"hi"}'])
+    ws.scope = {"client": ("10.9.8.7", 5555), "path": "/api/runs/ws"}
+
+    with caplog.at_level(logging.INFO):
+        await _submit_endpoint(_ConflictService())(ws)
+
+    errors = [json.loads(text) for text in ws.sent if json.loads(text).get("type") == "error"]
+    assert len(errors) == 1
+    assert errors[0]["error"]["error"]["code"] == HttpErrorCode.RUN_CONFLICT.value
+    assert _rejection_lines(caplog, "command_rejected") == [
+        "ws event=command_rejected code=run_conflict path=/api/runs/ws peer=10.9.8.7"
+    ]
+    close_lines = [r.getMessage() for r in caplog.records if "event=submit_close" in r.getMessage()]
+    assert "close_reason=disconnect" in close_lines[0]

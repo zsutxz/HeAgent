@@ -505,6 +505,34 @@ grep -n "ws event=started" logs/heagent-*.log    # 看 listener=local 还是 ext
 日志里成片的 `ws event=auth_rejected reason=throttled` 是**限速**（同源失败次数超限后不再比对
 token，仍回同一个 1008），先查客户端 token 来源与重连风暴。
 
+### 客户端发了消息、界面没有任何反馈
+
+先看服务端有没有「拒绝」记录——客户端不展示错误帧时，这两行是唯一能判定原因的线索（2026-12-11
+起才有；此前拒绝路径零日志）：
+
+```bash
+grep -aE 'ws event=(command_rejected|frame_rejected)' logs/heagent-*.log | tail -20
+```
+
+| 日志 | 含义 | 怎么改 |
+| --- | --- | --- |
+| `frame_rejected reason=malformed` + `command_rejected code=invalid_request` | 帧没通过白名单：多/少字段（`type`、`session_id`、超 64 字符的 `request_id`、超 16 字符的 `project_id`），或不是合法 JSON | 入站帧只有 `{"command":"run","prompt":"…"}`（可选 `project_id` / `request_id`），**没有** `type` 字段 |
+| `frame_rejected reason=unknown_command` | `command` 不在 `{run, cancel, cancel_run, ping, projects, runs}` | 同上 |
+| `frame_rejected reason=too_large` | 非 `run` 帧超 4096 字符，或整帧超 `WS_MAX_INBOUND_CHARS` | 缩小帧；prompt 上限见 `MAX_PROMPT_CHARS` |
+| `frame_rejected reason=binary_frame` | 发了二进制帧 | 只发文本帧（JSON 字符串） |
+| `command_rejected code=run_conflict` / `total_inflight_limit` | 同项目已有在途运行（默认 1）或被服务级总额挡住 | 等当前运行结束再发，别无脑重试 |
+| `command_rejected code=unknown_project` / `project_unavailable` / `project_registry_unreadable` | `project_id` 失效：它由**路径**派生（`p` + sha256 前 8 位），目录移动 / 改名即换 id | 重新 `{"command":"projects"}` 拉列表让用户重选，别用旧 id 重试 |
+| `command_rejected code=empty_prompt` / `invalid_request` | prompt 空白或校验失败 | 修客户端输入校验 |
+
+一条都没有 ⇒ 客户端**没把帧发上来**（连上就断、只发了 `ping`）。对照 close 行判断：`close_reason=disconnect`
+紧跟在 `submit_open` 后、且没有任何 `http event=run_started`，就是这个形态。
+
+成功一次应看到四行连在一起：`submit_open` → `http event=run_started` → `submit_close … elapsed_ms=`
+→ `/api/runs/<run_id>/ws` 的 `http event=ws_open`。
+
+错误帧是**双层信封** `{"type":"error","error":{"error":{"code":…,"message":…}}}`，取码路径是
+`error.error.code`（按 `error.code` 取会拿到空值，表现为「收到错误但不知道错在哪」）。
+
 ### 把 `WS_HOST` 设成 `0.0.0.0` 后启动失败或终端旁路没了
 
 `0.0.0.0` 不算回环也不算私有地址字面量 ⇒ 两条路都不通：不开 `WS_LAN_NO_AUTH` 会落进

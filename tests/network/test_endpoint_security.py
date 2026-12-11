@@ -672,13 +672,18 @@ async def test_ws_route_rejects_a_malformed_command_frame(route_key: _RouteKey) 
 
 
 async def test_oversized_ws_frame_is_closed_without_parsing() -> None:
-    """超长帧 ⇒ 1009 关闭、不发错误帧（长度检查先于 JSON 解析，不给解析器喂巨型串）。"""
+    """超长帧 ⇒ 先回 ``request_too_large`` 再以 1009 关闭（长度检查仍先于 JSON 解析）。
+
+    2026-12-11 起回帧：旧口径只 close、不回帧，客户端拿到裸 1009、服务端也零日志——「发了消息
+    没反馈」因此不可判定。回帧不改变「不喂解析器」这条不变量：长度判定仍在 ``json.loads`` 之前。
+    """
     websocket = _FakeWebSocket(inbound=["x" * (WS_MAX_INBOUND_CHARS + 1)])
     await _ws_endpoint(_ws_app(), "/api/runs/ws")(websocket)
 
     assert websocket.accepted is True
     assert websocket.close_code == WS_CLOSE_TOO_LARGE
-    assert websocket.sent == []
+    assert [frame["type"] for frame in websocket.sent] == ["error"]
+    assert websocket.sent[0]["error"]["error"]["code"] == HttpErrorCode.REQUEST_TOO_LARGE
 
 
 def _ws_path_params(path: str) -> dict[str, str]:

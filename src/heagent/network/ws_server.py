@@ -97,11 +97,12 @@ async def _run_connection_tasks(
     run_id: str,
     *,
     readonly: bool = False,
+    on_reject: Callable[[str], None] | None = None,
 ) -> None:
     """双向读写并发运行；任一路结束即取消另一侧并收尾。"""
     await _supervise(
         _send_event_stream(websocket, record, queue, cursor),
-        _handle_commands(websocket, service, run_id, readonly=readonly),
+        _handle_commands(websocket, service, run_id, readonly=readonly, on_reject=on_reject),
     )
 
 
@@ -142,10 +143,29 @@ class _SessionOutcome:
 
     会话体的显式早退（订阅被拒 / 席位满 / 服务关停）在 ``return`` 前改写，避免把「被拒」
     误记成「对端断开」。值域：``disconnect`` / ``cancelled`` / ``server_error`` / ``shutdown``
-    / ``rate_limited`` / ``unknown_run`` / ``invalid_cursor`` / ``resync_required``。
+    / ``rate_limited`` / ``unknown_run`` / ``invalid_cursor`` / ``resync_required`` /
+    ``frame_rejected``（命令帧没通过协议白名单——``TOO_LARGE`` / ``MALFORMED`` /
+    ``UNKNOWN_COMMAND``；细分原因由 ``ws event=frame_rejected reason=…`` 那行给出）。
+
+    ``frame_rejected`` 是 2026-12-11 补的一档：此前帧违例走 ``_next_command`` 的 ``return``，
+    ``close_reason`` 与「客户端自己断开」同形，加上拒绝面零日志，「客户端发消息没反馈」在
+    服务端完全不可判定。
     """
 
     reason: str = "disconnect"
+
+
+def _frame_rejector(outcome: _SessionOutcome) -> Callable[[str], None]:
+    """构造帧拒回调：把 close 行的结束原因从 ``disconnect`` 改写为 ``frame_rejected``。
+
+    拒绝原因（``malformed`` / ``unknown_command`` / ``too_large`` / ``binary_frame``）不进
+    ``close_reason``——那行要维持封闭值集，细分已由 ``ws event=frame_rejected reason=…`` 单独记录。
+    """
+
+    def _mark(_kind: str) -> None:
+        outcome.reason = "frame_rejected"
+
+    return _mark
 
 
 async def _ws_session(
@@ -301,7 +321,7 @@ def build_runs_collection_endpoint(
                 )
                 return
             logger.info("ws event=submit_open connection_id=%s", connection_id)
-            await _handle_submit_commands(ws, service, project_service)
+            await _handle_submit_commands(ws, service, project_service, on_reject=_frame_rejector(outcome))
 
         def finalize(connection_id: str) -> None:
             if acquired:
@@ -439,7 +459,9 @@ def build_ws_endpoint(
             service.register_ws(connection_id, run_id, ws)
             state["registered"] = True
             logger.info("http event=ws_open run_id=%s connection_id=%s", run_id, connection_id)
-            await _run_connection_tasks(ws, service, record, queue, cursor, run_id, readonly=readonly)
+            await _run_connection_tasks(
+                ws, service, record, queue, cursor, run_id, readonly=readonly, on_reject=_frame_rejector(outcome)
+            )
 
         def finalize(connection_id: str) -> None:
             record = state["record"]
@@ -531,14 +553,20 @@ async def _cli_send_events(websocket: WebSocketLike, subscription: CliSubscripti
         await websocket.send_text(WsCliEventFrame(run_id=run_id, event=payload).model_dump_json())
 
 
-async def _cli_handle_commands(websocket: WebSocketLike, hub: CliEventHub) -> None:
+async def _cli_handle_commands(
+    websocket: WebSocketLike,
+    hub: CliEventHub,
+    *,
+    on_reject: Callable[[str], None] | None = None,
+) -> None:
     """CLI 旁路的命令面：``ping`` 回 ack；``cancel`` / ``run`` / ``projects`` / ``runs`` 明确拒绝且**不断连接**。
 
     旁路不拥有运行——终端才是所有者，取消通道仍然是 Ctrl+C / 双击 Esc。把 ``cancel`` 做成
-    「不支持」而不是「静默忽略」，是为了让客户端**知道**它连的是观众席。
+    「不支持」而不是「静默忽略」，是为了让客户端**知道**它连的是观众席。``on_reject`` 透传给
+    :func:`_next_command`（帧被拒时改写 close 行的结束原因）。
     """
     while True:
-        frame = await _next_command(websocket)
+        frame = await _next_command(websocket, on_reject=on_reject)
         if frame is None:
             return
         command = frame.command
@@ -619,7 +647,7 @@ def build_cli_ws_endpoint(
             logger.info("http event=cli_ws_open connection_id=%s", connection_id)
             await _supervise(
                 _cli_send_events(ws, subscription),
-                _cli_handle_commands(ws, hub),
+                _cli_handle_commands(ws, hub, on_reject=_frame_rejector(outcome)),
             )
 
         def finalize(connection_id: str) -> None:
@@ -662,14 +690,19 @@ async def _notification_send_events(websocket: WebSocketLike, subscription: Noti
         await websocket.send_text(WsNotificationFrame(notification=payload).model_dump_json())
 
 
-async def _notification_handle_commands(websocket: WebSocketLike) -> None:
+async def _notification_handle_commands(
+    websocket: WebSocketLike,
+    *,
+    on_reject: Callable[[str], None] | None = None,
+) -> None:
     """通知流的命令面：``ping`` 回 ack；``cancel`` / ``run`` / ``projects`` / ``runs`` 一律拒绝且**不断连接**。
 
     与 CLI 旁路同口径：只读流不拥有任何东西，把「不支持」说出来（而不是静默忽略），客户端
-    才知道它连的是通知流。
+    才知道它连的是通知流。``on_reject`` 透传给 :func:`_next_command`（帧被拒时改写 close 行的
+    结束原因）。
     """
     while True:
-        frame = await _next_command(websocket)
+        frame = await _next_command(websocket, on_reject=on_reject)
         if frame is None:
             return
         command = frame.command
@@ -750,7 +783,7 @@ def build_notification_ws_endpoint(
             logger.info("http event=notification_ws_open connection_id=%s", connection_id)
             await _supervise(
                 _notification_send_events(ws, subscription),
-                _notification_handle_commands(ws),
+                _notification_handle_commands(ws, on_reject=_frame_rejector(outcome)),
             )
 
         def finalize(connection_id: str) -> None:
