@@ -1404,3 +1404,69 @@ def test_docker_cli_runs_detach_stdin_and_console(monkeypatch: pytest.MonkeyPatc
     assert seen
     for kw in seen:
         _assert_cli_isolated(kw)
+
+
+# ── 判据28：P5 取舍的反向断言（不做 per_run 共享容器，E87 R3）────────────────────────
+
+
+def test_run_argv_is_byte_exact_and_reuses_no_container(tmp_path: Path) -> None:
+    """固定输入下 argv 与基线**逐字节**相等，且不含任何「复用一台容器」的形态。
+
+    为什么钉逐字节而不是「包含关键片段」：P5 若被重新提起，最可能的落法就是给 `docker run` 加
+    `--reuse` / 换成 `docker exec` / 提前 `docker create` 再复用——三种都会改变 argv 的**顺序或长度**，
+    只判「含 `--rm`」是拦不住的。这里 workspace **不带 `.git`**（零只读片段、零 tmpfs 占位），使整条
+    argv 与宿主 git 状态无关，可以整表对位。
+    """
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+
+    argv = build_run_argv(
+        docker_path="docker",
+        image="heagent-sandbox:3.11-gates",
+        network="none",
+        name="heagent-probe",
+        workspace=workspace,
+        command="python -c 'print(1)'",
+    )
+
+    expected = [
+        "docker",
+        "run",
+        "--rm",
+        "--pull=never",
+        "--name",
+        "heagent-probe",
+        "--network",
+        "none",
+        "--cap-drop=ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--user",
+        "sandbox",
+        "-v",
+        f"{workspace.as_posix()}:/workspace",
+        "-w",
+        "/workspace",
+        "heagent-sandbox:3.11-gates",
+        "sh",
+        "-c",
+        "python -c 'print(1)'",
+    ]
+    assert argv == expected
+
+    # 复用形态的三种典型痕迹逐个排除（`--rm` 是「一次性」的正面证据）。
+    forbidden = ("--reuse", "--container-id", "--volumes-from", "exec", "create", "start")
+    assert not [item for item in argv if any(token in item for token in forbidden)]
+    assert "--rm" in argv
+
+
+def test_no_per_run_container_mode_in_source() -> None:
+    """`src/heagent` 里不得出现 `per_run` / `shared_container` 这类共享容器档位字面（零代码改动的守卫）。"""
+    root = Path(__file__).resolve().parents[1] / "src" / "heagent"
+    offenders = [
+        f"{path.relative_to(root).as_posix()}:{lineno}"
+        for path in sorted(root.rglob("*.py"))
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1)
+        if "per_run" in line or "shared_container" in line
+    ]
+    assert offenders == [], "出现了共享容器档位字面：" + ", ".join(offenders)

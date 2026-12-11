@@ -193,9 +193,60 @@ MCP stdio 不放松）；② 后端 `tier.can_relax_approval` 为真；③ 后�
   镜像供给属配置面职责，本镜像只补 Python 工具链。
 - **容器内门禁绿 ≠ 同一份收口证据**：容器跑的是挂载进来的、agent 可写的源码（`tests/conftest.py` 也在其中），
   且无 docker / 无网。2026-12-09 实测容器内 `scripts/quality_gate.py` 八门可全绿（`all gates passed`），
-  但它用来缩短迭代回路；收口仍以宿主跑同一脚本为准（例外：`mkdocs build --strict` 只能宿主跑，缺 `mkdocstrings`）。
+  但它用来缩短迭代回路；收口仍以宿主跑同一脚本为准（~~例外：`mkdocs build --strict` 只能宿主跑，缺 `mkdocstrings`~~ ——
+  该结论**已过时**：lock 自 2026-12-10 起含 `mkdocs` / `mkdocstrings` / `mkdocs-autorefs` / `pymdown-extensions`，
+  2026-12-11 实测容器内 `mkdocs build --strict` = exit 0 / 0 warning，文档门不再需要宿主）。
 - 判据 `tests/test_sandbox_gates_image.py`（文本断言：只从 lock 装、不以 root 收尾、lock 摘要 label 与重建判据、
   自检含挂载 import、失败退出码可分、文档只承诺真能跑的覆盖面）。
+
+### 3.3 P5 取舍：不做「同一 run 内共享一台可写容器」（2026-12-11）
+
+结论先写：**不实现 `per_run` 共享容器**，维持「每条命令一台一次性容器」。下面是实测证据、理由与再评估条件。
+
+**实测（本容器内可测的部分，2026-12-11，镜像 `heagent-sandbox:3.11-gates` / Debian 13 / Python 3.11.18）**
+
+| 判据 | 命令 | 结果 |
+| --- | --- | --- |
+| 一次性容器口径成立（命令间无残留状态） | 命令 A：`echo x > /tmp/heagent-ephemeral-probe.txt && ls -l /tmp/heagent-ephemeral-probe.txt`；命令 B：`ls -l /tmp/heagent-ephemeral-probe.txt` | A 写出成功（19 B）；**B 报 `No such file or directory`** ⇒ 每条命令 = 一台新容器，`/tmp` 与 `site-packages` 都不跨命令 |
+| 镜像内已装依赖时门禁可跑 | `pip list` + 当日实跑 | `pytest 9.2.0` / `ruff 0.16.10` / `mypy 2.3.1` / `mkdocs 1.6.1` / `mkdocstrings 1.0.8` / `bandit 1.9.4` / `coverage 7.18.0` 均在镜像里；`python -m pytest -m "not integration and not benchmark" -q` = **6479 passed, 68 skipped, 1 xfailed**、`ruff check src tests` 通过、`mypy src` 251 files 无问题、`mkdocs build --strict` exit 0、`bandit -r src -ll` 0 Medium 0 High |
+
+**未实测（必须宿主 docker daemon，指向台账 A91）**：`docker build` 时间、镜像层数、容器冷启动三项**没有**在
+本环境取到（容器内无 docker CLI 也无 socket）。宿主一次取齐：
+
+```
+docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' heagent-sandbox:3.11-gates
+docker history --no-trunc --format '{{.CreatedBy}}' heagent-sandbox:3.11-gates | wc -l   # 层数
+Measure-Command { powershell -ExecutionPolicy Bypass -File scripts\build_sandbox_gates.ps1 -Force } | % TotalSeconds
+1..5 | % { (Measure-Command { docker run --rm --network=none heagent-sandbox:3.11-gates python -c 'pass' }).TotalMilliseconds }  # 冷启动 ×5 取中位
+```
+
+三项结果回填本表 + A91 那一行即可闭合；在上表补数之前，本节的取舍结论只依赖「成本量级」而非精确数字。
+
+**为什么不做共享容器（理由）**
+
+1. **它会拆掉一次性口径本身**：`docs/sandbox.md` 与 `tests/test_sandbox_gates_image.py`、会话目录（§4）都以
+   「命令之间无残留状态」为不变量；共享容器让命令 B 看见命令 A 的半写入（`/tmp`、`site-packages`、进程内存），
+   「复现一次失败」这件事从「跑同一条命令」变成「先复现前 N 条命令的历史」。
+2. **与只读元数据挂载的前提冲突**：E84 的 8 项 `:ro` 覆盖是**每次 `docker run`** 建立的（`build_run_argv` 的
+   `-v …:ro` 片段）；改成 `docker exec` 复用后，「这条命令看到的是哪一份挂载」取决于创建那一台容器的时刻，
+   而 `_git_metadata_mounts` 的语义是「按**本次**命令的 workspace 现算」。
+3. **租约与孤儿清理语义要重写**：ledger 的 120s 在途租约、`cleanup_orphan_containers.ps1`、`--name heagent-…`
+   的一次性命名，全都假设「容器生命周期 ⊆ 一条命令」。共享容器要新增创建/复用/并发归属/超时/孤儿五套逻辑。
+4. **收益只有冷启动**：共享容器省下的是每条命令几百毫秒（上表冷启动项实测后才有精确值），
+   而代价是 1–3 条新增机制 + 全部 argv 判据重写（`tests/test_sandbox_docker.py` 的 26/27 系列按「一次性 argv」钉死）。
+5. **与 A89 的机制上限纠缠**：可写上层的诉求（rename 免疫）一旦立项，会先引入 overlayfs/FUSE，那时「共享容器」
+   才有第二个正当理由；现在做等于给一个待裁定项先加实现。
+
+**再评估条件（三项**同时**满足才重开）**
+
+| 项 | 阈值 | 依据 |
+| --- | --- | --- |
+| 冷启动成本 | 容器启动中位 **≥ 2 s**（现为几百毫秒量级，待上表实测） | 低于此值时，一个 run 里 10 条命令只省 ~5s，不值得新增五套生命周期逻辑 |
+| 镜像规模/构建成本 | 层数 **≥ 25** 或 `-Force` 重建时间 **≥ 5 min** | 重建变贵 ⇒ 「预热一台容器」的价值上升 |
+| 摩擦证据 | 单 run 内 `shell` 调用中位 **≥ 10 次**，且其中 **≥ 50%** 依赖前一条命令留下的环境状态（`runtime_stats/collect.py` 的 run 级数据 + 逐 run 人工抽查） | 只有「一次性口径」成为主要摩擦时才值得推翻它 |
+
+**判据**：`tests/test_sandbox_docker.py::test_run_argv_is_byte_exact_and_reuses_no_container`（固定输入下 `build_run_argv`
+逐字节等于基线、无任何容器复用参数、`src/heagent` 里 `per_run` 零命中）。
 
 ## 4. 会话层（与安全无关，但影响可用性）
 
