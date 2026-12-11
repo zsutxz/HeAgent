@@ -9,6 +9,7 @@ sources: [
 after: ["epic-85-run-facts-and-verify-world"]
 risk: medium
 refined: true
+status: done
 ---
 
 # E86 · P2 输出契约 + P3 完成标记短路 + P4 无进展看门狗（三键同批落配置面）
