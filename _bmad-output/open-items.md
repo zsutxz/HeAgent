@@ -7,7 +7,7 @@
 
 ## 活动（未闭合）条目
 
-当前活动项：**8 条**（`frozen` 4：A65 / A81 / A85 / A89；`active` 4：A55 / A67 / A90 / A91）。
+当前活动项：**7 条**（`frozen` 4：A65 / A81 / A85 / A89；`active` 3：A55 / A67 / A90）。
 
 | ID | 主题 | 状态 | 说明 |
 | --- | --- | --- | --- |
@@ -18,7 +18,6 @@
 | A85 | **已知缺口**：GUI 的前台 run 与手动续跑不进退出 drain（设计如此） | `frozen` | **origin=新增（2026-11-29 E81-S11 收口审查，用户裁决「其他按你」）**。`heagent gui` 的退出 drain（E81-S11）只覆盖后台续跑任务（`run_lifecycle._AUTO_RESUME_TASKS`）；GUI 的**前台 run**（`gui/screens/chat.py:188` / `:244` 的 `_pending_submit`）与**手动续跑**（`gui/screens/runs.py:140` 的 `_pending_resume`）都不进该集合 ⇒ 退出时不被 drain，`bridge.cancel()` 只取消任务、不 `await` ⇒ 后果与「进程崩溃」同形（快照停在 `RUNNING`），由下一进程的 sweep + 跨进程 claim（E81-S06）兜底 —— 不重复执行，也不会残留 `auto_resume` 标记（该标记只由自动续跑写）。**为什么不修**：把前台 run 纳入退出等待会让 `ctrl+q` 最长等一个 run 的时长（用户正等着退出的那一刻），收益（省一次「下次启动才收尾」）与代价不匹配。**裁定指针：2026-11-29 用户裁决原话「其他按你」+ epic Notes 的 S11 收口 Decision**（`docs/Goal-5/tickets/epic-81-auto-resume-hardening/epic-81-auto-resume-hardening.md`）；恢复条件 = 用户明确要求「GUI 退出必须等前台 run 收尾」（那时须给 `ctrl+q` 加有界预算并接受最长等一个 run） |
 | A89 | 容器 git 元数据只读面只锁「就地写」，不锁 `.git` 目录本身（替换 / 改名即可绕过） | `frozen` | **origin=新增（2026-12-10 E84 epic 收口三审，三镜头共同命中；`auto` 模式自动放行）**。AD-84-2 的 8 项 `:ro` 覆盖挂载只对「已存在的那些路径」生效：`.git` 目录本身在 rw 的 workspace 挂载面内且不是 mountpoint ⇒ 容器可 `mv .git .git-old && cp -r .git-old .git && printf … > .git/hooks/pre-commit`，宿主下一次 `git commit` 仍执行容器写的 hook（内核 `rename(2)` 只对 old/new **本身**是 mountpoint 才返 `EBUSY`，父目录含挂载点不拦）。同一机制另有三处不覆盖：`.git` 是**文件**（linked worktree / submodule 工作树）时零保护（每次启动一条 INFO）、宿主 `core.hooksPath` 指向 workspace 内目录、submodule 的 `.git/modules/*` 不在白名单。**已落改部分**（E84 本轮）：`docs/sandbox.md` §3 与 `docs/frame/tools.md` 的声明收窄为「锁就地写入」并把五条覆盖面边界成文（不再写「这条路被堵住」）。**裁定指针（2026-12-10）**：原计划的 `E84-S06`（整目录只读 + 写路径 rw 放行）与 `E84-S07`（rename 探针）在实现期被证**不可达**——git 在 `.git/` 根创建 `index.lock` / `config.lock` / `HEAD.lock` 再 rename，整目录 ro 会让容器内 `git add` / `git commit` 必失败；bind mount 没有 overlay 语义，rename 免疫需 overlayfs / FUSE（新机制 = 新依赖 + 另行立项）。S06 缩到可达面（缺失**目录型**受保护项 tmpfs 占位）并已交付，S07 `dropped`（理由见 `tickets/E84-S07-rename-immunity-plan.md`）。**同一机制上限的另两坑**（未修，随本条的裁定一并处置）：① `-v <host>:<容器>:ro` 的宿主段若含 `:`（POSIX 合法路径），docker 按段切分 ⇒ 挂错或整条 run 失败；② 扫描与 `docker run` 之间源路径消失时，旧式 `-v` 会在宿主**建目录**（`--mount type=bind` 会 fail-loud，但迁移会改 argv 形态与全部判据，未在 E84 内做）。**恢复条件** = 用户裁定引入可写上层机制后重切「`mv .git .git.bak` 期望 `EBUSY`」+「干净仓库上 `git add` 仍成功」双判据。 |
 | A90 | 白名单项在宿主**不存在**时容器可自建（目录型已封，文件型待 A89 裁定） | `active` | **origin=新增（2026-12-10 E84 epic 收口三审；承接 84.5 entry 审查遗留 F1 的裁定，`auto` 模式自动放行）**。`.git/hooks` 在宿主被删（`git init --template=` 空模板、`copytree` 排除空目录、人工 `rm -rf`）时该条不挂 ⇒ 容器 `mkdir .git/hooks && printf … > .git/hooks/pre-commit` 直接落到宿主，宿主下次 `git commit` 执行它；`config.worktree` 同理（宿主已开 `extensions.worktreeConfig` 但文件缺失时可被写 `core.hooksPath`）。代码侧「不存在则跳过、不凭空造文件」是 R1 的**有意**语义（造文件会破坏仓库），故修法不是 mkdir 而是在该位置挂**可写 tmpfs**（`--mount type=tmpfs,…`）：写入落 tmpfs 并随容器销毁、宿主零改动。**已落改部分**：该边界成文于 `docs/sandbox.md` §3 覆盖面边界第 ⑤ 条。**2026-12-10 部分闭合（E84-S06）**：目录型受保护项（`hooks` / `info`）在宿主缺失时挂**可写** `tmpfs` 占位——容器写入落 tmpfs、不落宿主，判据 `tests/test_sandbox_docker.py` 26j 两例（含「占位不产生宿主文件」与 INFO 计数日志）。**仍开放**：文件型缺失项（`config` / `config.worktree` / `commondir` / `worktrees/*/{config.worktree,gitdir,commondir}`）无等价占位手段（tmpfs 只能挂目录），与 A89 的机制上限同源，随 A89 的裁定一并处置。**闭合判据** = A89 裁定落地后，文件型缺失项的容器自建通道亦被封（真容器判据覆盖） |
-| A91 | E84 `Done when` 第一条（真容器只读判据 `1 passed`）无宿主凭证 | `active` | **origin=新增（2026-12-10 E84 epic 收口三审；出 goal 三类之一 = 真实联调与证据缺口）**。判据用例 `tests/test_sandbox_docker_integration.py::test_real_git_metadata_mounts_are_read_only` 已就绪（三段 `===<段>===` 探针 + 四 key `*_rc=` + 宿主侧三条独立断言），但本仓所有门禁都在容器沙箱内跑（`docker` CLI 与 socket 均不可用）⇒ 只能取到 `1 skipped`；`1 passed` 必须在装了 docker daemon 的宿主执行 `pytest -m integration tests/test_sandbox_docker_integration.py -q -k git_metadata -rs`（前提：宿主有 `git`；Linux 宿主需属主与容器 `sandbox` uid 对齐，Windows / Docker Desktop 的 9p 映射天然满足）。**已补偿**：判据**逻辑**由离线单测 `tests/test_sandbox_git_metadata_probe.py` 覆盖（六态 + 按段定位负向对照），缺的只剩「真 daemon 下这条命令串真能跑通」。闭合判据 = 宿主取到 `1 passed` 并把输出摘要回填本行与 `docs/Goal-6/progress.md`。**E87 追加（2026-12-11，同一根因）**：`docs/sandbox.md` §3.3 的派生镜像三项实测（`docker build` 时间 / 层数 / 容器冷启动中位）同样只能在宿主取数（容器内无 docker CLI 与 socket）；四条可粘命令已写在 §3.3，取到后回填那张表并顺带闭合本行。P5 的结论（不做 `per_run` 共享容器）不依赖这三个数字，它们只用于校准「再评估条件」的三项阈值。 |
 
 ### 速读（按行动姿态分组）
 
@@ -28,7 +27,6 @@
 - **等外部触发**：
   - A55 —— 用户提供 `WEB_SEARCH_API_KEY` 后跑一次真实全链冒烟
   - A67 —— 需在有 docker daemon 的宿主跑一次 `devcontainer up`，回填实测秒数
-  - A91 —— 需在装 docker daemon 的宿主跑 `pytest -m integration tests/test_sandbox_docker_integration.py -q -k git_metadata -rs`，取 `1 passed` 后回填
 - **等用户裁定 / 恢复**：
   - A65 —— 用户裁定暂停 Pages 发布，恢复条件已写明
   - A81 —— `cancelled` 半边已闭合（2026-12-08）；`superseded_by` 仍 frozen：写入侧不做，恢复条件 = 出现真实的 run 取代语义

@@ -211,17 +211,18 @@ MCP stdio 不放松）；② 后端 `tier.can_relax_approval` 为真；③ 后�
 | **命令 A 装的依赖对命令 B 不可见**（R1 的字面形态） | 命令 A：现造一个零依赖包 + `python -m pip install --no-index --no-build-isolation --no-deps --target /tmp/ephem-lib /tmp/ephem-pkg` + `PYTHONPATH=/tmp/ephem-lib python -c "import ephemmod"`；命令 B：同一条 `PYTHONPATH=… … -c "import ephemmod"` | A：`Successfully installed ephemmod-0.0.0` + `导入成功 VALUE = 42`；**B：`ModuleNotFoundError: No module named 'ephemmod'`，且 `/tmp/ephem-lib` 整个目录都不存在** ⇒ 「装进容器的东西随容器消失」是实测而非推断（无外网也能测：走本地 wheel 目录 + `--no-index`） |
 | 镜像内已装依赖时门禁可跑 | `pip list` + 当日实跑 | `pytest 9.2.0` / `ruff 0.16.10` / `mypy 2.3.1` / `mkdocs 1.6.1` / `mkdocstrings 1.0.8` / `bandit 1.9.4` / `coverage 7.18.0` 均在镜像里；`python -m pytest -m "not integration and not benchmark" -q` = **6479 passed, 68 skipped, 1 xfailed**、`ruff check src tests` 通过、`mypy src` 251 files 无问题、`mkdocs build --strict` exit 0、`bandit -r src -ll` 0 Medium 0 High |
 
-**未实测（必须宿主 docker daemon，指向台账 A91）**：`docker build` 时间、镜像层数、容器冷启动三项**没有**在
-本环境取到（容器内无 docker CLI 也无 socket）。宿主一次取齐：
+**宿主实测（2026-12-11，Windows 宿主 / Docker Desktop；容器内无 docker CLI 也无 socket ⇒ 这三项只能在宿主取）**
 
-```
-docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' heagent-sandbox:3.11-gates
-docker history --no-trunc --format '{{.CreatedBy}}' heagent-sandbox:3.11-gates | wc -l   # 层数
-Measure-Command { powershell -ExecutionPolicy Bypass -File scripts\build_sandbox_gates.ps1 -Force } | % TotalSeconds
-1..5 | % { (Measure-Command { docker run --rm --network=none heagent-sandbox:3.11-gates python -c 'pass' }).TotalMilliseconds }  # 冷启动 ×5 取中位
-```
+| 判据 | 命令 | 实测 |
+| --- | --- | --- |
+| 镜像规模 | `docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' heagent-sandbox:3.11-gates` | **728 MB** |
+| 镜像层数 | `(docker history --no-trunc --format '{{.CreatedBy}}' heagent-sandbox:3.11-gates \| Measure-Object -Line).Lines` | **19 层**（PowerShell 无 `wc`，故取 `.Lines`） |
+| 强制重建耗时 | `Measure-Command { powershell -ExecutionPolicy Bypass -File scripts\build_sandbox_gates.ps1 -Force } \| % TotalSeconds` | **3.97 s** |
+| 容器冷启动 ×5 | `1..5 \| % { (Measure-Command { docker run --rm --network=none heagent-sandbox:3.11-gates python -c 'pass' }).TotalMilliseconds }` | 350.44 / **356.64** / 356.64 / 364.14 / 375.14 ms ⇒ **中位 356.6 ms**（极差 24.7 ms） |
 
-三项结果回填本表 + A91 那一行即可闭合；在上表补数之前，本节的取舍结论只依赖「成本量级」而非精确数字。
+**重建耗时那一行的口径**：`-Force` 只跳过脚本自己的 staleness 判断，`docker build` **不带 `--no-cache`**
+（`scripts/build_sandbox_gates.ps1:86`）⇒ lock 未变时各层全部命中缓存，3.97 s 是「warm 强制重建」；
+**含基座拉取与全量装依赖的冷建未单独计量**。下节阈值「重建 ≥ 5 min」指的是冷建，读这一行时别把两个口径混用。
 
 **为什么不做共享容器（理由）**
 
@@ -242,9 +243,13 @@ Measure-Command { powershell -ExecutionPolicy Bypass -File scripts\build_sandbox
 
 | 项 | 阈值 | 依据 |
 | --- | --- | --- |
-| 冷启动成本 | 容器启动中位 **≥ 2 s**（现为几百毫秒量级，待上表实测） | 低于此值时，一个 run 里 10 条命令只省 ~5s，不值得新增五套生命周期逻辑 |
-| 镜像规模/构建成本 | 层数 **≥ 25** 或 `-Force` 重建时间 **≥ 5 min** | 重建变贵 ⇒ 「预热一台容器」的价值上升 |
-| 摩擦证据 | 单 run 内 `shell` 调用中位 **≥ 10 次**，且其中 **≥ 50%** 依赖前一条命令留下的环境状态（`runtime_stats/collect.py` 的 run 级数据 + 逐 run 人工抽查） | 只有「一次性口径」成为主要摩擦时才值得推翻它 |
+| 冷启动成本 | 容器启动中位 **≥ 2 s**（实测 **356.6 ms**，2026-12-11） | 低于此值时，一个 run 里 10 条命令只省 ~5s，不值得新增五套生命周期逻辑 |
+| 镜像规模/构建成本 | 层数 **≥ 25** 或冷建时间 **≥ 5 min**（实测 **19 层**；warm 强制重建 **3.97 s**，冷建未计量） | 重建变贵 ⇒ 「预热一台容器」的价值上升 |
+| 摩擦证据 | 单 run 内 `shell` 调用中位 **≥ 10 次**，且其中 **≥ 50%** 依赖前一条命令留下的环境状态（实测 **中位 23 次** / p90 85 / max 225；381 份 run 快照里 `shell` 占工具调用 **76.3%**（13 070 / 17 127）、单 run ≥10 次的 run 占 69.0% ⇒ **前半已达标**；后半不可机测——一次性容器里状态本就留不住，摩擦表现为「每条命令重建 cwd / 环境」，仍需逐 run 人工抽查） | 只有「一次性口径」成为主要摩擦时才值得推翻它 |
+
+**三项取数后的判定（2026-12-11）**：三项须**同时**满足才重开 —— ① 356.6 ms ≪ 2 s、② 19 层 < 25 且 warm 重建
+3.97 s ≪ 5 min ⇒ **①② 均未触发**；③ 仅前半达标、后半待人工抽查 ⇒ **维持不做共享容器**。摩擦项已压在门槛上：
+若 ① 或 ② 将来被触发，③ 不再是拦路项。
 
 **判据**：`tests/test_sandbox_docker.py::test_run_argv_is_byte_exact_and_reuses_no_container`（固定输入下 `build_run_argv`
 逐字节等于基线、无任何容器复用参数、`src/heagent` 里 `per_run` 零命中）。
@@ -321,8 +326,8 @@ Measure-Command { powershell -ExecutionPolicy Bypass -File scripts\build_sandbox
 - 「容器内门禁」的边界：§3.2 的派生镜像能跑 `pytest` / `ruff` / `mypy` / **`mkdocs build --strict`**
   （2026-12-11 起文档门也在镜像里，见 §3.2 的订正说明），但它 ① 跑的是挂载进来、agent 可写的源码
   （`tests/conftest.py` 也在其中）⇒ 绿不等于宿主门禁绿，收口仍走宿主 `scripts/quality_gate.py`；
-  ② `docker` / `firejail` 探针、`sandbox_backend=auto` 的选档、以及 §3.3 的派生镜像三项成本
-  （build 时间 / 层数 / 冷启动）在容器内**仍然不可验证**（同 A91）。
+  ② `docker` / `firejail` 探针与 `sandbox_backend=auto` 的选档在容器内**仍然不可验证**；§3.3 的派生镜像三项成本
+  （build 时间 / 层数 / 冷启动）已在**宿主**实测并回填 §3.3（2026-12-11），容器内依旧测不到。
 
 ## 8. 判据位置
 

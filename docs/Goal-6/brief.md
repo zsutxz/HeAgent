@@ -93,6 +93,14 @@ R1–R9 与上文「总结的需求」同号同义（不在此重复正文）；
   **2026-12-11（E87 追加，同一根因）**：`docs/sandbox.md` §3.3 的派生镜像三项（`docker build` 时间 / 层数 / 容器冷启动中位）
   同样只能在宿主取数；四条可粘命令已写在 §3.3，取到后回填那张表并顺带闭合本行。P5 的结论（不做 `per_run` 共享容器）
   不依赖这三个数字，它们只用于校准「再评估条件」的三项阈值。
+  **2026-12-11 成本半场已取（A91 仍 `active`）**：宿主实测 `heagent-sandbox:3.11-gates` = 728 MB / 19 层 /
+  warm 强制重建 3.97 s / 冷启动 ×5 中位 356.6 ms，已回填 `docs/sandbox.md` §3.3 两张表；阈值判定 ①② 未触发
+  （③ 仅前半达标）⇒ P5 结论不变。**2026-12-11 两半场均取到 ⇒ 本条闭合（A91 已迁 `retrospective-all-cycles.md` §三「本轮闭合」）**：① 宿主跑
+  `pytest -m integration tests/test_sandbox_docker_integration.py -q -k git_metadata -rs -m integration` ⇒
+  **`1 passed, 7 deselected in 1.78s`**（E84 半场：三段探针 + 四 key `*_rc=` + 宿主侧三条独立断言，容器内
+  `git add` / `git commit` 仍可用）；② `.heagent/tmp/Goal-6/e85-real-container-leak.py` 宿主跑出 `E85-LEAK: PASS`
+  （E85 半场：段 0/1/2 `CLEAN` → 真容器 `in_container=yes` 经 workspace 挂载写入 → `ledger` `LEAK(1)` 点名 →
+  清痕后 `CLEAN(0)`；`in_container=yes` 双断言防 `DockerRunner` 回退 `PassthroughRunner` 的假绿）。
 
 ## 用户补充（User Responses）
 

@@ -2,8 +2,8 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）
 - Initiative：Goal-6（goal 目录本身即 initiative 根，Step 04 写定）
-- 状态：in-progress（Step 01–06 完成 + Step 07 进行中，`/loop auto` 模式；E84 收口（epic `status: done`）；E85 一条 `built`（85.1）、三条 `planned`；E86–E87 七条 `planned`）
-- 当前步骤：Step 07 —— **E85-S02（`engine/vcs_state.py` 采集模块 + 单测）**
+- 状态：**done**（2026-12-11 收口：Step 01–08 全部 completed；四个 epic 全 `status: done`；18 条 entry `done` + 84.7 `dropped`；Step 08 已放行）
+- 当前步骤：**无** —— goal 已收口放行，下一步入口见文末「交接块」（下一条 = `none`）
 
 ## 步骤状态
 
@@ -12,7 +12,7 @@
 | 01 | market-research | completed（2026-12-10） | `step-01-market-research/report.md`（三种站位 / 体量成熟度 / P1–P7 驱动因素 / G-0–G-12 缺口 / R1–R9 需求总结 / Q1–Q7 开放问题）；`brief.md` 的「总结的需求」已写入 R1–R9 |
 | 02 | brainstorm-options | completed（2026-12-10；轮 0 用户答 `a` = 选项 A，收敛轮用户答 `你来定` ⇒ 三项裁决委托宿主） | `step-02-brainstorm-options/report.md`（Pre-mortem 4 死因 / D1–D4 / 收敛排序 / 最小可行契约表 / 交付边界 / 风险登记） |
 | 03 | analyze-requirements | completed（2026-12-10；首个子会话超迭代上限 ⇒ 宿主以事实给定重跑通过） | `step-03-analyze-requirements/report.md`（干系人 / AC1–AC16 / 19 条候选 entry / 4 个并行组 / 6 条开放问题默认处置） |
-| 04 | define-product-scope | completed（2026-12-10；**审批门待放行**） | `prd-sandcastle-adoption/prd-sandcastle-adoption.md` + `brief.md`「目标与产出」（R1–R12 / C1–C5 / D-1–D-5 / B1–B5 / 6 条 Decision）+ `tickets/tickets.toml`（E84–E87 四个 epic 薄文件，`refined: false`） |
+| 04 | define-product-scope | completed（2026-12-10；规划审批门 `auto` 自动放行） | `prd-sandcastle-adoption/prd-sandcastle-adoption.md` + `brief.md`「目标与产出」（R1–R12 / C1–C5 / D-1–D-5 / B1–B5 / 6 条 Decision）+ `tickets/tickets.toml`（E84–E87 四个 epic 薄文件，`refined: false`） |
 | 05 | design-architecture | completed（2026-12-10） | `architecture-sandcastle-adoption/architecture-sandcastle-adoption.md`（AD-84-1…9 / INV-1…6 / 接口形状 / 失败处理 / 5 条刻意留开）；四个 epic 已把 spine 记进 `sources:` |
 | 06 | refine-stories | completed（2026-12-10） | `step-06-refine-stories/report.md` + 四个 epic `refined: true`（Requirements R1–R4 / R1–R4 / R1–R5 / R1–R3）+ 四份 entry `tickets.toml`（16 条） |
 | 07 | implement-story | completed（2026-12-11）：18 条 entry 全部 `done`、84.7 `dropped`；四次 epic 收口三审 + 回顾 | 各 entry 的 plan（四个 `tickets/` 目录）+ 四份 `-review.md` / `-retrospective.md` / `-integration-report.md` |
@@ -68,12 +68,18 @@
 
 - 2026-12-11 **Step 08 放行（`auto` 模式自动放行：最终放行门，默认处置 = 核对通过即逐条 `mark done` + goal 置 `done`）**：Step 08 报告 `step-08-system-integration-test/report.md` 三段齐备（`## 评审发现` Critical 0 / `## 质量门禁` 全绿 / `## 系统集成结论` 通过），跨 epic 端到端 S1（E86 P2 → E85 ledger）4/4 PASS，四个 epic 的 `-review.md` 「未闭合 0」，`brief.md`「延期项」只剩 2 条出 goal 三类（A89 待裁决 / A91 真实联调与证据缺口）。逐条 `mark done` 18 条（84.1–84.6 / 85.1–85.5 / 86.1–86.6 / 87.1），四个 epic 已 `done`，goal 置 `done`。用户当轮指令原话：`/loop2 auto`（按 `/loop auto` 解释：goal 级自主，从当前步连跑到 Step 08 放行与收口）。
 
+- 2026-12-11 **补记两道规划审批门的放行（复核发现漏记）**：`workflow.md`「审批门与 checkpoint」要求 `auto` 下每条自动放行的门在决策日志留一行「`auto` 模式自动放行（<哪道门>：<默认处置>）」。实测**改前** `grep 审批门` 只命中两行——步骤表 04 行的「待放行」与交接块的「无审批门」，**没有任何一行是放行记录** ⇒ **Step 04（规划入口）与 Step 06（细化 + entry 拆分）两道门的放行当时未落字**。放行事实本身另有旁证三处：Step 05–07 依序执行（未停门）、`brief.md` 记「信封：Step 04 写定，已批准后冻结」、本文件交接块「未关闭的门：**无审批门**」；步骤表 04 行原写的「审批门待放行」是唯一反口径残留，本轮随之订正为「规划审批门 `auto` 自动放行」。两道门的默认处置 = Step 04 按已呈报的 PRD / E84–E87 四个 epic 继续、Step 06 按 `step-06-refine-stories/report.md` 的 16 条 entry 继续（此后五次重切只改票面，见各条记录）。历史条目按「只增不改」不重写。
+
+- 2026-12-11 **A91 成本半场取数完成（宿主实测；A91 仍 `active`）**：用户宿主 PowerShell 实测 `heagent-sandbox:3.11-gates` = **728 MB / 19 层 / warm 强制重建 3.97 s / 冷启动 ×5 中位 356.6 ms**（350.44 / 356.64 / 356.64 / 364.14 / 375.14，极差 24.7 ms），已回填 `docs/sandbox.md` §3.3 的两张表（实测表 + 再评估条件表）。口径写明：`-Force` 只跳过脚本自己的 staleness 判断、`docker build` **不带 `--no-cache`**（`scripts/build_sandbox_gates.ps1:86`）⇒ 3.97 s 是 **warm** 强制重建，**冷建未单独计量**。判定 = ① 356.6 ms ≪ 2 s、② 19 层 < 25 且 3.97 s ≪ 5 min ⇒ **①② 未触发**，P5「不做 `per_run` 共享容器」的结论由此从「量级推断」变成**有数的兑现**。第三项「摩擦证据」由宿主在容器内算得（无需 docker）：381 份 `.heagent/runs` 快照、`shell` 占工具调用 **76.3%**（13 070 / 17 127）、单 run `shell` 次数**中位 23**（p90 85 / max 225）、≥10 次的 run 占 **69.0%** ⇒ **前半达标**，后半「≥ 50% 依赖前序状态」不可机测（一次性容器里状态本就留不住），两项都已写进 §3.3。**A91 不闭合**：剩 `pytest -m integration tests/test_sandbox_docker_integration.py -q -k git_metadata -rs` 的 `1 passed`（容器内恒 `1 skipped`，缺 docker daemon）。
+- 2026-12-11 **A91 补登记 E85 半场 + 取证脚本落地（A91 仍 `active`）**：`epic-85-run-facts-and-verify-world-review.md` 第 88/105 行早已把「真容器人为留痕 ⇒ `LEAK 1` 且点名」归到 A91，但 A91 正文只写 E84 那条 ⇒ 本轮补登记（`open-items.md` A91 行 + `brief.md`「延期项」同步），并落一次性脚本 `.heagent/tmp/Goal-6/e85-real-container-leak.py`（段 0 `doctor` → 段 1 `create --declare` → 段 2 写前 `CLEAN(0)` → 段 3 真容器写 + `in_container=yes` → 段 4 `LEAK(1)` 点名 → 段 5 清痕后 `CLEAN(0)` + `cleanup`）。`DockerRunner` 在 daemon 不可用时静默回退 `PassthroughRunner` ⇒ 段 3 双断言防假绿；容器内实测 `docker=<not found>` ⇒ 段 0 `UNVERIFIABLE(2)`、跳过段 3 判 FAIL（不伪造证据）。闭合需同一台宿主一并取 `1 passed` + `E85-LEAK: PASS`。
+- 2026-12-11 **A91 闭合（宿主 docker 双半场取证齐备）**：① E84 真容器只读判据 ⇒ 宿主 `pytest -m integration tests/test_sandbox_docker_integration.py -q -k git_metadata -rs -m integration` = **`1 passed, 7 deselected in 1.78s`**（三段探针 + 四 key `*_rc=` + 宿主侧三条独立断言；容器内 `git add` / `git commit` 仍可用，INV-5 不回归）；② E85 真容器留痕判据 ⇒ 脚本 `.heagent/tmp/Goal-6/e85-real-container-leak.py` = `E85-LEAK: PASS`（段 0/1/2 `CLEAN` → 容器 `in_container=yes` 写入 → `ledger` `LEAK(1)` 点名 → 清痕后 `CLEAN(0)`）；③ E87 成本三项已于上一轮回填 `docs/sandbox.md` §3.3。A91 迁入 `retrospective-all-cycles.md` §三「本轮闭合」（带 `origin=新增` 与三项证据），活动项 8→7、`active` 4→3，四处计数同步（`open-items.md` 头部与速读节、`epic-overview.md` 两处、`_bmad-output/README.md` 导航行）；`docs/frame/tools.md` 的覆盖面边界改记「A91 已于 2026-12-11 宿主取证闭合」。
+
 ## 交接块（下一轮入口）
 
 - 下一条：**none（Goal-6 已完成：四个 epic 全 `done`，18 条 entry 全 `done`，Step 08 已放行）**
 - 票树实测（2026-12-11 放行后）：`tickets.py status docs/Goal-6` ⇒ `counts {total: 19, done: 18, dropped: 1}`；`problems` 三项全空、无 `blocked` / `unknown`
 - 必读：`step-08-system-integration-test/report.md` · 四份 `tickets/<E>/<E>-review.md` 与 `-retrospective.md` · `docs/sandbox.md` §3.3（P5 取舍）· `docs/frame/agent.md` 的「静默三档」「输出契约」「完成标记短路」三段
-- 未关闭的门：**无审批门**；台账三笔仍挂：A89 `frozen`（`.git` 改名绕过，待用户裁决）、A90 `active`（文件型缺失项随 A89）、A91 `active`（宿主 docker：真容器 `1 passed` + E87 的三项成本数字）
+- 未关闭的门：**无审批门**；台账两笔仍挂：A89 `frozen`（`.git` 改名绕过，待用户裁决）、A90 `active`（文件型缺失项随 A89；目录型已由 E84-S06 tmpfs 占位封住）。A91 已于 2026-12-11 闭合（宿主 docker 双半场取证），活动项 8→7
 - 本轮结论（E86 + E87 收口 + Step 08，2026-12-11）：① E86 三审把三条 **High** 全部当轮修掉——P3 只接了非流式入口（GUI/HTTP/交互 CLI 全走 `run_stream`）、P4 把「暂停 / 等用户输入」算成无进展、看门狗判据读会被 `resume()` 恢复的 `metadata` 键（续跑里用户取消会被误记成超时失败）；② E87 把 P5 写成「有理由的否决 + 三条反向断言 + 三项再评估阈值」，并在无外网的容器里用本地 wheel 实测出「装的依赖不跨命令」；③ Step 08 的跨 epic 端到端（P2 → ledger 三档）4/4 PASS，全量 6482 passed、契约五份 `[OK]`、`mkdocs --strict` rc 0；④ 顺带修掉两处**前置红**（`# nosec` 理由含 ASCII、`os.fstat` 全局替身骗 pytest 捕获）与一处本地技能 frontmatter（多行 flow sequence）
 - 宿主上下文水位：**高**（本会话：86.5 / 86.6 两条 entry + E86 三审落改 + E87 全条 + Step 08 + 五轮全量回归；建议 `/clear`）
 
