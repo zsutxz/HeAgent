@@ -39,6 +39,7 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from heagent.pub.persist import is_link_or_junction
 from heagent.tools.sandbox.contracts import SandboxTier, get_sandbox_workspace
 from heagent.tools.sandbox.process import (
     _REAP_WAIT_TIMEOUT,
@@ -281,7 +282,7 @@ def _inside_workspace(host: Path, workspace: Path) -> bool:
     本来不可见的只读文件，且「只挂 workspace 里的东西」这条心智模型失效。出界一律跳过 + WARNING。
     """
     try:
-        if not host.is_symlink():
+        if not is_link_or_junction(host):
             return True
         resolved = host.resolve(strict=True)
         root = workspace.resolve(strict=True)

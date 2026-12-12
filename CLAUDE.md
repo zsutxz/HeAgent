@@ -91,6 +91,10 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 | --- | --- |
 | 依赖方向、`network/` 隔离、`cli/` 布局与薄壳、单文件 ≤1000 行 | `tests/test_architecture_contracts.py` + `scripts/static_contract_check.py`（CI + pre-commit） |
 | 仓内与脚本禁引 `GLOBAL_*` 固化路径常量（统一动态 `HEAGENT_HOME`） | `tests/test_architecture_contracts.py::test_no_internal_frozen_global_config_constants` |
+| 仓内与脚本禁裸调 `.is_symlink()`（统一 `persist.is_link_or_junction`，防 Windows NTFS junction 穿透） | `tests/test_architecture_contracts.py::test_no_bare_is_symlink_calls` |
+| `src/` / `scripts/` / `tests/` 子进程 `text=True` 与文本读写显式 `encoding="utf-8"` | `tests/test_architecture_contracts.py::test_explicit_utf8_encoding_for_subprocess_and_text_io` |
+| 仓内与脚本禁裸 `.unlink()` 删锁文件（统一 `persist.retire_lock` 先持锁再删） | `tests/test_architecture_contracts.py::test_no_bare_lock_file_unlink` |
+| `tests/` 禁 `object.__new__` 绕过 `__init__`（防新增属性静默断层） | `tests/test_architecture_contracts.py::test_no_object_new_bypassing_init_in_tests` |
 | `tests/` 点分字符串 patch / monkeypatch 目标可解析 | `tests/test_patch_targets_resolve.py`（CI + pre-commit `fast-contract-guards`） |
 | ruff `S###` ↔ bandit `B###` 抑制镜像、nosec 禁英文词 | `tests/test_security_suppressions.py`（CI + pre-commit `fast-contract-guards`） |
 | 注释与 docstring 语言分面、段标题单一形态 `# ── 段名 ──` | `tests/test_comment_conventions.py` |

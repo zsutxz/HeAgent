@@ -189,6 +189,8 @@ def test_head_tag_matches_version_when_present() -> None:
             cwd=REPO_ROOT,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=30,
         )
     except (OSError, subprocess.SubprocessError) as exc:  # pragma: no cover - 环境异常

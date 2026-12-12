@@ -54,6 +54,7 @@ from heagent.pub.persist import (
     atomic_write_text,
     delete_entries,
     file_lock,
+    is_link_or_junction,
     load_json_model,
     prune_stamp_path,
     retire_lock,
@@ -327,7 +328,7 @@ class RunStore:
                 if (
                     run_id not in {"", ".", ".."}
                     and directory.parent == self._base
-                    and not directory.is_symlink()
+                    and not is_link_or_junction(directory)
                     and directory.is_dir()
                 ):
                     dirs.append(directory)
@@ -337,7 +338,7 @@ class RunStore:
 
         try:
             candidate = lock if orphan else record
-            if candidate.is_symlink() or lock.is_symlink() or not candidate.is_file():
+            if is_link_or_junction(candidate) or is_link_or_junction(lock) or not candidate.is_file():
                 return 0
             had_lock = lock.exists()
             if retire_lock(lock, remove_record) and had_lock:
@@ -607,7 +608,7 @@ class RunStore:
             name = entry.path.name
             if f"{name}.json" in record_names or entry.mtime >= cutoff:
                 continue
-            if entry.path.is_symlink() or not _RUN_ID_RE.fullmatch(name):
+            if is_link_or_junction(entry.path) or not _RUN_ID_RE.fullmatch(name):
                 continue
             try:
                 if retire_lock(self.execution_lock_path(name), partial(_remove_tree, entry.path)):

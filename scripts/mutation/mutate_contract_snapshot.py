@@ -64,6 +64,8 @@ def _run_check(target: Path) -> tuple[int, str]:
         cwd=target,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=CHECK_TIMEOUT_SECONDS,
     )
     return result.returncode, result.stdout + result.stderr

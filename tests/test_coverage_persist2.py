@@ -97,14 +97,14 @@ class TestLoadJsonModelErrors:
     def test_corrupted_json_returns_none(self, tmp_path):
         """JSONDecodeError→logger.error + return None（行 170-172）。"""
         f = tmp_path / "bad.json"
-        f.write_text("not valid json {{{")
+        f.write_text("not valid json {{{", encoding="utf-8")
         result = persist_mod.load_json_model(f, _FakeModel)
         assert result is None
 
     def test_wrong_schema_returns_none(self, tmp_path):
         """ValidationError→logger.error + return None（行 175-177）。"""
         f = tmp_path / "wrong.json"
-        f.write_text(json.dumps({"name": 123, "extra": True}))
+        f.write_text(json.dumps({"name": 123, "extra": True}), encoding="utf-8")
         result = persist_mod.load_json_model(f, _FakeModel)
         assert result is None
 

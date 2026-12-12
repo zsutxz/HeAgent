@@ -885,7 +885,7 @@ class TestSandboxSessionWorkspace:
         monkeypatch.chdir(tmp_path)
         sandbox_dir = WorkspacePaths.from_root(tmp_path).data_root / "sandboxes"
         sandbox_dir.parent.mkdir(parents=True, exist_ok=True)
-        sandbox_dir.write_text("placeholder file, not a dir")  # 占位文件 → 子路径 mkdir 失败
+        sandbox_dir.write_text("placeholder file, not a dir", encoding="utf-8")  # 占位文件 → 子路径 mkdir 失败
         engine = EngineContainer(workspace_root=str(tmp_path))
         with pytest.raises(RuntimeError) as excinfo:
             engine.create_run_context()

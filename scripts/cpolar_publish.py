@@ -231,6 +231,7 @@ def tunnel_running() -> bool:
             ["tasklist", "/FI", "IMAGENAME eq cpolar.exe", "/NH"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             errors="replace",
             check=False,
         )
@@ -249,7 +250,9 @@ def start_tunnel(restart: bool) -> None:
         command.append("-KillExisting")  # 已有进程时由 ps1 负责停旧的，本脚本不再自己 taskkill
     log("[tunnel] 起隧道（交给 cpolar_tunnel.ps1 -Detach）")
     try:
-        result = subprocess.run(command, capture_output=True, text=True, errors="replace", check=False)
+        result = subprocess.run(
+            command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
+        )
     except OSError as error:  # 非 Windows 宿主没有 powershell
         log(f"[tunnel] 起不了隧道（{error}）：请在宿主跑 scripts\\cpolar_tunnel.ps1 -Detach")
         return
@@ -282,6 +285,7 @@ def adb(*args: str, stdin: str | None = None) -> str:
         command,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         errors="replace",
         input=stdin,
         check=False,
@@ -300,6 +304,7 @@ def write_prefs(content: str) -> None:
         ["docker", "exec", "-i", CONTAINER, "sh", "-c", "cat > /tmp/connection_settings.xml"],
         input=content,
         text=True,
+        encoding="utf-8",
         check=True,
     )
     adb("push", "/tmp/connection_settings.xml", "/data/local/tmp/connection_settings.xml")  # noqa: S108
@@ -337,6 +342,7 @@ def cert_covers(host: str, port: str, exe: str) -> bool | None:
             input="",
             capture_output=True,
             text=True,
+            encoding="utf-8",
             errors="replace",
             timeout=25,
             check=False,

@@ -40,12 +40,11 @@ user / ledger / checkpoints / console / backups…；runs / cron / memory 自 20
 from __future__ import annotations
 
 import argparse
-import os
 import shutil
 import sys
 from pathlib import Path
 
-from heagent.pub.persist import retire_lock
+from heagent.pub.persist import is_link_or_junction, retire_lock
 from heagent.pub.workspace import WorkspacePaths
 
 _LOCK_SUFFIX = ".lock"
@@ -53,14 +52,6 @@ _LOCK_SUFFIX = ".lock"
 #: 随项目走的三项运行态（2026-12-09 起落项目声明区 ``<root>/.heagent/``）：旧数据根里的同名目录要搬到
 #: 那里，**不能**并进当前数据根——数据根已不再读它们。
 _DECLARATION_BOUND = ("runs", "cron", "memory")
-
-#: NTFS junction 探测（``Path.is_symlink()`` 不认 junction；``os.path.isjunction`` 3.12 起才有，
-#: 3.11 上一律视作非 junction，行为同旧版）。
-_HAS_ISJUNCTION = hasattr(os.path, "isjunction")
-
-
-def _is_junction(path: Path) -> bool:
-    return _HAS_ISJUNCTION and path.is_dir() and os.path.isjunction(path)
 
 
 def _merge_pairs(
@@ -103,19 +94,17 @@ def _merge_pairs(
             else:
                 conflicts.append((entry, destination))
             continue
-        if not (destination.exists() or destination.is_symlink() or _is_junction(destination)):
+        if not (destination.exists() or is_link_or_junction(destination)):
             moves.append((entry, destination))
             planned[destination] = entry
-            if entry.is_dir() and not entry.is_symlink() and not _is_junction(entry):
+            if entry.is_dir() and not is_link_or_junction(entry):
                 for child in entry.rglob("*"):
                     planned[destination / child.relative_to(entry)] = child
         elif (
             entry.is_dir()
-            and not entry.is_symlink()
-            and not _is_junction(entry)
+            and not is_link_or_junction(entry)
             and destination.is_dir()
-            and not destination.is_symlink()
-            and not _is_junction(destination)
+            and not is_link_or_junction(destination)
         ):
             _merge_pairs(entry, destination, moves, conflicts, planned)
         else:
@@ -124,7 +113,7 @@ def _merge_pairs(
 
 def _move(entry: Path, destination: Path) -> bool:
     """搬一项；目标在计划之后被别处创建了就放弃（不覆盖）。返回是否真的搬了。"""
-    if destination.exists() or destination.is_symlink():
+    if destination.exists() or is_link_or_junction(destination):
         return False
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(entry), str(destination))
@@ -159,7 +148,7 @@ def _drop_locks(roots: list[Path]) -> tuple[int, list[Path], list[Path]]:
         for lock in sorted(root.rglob(f"*{_LOCK_SUFFIX}")):
             if not lock.is_file():
                 continue
-            if lock.is_symlink() or _is_junction(lock):
+            if is_link_or_junction(lock):
                 # 与项目其它 GC 同一立场（沙箱会话目录 / 编辑快照 / 孤儿锁回收）：符号链接 / junction
                 # 一律不动、绝不穿透——删链接会误伤「别人的」锁，跟随链接还会锁到、删到目标。
                 print(f"[skip] 符号链接 / junction 不处理：{lock}")
@@ -181,9 +170,9 @@ def _prune_empty(roots: list[Path]) -> None:
     """把搬空的目录删掉（只删空目录；非空的是 ``[keep]`` 冲突项，留着）。"""
     for root in roots:
         for path in sorted(root.rglob("*"), key=lambda item: len(item.parts), reverse=True):
-            if path.is_dir() and not path.is_symlink() and not _is_junction(path) and not any(path.iterdir()):
+            if path.is_dir() and not is_link_or_junction(path) and not any(path.iterdir()):
                 path.rmdir()
-        if root.is_dir() and not _is_junction(root) and not any(root.iterdir()):
+        if root.is_dir() and not is_link_or_junction(root) and not any(root.iterdir()):
             root.rmdir()
 
 
@@ -201,9 +190,9 @@ def main() -> int:
     for path in paths.historical_data_roots:
         if not path.is_dir():
             continue
-        if _is_junction(path):
-            # 旧数据根本身是 junction：搬它会动链接目标里的数据（数据面外），整目录跳过。
-            print(f"[skip] junction 不处理：{path}")
+        if is_link_or_junction(path):
+            # 旧数据根本身是符号链接 / junction：搬它会动链接目标里的数据（数据面外），整目录跳过。
+            print(f"[skip] 符号链接 / junction 不处理：{path}")
             continue
         sources.append(path)
     if not sources:

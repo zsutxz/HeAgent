@@ -214,6 +214,8 @@ def run_openssl(binary: str, args: list[str], *, cwd: Path) -> str:
         cwd=str(cwd),
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if completed.returncode != 0:

@@ -1470,3 +1470,172 @@ def test_no_internal_frozen_global_config_constants() -> None:
         "import heagent.config as cfg\nx = cfg.GLOBAL_CONFIG_DIR\n", "synthetic.py"
     )
     assert bad_import and bad_attr, "注入固化常量引用后守卫仍绿 ⇒ 这条判据没有牙齿"
+
+
+# ── 禁止仓内源码与脚本裸调 .is_symlink()（Windows NTFS junction 会穿透） ──
+def _bare_is_symlink_offenders(source: str, label: str, *, allow_func: str | None = None) -> list[str]:
+    """扫描单份源码中绕过 ``is_link_or_junction`` 的裸 ``.is_symlink()`` 调用。"""
+    tree = ast.parse(source)
+    allowed_nodes: set[int] = set()
+    if allow_func is not None:
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name == allow_func:
+                allowed_nodes = {id(child) for child in ast.walk(node)}
+                break
+    hits: list[str] = []
+    for node in ast.walk(tree):
+        if id(node) in allowed_nodes:
+            continue
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "is_symlink":
+            hits.append(
+                f"{label}:{node.lineno} 裸调 .is_symlink()（Windows NTFS junction 返回 False）"
+                " → 改用 heagent.pub.persist.is_link_or_junction(path)"
+            )
+    return hits
+
+
+def test_no_bare_is_symlink_calls() -> None:
+    """``src/heagent``（除 ``pub/persist.py::is_link_or_junction`` 本体）与 ``scripts/`` 禁止裸调 ``.is_symlink()``。
+
+    Windows NTFS junction 的 ``Path.is_symlink()`` 为 False，会穿透删除 / 搬迁 / 沙箱挂载防线
+    （2026-12-08 审计 M3 实测复现）。全仓统一走 ``heagent.pub.persist.is_link_or_junction``。
+    """
+    persist_path = (SRC / "pub" / "persist.py").resolve()
+    scan_files = [
+        *sorted(SRC.rglob("*.py")),
+        *sorted((TARGET_ROOT / "scripts").rglob("*.py")),
+    ]
+    offenders: list[str] = []
+    for path in scan_files:
+        label = path.relative_to(TARGET_ROOT).as_posix()
+        allow = "is_link_or_junction" if path.resolve() == persist_path else None
+        offenders.extend(_bare_is_symlink_offenders(path.read_text(encoding="utf-8"), label, allow_func=allow))
+    assert offenders == [], "以下位置裸调了 .is_symlink()：\n  " + "\n  ".join(offenders)
+
+    # 注入反证：复现历史绕过形态，守卫必须转红。
+    injected = _bare_is_symlink_offenders("if p.is_symlink():\n    pass\n", "synthetic.py")
+    assert injected, "注入裸 .is_symlink() 后守卫仍绿 ⇒ 这条判据没有牙齿"
+
+
+# ── 禁止省略文本编码（Windows 默认 GBK 静默解码炸错） ──
+def _missing_utf8_encoding_offenders(source: str, label: str) -> list[str]:
+    """扫描单份源码中未显式传 ``encoding=`` 的文本子进程与文本 I/O 调用。"""
+    tree = ast.parse(source)
+    hits: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        kws = {kw.arg: kw.value for kw in node.keywords if kw.arg}
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr in ("run", "check_output", "Popen"):
+            text_flag = kws.get("text") or kws.get("universal_newlines")
+            if isinstance(text_flag, ast.Constant) and text_flag.value is True and "encoding" not in kws:
+                hits.append(f"{label}:{node.lineno} {ast.unparse(func)}(text=True) 缺 encoding='utf-8'")
+        elif isinstance(func, ast.Attribute) and func.attr == "read_text":
+            if "encoding" not in kws and len(node.args) < 1:
+                hits.append(f"{label}:{node.lineno} .read_text() 缺 encoding='utf-8'")
+        elif isinstance(func, ast.Attribute) and func.attr == "write_text":
+            if "encoding" not in kws and len(node.args) < 2:
+                hits.append(f"{label}:{node.lineno} .write_text() 缺 encoding='utf-8'")
+        elif isinstance(func, ast.Name) and func.id == "open":
+            mode = kws.get("mode") or (node.args[1] if len(node.args) >= 2 else None)
+            is_binary = isinstance(mode, ast.Constant) and isinstance(mode.value, str) and "b" in mode.value
+            if not is_binary and "encoding" not in kws and len(node.args) < 4:
+                hits.append(f"{label}:{node.lineno} open() 文本模式缺 encoding='utf-8'")
+    return hits
+
+
+def test_explicit_utf8_encoding_for_subprocess_and_text_io() -> None:
+    """``src/``、``scripts/``、``tests/`` 的子进程文本模式与文本读写必须显式传 ``encoding=``。
+
+    Windows 默认 locale 为 GBK（CP936），缺 ``encoding="utf-8"`` 时中文子进程输出与文件读写会静默
+    触发 ``UnicodeDecodeError`` 或读线程吞错返回 ``stdout=None``（ruff PLW1514 只管 open，不管 subprocess/Path）。
+    """
+    scan_roots = (SRC, TARGET_ROOT / "scripts", TARGET_ROOT / "tests")
+    offenders: list[str] = []
+    for root in scan_roots:
+        for path in sorted(root.rglob("*.py")):
+            label = path.relative_to(TARGET_ROOT).as_posix()
+            offenders.extend(_missing_utf8_encoding_offenders(path.read_text(encoding="utf-8"), label))
+    assert offenders == [], "以下调用缺少显式 encoding='utf-8'：\n  " + "\n  ".join(offenders)
+
+    # 注入反证：三类常见遗漏形态必须全被拦住。
+    bad_sub = _missing_utf8_encoding_offenders("subprocess.run(['echo'], text=True)\n", "synthetic.py")
+    bad_rw = _missing_utf8_encoding_offenders("p.read_text()\np.write_text('hi')\n", "synthetic.py")
+    bad_open = _missing_utf8_encoding_offenders("open('a.txt', 'r')\n", "synthetic.py")
+    assert bad_sub and len(bad_rw) == 2 and bad_open, "注入缺 encoding 调用后守卫未全拦"
+
+
+# ── 禁止绕过 persist.retire_lock 裸删 .lock 文件 ──
+def _bare_lock_unlink_offenders(source: str, label: str) -> list[str]:
+    """扫描对名称/属性/后缀含 ``lock`` 的对象直接调 ``.unlink()`` 的位置。"""
+    tree = ast.parse(source)
+    hits: list[str] = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "unlink"):
+            continue
+        target_expr = ast.unparse(node.func.value)
+        if "lock" in target_expr.lower():
+            hits.append(
+                f"{label}:{node.lineno} 裸删锁文件 `{target_expr}.unlink(...)` → 改用 heagent.pub.persist.retire_lock()"
+            )
+    return hits
+
+
+def test_no_bare_lock_file_unlink() -> None:
+    """``src/heagent``（除 ``pub/persist.py`` 本体）与 ``scripts/`` 禁止裸调 ``.unlink()`` 删除锁文件。
+
+    锁文件回收必须先非阻塞持锁再删（``persist.retire_lock``），否则持有者仍锁在旧 inode 上、新写入者
+    建出同路径新文件，跨进程互斥当场失效（历史在 store / ledger / 两个迁移脚本复发 3 次）。
+    """
+    persist_path = (SRC / "pub" / "persist.py").resolve()
+    scan_files = [
+        *[p for p in sorted(SRC.rglob("*.py")) if p.resolve() != persist_path],
+        *sorted((TARGET_ROOT / "scripts").rglob("*.py")),
+    ]
+    offenders: list[str] = []
+    for path in scan_files:
+        label = path.relative_to(TARGET_ROOT).as_posix()
+        offenders.extend(_bare_lock_unlink_offenders(path.read_text(encoding="utf-8"), label))
+    assert offenders == [], "以下位置绕过 persist.retire_lock 裸删锁文件：\n  " + "\n  ".join(offenders)
+
+    # 注入反证：复现 eca0d014^ ledger.py 与 f9d598b5^ migrate_state_to_userhome.py 两种历史形态。
+    bad_ledger = _bare_lock_unlink_offenders("lock_path.unlink(missing_ok=True)\n", "ledger.py")
+    bad_script = _bare_lock_unlink_offenders("lock.unlink()\n", "migrate.py")
+    assert bad_ledger and bad_script, "注入裸删锁文件后守卫仍绿 ⇒ 这条判据没有牙齿"
+
+
+# ── 禁止 tests/ 用 object.__new__ 绕过 __init__ ──
+def _object_new_offenders(source: str, label: str) -> list[str]:
+    """扫描测试代码中绕过构造器的 ``object.__new__(...)`` 调用。"""
+    tree = ast.parse(source)
+    hits: list[str] = []
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "__new__"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "object"
+        ):
+            hits.append(
+                f"{label}:{node.lineno} 使用了 `{ast.unparse(node)}` 绕过 __init__ → "
+                "请用真实构造器构造被测对象（避免新增实例属性后测试静默断层）"
+            )
+    return hits
+
+
+def test_no_object_new_bypassing_init_in_tests() -> None:
+    """``tests/`` 禁止用 ``object.__new__(Cls)`` 跳过 ``__init__`` 拼半成品对象。
+
+    历史事故（2026-12-08 审计 L19）：``object.__new__(HttpAgentHandler)`` 漏掉 A1 新增的
+    ``session_store``，孤立运行即炸 AttributeError 却被并行套件顺序掩护多轮。
+    """
+    offenders: list[str] = []
+    for path in sorted((TARGET_ROOT / "tests").rglob("*.py")):
+        label = path.relative_to(TARGET_ROOT).as_posix()
+        offenders.extend(_object_new_offenders(path.read_text(encoding="utf-8"), label))
+    assert offenders == [], "以下测试绕过 __init__ 构造对象：\n  " + "\n  ".join(offenders)
+
+    injected = _object_new_offenders("h = object.__new__(HttpAgentHandler)\n", "synthetic.py")
+    assert injected, "注入 object.__new__ 后守卫仍绿 ⇒ 这条判据没有牙齿"

@@ -437,6 +437,8 @@ def _git(repo: Path, *args: str) -> str:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         env={**_GIT_ENV, **os.environ},
     )
     return result.stdout.strip()
@@ -508,6 +510,8 @@ async def test_conflict_state_flags_a_merge_conflict_as_dangerous(repo: Path) ->
         ["git", "-C", str(repo), "merge", "feature"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         env={**_GIT_ENV, **os.environ},
     )
     assert merge.returncode != 0  # 前置：制造冲突成功

@@ -44,6 +44,8 @@ def _run_check() -> subprocess.CompletedProcess[str]:
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
 
 
@@ -74,6 +76,8 @@ def _run_dump(kind: str) -> dict[str, object]:
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert result.returncode == 0, f"--print {kind} failed\n{result.stdout}\n{result.stderr}"
     return json.loads(result.stdout)

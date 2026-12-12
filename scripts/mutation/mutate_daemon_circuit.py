@@ -158,6 +158,8 @@ def _run_tests() -> tuple[int, int]:
         cwd=MUT_ROOT,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=900,
         env={"PYTHONPATH": str(MUT_ROOT / "src")},
     )

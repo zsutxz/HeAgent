@@ -45,6 +45,8 @@ def _ensure_image() -> None:
         ["docker", "build", "-q", "-t", IMAGE, DOCKERFILE_DIR],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=600,
     )
     if build.returncode != 0:
@@ -52,6 +54,8 @@ def _ensure_image() -> None:
             ["docker", "build", "-q", "--build-arg", f"BASE={MIRROR_BASE}", "-t", IMAGE, DOCKERFILE_DIR],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=600,
         )
     assert build.returncode == 0, f"sandbox image build failed: {(build.stderr or build.stdout)[-500:]}"
@@ -105,6 +109,8 @@ async def test_real_timeout_cleans_up_container():  # 真实链路的超时清�
         ["docker", "ps", "--filter", "name=heagent-", "--filter", "status=running", "-q"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=30,
     )
     assert probe.returncode == 0 and probe.stdout.strip() == "", (
@@ -295,6 +301,8 @@ async def test_real_git_metadata_mounts_are_read_only(tmp_path: Path):
             cwd=tmp_path,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=120,
         )
 

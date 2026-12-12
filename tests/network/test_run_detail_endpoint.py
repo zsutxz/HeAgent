@@ -420,12 +420,11 @@ def test_create_run_context_keeps_generating_ids_when_not_pinned() -> None:
     assert engine.create_run_context().run_id != generated
 
 
-def test_new_loop_hands_a_pinned_context_to_build_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_new_loop_hands_a_pinned_context_to_build_loop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """``new_loop(run_id)`` 用**本 handler 的 engine** 造上下文（沙箱授权 / 围栏根同源）再交给装配。"""
-    from types import SimpleNamespace
-
     from heagent.cli.http_console import HttpAgentHandler
     from heagent.engine import EngineContainer
+    from tests.test_agent_loop import StubProvider
 
     captured: dict[str, Any] = {}
 
@@ -435,17 +434,12 @@ def test_new_loop_hands_a_pinned_context_to_build_loop(monkeypatch: pytest.Monke
         return object(), None
 
     monkeypatch.setattr("heagent.cli.composition._build_loop", fake_build_loop)
-    handler = object.__new__(HttpAgentHandler)  # 不建真运行时：只验「把哪个上下文交下去」
-    handler.settings = SimpleNamespace(max_iterations=3)  # type: ignore[attr-defined]
-    handler.provider = None  # type: ignore[attr-defined]
-    handler.max_iterations = None  # type: ignore[attr-defined]
-    handler.session_store = None  # type: ignore[attr-defined]
-    handler.engine = EngineContainer()  # type: ignore[attr-defined]
-    handler.sandbox_backend = None  # type: ignore[attr-defined]
-    handler.skills = None  # type: ignore[attr-defined]
-    handler.facts = None  # type: ignore[attr-defined]
-    handler.profile = None  # type: ignore[attr-defined]
-    handler.soul = None  # type: ignore[attr-defined]
+    handler = HttpAgentHandler(
+        StubProvider([]),
+        _settings_stub(),
+        engine=EngineContainer(workspace_root=str(tmp_path)),
+        workspace_root=tmp_path,
+    )
 
     handler.new_loop(run_id="pinned-1")
 
@@ -487,10 +481,11 @@ def _settings_stub() -> Any:
     return Settings(events_rollout_enabled=False)
 
 
-async def test_the_http_handler_pins_the_loop_to_the_record_id(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_http_handler_pins_the_loop_to_the_record_id(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """``HttpAgentHandler.__call__`` 把 publisher 的 id（= ack 的 ``run_id``）交给 ``new_loop``，
     并把 loop 的 ``mark_user_cancelled`` 交给 publisher。"""
     from heagent.cli.http_console import HttpAgentHandler
+    from tests.test_agent_loop import StubProvider
     from heagent.pub.types import StreamEvent
 
     seen: list[str | None] = []
@@ -514,10 +509,8 @@ async def test_the_http_handler_pins_the_loop_to_the_record_id(monkeypatch: pyte
         return loop
 
     monkeypatch.setattr(HttpAgentHandler, "new_loop", fake_new_loop)
-    handler = object.__new__(HttpAgentHandler)  # 不建真运行时：本用例只验「把哪个 id 交下去」
-    handler.system = None  # type: ignore[attr-defined]
-    handler._sink = None  # type: ignore[attr-defined]  # 补发在 rollout 关闭（无 sink）下必须零副作用
-    handler.session_store = None  # type: ignore[attr-defined]  # A1 起缺省径必读它；store=None ⇒ 缺省径不解析
+    # 走真实构造（不用 object.__new__ 绕过 __init__），__init__ 日后再增属性不会静默退化成 AttributeError。
+    handler = HttpAgentHandler(StubProvider([]), _settings_stub(), workspace_root=tmp_path)
     record = _RunRecord("record-id-1", "hi", buffer_size=8)
 
     outcome = await handler("hi", RunEventPublisher(record))

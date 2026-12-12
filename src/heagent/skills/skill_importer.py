@@ -12,7 +12,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from heagent.pub.persist import atomic_write_text
+from heagent.pub.persist import atomic_write_text, is_link_or_junction
 from heagent.skills.skill_packages import SkillCatalog, SkillPackage
 from heagent.tools.path_safety import WorkspacePathError, open_text_under_root, resolve_under_root
 
@@ -240,7 +240,7 @@ class SkillImporter:
         for dirpath, _dirnames, filenames in os.walk(root, followlinks=False):
             for name in sorted(filenames):
                 path = Path(dirpath) / name
-                if path.is_symlink():
+                if is_link_or_junction(path):
                     continue
                 hashes[path.relative_to(root).as_posix()] = cls._hash(path)
         return hashes

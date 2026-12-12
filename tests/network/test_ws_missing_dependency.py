@@ -87,6 +87,8 @@ def test_ws_upgrade_returns_404_when_websockets_is_missing(tmp_path: Path) -> No
         [sys.executable, str(script)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=120,
         # 继承父进程 env 再补 PYTHONPATH：子进程要能 import 到被测包（Windows 下缺 SYSTEMROOT 等会起不来）。
         env={**os.environ, "PYTHONPATH": str(src_root)},

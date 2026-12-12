@@ -198,6 +198,8 @@ class TestCaFixtureIsUsableAsTrustAnchor:
             [openssl, "verify", "-CAfile", str(CA), str(CERT)],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         assert completed.returncode == 0, completed.stdout + completed.stderr

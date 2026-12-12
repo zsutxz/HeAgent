@@ -284,7 +284,7 @@ class TestHookTimeout:
         mgr = HookManager(hooks, timeout=0.5)
         result = await mgr.run_pre_tool(ToolCall(id="1", name="shell", arguments={}))
         assert result.blocked is True
-        pid = int(pid_file.read_text().strip())
+        pid = int(pid_file.read_text(encoding="utf-8").strip())
         with pytest.raises(ProcessLookupError):
             os.kill(pid, 0)  # 进程已被 kill → 探活必失败
 
@@ -415,7 +415,7 @@ class TestHookIntegration:
 
         await loop.run("run shell")
 
-        assert marker.read_text() == "ok"
+        assert marker.read_text(encoding="utf-8") == "ok"
 
     @pytest.mark.asyncio
     async def test_post_tool_stdout_lands_in_tool_result(self, workspace_dir: Path) -> None:
@@ -478,8 +478,8 @@ class TestHookIntegration:
 
         await loop.run("hi")
 
-        assert start_marker.read_text() == "ok"
-        assert end_marker.read_text() == "ok"
+        assert start_marker.read_text(encoding="utf-8") == "ok"
+        assert end_marker.read_text(encoding="utf-8") == "ok"
 
     @pytest.mark.asyncio
     async def test_session_start_hook_fires_on_resume(self, workspace_dir: Path) -> None:
@@ -504,7 +504,7 @@ class TestHookIntegration:
             stream=False,
         )
 
-        assert start_marker.read_text() == "ok"
+        assert start_marker.read_text(encoding="utf-8") == "ok"
 
 
 class TestHooksEnabledSwitch:

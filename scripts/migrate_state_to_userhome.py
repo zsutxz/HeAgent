@@ -27,7 +27,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from heagent.pub.persist import retire_lock
+from heagent.pub.persist import is_link_or_junction, retire_lock
 from heagent.pub.workspace import WorkspacePaths
 
 _MOVED = ("sessions", "user")
@@ -50,7 +50,7 @@ def _drop_locks(plan: list[tuple[Path, Path]]) -> tuple[int, list[Path]]:
     held: list[Path] = []
     for src, _dst in plan:
         for lock in sorted(src.rglob("*.lock")):
-            if not lock.is_file() or lock.is_symlink():
+            if not lock.is_file() or is_link_or_junction(lock):
                 continue
             try:
                 if retire_lock(lock, _nothing_to_keep):

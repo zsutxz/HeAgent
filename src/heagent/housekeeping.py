@@ -41,6 +41,7 @@ from heagent.config.rotation import RotationReport, observe, secret_names
 from heagent.context.session import SessionStore
 from heagent.pub.persist import (
     delete_entries,
+    is_link_or_junction,
     prune_entries_by_mtime,
     prune_stamp_path,
     scan_dir,
@@ -107,7 +108,7 @@ def _sandbox_dir_activity(path: Path) -> tuple[float, bool]:
     但显式判定更早、更清楚），链接目标不属于本模块的清理范围。
     """
     try:
-        if path.is_symlink():
+        if is_link_or_junction(path):
             logger.warning("sandbox prune: refusing to reclaim symlinked entry %s", path)
             return 0.0, False
         newest = path.stat().st_mtime

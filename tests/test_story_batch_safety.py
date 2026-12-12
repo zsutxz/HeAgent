@@ -125,7 +125,7 @@ async def test_legacy_two_param_callback_cannot_overlap_shared_writer(tmp_path) 
     shared = tmp_path / "workflow.json"
 
     async def callback(step, story):
-        old = shared.read_text() if shared.exists() else ""
+        old = shared.read_text(encoding="utf-8") if shared.exists() else ""
         await asyncio.sleep(0)
         shared.write_text(old + story.id + "\n", encoding="utf-8")
         return WorkflowStepResult(output=story.id, evidence=[story.id])

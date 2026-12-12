@@ -36,7 +36,7 @@ class TestResolveDirErrors:
     def test_path_is_file_not_directory(self, tmp_path):
         """路径是文件不是目录→返回 Error 消息。"""
         f = tmp_path / "a_file.txt"
-        f.write_text("hello")
+        f.write_text("hello", encoding="utf-8")
         result = _resolve_dir(str(f))
         assert isinstance(result, str)
         assert "Error: path is not a directory" in result
@@ -55,7 +55,7 @@ class TestFileSearchEdgeCases:
     async def test_max_results_truncation(self, tmp_path):
         """文件超过 max_results→截断。"""
         for i in range(10):
-            (tmp_path / f"file_{i}.txt").write_text("data")
+            (tmp_path / f"file_{i}.txt").write_text("data", encoding="utf-8")
 
         result = await file_search("*.txt", str(tmp_path), max_results=3)
         lines = [l for l in result.split("\n") if l.strip()]
@@ -74,7 +74,7 @@ class TestContentSearchEdgeCases:
     @pytest.mark.asyncio
     async def test_no_matches(self, tmp_path):
         """无匹配→No matches 消息。"""
-        (tmp_path / "test.txt").write_text("hello world")
+        (tmp_path / "test.txt").write_text("hello world", encoding="utf-8")
         result = await content_search("NOMATCH_zzz", str(tmp_path), file_pattern="*.txt")
         assert "No matches for" in result
 
@@ -84,7 +84,7 @@ class TestContentSearchEdgeCases:
         import heagent.tools.builtins.search as s
 
         monkeypatch.setattr(s, "_MAX_FILE_SIZE", 10)
-        (tmp_path / "big.txt").write_text("x" * 100)
+        (tmp_path / "big.txt").write_text("x" * 100, encoding="utf-8")
 
         result = await content_search("x", str(tmp_path), file_pattern="*.txt")
         # big.txt should be skipped due to size
@@ -93,6 +93,6 @@ class TestContentSearchEdgeCases:
     @pytest.mark.asyncio
     async def test_normal_match_found(self, tmp_path):
         """正常匹配内容搜索结果。"""
-        (tmp_path / "code.py").write_text("def hello(): return 42")
+        (tmp_path / "code.py").write_text("def hello(): return 42", encoding="utf-8")
         result = await content_search("hello", str(tmp_path), file_pattern="*.py")
         assert "hello" in result

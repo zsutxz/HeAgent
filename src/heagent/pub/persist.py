@@ -29,6 +29,7 @@ import json
 import logging
 import os
 import shutil
+import stat as stat_mod
 import sys
 import tempfile
 import time
@@ -144,6 +145,33 @@ def delete_entries(files: Sequence[Path], dirs: Sequence[Path]) -> tuple[int, in
     return deleted_files, deleted_dirs
 
 
+_IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
+
+
+def is_link_or_junction(path: Path) -> bool:
+    """判断路径是否为符号链接或 Windows NTFS junction（兼容 Python 3.11+）。
+
+    ``Path.is_symlink()`` 在 Windows 上对 NTFS junction 返回 ``False``，会导致目录清理 /
+    搬迁 / 沙箱防逃逸路径穿透到工作区之外的真实目录。全仓统一经本原语判链接，严禁在仓内
+    源码与脚本里裸调 ``.is_symlink()``（由 ``tests/test_architecture_contracts.py`` 守卫）。
+    """
+    if path.is_symlink():
+        return True
+    isjunction = getattr(os.path, "isjunction", None)
+    if callable(isjunction):
+        return bool(isjunction(path))
+    if sys.platform == "win32":
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return False
+        return bool(
+            getattr(st, "st_reparse_tag", 0)
+            == getattr(stat_mod, "IO_REPARSE_TAG_MOUNT_POINT", _IO_REPARSE_TAG_MOUNT_POINT)
+        )
+    return False
+
+
 def reap_dangling_locks(directory: Path, *, min_age_seconds: float = 0.0, limit: int = 512) -> int:
     """回收**孤儿**锁文件（``<记录>.lock``），返回回收数。
 
@@ -168,10 +196,10 @@ def reap_dangling_locks(directory: Path, *, min_age_seconds: float = 0.0, limit:
         name = entry.name
         if not name.endswith(_LOCK_SUFFIX):
             continue
-        if entry.is_symlink():
-            # 与本项目其它 GC 同一立场（沙箱会话目录 / 编辑快照）：**符号链接一律不动、绝不穿透**。
+        if is_link_or_junction(entry):
+            # 与本项目其它 GC 同一立场（沙箱会话目录 / 编辑快照）：**符号链接 / junction 一律不动、绝不穿透**。
             # 回收 `*_suffix` 类文件时更要如此——删除链接会误伤"别人的"锁，跟随链接还会删到目标。
-            logger.debug("Skipping symlink while reaping dangling locks: %s", entry)
+            logger.debug("Skipping symlink or junction while reaping dangling locks: %s", entry)
             continue
         record = entry.with_name(name[: -len(_LOCK_SUFFIX)])
         try:

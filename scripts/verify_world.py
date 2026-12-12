@@ -65,6 +65,13 @@ def _data_root(workspace: Path) -> Path:
     return WorkspacePaths.from_root(workspace).data_root
 
 
+def _path_present(path: Path) -> bool:
+    """路径或其符号链接 / NTFS junction 是否存在（不跟随断开的链接）。"""
+    from heagent.pub.persist import is_link_or_junction
+
+    return path.exists() or is_link_or_junction(path)
+
+
 def _runs_dir(workspace: Path) -> Path:
     """run 快照目录（``WorkspacePaths.runs`` = ``<项目>/.heagent/runs``，2026-12-09 布局）。"""
     from heagent.pub.workspace import WorkspacePaths
@@ -189,7 +196,7 @@ def _cmd_ledger(args: argparse.Namespace) -> int:
         return _unverifiable("清单的 declared_paths 形状不合法")
     if manifest.get("requires_provider") and not any(os.environ.get(name) for name in _PROVIDER_KEY_ENVS):
         return _unverifiable("该 world 声明需要真 provider，但这台机器没有任何 provider key")
-    leaked = [path for path in declared if path.exists() or path.is_symlink()]
+    leaked = [path for path in declared if _path_present(path)]
     for path in leaked:
         print(f"ledger: leak={path}", flush=True)
     print(f"ledger: declared={len(declared)} leaked={len(leaked)}", flush=True)
@@ -254,7 +261,7 @@ def _cmd_run_facts(args: argparse.Namespace) -> int:
     declared = _structured_declared_paths(structured)
     if declared is None:
         return _unverifiable(f"run {args.run} 没有可用的 structured_output（P2 未启用或校验耗尽）：无法判声明写集")
-    leaked = [path for path in declared if path.exists() or path.is_symlink()]
+    leaked = [path for path in declared if _path_present(path)]
     for path in leaked:
         print(f"ledger: leak={path}", flush=True)
     print(f"ledger: declared={len(declared)} leaked={len(leaked)}", flush=True)
@@ -282,7 +289,7 @@ def _cmd_cleanup(args: argparse.Namespace) -> int:
         # 只删 world 自身（清单 + 本次产物）；声明路径是**证据**，清不清由调用方决定。
         shutil.rmtree(world)
         print(f"cleanup: removed={world}", flush=True)
-    leftovers = [path for path in (declared or []) if path.exists() or path.is_symlink()]
+    leftovers = [path for path in (declared or []) if _path_present(path)]
     for path in leftovers:
         print(f"cleanup: leftover={path}", flush=True)
     if leftovers:

@@ -511,6 +511,49 @@ def test_sandbox_dir_activity_refuses_symlinked_dir(
     assert any("symlinked entry" in record.message for record in caplog.records)
 
 
+def test_real_windows_junction_is_refused_by_housekeeping_and_sandbox(tmp_path: Path) -> None:
+    """Windows 真实 NTFS junction（无需管理员权限）：``is_symlink()`` 为 False，统一原语与防线必拒。"""
+    import subprocess
+    import sys
+
+    if sys.platform != "win32":
+        pytest.skip("NTFS junction 仅在 Windows 上存在")
+
+    from heagent.pub.persist import is_link_or_junction
+    from heagent.tools.sandbox.session import sandbox_session_dir
+
+    outside = tmp_path / "outside-precious"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("do not touch", encoding="utf-8")
+
+    sandboxes = tmp_path / "sandboxes"
+    sandboxes.mkdir()
+    junction = sandboxes / "run-junc"
+    proc = subprocess.run(  # noqa: S603 - 固定 cmd mklink /J 建测试用 NTFS junction
+        ["cmd", "/c", "mklink", "/J", str(junction), str(outside)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    assert proc.returncode == 0, f"mklink /J failed: {proc.stdout} {proc.stderr}"
+    try:
+        # 复现旧缺陷前提：标准库 Path.is_symlink() 对真实 NTFS junction 返回 False
+        assert junction.is_symlink() is False
+        assert is_link_or_junction(junction) is True
+        # housekeeping 拒绝回收 junction（不穿透删外部目录）
+        newest, reclaimable = hk._sandbox_dir_activity(junction)
+        assert (newest, reclaimable) == (0.0, False)
+        # sandbox_session_dir 拒绝在 junction 上锚定会话目录
+        with pytest.raises(ValueError, match="symlink or junction"):
+            sandbox_session_dir("run-junc", base=sandboxes)
+        assert (outside / "keep.txt").read_text(encoding="utf-8") == "do not touch"
+    finally:
+        # 仅删除 junction 入口本身，绝不 rmtree 目标内容
+        junction.rmdir()
+
+
 async def test_prune_sandbox_dirs_reports_failure_and_continues(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

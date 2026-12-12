@@ -15,6 +15,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from heagent.pub.persist import is_link_or_junction
 from heagent.tools.runtime import RuntimeSlot
 from heagent.tools.sandbox.docker import CONTAINER_WORKDIR, DockerRunner
 from heagent.tools.sandbox.winjob import WinJobBackend
@@ -75,8 +76,8 @@ def sandbox_session_dir(run_id: str, *, base: Path | None = None) -> Path:
         raise ValueError(f"invalid run_id: {run_id!r} (must be a single non-traversal path segment)")
     root = base if base is not None else sandbox_sessions_root()
     path = root / run_id
-    if path.is_symlink():
-        raise ValueError(f"sandbox session path is a symlink (refusing to anchor through it): {path}")
+    if is_link_or_junction(path):
+        raise ValueError(f"sandbox session path is a symlink or junction (refusing to anchor through it): {path}")
     path.mkdir(parents=True, exist_ok=True)
     return path
 
