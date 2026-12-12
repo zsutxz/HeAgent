@@ -47,9 +47,7 @@ def test_init_template_creation_is_audited(monkeypatch, tmp_path: Path) -> None:
     """`heagent init`（非交互）建 setting.md 模板时留一条 settings.write。"""
     config_dir = tmp_path / ".heagent"
     target = config_dir / "setting.md"
-    monkeypatch.setattr(init_module, "GLOBAL_CONFIG_DIR", config_dir)
-    monkeypatch.setattr(init_module, "GLOBAL_SETTING_FILE", target)
-    monkeypatch.setattr(init_module, "LEGACY_GLOBAL_ENV_FILE", config_dir / ".env")
+    monkeypatch.setenv("HEAGENT_HOME", str(config_dir))
     monkeypatch.chdir(tmp_path)
 
     result = CliRunner().invoke(init_cmd, [])

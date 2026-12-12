@@ -34,7 +34,7 @@ from heagent.cli.http_config import (
     format_not_after,
     tls_remaining_days,
 )
-from heagent.config import GLOBAL_SETTING_FILE, Settings, get_settings
+from heagent.config import Settings, get_settings
 from heagent.config.catalog import build_config_report
 from heagent.network.exposure import is_loopback_host, is_private_address
 from heagent.network.tls_identity import TlsIdentityError, certificate_info, san_covers, spki_sha256_base64
@@ -940,7 +940,7 @@ def doctor_cmd(as_json: bool) -> None:
     env_file = Path.cwd() / ".env"
     try:
         settings = get_settings()
-        report = build_config_report(env_file, global_setting_file=GLOBAL_SETTING_FILE)
+        report = build_config_report(env_file)
     except Exception as exc:  # noqa: BLE001 - Settings 校验或求解失败时也要给出可读结论
         findings = [
             Finding(

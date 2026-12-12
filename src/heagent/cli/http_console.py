@@ -17,8 +17,9 @@ from typing import TYPE_CHECKING, Any
 import click
 
 from heagent.cli.dialogs import DialogBusyError, DialogUnavailableError, DirectoryPicker
-from heagent.config import GLOBAL_SETTING_FILE, Settings
+from heagent.config import Settings, resolve_global_setting_file
 from heagent.config.catalog import LABELS, ConfigItem, ConfigReport, build_config_report
+from heagent.config.user_settings import AUTO_GLOBAL_SETTING
 from heagent.config.write import ConfigChange, ConfigWriteRejection, ConfigWriteResult, apply_config_write
 from heagent.context.session import SessionMetadata, SessionStore
 from heagent.engine import EngineContainer
@@ -65,6 +66,7 @@ from heagent.skills.skill_store import default_skill_roots
 
 if TYPE_CHECKING:
     from heagent.agent.loop import AgentLoop
+    from heagent.config.user_settings import _AutoGlobalSetting
     from heagent.providers.base import BaseProvider
     from heagent.pub.types import TokenUsage
 
@@ -409,7 +411,7 @@ class HttpProjectConsole:
         runs: HttpRunService | None = None,
         handler_factory: ProjectHandlerFactory | None = None,
         write_enabled: bool = False,
-        global_setting_file: str | Path | None = GLOBAL_SETTING_FILE,
+        global_setting_file: str | Path | _AutoGlobalSetting | None = AUTO_GLOBAL_SETTING,
         dialog_backend: str = "none",
     ) -> None:
         self.registry = default_project_registry(workspace, projects_file)
@@ -421,7 +423,7 @@ class HttpProjectConsole:
         self._handler_factory = handler_factory
         self._runtimes: dict[str, _ProjectRuntime] = {}
         self.write_enabled = write_enabled
-        self.global_setting_file = Path(global_setting_file).expanduser() if global_setting_file is not None else None
+        self.global_setting_file = resolve_global_setting_file(global_setting_file)
         self._picker = DirectoryPicker(dialog_backend)
         self._config_generations: dict[str, int] = {}
         if write_enabled:

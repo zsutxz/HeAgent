@@ -46,6 +46,14 @@ SETTING_FILENAME = "setting.md"
 MIGRATED_SUFFIX = ".migrated"
 
 
+class _AutoGlobalSetting:
+    """哨兵类型：表示「运行时按 ``HEAGENT_HOME`` 现算默认用户级路径」（区别于 ``None`` = 显式禁用）。"""
+
+
+#: 缺省参数哨兵：未显式传路径或 ``None`` 时，按当前 ``HEAGENT_HOME`` 现算用户级路径。
+AUTO_GLOBAL_SETTING = _AutoGlobalSetting()
+
+
 class SettingsError(ValueError):
     """用户级 ``setting.md`` 无法加载（无 frontmatter / 语法错）或迁移写盘失败；显性失败不兜底。"""
 
@@ -178,7 +186,12 @@ class UserMarkdownSettingsSource(PydanticBaseSettingsSource):
     def __init__(self, settings_cls: type[Any], *, setting_file: Path | None) -> None:
         super().__init__(settings_cls)
         self._setting_file = setting_file
-        self._legacy_env_file = getattr(settings_cls, "_legacy_env_file", None)
+        resolver = getattr(settings_cls, "_resolve_legacy_env_file", None)
+        if callable(resolver):
+            self._legacy_env_file: Path | None = resolver()
+        else:
+            raw_legacy = getattr(settings_cls, "_legacy_env_file", None)
+            self._legacy_env_file = raw_legacy if isinstance(raw_legacy, Path) else None
 
     def get_field_value(self, field: Any, field_key: str) -> tuple[Any, Any, bool]:
         """逐字段接口（基类抽象方法）；批量源在 ``__call__`` 一次取全部——误用即大声失败。"""
@@ -217,6 +230,7 @@ def with_user_setting_layer(setting_file: Path | None, base: type[Any]) -> type[
 
 
 __all__ = [
+    "AUTO_GLOBAL_SETTING",
     "MIGRATED_SUFFIX",
     "SETTING_FILENAME",
     "SettingsError",

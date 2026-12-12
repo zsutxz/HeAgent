@@ -17,7 +17,7 @@ from pathlib import Path
 import click
 
 from heagent.cli.settings_audit import record_settings_write, snapshot_settings
-from heagent.config import GLOBAL_CONFIG_DIR, GLOBAL_SETTING_FILE, LEGACY_GLOBAL_ENV_FILE
+from heagent.config import global_config_dir, global_setting_file, legacy_global_env_file
 from heagent.config.user_settings import ensure_user_settings_migrated
 
 _INIT_SETTING_TEMPLATE = """---
@@ -86,18 +86,22 @@ def _init_interactive(project: bool) -> None:
 
     require_interactive_terminal()
 
-    if not GLOBAL_CONFIG_DIR.exists():
-        GLOBAL_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        click.echo(f"[OK] Created global config directory: {GLOBAL_CONFIG_DIR}")
+    config_dir = global_config_dir()
+    setting_file = global_setting_file()
+    legacy_env = legacy_global_env_file()
 
-    before_settings = snapshot_settings(GLOBAL_SETTING_FILE)
-    migrated = ensure_user_settings_migrated(GLOBAL_SETTING_FILE, legacy_env_file=LEGACY_GLOBAL_ENV_FILE)
+    if not config_dir.exists():
+        config_dir.mkdir(parents=True, exist_ok=True)
+        click.echo(f"[OK] Created global config directory: {config_dir}")
+
+    before_settings = snapshot_settings(setting_file)
+    migrated = ensure_user_settings_migrated(setting_file, legacy_env_file=legacy_env)
     if migrated:
-        click.echo(f"[OK] Migrated legacy ~/.heagent/.env into {GLOBAL_SETTING_FILE} (renamed .env.migrated)")
+        click.echo(f"[OK] Migrated legacy ~/.heagent/.env into {setting_file} (renamed .env.migrated)")
         # 迁移同样是写 setting.md：转换后的键值可追证，值本身不进审计（只留摘要）。
-        record_settings_write(target=GLOBAL_SETTING_FILE, before=before_settings)
+        record_settings_write(target=setting_file, before=before_settings)
 
-    run_wizard(setting_file=GLOBAL_SETTING_FILE)
+    run_wizard(setting_file=setting_file)
     if project:
         _init_project_context()
 
@@ -129,43 +133,47 @@ def init_cmd(project: bool, interactive: bool) -> None:
         _init_interactive(project)
         return
 
+    config_dir = global_config_dir()
+    setting_file = global_setting_file()
+    legacy_env = legacy_global_env_file()
+
     created_dir = False
-    if not GLOBAL_CONFIG_DIR.exists():
-        GLOBAL_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    if not config_dir.exists():
+        config_dir.mkdir(parents=True, exist_ok=True)
         created_dir = True
 
-    before_settings = snapshot_settings(GLOBAL_SETTING_FILE)
-    migrated = ensure_user_settings_migrated(GLOBAL_SETTING_FILE, legacy_env_file=LEGACY_GLOBAL_ENV_FILE)
+    before_settings = snapshot_settings(setting_file)
+    migrated = ensure_user_settings_migrated(setting_file, legacy_env_file=legacy_env)
     if migrated:
-        click.echo(f"[OK] Migrated legacy ~/.heagent/.env into {GLOBAL_SETTING_FILE} (renamed .env.migrated)")
+        click.echo(f"[OK] Migrated legacy ~/.heagent/.env into {setting_file} (renamed .env.migrated)")
         # 迁移同样是写 setting.md：转换后的键值可追证，值本身不进审计（只留摘要）。
-        record_settings_write(target=GLOBAL_SETTING_FILE, before=before_settings)
+        record_settings_write(target=setting_file, before=before_settings)
 
     created_file = False
-    if not GLOBAL_SETTING_FILE.exists():
-        before_settings = snapshot_settings(GLOBAL_SETTING_FILE)
+    if not setting_file.exists():
+        before_settings = snapshot_settings(setting_file)
         try:
-            GLOBAL_SETTING_FILE.write_text(_INIT_SETTING_TEMPLATE, encoding="utf-8")
+            setting_file.write_text(_INIT_SETTING_TEMPLATE, encoding="utf-8")
         except OSError as exc:
             # 权限/磁盘类失败给可读错误并显性退出，不裸 traceback。
-            click.echo(f"[FAIL] Cannot write {GLOBAL_SETTING_FILE}: {type(exc).__name__}: {exc}", err=True)
+            click.echo(f"[FAIL] Cannot write {setting_file}: {type(exc).__name__}: {exc}", err=True)
             raise SystemExit(1) from exc
-        record_settings_write(target=GLOBAL_SETTING_FILE, before=before_settings)
+        record_settings_write(target=setting_file, before=before_settings)
         created_file = True
 
     if created_dir and created_file:
-        click.echo(f"[OK] Created global config directory: {GLOBAL_CONFIG_DIR}")
-        click.echo(f"[OK] Created settings template: {GLOBAL_SETTING_FILE}")
+        click.echo(f"[OK] Created global config directory: {config_dir}")
+        click.echo(f"[OK] Created settings template: {setting_file}")
         click.echo("")
         click.echo("Edit ~/.heagent/setting.md to set your API keys and preferences.")
         click.echo("Project-level .env files can still override per-project.")
     elif created_file:
-        click.echo(f"[OK] Created settings template: {GLOBAL_SETTING_FILE}")
+        click.echo(f"[OK] Created settings template: {setting_file}")
         click.echo("Edit it to set your API keys and preferences.")
     elif migrated:
-        click.echo(f"[OK] Migrated legacy ~/.heagent/.env into {GLOBAL_SETTING_FILE}")
+        click.echo(f"[OK] Migrated legacy ~/.heagent/.env into {setting_file}")
     else:
-        click.echo(f"Already exists: {GLOBAL_SETTING_FILE} (not overwritten)")
+        click.echo(f"Already exists: {setting_file} (not overwritten)")
 
     if project:
         _init_project_context()

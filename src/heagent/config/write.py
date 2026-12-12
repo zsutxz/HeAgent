@@ -53,9 +53,9 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from heagent.config import GLOBAL_SETTING_FILE, Settings, envfile
+from heagent.config import Settings, envfile, resolve_global_setting_file
 from heagent.config.catalog import classify, guards_for, routing_report, system_env_keys
-from heagent.config.user_settings import with_user_setting_layer
+from heagent.config.user_settings import AUTO_GLOBAL_SETTING, with_user_setting_layer
 from heagent.pub.persist import RollbackFailedError, atomic_update_bytes, atomic_write_bytes
 from heagent.pub.validation import InputValidationError, Rule, validate
 
@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from heagent.config.catalog import ConfigGuard
+    from heagent.config.user_settings import _AutoGlobalSetting
 
 logger = logging.getLogger(__name__)
 
@@ -657,7 +658,7 @@ def apply_config_write(
     audit_dir: Path,
     write_enabled: bool,
     expected_fingerprint: str | None,
-    global_setting_file: Path | None = GLOBAL_SETTING_FILE,
+    global_setting_file: Path | _AutoGlobalSetting | None = AUTO_GLOBAL_SETTING,
     source: str = "http-loopback",
     max_backups: int = envfile.MAX_CONFIG_BACKUPS,
     backup_retention_days: int = envfile.CONFIG_BACKUP_RETENTION_DAYS,
@@ -670,13 +671,14 @@ def apply_config_write(
     target = _guard_destination(env_file)
     _assert_write_enabled(write_enabled)
     validated = validate_changes(changes)
+    resolved_global = resolve_global_setting_file(global_setting_file)
     state = _WriteState(expected_fingerprint=expected_fingerprint, source=source)
     snapshot = _read_target_bytes(target)
 
     # ── 锁外预备：行级替换 + **候选构造**是整条流水线最贵的一步（``Settings`` 会读
     # 候选临时文件 / 全局 ``.env`` / 环境），放进跨进程锁会让并发热点下写方撞锁超时，
     # 拿到 ``config_write_failed`` 而不是 ``config_conflict``。现在锁内只剩「判定 + 备份 + 落盘」。
-    prepared = _prepare_candidate(snapshot, changes=validated, global_setting_file=global_setting_file)
+    prepared = _prepare_candidate(snapshot, changes=validated, global_setting_file=resolved_global)
 
     update_step = _make_update_step(
         target=target,
@@ -684,7 +686,7 @@ def apply_config_write(
         changes=validated,
         prepared=prepared,
         state=state,
-        global_setting_file=global_setting_file,
+        global_setting_file=resolved_global,
     )
     verify_step = _make_verify_step(target, state)
 

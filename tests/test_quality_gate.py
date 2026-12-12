@@ -197,3 +197,42 @@ def test_consistency_judge_has_no_whitelist() -> None:
     overlap = STATIC_TOOLS & CI_ONLY_TOOLS
     assert not overlap, f"静态门出现在豁免清单：{sorted(overlap)}"
     assert len(STATIC_TOOLS) >= 3, f"静态门集合疑似被削减：{sorted(STATIC_TOOLS)}"
+
+
+# ── 运行态目录子进程泄漏守卫 ──
+
+
+def test_diff_runtime_state_detects_add_modify_delete() -> None:
+    before = {".heagent/runs/a.json": (10, 100), ".heagent/cron/jobs.json": (20, 200)}
+    after = {".heagent/runs/a.json": (15, 105), ".heagent/runs/new.json": (30, 300)}
+    assert quality_gate.diff_runtime_state(before, after) == [
+        "- .heagent/cron/jobs.json",
+        "~ .heagent/runs/a.json",
+        "+ .heagent/runs/new.json",
+    ]
+    assert quality_gate.diff_runtime_state(before, dict(before)) == []
+
+
+def test_quality_gate_fails_when_repo_runtime_state_mutates(monkeypatch, tmp_path: Path, capsys) -> None:
+    """模拟子进程测试向仓库 ``.heagent/runs/`` 漏写文件，门禁必须判红并点名路径。"""
+    monkeypatch.setattr(quality_gate, "ROOT", tmp_path)
+    monkeypatch.setattr(quality_gate, "COMMANDS", (("fake-pytest", ["pytest"]),))
+
+    def fake_run(command, **kwargs):
+        leaked = tmp_path / ".heagent" / "runs" / "leaked.json"
+        leaked.parent.mkdir(parents=True, exist_ok=True)
+        leaked.write_text("{}", encoding="utf-8")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(quality_gate.subprocess, "run", fake_run)
+    assert quality_gate.main() == 1
+    assert ".heagent/runs/leaked.json" in capsys.readouterr().err
+
+
+def test_check_runtime_state_clean_catches_leaked_file(tmp_path: Path, capsys) -> None:
+    assert quality_gate.check_runtime_state_clean(tmp_path) == 0
+    leaked = tmp_path / ".heagent" / "memory" / "MEMORY.md"
+    leaked.parent.mkdir(parents=True, exist_ok=True)
+    leaked.write_text("leaked", encoding="utf-8")
+    assert quality_gate.check_runtime_state_clean(tmp_path) == 1
+    assert ".heagent/memory/MEMORY.md" in capsys.readouterr().err

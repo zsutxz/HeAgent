@@ -45,7 +45,7 @@ from heagent.cli.progress import EngineToolProgressAdapter, ToolProgress
 from heagent.cli.slash import SlashRegistry, load_custom_commands
 from heagent.cli.terminal import KeyInterruptMonitor
 from heagent.cli.wiring import ensure_runtime_config
-from heagent.config import GLOBAL_CONFIG_DIR, Settings, get_settings
+from heagent.config import Settings, get_settings, global_config_dir
 from heagent.context.compressor import compression_progress
 from heagent.context.session import SessionStore
 from heagent.context.tokens import count_tokens
@@ -287,8 +287,9 @@ def _setup_readline() -> None:
         import readline  # noqa: PLC0415
     except ImportError:
         return
-    GLOBAL_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    histfile = GLOBAL_CONFIG_DIR / "history"
+    config_dir = global_config_dir()
+    config_dir.mkdir(parents=True, exist_ok=True)
+    histfile = config_dir / "history"
     with contextlib.suppress(OSError, FileNotFoundError):
         # unused-ignore 兼顾 Windows（缺属性）与 Linux（存在属性）的 strict mypy 检查。
         readline.read_history_file(str(histfile))  # type: ignore[attr-defined, unused-ignore]

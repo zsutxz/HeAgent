@@ -82,7 +82,7 @@ class _CatalogSettings(Settings):
                 env_file_encoding=getattr(dotenv_settings, "env_file_encoding", "utf-8"),
                 env_ignore_empty=cls._ENV_IGNORE_EMPTY,
             ),
-            UserMarkdownSettingsSource(settings_cls, setting_file=cls._user_setting_file),
+            UserMarkdownSettingsSource(settings_cls, setting_file=cls._resolve_user_setting_file()),
             file_secret_settings,
         )
 

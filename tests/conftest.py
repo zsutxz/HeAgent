@@ -124,78 +124,37 @@ def stub_web_dns(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _isolate_dotenv_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
-    """隔离用户层（``~/.heagent/setting.md``）与项目层（``.env``）两层配置加载。
+def _seal_heagent_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """密封家根：``HEAGENT_HOME`` → tmp，一次性覆盖全仓所有用户级路径与数据根。
+
+    全仓内部路径（``WorkspacePaths.data_root``、``Settings`` 用户层与迁移锚点、
+    ``skills/skill_store`` 全局技能根、``cli/init`` / ``cli/interactive`` / ``cli/doctor`` /
+    ``cli/wizard`` / ``cli/http_console`` / ``config/catalog/report`` / ``config/write``）
+    统一经 ``heagent_home()`` 每次调用动态推导（架构契约禁止仓内导入 ``GLOBAL_*`` 固化常量）。
+    一条 env 密封同时覆盖进程内与子进程，新增模块不会漏网。
+    """
+    home = tmp_path / "heagent-home" / ".heagent"
+    monkeypatch.setenv("HEAGENT_HOME", str(home))
+
+
+@pytest.fixture(autouse=True)
+def _isolate_dotenv_files(_seal_heagent_home: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
+    """隔离项目层 ``.env`` 配置加载并重置 Settings 单例。
 
     ``Settings.model_config.env_file``（项目层）在模块导入时固化为 ``[".env"]``，
-    ``monkeypatch.chdir`` 对其无效；用户层路径是 ``Settings._user_setting_file`` ClassVar。
-    若开发者本机存在 ``~/.heagent/setting.md``（迁移产物）或项目根 ``.env``（真实 key /
-    ``MAX_ITERATIONS`` 等），不带 ``_env_file`` 的 ``Settings()`` 会读到真实配置，使断言默认值
-    的用例本地失败而 CI（无配置文件）通过——不可复现。两层都指向 tmp 下不存在的文件即可；
-    显式传 ``_env_file`` 或经 ``with_user_setting_layer`` 注入的用例不受影响。用户层密封同时
-    密封了迁移锚点（``_legacy_env_file`` 一并指向 tmp）——若漏掉，源取值会拿真实
-    ``~/.heagent/.env`` 当 legacy，把开发机配置迁移掉。测试永不碰本机真实 ``~/.heagent``。
+    ``monkeypatch.chdir`` 对其无效；若项目根存在真实 ``.env``，不带 ``_env_file`` 的
+    ``Settings()`` 会读到真实配置，使断言默认值的用例本地失败而 CI 通过。
+    用户层（``setting.md`` 与旧 ``.env`` 迁移锚点）已随 ``_seal_heagent_home`` 的
+    ``HEAGENT_HOME`` 动态密封，不再单独覆写 ``Settings._user_setting_file``。
     返回改动前的原始 env_file 序列，供源码契约类测试断言。
     """
+    del _seal_heagent_home
     source_env_files = list(Settings.model_config["env_file"])
     monkeypatch.setitem(Settings.model_config, "env_file", [str(tmp_path / "nonexistent_project.env")])
-    monkeypatch.setattr(Settings, "_user_setting_file", tmp_path / "nonexistent_setting.md")
-    # 密封迁移锚点：若只密封 md 路径，源取值时会拿真实 ~/.heagent/.env 当 legacy——把开发机
-    # 配置迁移掉。两个锚点必须一起密封。
-    monkeypatch.setattr(Settings, "_legacy_env_file", tmp_path / "nonexistent_legacy.env")
     # 隔离单例状态：每个测试从干净 Settings 开始（跨测试 env 泄漏如
     # GOAL_CHECKPOINT_MODE=auto 会污染后续断言默认值的用例）。
     reset_settings()
     return source_env_files
-
-
-@pytest.fixture(autouse=True)
-def _seal_global_skill_roots(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """密封双根技能库的全局根：指向 tmp 下不存在的目录，不碰用户真实 ``~/.heagent/skills``。
-
-    ``default_skill_roots``（4 个装配点与 goal 的 ``resolve_skill_package``）经
-    ``heagent.skills.skill_store.GLOBAL_CONFIG_DIR`` 取全局锚点——开发者本机若在全局根
-    放了同名技能（如 he-goal），goal 测试会解析到它并显性报 revision 漂移，CI（无全局根）
-    通过——不可复现。只 patch skill_store 命名空间内的绑定，不动 ``heagent.config`` 本体
-    （全局 .env 等其他消费方由 :func:`_isolate_dotenv_files` 另行密封）。
-    """
-    import heagent.skills.skill_store as skill_store_module
-
-    monkeypatch.setattr(skill_store_module, "GLOBAL_CONFIG_DIR", tmp_path / "sealed-global-home" / ".heagent")
-
-
-@pytest.fixture(autouse=True)
-def _seal_heagent_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """密封家根：``HEAGENT_HOME`` → tmp，并把 **import 期固化**的 ``GLOBAL_*`` 符号逐处指过去。
-
-    不密封则任何经引擎 / 控制台的测试都会把 runs / sessions / backups / audit 写进本机真实
-    ``~/.heagent/projects/<slug>/``。
-
-    运行态迁用户目录后，``WorkspacePaths.data_root`` 的缺省是 ``heagent_home()``——它**每次调用**
-    读 env，密封即时生效、不用重建对象。
-
-    ``config.GLOBAL_CONFIG_DIR`` / ``GLOBAL_SETTING_FILE`` / ``LEGACY_GLOBAL_ENV_FILE`` 是 import 期
-    常量（``heagent_home()`` 在那时求值），env 密封改不到它们；而 ``cli/init`` / ``cli/interactive``
-    是把它们 import 成模块符号用的——``heagent init`` 会 ``mkdir`` 真实 ``~/.heagent``，交互式 REPL
-    会读写真实 ``~/.heagent/history``（``atexit`` 回写）⇒ 逐模块 ``monkeypatch.setattr``，否则
-    「测试永不碰本机真实 ``~/.heagent``」只是句愿望。技能全局根另有
-    :func:`_seal_global_skill_roots`（替换的是 ``skill_store`` 那份符号），用户层 ``setting.md`` 与
-    项目 ``.env`` 由 :func:`_isolate_dotenv_files` 密封。
-    """
-    home = tmp_path / "heagent-home"
-    monkeypatch.setenv("HEAGENT_HOME", str(home))
-    from heagent.cli import init as cli_init  # noqa: PLC0415 - 延迟导入：避免拉重 CLI 栈
-    from heagent.cli import interactive as cli_interactive  # noqa: PLC0415
-
-    for module in (cli_init, cli_interactive):
-        # 逐名 setattr：两个模块 import 的名字集不同（interactive 只用 GLOBAL_CONFIG_DIR）。
-        for name, target in (
-            ("GLOBAL_CONFIG_DIR", home),
-            ("GLOBAL_SETTING_FILE", home / "setting.md"),
-            ("LEGACY_GLOBAL_ENV_FILE", home / ".env"),
-        ):
-            if hasattr(module, name):
-                monkeypatch.setattr(module, name, target)
 
 
 #: 开发机的活数据锚点：仓库根的 ``.heagent/{runs,cron,memory}`` 就是真实的 run 快照 / 定时任务 / 长期记忆。

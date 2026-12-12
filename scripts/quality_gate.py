@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -21,6 +22,13 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE_TIMEOUT_SECONDS = 900
+#: 仓库项目声明区里的运行态目录：进程内 monkeypatch 管不到子进程，靠门禁跑前/跑后快照零变化兜底。
+REPO_RUNTIME_STATE_DIRS: tuple[str, ...] = (
+    ".heagent/runs",
+    ".heagent/cron",
+    ".heagent/memory",
+)
+_MAX_REPORTED_DRIFT = 20
 
 COMMANDS = (
     # 第 0 门：静态契约预检（~1s，**零第三方依赖**）。守「结构性漂移」——反向依赖 / 单文件规模 /
@@ -77,6 +85,58 @@ AUDIT_GATE = (
 _NETWORK_GATE_LABELS = frozenset({AUDIT_GATE[0]})
 
 
+def snapshot_repo_runtime_state(root: Path = ROOT) -> dict[str, tuple[int, int]]:
+    """对仓库声明区 ``.heagent/{runs,cron,memory}`` 做只读快照（相对路径 → ``(size, mtime_ns)``）。"""
+    snapshot: dict[str, tuple[int, int]] = {}
+    for rel_dir in REPO_RUNTIME_STATE_DIRS:
+        base = root / rel_dir
+        if not base.exists():
+            continue
+        for dirpath, _dirnames, filenames in os.walk(base):
+            for name in filenames:
+                file_path = Path(dirpath) / name
+                try:
+                    stat = file_path.stat()
+                except OSError:
+                    continue
+                snapshot[file_path.relative_to(root).as_posix()] = (stat.st_size, stat.st_mtime_ns)
+    return snapshot
+
+
+def diff_runtime_state(
+    before: dict[str, tuple[int, int]],
+    after: dict[str, tuple[int, int]],
+) -> list[str]:
+    """比较跑前/跑后快照，返回新增 / 修改 / 删除路径的可读差异行。"""
+    changes: list[str] = []
+    for path in sorted(set(before) | set(after)):
+        if path not in before:
+            changes.append(f"+ {path}")
+        elif path not in after:
+            changes.append(f"- {path}")
+        elif before[path] != after[path]:
+            changes.append(f"~ {path}")
+    return changes
+
+
+def check_runtime_state_clean(root: Path = ROOT) -> int:
+    """检查仓库 ``.heagent/{runs,cron,memory}`` 应为空（用于 CI 干净检出后的泄漏检测）。"""
+    leaked = sorted(snapshot_repo_runtime_state(root))
+    if not leaked:
+        print("[quality-gate] runtime state clean: .heagent/{runs,cron,memory} has 0 files", flush=True)
+        return 0
+    shown = leaked[:_MAX_REPORTED_DRIFT]
+    extra = f"\n  ... 及另外 {len(leaked) - len(shown)} 项" if len(leaked) > len(shown) else ""
+    print(
+        "[quality-gate] failed: 测试向仓库声明区 .heagent/{runs,cron,memory} 泄漏了文件：\n  "
+        + "\n  ".join(shown)
+        + extra,
+        file=sys.stderr,
+        flush=True,
+    )
+    return 1
+
+
 def _parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="quality_gate.py",
@@ -87,6 +147,11 @@ def _parse_args(argv: Sequence[str]) -> argparse.Namespace:
         action="store_true",
         help="追加依赖漏洞扫描门（pip-audit --strict，需联网索引；默认不跑，避免无网环境必红）",
     )
+    parser.add_argument(
+        "--check-runtime-state-clean",
+        action="store_true",
+        help="仅检查仓库 .heagent/{runs,cron,memory} 是否为空（CI 跑完 pytest 后的子进程泄漏守卫）",
+    )
     return parser.parse_args(argv)
 
 
@@ -96,6 +161,7 @@ def main(*, with_audit: bool = False) -> int:
     刻意不收 ``argv``：``main()`` 是**无参可调用**的既有契约（测试与脚本内复用都按它调），
     参数解析只在 ``__main__`` 入口做一次。
     """
+    before_state = snapshot_repo_runtime_state(ROOT)
     gates = (*COMMANDS, AUDIT_GATE) if with_audit else COMMANDS
     for label, command in gates:
         print(f"[quality-gate] {label}: {' '.join(command)}", flush=True)
@@ -126,9 +192,25 @@ def main(*, with_audit: bool = False) -> int:
                         flush=True,
                     )
             return result.returncode
+
+    drift = diff_runtime_state(before_state, snapshot_repo_runtime_state(ROOT))
+    if drift:
+        shown = drift[:_MAX_REPORTED_DRIFT]
+        extra = f"\n  ... 及另外 {len(drift) - len(shown)} 项" if len(drift) > len(shown) else ""
+        print(
+            "[quality-gate] failed: 门禁运行期间仓库 .heagent/{runs,cron,memory} 发生变化"
+            "（多为测试子进程未隔离写漏；若本机常驻 HeAgent 恰好写入请核对）：\n  " + "\n  ".join(shown) + extra,
+            file=sys.stderr,
+            flush=True,
+        )
+        return 1
+
     print("[quality-gate] all gates passed", flush=True)
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(with_audit=_parse_args(sys.argv[1:]).with_audit))
+    _args = _parse_args(sys.argv[1:])
+    if _args.check_runtime_state_clean:
+        raise SystemExit(check_runtime_state_clean(ROOT))
+    raise SystemExit(main(with_audit=_args.with_audit))

@@ -110,12 +110,10 @@ def _input(*answers: str) -> str:
 
 
 def _seal(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """把 init 的落点（全局目录 / setting.md / legacy .env）与 cwd 全部指向 tmp。"""
+    """把 init 的落点（经 ``HEAGENT_HOME`` 动态推导）与 cwd 全部指向 tmp。"""
     config_dir = tmp_path / ".heagent"
     target = config_dir / "setting.md"
-    monkeypatch.setattr(init_module, "GLOBAL_CONFIG_DIR", config_dir)
-    monkeypatch.setattr(init_module, "GLOBAL_SETTING_FILE", target)
-    monkeypatch.setattr(init_module, "LEGACY_GLOBAL_ENV_FILE", config_dir / ".env")
+    monkeypatch.setenv("HEAGENT_HOME", str(config_dir))
     monkeypatch.chdir(tmp_path)
     return target
 

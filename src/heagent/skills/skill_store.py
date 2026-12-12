@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
-from heagent.config import GLOBAL_CONFIG_DIR, get_settings
+from heagent.config import get_settings, global_config_dir
 from heagent.pub.audit import fingerprint_dir, record_operation
 from heagent.pub.persist import atomic_update_text, atomic_write_text
 from heagent.skills.skill_catalog import SkillMatchCache
@@ -69,7 +69,7 @@ def default_skill_roots(project_root: str | Path) -> list[str]:
     一份（usage 计数跨项目累计是特性），本地根只放项目特有技能。同名冲突全局生效 + 警告，
     合并入口见 :meth:`SkillStore.conflicts`。
     """
-    return [str(GLOBAL_CONFIG_DIR / "skills"), str(Path(project_root) / ".heagent" / "skills")]
+    return [str(global_config_dir() / "skills"), str(Path(project_root) / ".heagent" / "skills")]
 
 
 class SkillConflict(BaseModel):

@@ -49,7 +49,13 @@ def _debug_traceback() -> str:
 
     from heagent.config import get_settings
 
-    if not get_settings().debug_mode or sys.exc_info()[0] is None:
+    if sys.exc_info()[0] is None:
+        return ""
+    try:
+        debug_mode = get_settings().debug_mode
+    except Exception:  # noqa: BLE001 - 正在格式化退出错误（可能正是配置损坏本身），查 debug_mode 失败不得二次炸毁友好错误文案
+        return ""
+    if not debug_mode:
         return ""
     return traceback.format_exc()
 

@@ -99,6 +99,10 @@ jobs:
         continue-on-error: ${{ matrix.python == '3.14-dev' }}
         run: pytest -q --tb=short -m "not integration and not benchmark"
 
+      - name: Verify no runtime-state leak into repo .heagent/{runs,cron,memory}
+        continue-on-error: ${{ matrix.python == '3.14-dev' }}
+        run: python scripts/quality_gate.py --check-runtime-state-clean
+
   goal-smoke:
     needs: lint
     runs-on: ubuntu-latest

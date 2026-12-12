@@ -1414,3 +1414,59 @@ def test_source_files_stay_under_the_line_ceiling() -> None:
         if line_count > MAX_SOURCE_FILE_LINES:
             offenders.append(f"{path.relative_to(TARGET_ROOT).as_posix()}: {line_count}")
     assert offenders == [], f"以下源文件超过 {MAX_SOURCE_FILE_LINES} 行，请先拆模块再加功能：\n" + "\n".join(offenders)
+
+
+# ── 禁止仓内代码消费 import 期固化的 GLOBAL_* 路径常量 ──
+_FROZEN_GLOBAL_PATH_REPLACEMENTS: dict[str, str] = {
+    "GLOBAL_CONFIG_DIR": "heagent.config.global_config_dir()（或 heagent.pub.workspace.heagent_home()）",
+    "GLOBAL_SETTING_FILE": (
+        "heagent.config.global_setting_file()（或 AUTO_GLOBAL_SETTING + resolve_global_setting_file）"
+    ),
+    "LEGACY_GLOBAL_ENV_FILE": "heagent.config.legacy_global_env_file()",
+}
+
+
+def _frozen_global_path_offenders(source: str, label: str) -> list[str]:
+    """扫描单份源码是否导入或引用了 import 期固化的 ``GLOBAL_*`` 路径常量。"""
+    tree = ast.parse(source)
+    hits: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in ("heagent.config", "config"):
+            for alias in node.names:
+                if alias.name in _FROZEN_GLOBAL_PATH_REPLACEMENTS:
+                    hits.append(
+                        f"{label}:{node.lineno} 导入了固化常量 {alias.name} → "
+                        f"改用 {_FROZEN_GLOBAL_PATH_REPLACEMENTS[alias.name]}"
+                    )
+        elif isinstance(node, ast.Attribute) and node.attr in _FROZEN_GLOBAL_PATH_REPLACEMENTS:
+            hits.append(
+                f"{label}:{node.lineno} 引用了固化常量 .{node.attr} → "
+                f"改用 {_FROZEN_GLOBAL_PATH_REPLACEMENTS[node.attr]}"
+            )
+    return hits
+
+
+def test_no_internal_frozen_global_config_constants() -> None:
+    """``src/heagent``（除 ``config/__init__.py`` 兼容导出定义处）与 ``scripts/`` 不得消费 ``GLOBAL_*`` 固化常量。
+
+    为什么必须从结构上拦住：import 期求值的 ``GLOBAL_CONFIG_DIR`` / ``GLOBAL_SETTING_FILE`` /
+    ``LEGACY_GLOBAL_ENV_FILE`` 不响应运行期或测试期改写的 ``HEAGENT_HOME``，且用作函数默认参数时连
+    ``monkeypatch.setattr`` 都改不到，导致测试静默读写开发机真实 ``~/.heagent/setting.md``。
+    """
+    config_init = (SRC / "config" / "__init__.py").resolve()
+    scan_files = [
+        *[p for p in sorted(SRC.rglob("*.py")) if p.resolve() != config_init],
+        *sorted((TARGET_ROOT / "scripts").rglob("*.py")),
+    ]
+    offenders: list[str] = []
+    for path in scan_files:
+        label = path.relative_to(TARGET_ROOT).as_posix()
+        offenders.extend(_frozen_global_path_offenders(path.read_text(encoding="utf-8"), label))
+    assert offenders == [], "以下仓内代码引用了 import 期固化的 GLOBAL_* 路径常量：\n  " + "\n  ".join(offenders)
+
+    # 注入反证：复现历史真实漏网形态（如 doctor.py / report.py 曾导入 GLOBAL_SETTING_FILE），判据必须转红。
+    bad_import = _frozen_global_path_offenders("from heagent.config import GLOBAL_SETTING_FILE\n", "synthetic.py")
+    bad_attr = _frozen_global_path_offenders(
+        "import heagent.config as cfg\nx = cfg.GLOBAL_CONFIG_DIR\n", "synthetic.py"
+    )
+    assert bad_import and bad_attr, "注入固化常量引用后守卫仍绿 ⇒ 这条判据没有牙齿"

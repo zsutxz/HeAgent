@@ -19,7 +19,12 @@ from typing import Any, ClassVar, Literal
 from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from heagent.config.user_settings import UserMarkdownSettingsSource, read_setting_md
+from heagent.config.user_settings import (
+    AUTO_GLOBAL_SETTING,
+    UserMarkdownSettingsSource,
+    _AutoGlobalSetting,
+    read_setting_md,
+)
 from heagent.pub.types import RoutingPoolSpec, RuntimeConfigSource
 from heagent.pub.workspace import heagent_home
 
@@ -35,10 +40,36 @@ SANDBOX_MODES: frozenset[str] = frozenset({"read-only", "workspace-write", "dang
 
 _settings: Settings | None = None  # 单例缓存
 
-GLOBAL_CONFIG_DIR: Path = heagent_home()
-GLOBAL_SETTING_FILE: Path = GLOBAL_CONFIG_DIR / "setting.md"
-#: 迁移前的旧用户级文件（一次性迁移的**锚点**；只在 ``Settings`` 类级默认路径上生效）。
-LEGACY_GLOBAL_ENV_FILE: Path = GLOBAL_CONFIG_DIR / ".env"
+
+def global_config_dir() -> Path:
+    """用户级配置目录（每次经 ``heagent_home()`` 现算，随 ``HEAGENT_HOME`` 即时生效）。"""
+    return heagent_home()
+
+
+def global_setting_file() -> Path:
+    """用户级配置文件 ``<heagent_home>/setting.md``（每次现算）。"""
+    return heagent_home() / "setting.md"
+
+
+def legacy_global_env_file() -> Path:
+    """迁移前的旧用户级文件 ``<heagent_home>/.env``（每次现算，仅作一次性迁移锚点）。"""
+    return heagent_home() / ".env"
+
+
+def resolve_global_setting_file(value: str | Path | _AutoGlobalSetting | None) -> Path | None:
+    """解析可选的用户级配置文件参数：哨兵 → 现算默认路径，``None`` → 禁用，其余 → 展开路径。"""
+    if isinstance(value, _AutoGlobalSetting):
+        return global_setting_file()
+    if value is None:
+        return None
+    return Path(value).expanduser()
+
+
+# 导入期兼容快照（仅保留公共导出兼容；仓内源码与脚本一律改调上方动态函数，由契约测试守卫）。
+GLOBAL_CONFIG_DIR: Path = global_config_dir()
+GLOBAL_SETTING_FILE: Path = global_setting_file()
+#: 迁移前的旧用户级文件（兼容快照；仓内路径推导改走 :func:`legacy_global_env_file`）。
+LEGACY_GLOBAL_ENV_FILE: Path = legacy_global_env_file()
 
 # 路由池可绑定的 provider 条目名（与 cli._build_provider 的池内条目名一致）。
 ROUTING_POOL_ENTRIES: frozenset[str] = frozenset({"deepseek", "kimi", "ollama", "openai", "claude"})
@@ -59,12 +90,24 @@ class Settings(BaseSettings):
     插在 dotenv（项目 ``.env``）之后——源元组顺序即优先级，前者胜。
     """
 
-    #: 用户层 ``setting.md`` 路径载体：ClassVar 单一查找点，测试经 ``monkeypatch.setattr(Settings, ...)``
-    #: 一句全密封；逐调用注入/禁用走 ``user_settings.with_user_setting_layer`` 动态子类。
-    _user_setting_file: ClassVar[Path | None] = GLOBAL_SETTING_FILE
-    #: 一次性迁移的 legacy 锚点（真实 ``~/.heagent/.env``）；注入层/密封态置 ``None`` 显式禁用迁移
-    #: ——绝不从目录布局猜测 legacy 位置（面板沙箱里 md 的同目录 ``.env`` 是项目配置，不能动）。
-    _legacy_env_file: ClassVar[Path | None] = LEGACY_GLOBAL_ENV_FILE
+    #: 用户层 ``setting.md`` 路径载体：缺省为 ``AUTO_GLOBAL_SETTING``（每次按 ``HEAGENT_HOME`` 现算）；
+    #: 测试也可经 ``monkeypatch.setattr(Settings, ...)`` 覆盖，或用 ``with_user_setting_layer`` 逐调用注入。
+    _user_setting_file: ClassVar[Path | _AutoGlobalSetting | None] = AUTO_GLOBAL_SETTING
+    #: 一次性迁移的 legacy 锚点：缺省为 ``AUTO_GLOBAL_SETTING``（按 ``HEAGENT_HOME`` 现算 ``.env``）；
+    #: 注入层置 ``None`` 显式禁用迁移（绝不从目录布局猜测 legacy 位置）。
+    _legacy_env_file: ClassVar[Path | _AutoGlobalSetting | None] = AUTO_GLOBAL_SETTING
+
+    @classmethod
+    def _resolve_user_setting_file(cls) -> Path | None:
+        """解析当前生效的用户级 ``setting.md`` 路径（哨兵按 ``HEAGENT_HOME`` 现算，``None`` 禁用）。"""
+        raw = cls._user_setting_file
+        return global_setting_file() if isinstance(raw, _AutoGlobalSetting) else raw
+
+    @classmethod
+    def _resolve_legacy_env_file(cls) -> Path | None:
+        """解析当前生效的旧 ``.env`` 迁移锚点（哨兵按 ``HEAGENT_HOME`` 现算，``None`` 禁用迁移）。"""
+        raw = cls._legacy_env_file
+        return legacy_global_env_file() if isinstance(raw, _AutoGlobalSetting) else raw
 
     model_config = SettingsConfigDict(
         # ``.env`` 是项目级专用（用户级已迁 setting.md）；用户层走自定义源，不占 env_file。
@@ -92,7 +135,7 @@ class Settings(BaseSettings):
             init_settings,
             env_settings,
             dotenv_settings,
-            UserMarkdownSettingsSource(settings_cls, setting_file=cls._user_setting_file),
+            UserMarkdownSettingsSource(settings_cls, setting_file=cls._resolve_user_setting_file()),
             file_secret_settings,
         )
 
@@ -491,7 +534,7 @@ class Settings(BaseSettings):
         ``None`` = 未配置（对外模式据此 fail-closed）；空串 / 全空白同判。文件语法错时
         :class:`~heagent.config.user_settings.SettingsError` 原样上抛（配置坏了就该立刻看见）。
         """
-        path = type(self)._user_setting_file
+        path = type(self)._resolve_user_setting_file()
         if path is None:
             return None
         token = read_setting_md(Path(path)).get(WS_AUTH_TOKEN_KEY, "").strip()

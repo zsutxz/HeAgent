@@ -40,11 +40,16 @@
         "_parse_comma_list",
         "_settings",
         "get_settings",
+        "global_config_dir",
+        "global_setting_file",
+        "legacy_global_env_file",
         "logger",
         "reset_settings",
+        "resolve_global_setting_file",
         "resolve_runtime_config"
       ],
       "imported": [
+        "AUTO_GLOBAL_SETTING",
         "Any",
         "BaseSettings",
         "ClassVar",
@@ -56,6 +61,7 @@
         "SettingsConfigDict",
         "UserMarkdownSettingsSource",
         "ValidationError",
+        "_AutoGlobalSetting",
         "annotations",
         "heagent_home",
         "read_setting_md"
@@ -301,6 +307,7 @@
         "routing_report"
       ],
       "imported": [
+        "AUTO_GLOBAL_SETTING",
         "Any",
         "BOM",
         "ConfigGroupReport",
@@ -310,7 +317,6 @@
         "EXCLUSION_GROUPS",
         "EnvFileReport",
         "EnvScan",
-        "GLOBAL_SETTING_FILE",
         "LABELS",
         "LayerMap",
         "MASK",
@@ -321,6 +327,7 @@
         "RoutingPoolsReport",
         "SettingMdScan",
         "Settings",
+        "TYPE_CHECKING",
         "UNKNOWN_GROUP",
         "USER_ONLY_SETTING_KEYS",
         "UnknownKeyReport",
@@ -332,6 +339,7 @@
         "guards_for",
         "impact_for",
         "is_secret_key",
+        "resolve_global_setting_file",
         "scan_env_file",
         "scan_setting_md"
       ]

@@ -7,9 +7,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from heagent.config import GLOBAL_SETTING_FILE, Settings
+from heagent.config import Settings, resolve_global_setting_file
+from heagent.config.user_settings import AUTO_GLOBAL_SETTING
+
+if TYPE_CHECKING:
+    from heagent.config.user_settings import _AutoGlobalSetting
 
 from .classify import classify
 from .envscan import SettingMdScan, bom_prefixed_keys, scan_env_file, scan_setting_md
@@ -247,7 +251,9 @@ def _guard_source(env_file: str | Path) -> Path:
 
 
 def build_config_report(
-    project_env_file: str | Path, *, global_setting_file: str | Path | None = GLOBAL_SETTING_FILE
+    project_env_file: str | Path,
+    *,
+    global_setting_file: str | Path | _AutoGlobalSetting | None = AUTO_GLOBAL_SETTING,
 ) -> ConfigReport:
     """求解一个项目的有效配置（值 + 来源 + 可写性 + 诊断）。
 
@@ -258,7 +264,7 @@ def build_config_report(
     「生效语义 = 下一次 run」（I10）冲突。
     """
     project = _guard_source(project_env_file)
-    setting_file = Path(global_setting_file).expanduser() if global_setting_file is not None else None
+    setting_file = resolve_global_setting_file(global_setting_file)
     scans = {
         ConfigSource.PROJECT_ENV: scan_env_file(project),
         ConfigSource.GLOBAL_SETTING: scan_setting_md(setting_file),

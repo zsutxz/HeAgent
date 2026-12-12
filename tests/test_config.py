@@ -5,8 +5,16 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from heagent.config import GLOBAL_SETTING_FILE, Settings, get_settings, reset_settings
-from heagent.config.user_settings import SettingsError, with_user_setting_layer
+from heagent.config import (
+    GLOBAL_SETTING_FILE,
+    Settings,
+    get_settings,
+    global_config_dir,
+    global_setting_file,
+    legacy_global_env_file,
+    reset_settings,
+)
+from heagent.config.user_settings import AUTO_GLOBAL_SETTING, SettingsError, with_user_setting_layer
 from typing import Any
 
 
@@ -409,27 +417,69 @@ class TestUserSettingMd:
     def test_class_level_config_layout(
         self,
         _isolate_dotenv_files: list[str],  # noqa: PT019 - fixture 有返回值，ruff 0.15 误报
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
     ) -> None:
-        """用户层路径常量与 ``env_file`` 序列的源码契约。
-
-        用户层路径在模块导入时固化自 ``GLOBAL_SETTING_FILE``；运行时可能被 ``conftest``
-        隔离 fixture 改写（指向 tmp），故常量经源码断言、项目层经 fixture 捕获的原始序列
-        断言——两者解耦后互不干扰。
-        """
-        # 源码契约：用户层 = ~/.heagent/setting.md（类体声明的来源；运行时 attr 已被 autouse
-        # fixture 密封改写，故钉**源码文本**而非运行时属性）
+        """用户层路径动态随 ``HEAGENT_HOME`` 推导，项目层 ``env_file`` 固定为 ``.env``。"""
         assert GLOBAL_SETTING_FILE.parent.name == ".heagent"
         assert GLOBAL_SETTING_FILE.name == "setting.md"
-        init_source = (Path(__file__).parents[1] / "src" / "heagent" / "config" / "__init__.py").read_text(
-            encoding="utf-8"
-        )
-        assert "_user_setting_file: ClassVar[Path | None] = GLOBAL_SETTING_FILE" in init_source
-        assert "_legacy_env_file: ClassVar[Path | None] = LEGACY_GLOBAL_ENV_FILE" in init_source
-        assert "LEGACY_GLOBAL_ENV_FILE: Path = GLOBAL_CONFIG_DIR / " in init_source
+        assert Settings._user_setting_file is AUTO_GLOBAL_SETTING
+        assert Settings._legacy_env_file is AUTO_GLOBAL_SETTING
+
+        custom_home = tmp_path / "dynamic-home"
+        monkeypatch.setenv("HEAGENT_HOME", str(custom_home))
+        assert global_config_dir() == custom_home
+        assert global_setting_file() == custom_home / "setting.md"
+        assert legacy_global_env_file() == custom_home / ".env"
+        assert Settings._resolve_user_setting_file() == custom_home / "setting.md"
+        assert Settings._resolve_legacy_env_file() == custom_home / ".env"
 
         # 项目层：源码声明为相对 ".env"（用户层已迁 md，不占 env_file）
         assert isinstance(_isolate_dotenv_files, list) and len(_isolate_dotenv_files) == 1
         assert ".env" in _isolate_dotenv_files
+
+    def test_default_global_setting_consumers_follow_heagent_home(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """所有缺省使用用户级 ``setting.md`` 的入口随 ``HEAGENT_HOME`` 动态切换（不再读导入期固化路径）。"""
+        from heagent.cli.http_console import HttpProjectConsole
+        from heagent.config.catalog import ConfigSource, build_config_report
+        from heagent.config.write import ConfigChange, apply_config_write
+        from heagent.skills.skill_store import default_skill_roots
+
+        home = tmp_path / "isolated-home"
+        home.mkdir()
+        (home / "setting.md").write_text("---\nMAX_ITERATIONS: 42\n---\n", encoding="utf-8")
+        monkeypatch.setenv("HEAGENT_HOME", str(home))
+
+        project = tmp_path / "proj"
+        project.mkdir()
+        env_file = project / ".env"
+
+        # 1. Settings() 直接消费 HEAGENT_HOME/setting.md
+        assert Settings().max_iterations == 42
+        # 2. build_config_report 缺省参数动态解析
+        report = build_config_report(env_file)
+        max_iter = next(item for item in report.items if item.key == "MAX_ITERATIONS")
+        assert max_iter.value == 42
+        assert max_iter.source is ConfigSource.GLOBAL_SETTING
+        # 3. HttpProjectConsole 缺省参数动态解析，且显式 None 仍表示禁用
+        console_default = HttpProjectConsole(project)
+        assert console_default.global_setting_file == home / "setting.md"
+        console_disabled = HttpProjectConsole(project, global_setting_file=None)
+        assert console_disabled.global_setting_file is None
+        # 4. apply_config_write 缺省参数动态解析（以 HEAGENT_HOME/setting.md 为候选背景层）
+        result = apply_config_write(
+            [ConfigChange(key="LOG_LEVEL", value="DEBUG")],
+            env_file=env_file,
+            backups_dir=tmp_path / "backups",
+            audit_dir=tmp_path / "audit",
+            write_enabled=True,
+            expected_fingerprint=None,
+        )
+        assert result.keys == ("LOG_LEVEL",)
+        # 5. default_skill_roots 随 HEAGENT_HOME 切换
+        assert default_skill_roots(project)[0] == str(home / "skills")
 
 
 class TestSandboxEnvAllowlist:

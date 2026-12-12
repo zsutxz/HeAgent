@@ -48,7 +48,7 @@ from heagent.cli.wizard_catalog import (
     WizardItem,
     WizardKind,
 )
-from heagent.config import GLOBAL_SETTING_FILE, Settings
+from heagent.config import Settings, global_setting_file
 from heagent.config.catalog import ConfigSource, build_config_report, guards_for
 from heagent.config.envfile import check_key, parse_value
 from heagent.config.user_settings import SettingsError, read_setting_md, with_user_setting_layer, write_setting_md
@@ -542,7 +542,7 @@ def run_wizard(*, setting_file: Path | None = None, project_env_file: Path | Non
     Raises:
         click.ClickException: 非 tty、既有文件不可解析、验证未过等显性失败（带 ``Try:`` 与 ``Docs:``）。
     """
-    target = Path(setting_file) if setting_file is not None else GLOBAL_SETTING_FILE
+    target = Path(setting_file) if setting_file is not None else global_setting_file()
     project_env = Path(project_env_file) if project_env_file is not None else Path.cwd() / ".env"
     try:
         return _run_wizard(target=target.expanduser(), project_env=project_env)
