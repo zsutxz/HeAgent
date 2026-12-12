@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 import json
+import re
 import socket
 import time
 from pathlib import Path
@@ -603,3 +605,94 @@ class TestCommand:
         started = time.perf_counter()
         CliRunner().invoke(doc.doctor_cmd, [])
         assert time.perf_counter() - started < 5.0
+
+
+# ── 文档手抄计数与源码单源一致守卫（防止 6b09553d 同类 11 组 / 30 码漂移） ──
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_DOCTOR_SRC = _REPO_ROOT / "src" / "heagent" / "cli" / "doctor.py"
+_DOCTOR_COUNT_DOCS: tuple[tuple[str, bool, bool], ...] = (
+    # (相对路径, 是否声明检查组数, 是否声明诊断码数)
+    ("README.md", False, True),
+    ("docs/faq.md", True, True),
+    ("docs/frame/cli.md", True, True),
+    ("docs/frame/layout.md", True, True),
+)
+_GROUP_COUNT_RE = re.compile(r"(\d+)\s*组检查")
+_CODE_COUNT_RE = re.compile(r"(\d+)\s*个诊断码")
+
+
+def _extract_doctor_source_counts(source: str) -> tuple[int, int]:
+    """从 ``cli/doctor.py`` 源码 AST 抽取真值：``(run_checks 组数, 唯一 doctor.* 诊断码数)``。"""
+    tree = ast.parse(source)
+    group_count: int | None = None
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == "run_checks":
+            for stmt in node.body:
+                target = stmt.target if isinstance(stmt, ast.AnnAssign) else None
+                if isinstance(target, ast.Name) and target.id == "checks" and isinstance(stmt.value, ast.Tuple):
+                    group_count = len(stmt.value.elts)
+                    break
+    assert group_count is not None and group_count > 0, "未能从 run_checks 解析 checks 元组"
+
+    codes: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Finding":
+            for kw in node.keywords:
+                if (
+                    kw.arg == "code"
+                    and isinstance(kw.value, ast.Constant)
+                    and isinstance(kw.value.value, str)
+                    and kw.value.value.startswith("doctor.")
+                ):
+                    codes.add(kw.value.value)
+    assert codes, "未能从 Finding(code='doctor.*') 解析出任何诊断码"
+    return group_count, len(codes)
+
+
+def _doctor_doc_count_problems(docs: dict[str, str], *, expected_groups: int, expected_codes: int) -> list[str]:
+    """核对文档中手写的 doctor 组数/诊断码数与源码真值一致（缺声明或数字漂移都报错）。"""
+    problems: list[str] = []
+    for rel, expect_groups, expect_codes in _DOCTOR_COUNT_DOCS:
+        text = docs[rel]
+        group_hits = [int(m.group(1)) for m in _GROUP_COUNT_RE.finditer(text)]
+        code_hits = [int(m.group(1)) for m in _CODE_COUNT_RE.finditer(text)]
+        if expect_groups:
+            if not group_hits:
+                problems.append(f"{rel}: 未找到「N 组检查」声明")
+            elif any(val != expected_groups for val in group_hits):
+                problems.append(f"{rel}: 写的是 {group_hits} 组检查，源码真值为 {expected_groups} 组")
+        if expect_codes:
+            if not code_hits:
+                problems.append(f"{rel}: 未找到「N 个诊断码」声明")
+            elif any(val != expected_codes for val in code_hits):
+                problems.append(f"{rel}: 写的是 {code_hits} 个诊断码，源码真值为 {expected_codes} 个")
+    return problems
+
+
+class TestDoctorDocsCountParity:
+    """守卫：四处文档写的 doctor 检查组数与诊断码数必须与 ``cli/doctor.py`` 源码一致。"""
+
+    def test_docs_match_doctor_source_counts(self) -> None:
+        expected_groups, expected_codes = _extract_doctor_source_counts(_DOCTOR_SRC.read_text(encoding="utf-8"))
+        docs = {rel: (_REPO_ROOT / rel).read_text(encoding="utf-8") for rel, _, _ in _DOCTOR_COUNT_DOCS}
+        problems = _doctor_doc_count_problems(docs, expected_groups=expected_groups, expected_codes=expected_codes)
+        assert problems == [], (
+            "以下文档的 doctor 检查组数 / 诊断码数与 src/heagent/cli/doctor.py 不一致：\n  "
+            + "\n  ".join(problems)
+            + "\n增删 doctor 检查或 Finding 诊断码后，请同步更新上述文档。"
+        )
+
+    def test_count_guard_catches_stale_docs(self) -> None:
+        """注入反证：复现 6b09553d 前的历史旧数（11 组 / 30 码），守卫必须逐文档转红。"""
+        expected_groups, expected_codes = _extract_doctor_source_counts(_DOCTOR_SRC.read_text(encoding="utf-8"))
+        stale_docs = {
+            "README.md": "| `heagent doctor` | 只读配置诊断（30 个诊断码） |",
+            "docs/faq.md": "共 **30 个诊断码**（11 组检查）",
+            "docs/frame/cli.md": "| `doctor.py` | 11 组检查产出 30 个诊断码 |",
+            "docs/frame/layout.md": "doctor.py # 11 组检查 / 30 个诊断码",
+        }
+        problems = _doctor_doc_count_problems(
+            stale_docs, expected_groups=expected_groups, expected_codes=expected_codes
+        )
+        assert len(problems) == 7, f"期望 7 条漂移告警（1+2+2+2），实际 {problems}"
