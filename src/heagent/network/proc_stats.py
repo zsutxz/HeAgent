@@ -67,7 +67,8 @@ def _read_procfs() -> ProcessStats:
     # 第 2 个字段是带括号的进程名，可能含空格 ⇒ 从最后一个 ')' 之后开始切。
     fields = stat[stat.rfind(")") + 2 :].split()
     ticks = int(fields[11]) + int(fields[12])  # utime + stime（第 14/15 字段）
-    cpu_seconds = ticks / os.sysconf("SC_CLK_TCK")
+    # ``os.sysconf`` 仅 POSIX 存在；unused-ignore 兼顾 Windows 与 Linux/macOS 的 strict mypy。
+    cpu_seconds = ticks / os.sysconf("SC_CLK_TCK")  # type: ignore[attr-defined, unused-ignore]
     return ProcessStats(rss_bytes=rss_bytes, threads=threads, cpu_seconds=cpu_seconds, source=PROCFS_SOURCE)
 
 
@@ -95,9 +96,9 @@ def _read_windows() -> ProcessStats:
             ("PeakPagefileUsage", ctypes.c_size_t),
         ]
 
-    # ``WinDLL`` 只在 Windows 上存在（在 Linux 上跑 mypy 时看不到它，故按平台忽略该属性检查）。
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
-    psapi = ctypes.WinDLL("psapi", use_last_error=True)  # type: ignore[attr-defined]
+    # ``WinDLL`` 只在 Windows 上存在；unused-ignore 兼顾 Windows 与 Linux/macOS 的 strict mypy。
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
+    psapi = ctypes.WinDLL("psapi", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
     # 必须显式声明签名：64 位下 HANDLE 是 8 字节指针，未声明时 ctypes 按 C int 传参、按 int 回收返回值，
     # 句柄会被截断成 32 位（API 失败或作用到错误的进程），``*_SIZE_T`` 字段的返回值同样会被截断。
     kernel32.GetCurrentProcess.argtypes = []
