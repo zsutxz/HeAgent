@@ -83,6 +83,26 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 - **WS/TLS 排障工具链**：`heagent tls {init,issue,rotate-key,fingerprint,verify}`（唯一签发入口）→ `scripts/ws_tls_attest.py`（四段承兑，`--self-check` 可离线自证）→ `scripts/ws_manual_probe.py`（配 `tls_ws_stub.py`）→ `scripts/cleanup_orphan_containers.ps1`；细节见各脚本头注释。
 - **外网暴露（cpolar）**：`scripts/cpolar_tunnel.ps1`（起隧道并回读公网地址）→ `cpolar_selftest.ps1`（六项判据）→ `cpolar_publish.py --apply|--watch`（回填 App 的 `websocket_endpoint`）；默认 `tcp` 透传（客户端 CA / pin 照常适用），`-Protocol http` 在 cpolar 侧终结 TLS、pin 必然不匹配；公网地址唯一共享落点 `<数据根>/tmp/cpolar-address.txt`（数据根 = `~/.heagent/projects/<slug>/`，即 `WorkspacePaths.data_root`）；判据 `tests/test_cpolar_publish.py`，细节见脚本头注释。
 
+### 规则 ↔ 强制手段对照表
+
+> 每次人工纠偏同类失误≥2 次时优先补高一层守卫（架构 → 类型/lint/CI → 测试 → 仅规则）；表内规则一旦由架构消除则直接删行，无自动守卫项明确标「仅人工（Level 4）」。
+
+| 规则 / 不变量 | 强制手段 |
+| --- | --- |
+| 依赖方向、`network/` 隔离、`cli/` 布局与薄壳、单文件 ≤1000 行 | `tests/test_architecture_contracts.py` + `scripts/static_contract_check.py`（CI + pre-commit） |
+| 仓内与脚本禁引 `GLOBAL_*` 固化路径常量（统一动态 `HEAGENT_HOME`） | `tests/test_architecture_contracts.py::test_no_internal_frozen_global_config_constants` |
+| `tests/` 点分字符串 patch / monkeypatch 目标可解析 | `tests/test_patch_targets_resolve.py`（CI + pre-commit `fast-contract-guards`） |
+| ruff `S###` ↔ bandit `B###` 抑制镜像、nosec 禁英文词 | `tests/test_security_suppressions.py`（CI + pre-commit `fast-contract-guards`） |
+| 注释与 docstring 语言分面、段标题单一形态 `# ── 段名 ──` | `tests/test_comment_conventions.py` |
+| 五份契约基线零漂移（导出 / 路由 / 异常 / 传输错误码 / 框架错误码） | `scripts/contract_snapshot.py --check` + `tests/test_contract_baselines.py`（CI + pre-commit） |
+| 安全口径派生副本、WS 端点可见性、`CLAUDE.md` 单源、文档链接 | `tests/test_security_posture_contract.py` + `tests/test_architecture_contracts.py` + `tests/test_docs_links.py` + `mkdocs build --strict` |
+| `heagent doctor` 检查组数与诊断码数文档同步 | `tests/test_cli_doctor.py::TestDoctorDocsCountParity` |
+| 本地门禁 / pre-commit ↔ CI `lint` 双向一致 + 运行态 `.heagent/{runs,cron,memory}` 零泄漏 | `tests/test_quality_gate.py` + `scripts/quality_gate.py`（CI `test` job `--check-runtime-state-clean`） |
+| 台账活动计数三站点一致与 67 基线 ID 守恒 | `tests/test_deferred_id_registry.py` + `tests/test_deferred_ledger.py` |
+| 发版双版本号同步与 `CHANGELOG.md` 归节 | `tests/test_release_workflow_contract.py` |
+| 代码风格 / 严格类型 / 安全扫描 | `ruff check` + `ruff format --check` + `mypy src` + `bandit -r src/ -ll`（CI + pre-commit） |
+| 提交前呈报、中文 Conventional Commit 写法、长会话读回防串扰 | 无自动守卫 — 仅人工 / 协作纪律（Level 4） |
+
 ## 本机环境注意（非项目事实）
 
 - 本地 Python 3.13 的 `pytest --cov` 有 pydantic-settings × coverage 兼容问题 ⇒ 本地验证用不带 `--cov` 的 `pytest`，覆盖率门交给 CI 与 `scripts/quality_gate.py`。
