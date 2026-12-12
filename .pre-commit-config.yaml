@@ -1,7 +1,7 @@
-# pre-commit 钩子：提交前自动跑 ruff check / ruff format / mypy / bandit，
-# 与 CI（.github/workflows/ci.yml）三道检查保持一致。
+# pre-commit 钩子：提交前自动跑静态契约 / ruff check / ruff format / mypy / bandit / 契约快照 / 快速守卫，
+# 与 CI（.github/workflows/ci.yml）的 lint 阶段保持一致（双向一致由 tests/test_quality_gate.py 守卫）。
 #
-# 采用 local hooks（language: system）直接调用项目 dev 依赖里的 ruff/mypy/bandit，
+# 采用 local hooks（language: system）直接调用项目 dev 依赖里的 ruff/mypy/bandit/pytest，
 # 保证版本与本地开发、CI（pip install -e ".[dev]"）完全一致；
 # mypy 也能看到 pydantic 等依赖，无需 additional_dependencies。
 #
@@ -24,20 +24,26 @@ repos:
   # ── HeAgent 专项 hooks ──
   - repo: local
     hooks:
+      # 静态契约预检（零第三方依赖：反向依赖 / 文件规模 / cli 布局 / 基线齐全 / 文档链接）
+      - id: static-contract-check
+        name: static contract check
+        entry: python scripts/static_contract_check.py
+        language: system
+        pass_filenames: false
       # 先 check（--fix 修可修的 lint 问题，如删未用 import / 排 import 顺序）
       - id: ruff-check
         name: ruff check --fix
         entry: python -m ruff check --fix
         language: system
         types: [python]
-        files: ^(src|tests|examples)/
+        files: ^(src|tests|scripts|examples)/
       # 后 format（统一排版，与 CI 的 ruff format --check 对齐）
       - id: ruff-format
         name: ruff format
         entry: python -m ruff format
         language: system
         types: [python]
-        files: ^(src|tests|examples)/
+        files: ^(src|tests|scripts|examples)/
       # mypy 需完整模块图，固定跑整个 src（pass_filenames: false）
       - id: mypy
         name: mypy (strict)
@@ -46,12 +52,27 @@ repos:
         types: [python]
         pass_filenames: false
         args: [src]
-      # bandit 安全扫描（与 CI 一致，-ll 仅 low+ 告警）
+      # bandit 安全扫描（与 CI 一致：-r src/ -ll；pass_filenames=false 时必须显式带 src/ 目标）
       - id: bandit
         name: bandit (security)
         entry: python -m bandit
         language: system
         types: [python]
         files: ^src/
-        args: ['-r', '-ll']
+        args: ['-r', 'src/', '-ll']
+        pass_filenames: false
+      # 五份契约基线零漂移检查（public / routes / exceptions / transport_errors / error_codes）
+      - id: contract-snapshot
+        name: contract snapshot check
+        entry: python scripts/contract_snapshot.py --check
+        language: system
+        files: ^(src/|scripts/contract_snapshot\.py|tests/fixtures/contract_baselines/)
+        pass_filenames: false
+      # 快速契约守卫（<1s）：双引擎安全抑制注解对齐 + 字符串 patch 目标可解析
+      - id: fast-contract-guards
+        name: fast contract guards (nosec + patch targets)
+        entry: python -m pytest -q tests/test_security_suppressions.py tests/test_patch_targets_resolve.py
+        language: system
+        types: [python]
+        files: ^(src|tests)/
         pass_filenames: false

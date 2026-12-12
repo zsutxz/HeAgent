@@ -5,9 +5,13 @@ import shlex
 from pathlib import Path
 from types import SimpleNamespace
 
+import yaml
+
 from scripts import quality_gate
 
-CI_WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+PRE_COMMIT_CONFIG = REPO_ROOT / ".pre-commit-config.yaml"
 #: 刻意**不**进默认本地门的 CI 步骤：需要联网查漏洞库（本地走 `--with-audit` 显式 opt-in）。
 CI_ONLY_TOOLS = {"pip-audit"}
 #: CI lint job 的静态检查工具：每一条都必须在本地门里有等价入口。
@@ -236,3 +240,120 @@ def test_check_runtime_state_clean_catches_leaked_file(tmp_path: Path, capsys) -
     leaked.write_text("leaked", encoding="utf-8")
     assert quality_gate.check_runtime_state_clean(tmp_path) == 1
     assert ".heagent/memory/MEMORY.md" in capsys.readouterr().err
+
+
+# ── pre-commit ↔ CI lint 双向一致守卫 ──
+
+_PRE_COMMIT_DIR_PATTERN = re.compile(r"^\^\((?P<dirs>[a-zA-Z0-9_|]+)\)/$")
+_CI_LOCAL_SCRIPT_GATES = (
+    "scripts/static_contract_check.py",
+    "scripts/contract_snapshot.py",
+)
+
+
+def _extract_local_hooks(config: dict[str, object]) -> dict[str, dict[str, object]]:
+    """提取 `.pre-commit-config.yaml` 中 `repo: local` 的 hook 映射（id → hook 配置）。"""
+    hooks: dict[str, dict[str, object]] = {}
+    repos = config.get("repos")
+    if not isinstance(repos, list):
+        return hooks
+    for repo in repos:
+        if isinstance(repo, dict) and repo.get("repo") == "local":
+            for hook in repo.get("hooks", []):
+                if isinstance(hook, dict) and isinstance(hook.get("id"), str):
+                    hooks[hook["id"]] = hook
+    return hooks
+
+
+def _hook_target_paths(hook: dict[str, object]) -> frozenset[str]:
+    """解析 local hook 覆盖的顶层目录集合。
+
+    - ``pass_filenames: false`` 的工具（mypy / bandit）：目标路径必须显式写在 ``entry`` + ``args`` 中
+      （否则像历史 ``bandit -r -ll`` 缺 ``src/`` 会直接退出码 2 崩溃）。
+    - 逐文件模式（ruff-check / ruff-format）：目录集合由 ``files: ^(a|b|...)/`` 锚定。
+    """
+    if hook.get("pass_filenames") is False:
+        tokens = shlex.split(str(hook.get("entry", ""))) + [str(a) for a in (hook.get("args") or [])]
+        normalized = _module_form(tokens)
+        return _spec(normalized)[2]
+    files_regex = str(hook.get("files", ""))
+    match = _PRE_COMMIT_DIR_PATTERN.match(files_regex)
+    if match is None:
+        return frozenset()
+    return frozenset(match.group("dirs").split("|"))
+
+
+def _pre_commit_parity_problems(config: dict[str, object], ci_commands: list[list[str]]) -> list[str]:
+    """校对 `.pre-commit-config.yaml` 的 local hooks 与 CI `lint` job 的静态门和脚本门。"""
+    problems: list[str] = []
+    local_hooks = _extract_local_hooks(config)
+
+    hook_id_for_gate = {
+        ("ruff", "check"): "ruff-check",
+        ("ruff", "format"): "ruff-format",
+        ("mypy", ""): "mypy",
+        ("bandit", ""): "bandit",
+    }
+    ci_specs: dict[tuple[str, str], frozenset[str]] = {}
+    for cmd in ci_commands:
+        spec = _spec(cmd)
+        if (spec[0], spec[1]) in hook_id_for_gate:
+            ci_specs[(spec[0], spec[1])] = spec[2]
+
+    for gate, hook_id in hook_id_for_gate.items():
+        if gate not in ci_specs:
+            problems.append(f"CI lint 缺少静态门 {gate}")
+            continue
+        hook = local_hooks.get(hook_id)
+        if hook is None:
+            problems.append(f".pre-commit-config.yaml 缺少 local hook `{hook_id}`")
+            continue
+        hook_paths = _hook_target_paths(hook)
+        if hook_paths != ci_specs[gate]:
+            problems.append(
+                f"pre-commit hook `{hook_id}` 覆盖路径 {sorted(hook_paths)} "
+                f"!= CI {sorted(ci_specs[gate])}（若 pass_filenames=false 请检查 args 目标路径）"
+            )
+
+    entries = [str(hook.get("entry", "")) for hook in local_hooks.values()]
+    for script in _CI_LOCAL_SCRIPT_GATES:
+        if any(script in cmd for cmd in ci_commands) and not any(script in entry for entry in entries):
+            problems.append(f".pre-commit-config.yaml 缺少 CI 脚本门 `{script}`")
+
+    return problems
+
+
+def test_pre_commit_static_hooks_match_ci_lint() -> None:
+    """`.pre-commit-config.yaml` 的静态门与脚本门必须与 CI `lint` job 对齐。"""
+    config = yaml.safe_load(PRE_COMMIT_CONFIG.read_text(encoding="utf-8"))
+    problems = _pre_commit_parity_problems(config, _lint_job_commands())
+    assert problems == [], "pre-commit 与 CI lint 存在漂移：\n  " + "\n  ".join(problems)
+
+
+def test_pre_commit_parity_catches_past_drift() -> None:
+    """注入反证：复现 `.pre-commit-config.yaml` 历史三处真实漂移，守卫必须逐条转红。"""
+    base = yaml.safe_load(PRE_COMMIT_CONFIG.read_text(encoding="utf-8"))
+    ci_commands = _lint_job_commands()
+
+    # 反证 1：历史 ruff-check 漏扫 scripts/（曾为 ^(src|tests|examples)/）
+    bad_ruff = yaml.safe_load(PRE_COMMIT_CONFIG.read_text(encoding="utf-8"))
+    _extract_local_hooks(bad_ruff)["ruff-check"]["files"] = "^(src|tests|examples)/"
+    ruff_problems = _pre_commit_parity_problems(bad_ruff, ci_commands)
+    assert any("ruff-check" in msg and "scripts" in msg for msg in ruff_problems), ruff_problems
+
+    # 反证 2：历史 bandit 在 pass_filenames=false 下漏写 src/（实际报退出码 2）
+    bad_bandit = yaml.safe_load(PRE_COMMIT_CONFIG.read_text(encoding="utf-8"))
+    _extract_local_hooks(bad_bandit)["bandit"]["args"] = ["-r", "-ll"]
+    bandit_problems = _pre_commit_parity_problems(bad_bandit, ci_commands)
+    assert any("bandit" in msg for msg in bandit_problems), bandit_problems
+
+    # 反证 3：缺少 CI 的 static_contract_check.py 脚本门
+    bad_scripts = yaml.safe_load(PRE_COMMIT_CONFIG.read_text(encoding="utf-8"))
+    for repo in bad_scripts["repos"]:
+        if repo.get("repo") == "local":
+            repo["hooks"] = [h for h in repo["hooks"] if h.get("id") != "static-contract-check"]
+    script_problems = _pre_commit_parity_problems(bad_scripts, ci_commands)
+    assert any("static_contract_check.py" in msg for msg in script_problems), script_problems
+
+    # 确认当前配置本身为绿
+    assert _pre_commit_parity_problems(base, ci_commands) == []
