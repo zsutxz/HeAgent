@@ -482,7 +482,7 @@ async def test_prune_sandbox_dirs_never_follows_symlinks(tmp_path: Path, caplog:
 
     assert link.exists()
     assert keep.exists()  # 绝不穿透链接删目标
-    assert any("symlinked entry" in record.message for record in caplog.records)
+    assert any("symlink or junction" in record.message for record in caplog.records)
 
 
 async def test_prune_sandbox_dirs_is_bounded_per_pass(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -508,7 +508,7 @@ def test_sandbox_dir_activity_refuses_symlinked_dir(
 
     assert newest == 0.0
     assert reclaimable is False
-    assert any("symlinked entry" in record.message for record in caplog.records)
+    assert any("symlink or junction" in record.message for record in caplog.records)
 
 
 def test_real_windows_junction_is_refused_by_housekeeping_and_sandbox(tmp_path: Path) -> None:

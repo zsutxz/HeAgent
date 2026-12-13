@@ -98,18 +98,19 @@ class SandboxPruneOutcome:
 
 
 def _sandbox_dir_activity(path: Path) -> tuple[float, bool]:
-    """返回 ``(最新 mtime, 是否可安全回收)``；只扫一层子项，符号链接一律不回收。
+    """返回 ``(最新 mtime, 是否可安全回收)``；只扫一层子项，符号链接 / junction 一律不回收。
 
     活跃度取「目录自身 + 直接子项」中最新的 mtime：正在使用的 run 写文件即刷新子项
     mtime，因此保留期内的目录不会被误删（这是「不删正在跑的 run」的判活依据）。
     只扫一层是有意为之——判定成本有界且可预测，不递归整棵目录树。
 
-    符号链接返回 ``(0.0, False)``：回收方**绝不穿透链接**（``rmtree`` 对符号链接会拒绝，
-    但显式判定更早、更清楚），链接目标不属于本模块的清理范围。
+    符号链接与 Windows NTFS junction 返回 ``(0.0, False)``：回收方**绝不穿透链接**
+    （``rmtree`` 对符号链接会拒绝，但对 junction 会穿越目录树，显式判定更早、更安全），
+    链接目标不属于本模块的清理范围。
     """
     try:
         if is_link_or_junction(path):
-            logger.warning("sandbox prune: refusing to reclaim symlinked entry %s", path)
+            logger.warning("sandbox prune: refusing to reclaim symlink or junction %s", path)
             return 0.0, False
         newest = path.stat().st_mtime
         with os.scandir(path) as it:
