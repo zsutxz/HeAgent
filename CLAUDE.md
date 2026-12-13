@@ -107,6 +107,20 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 | 代码风格 / 严格类型 / 安全扫描 | `ruff check` + `ruff format --check` + `mypy src` + `bandit -r src/ -ll`（CI + pre-commit） |
 | 提交前呈报、中文 Conventional Commit 写法、长会话读回防串扰 | 无自动守卫 — 仅人工 / 协作纪律（Level 4） |
 
+## Agent skills
+
+### Issue tracker
+
+Repo-local BMAD ticket tree (`docs/current` → `docs/<goal-id>/tickets/`), plus `todo/todo.md` and `_bmad-output/open-items.md`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Canonical five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context (`docs/GLOSSARY.md` + `docs/decisions/`). See `docs/agents/domain.md`.
+
 ## 本机环境注意（非项目事实）
 
 - 本地 Python 3.13 的 `pytest --cov` 有 pydantic-settings × coverage 兼容问题 ⇒ 本地验证用不带 `--cov` 的 `pytest`，覆盖率门交给 CI 与 `scripts/quality_gate.py`。
