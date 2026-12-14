@@ -573,6 +573,13 @@ class SkillCatalog:
             canonical_id = self._canonical_id(declared_id)
             source_id = metadata.source_id.strip() or metadata.name.strip() or source_id
             aliases = list(metadata.aliases)
+            # 短目录中的 he-* 工作流改用规范名后，保留目录短名的兼容入口。
+            if (
+                not metadata.source_id
+                and canonical_id == f"he-{package_root.name}"
+                and (package_root / "workflow.md").is_file()
+            ):
+                aliases.append(package_root.name)
             if source_id != canonical_id:
                 aliases.append(source_id)
             if canonical_id.startswith("he-"):

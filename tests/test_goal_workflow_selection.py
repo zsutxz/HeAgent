@@ -22,7 +22,7 @@ from heagent.engine.workflow_resource import WorkflowResource
 from heagent.goal.application import read_workflow_binding, resolve_bound_workflow, resolve_skill_package
 from heagent.goal.doctor import diagnose_workflow
 from heagent.goal.workflow_loader import read_workflow, workflow_revision
-from heagent.skills.skill_packages import SkillCatalog
+from heagent.skills.skill_packages import SkillCatalog, SkillResolver
 from heagent.pub.frontmatter import parse_strict_pairs, split_frontmatter
 
 _PROMPT_TEMPLATE = (
@@ -704,20 +704,27 @@ async def test_frozen_revision_flows_into_verify_step(
 
 _SHIPPED_SKILLS = Path(__file__).resolve().parents[1] / ".heagent" / "skills"
 
-_SHIPPED_WORKFLOW_PACKAGES = ("he-loop",)
+_SHIPPED_WORKFLOW_PACKAGES = (("loop", "he-loop"),)
 
 
-@pytest.mark.parametrize("skill_id", _SHIPPED_WORKFLOW_PACKAGES)
-def test_shipped_workflow_packages_pass_catalog_loader_and_doctor(skill_id: str) -> None:
+@pytest.mark.parametrize("directory,skill_id", _SHIPPED_WORKFLOW_PACKAGES)
+def test_shipped_workflow_packages_pass_catalog_loader_and_doctor(
+    directory: str, skill_id: str, tmp_path: Path
+) -> None:
     """每个随包工作流包：可发现、可装载、声明合规、doctor 预检零问题。
 
     名单只收**自足包**（步骤不指名本机角色包）——`he-goal` 依赖 bmad-* 角色包，
     缺包时 doctor 必报 role_package_missing，不适合作 CI 判据。
     """
-    catalog = SkillCatalog([str(_SHIPPED_SKILLS)])
+    import shutil
+
+    # 本机生成的 meta.yaml 可能掩盖随包声明缺失。只带入发布包的静态文件。
+    shutil.copytree(_SHIPPED_SKILLS / directory, tmp_path / directory, ignore=shutil.ignore_patterns("meta.yaml"))
+    catalog = SkillCatalog([str(tmp_path)])
     entry = next(item for item in catalog.scan() if item.canonical_id == skill_id)
     assert entry.available and entry.package is not None
     package = entry.package
+    assert SkillResolver(catalog).resolve(directory) is package
 
     from heagent.goal.application import validate_goal_workflow
 

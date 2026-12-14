@@ -1,5 +1,5 @@
 ---
-name: loop
+name: he-loop
 description: 目标驱动开发（声明式 8 步工作流）：/loop 命令与多阶段大目标的触发与执行
 triggers: [/loop, loop 工作流]
 negative_triggers: [/goal, code review, 代码评审, 技能评审, 重构, refactor]

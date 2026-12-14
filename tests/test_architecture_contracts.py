@@ -1056,30 +1056,33 @@ def test_pyproject_does_not_declare_a_dead_pytest_benchmark_table() -> None:
 _STATIC_WORKFLOW_PACKAGE_NAMES = ("he-goal", "he-loop")
 
 
-def _workflow_package_names() -> tuple[str, ...]:
-    """从 ``.heagent/skills/*/meta.yaml`` 派生 goal workflow 包名（canonical_id + aliases）。
+def _workflow_package_names(skills_root: Path = TARGET_ROOT / ".heagent" / "skills") -> tuple[str, ...]:
+    """只读取带 workflow.md 的包，沿用技能加载器的元数据解析和名称回退。"""
+    from heagent.skills.skill_packages import SkillPackage
 
-    只取 ``he-*`` 的 canonical id——goal workflow 包遵循技能目录的 ``he-*`` canonical 约定
-    （bmad-* 是别名形态的普通技能，其 workflow.md 不是 goal 工作流）。新增包自动入列；
-    静态两名保留为兜底并集。aliases 是短词（如 ``product`` / ``security``），故扫描按
-    **词边界**匹配——``engine/ledger.py`` 的 ``usedforsecurity=False`` 是合法标识符，
-    子串匹配会误报。
-    """
-    names: set[str] = set(_STATIC_WORKFLOW_PACKAGE_NAMES)
-    skills_root = TARGET_ROOT / ".heagent" / "skills"
-    if not skills_root.is_dir():
-        return tuple(sorted(names))
-    from heagent.pub.frontmatter import parse_strict_pairs  # noqa: PLC0415
-
-    for meta_file in sorted(skills_root.glob("*/meta.yaml")):
-        values = parse_strict_pairs(meta_file.read_text(encoding="utf-8"))
-        canonical = values.get("canonical_id", "").strip()
-        if not canonical.startswith("he-"):
-            continue
-        names.add(canonical)
-        aliases = values.get("aliases", "").strip().strip("[]")
-        names.update(alias.strip().strip("\"'") for alias in aliases.split(",") if alias.strip())
+    names = set(_STATIC_WORKFLOW_PACKAGE_NAMES)
+    for workflow in sorted(skills_root.glob("*/workflow.md")):
+        root = workflow.parent
+        metadata = SkillPackage(skill_id=root.name, root=root).read_entry().metadata
+        canonical = metadata.canonical_id or metadata.name or root.name
+        if canonical.startswith("he-"):
+            names.add(canonical)
+            names.update(metadata.aliases)
     return tuple(sorted(names))
+
+
+def test_workflow_names_do_not_require_local_metadata(tmp_path: Path) -> None:
+    """非工作流技能的本地写入不能干扰工作流检查，随包名称无需运行时元数据。"""
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "meta.yaml").write_text("invalid line", encoding="utf-8")
+    package = tmp_path / "sample"
+    package.mkdir()
+    (package / "workflow.md").write_text("# Workflow", encoding="utf-8")
+    (package / "SKILL.md").write_text("---\nname: he-sample\n---\n# Sample", encoding="utf-8")
+    assert "he-sample" in _workflow_package_names(tmp_path)
+    (package / "meta.yaml").write_text("canonical_id: he-custom\naliases: [custom]\n", encoding="utf-8")
+    assert {"he-custom", "custom"} <= set(_workflow_package_names(tmp_path))
 
 
 def test_engine_and_goal_layers_hold_no_workflow_package_name_branches() -> None:
@@ -1090,9 +1093,7 @@ def test_engine_and_goal_layers_hold_no_workflow_package_name_branches() -> None
     专用分支」的回潮。application.py 的 ``GOAL_SKILLS_ROOT`` 是路径不是分支，不在此列；
     入口层（cli）的用户可见提示文案允许出现包 id，不在扫描范围。
 
-    banned 名单从 ``.heagent/skills/*/meta.yaml`` 的 canonical_id + aliases **派生**（新增包
-    自动入列，静态五名兜底），aliases 短词按词边界匹配（见
-    :func:`_workflow_package_names`）。
+    包名与别名从工作流包派生，保留随包名称兜底。短别名按词边界匹配。
     """
     banned = _workflow_package_names()
     pattern = re.compile(r"\b(?:" + "|".join(re.escape(name) for name in banned) + r")\b")
