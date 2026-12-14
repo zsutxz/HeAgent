@@ -90,7 +90,7 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 | 规则 / 不变量 | 强制手段 |
 | --- | --- |
 | 依赖方向、`network/` 隔离、`cli/` 布局与薄壳、单文件 ≤1000 行 | `tests/test_architecture_contracts.py` + `scripts/static_contract_check.py`（CI + pre-commit） |
-| 仓内与脚本禁引 `GLOBAL_*` 固化路径常量（统一动态 `HEAGENT_HOME`） | `tests/test_architecture_contracts.py::test_no_internal_frozen_global_config_constants` |
+| 源码、脚本与示例禁引 `GLOBAL_*` 固化路径常量（统一动态 `HEAGENT_HOME`） | `tests/test_architecture_contracts.py::test_no_internal_frozen_global_config_constants` + `scripts/static_contract_check.py`（CI + pre-commit 共用扫描函数） |
 | 仓内与脚本禁裸调 `.is_symlink()`（统一 `persist.is_link_or_junction`，防 Windows NTFS junction 穿透） | `tests/test_architecture_contracts.py::test_no_bare_is_symlink_calls` |
 | `src/` / `scripts/` / `examples/` / `tests/` 子进程 `text=True` 与文本读写显式 `encoding="utf-8"` | `tests/test_architecture_contracts.py::test_explicit_utf8_encoding_for_subprocess_and_text_io` + `scripts/static_contract_check.py`（CI + pre-commit 共用扫描函数） |
 | 源码、脚本与示例禁裸 `.unlink()` 删锁文件（统一 `persist.retire_lock` 先持锁再删） | `tests/test_architecture_contracts.py::test_no_bare_lock_file_unlink` + `scripts/static_contract_check.py`（CI + pre-commit 共用扫描函数） |

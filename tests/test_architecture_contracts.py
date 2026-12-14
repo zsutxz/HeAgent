@@ -1417,6 +1417,7 @@ def test_source_files_stay_under_the_line_ceiling() -> None:
 def _source_checks(repo: Path) -> dict[str, list[str]]:
     """pytest 与静态预检共用扫描范围。每个文件只读取、解析一次。"""
     results: dict[str, list[str]] = {
+        "global paths": [],
         "text encoding": [],
         "lock recovery": [],
         "test constructors": [],
@@ -1432,6 +1433,8 @@ def _source_checks(repo: Path) -> dict[str, list[str]]:
             if folder == "tests":
                 results["test constructors"].extend(_object_new_offenders(tree, label))
                 continue
+            if label != "src/heagent/config/__init__.py":
+                results["global paths"].extend(_frozen_global_path_offenders(tree, label))
             persist = label == "src/heagent/pub/persist.py"
             if not persist:
                 results["lock recovery"].extend(_bare_lock_unlink_offenders(tree, label))
@@ -1454,9 +1457,9 @@ _FROZEN_GLOBAL_PATH_REPLACEMENTS: dict[str, str] = {
 }
 
 
-def _frozen_global_path_offenders(source: str, label: str) -> list[str]:
+def _frozen_global_path_offenders(source: str | ast.Module, label: str) -> list[str]:
     """扫描单份源码是否导入或引用了 import 期固化的 ``GLOBAL_*`` 路径常量。"""
-    tree = ast.parse(source)
+    tree = ast.parse(source) if isinstance(source, str) else source
     hits: list[str] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module in ("heagent.config", "config"):
@@ -1474,22 +1477,14 @@ def _frozen_global_path_offenders(source: str, label: str) -> list[str]:
     return hits
 
 
-def test_no_internal_frozen_global_config_constants() -> None:
-    """``src/heagent``（除 ``config/__init__.py`` 兼容导出定义处）与 ``scripts/`` 不得消费 ``GLOBAL_*`` 固化常量。
+def test_no_internal_frozen_global_config_constants(source_checks: dict[str, list[str]]) -> None:
+    """源码、脚本和示例除 ``config/__init__.py`` 兼容导出外不得消费 ``GLOBAL_*`` 固化常量。
 
     为什么必须从结构上拦住：import 期求值的 ``GLOBAL_CONFIG_DIR`` / ``GLOBAL_SETTING_FILE`` /
     ``LEGACY_GLOBAL_ENV_FILE`` 不响应运行期或测试期改写的 ``HEAGENT_HOME``，且用作函数默认参数时连
     ``monkeypatch.setattr`` 都改不到，导致测试静默读写开发机真实 ``~/.heagent/setting.md``。
     """
-    config_init = (SRC / "config" / "__init__.py").resolve()
-    scan_files = [
-        *[p for p in sorted(SRC.rglob("*.py")) if p.resolve() != config_init],
-        *sorted((TARGET_ROOT / "scripts").rglob("*.py")),
-    ]
-    offenders: list[str] = []
-    for path in scan_files:
-        label = path.relative_to(TARGET_ROOT).as_posix()
-        offenders.extend(_frozen_global_path_offenders(path.read_text(encoding="utf-8"), label))
+    offenders = source_checks["global paths"]
     assert offenders == [], "以下仓内代码引用了 import 期固化的 GLOBAL_* 路径常量：\n  " + "\n  ".join(offenders)
 
     # 注入反证：复现历史真实漏网形态（如 doctor.py / report.py 曾导入 GLOBAL_SETTING_FILE），判据必须转红。
