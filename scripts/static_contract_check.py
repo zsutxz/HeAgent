@@ -6,8 +6,8 @@
 lint job 早期阶段），这些约束会**整体失去守卫**：pytest 在收集阶段就 ImportError，红的信息是
 「缺包」，而不是「哪条依赖越线」。
 
-本脚本用两条零依赖路径复算其中**五类结构性约束**（反向依赖 / 文件规模 / cli 布局〔含 goal 子包〕 /
-基线完整性 / 文档链接），**不引入第二份规则**。如实声明的边界：其余契约仍归 pytest 承接，且没有任何
+本脚本用两条零依赖路径复算其中**六类约束**（反向依赖 / 文件规模 / cli 布局〔含 goal 子包〕 /
+基线完整性 / 文档链接 / 显式文本编码），**不引入第二份规则**。如实声明的边界：其余契约仍归 pytest 承接，且没有任何
 守卫钉住「预检覆盖了哪些契约用例」——新增契约用例会静默落在预检面外（2026-12-08 审查 L17）：
 
 1. **AST 搬运**（:func:`_load_contract_kernel`）：从契约测试里抽出常量表与纯函数内核
@@ -68,6 +68,8 @@ _KERNEL_FUNCTIONS = (
     "_package_of",
     "_module_imports",
     "_package_modules",
+    "_missing_utf8_encoding_offenders",
+    "_text_encoding_offenders",
 )
 
 #: cli 布局白名单所在的用例（白名单本身在它的 ``assert actual == [...]`` 里）。
@@ -97,7 +99,7 @@ def _load_contract_kernel() -> dict:
     """从契约测试里抽出常量与纯函数内核（不 import heagent ⇒ 不触发 pydantic 依赖）。
 
     抽取失败**不是**可以降级的情形：它意味着契约测试的结构变了、本脚本的搬运表过期，
-    此时静默返回空内核会让五条判据全部恒真。因此直接 ``SystemExit(2)`` 并列出缺失名。
+    此时静默返回空内核会让相关判据全部恒真。因此直接 ``SystemExit(2)`` 并列出缺失名。
     """
     tree = ast.parse(CONTRACT_TEST.read_text(encoding="utf-8"))
     namespace: dict = {"ast": ast, "Path": Path, "SRC": SRC}
@@ -400,7 +402,7 @@ def _check_docs_links(path: Path = DOCS_LINK_TEST) -> list[str]:
 
 
 def _run_checks() -> dict[str, list[str]]:
-    """按「越便宜越先跑」的顺序跑五条静态判据，返回 ``标签 → 问题清单``。"""
+    """按「越便宜越先跑」的顺序跑静态判据，返回 ``标签 → 问题清单``。"""
     kernel = _load_contract_kernel()
     return {
         "reverse imports": _check_reverse_imports(kernel),
@@ -408,6 +410,7 @@ def _run_checks() -> dict[str, list[str]]:
         "cli package layout": _check_cli_layout(),
         "contract baselines": _check_baselines(),
         "docs links": _check_docs_links(),
+        "text encoding": kernel["_text_encoding_offenders"](REPO_ROOT),
     }
 
 
@@ -474,6 +477,24 @@ def _self_check_teeth(kernel: dict) -> list[tuple[str, bool]]:
     旧 self-check 只覆盖纯函数助手；这三类的逻辑写反（如 ``count < limit``）时旧自检与门禁全绿。
     """
     cases: list[tuple[str, bool]] = []
+
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        for folder, source in (
+            ("src/heagent", 'p.read_text(encoding="utf-8")'),
+            ("scripts", 'subprocess.run(command, text=True, errors="replace")'),
+            ("tests", 'f.write_text("hello")'),
+        ):
+            path = repo / folder / "sample.py"
+            path.parent.mkdir(parents=True)
+            path.write_text(source, encoding="utf-8")
+        hits = kernel["_text_encoding_offenders"](repo)
+        cases.append(
+            (
+                "文本编码缺失定位到脚本和测试",
+                [h.split(":", 1)[0] for h in hits] == ["scripts/sample.py", "tests/sample.py"],
+            )
+        )
 
     # _fail_loud 的退出码契约：搬运面失败必须退出 2（M5）。
     try:

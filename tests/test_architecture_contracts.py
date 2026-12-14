@@ -1545,18 +1545,26 @@ def _missing_utf8_encoding_offenders(source: str, label: str) -> list[str]:
     return hits
 
 
+def _text_encoding_offenders(repo: Path) -> list[str]:
+    """让 pytest 与无依赖静态预检共用扫描范围和判据。"""
+    offenders: list[str] = []
+    for root in (repo / "src" / "heagent", repo / "scripts", repo / "tests"):
+        paths = sorted(root.rglob("*.py"))
+        if not paths:
+            offenders.append(f"{root} 未找到 Python 源文件，请检查扫描路径")
+        for path in paths:
+            label = path.relative_to(repo).as_posix()
+            offenders.extend(_missing_utf8_encoding_offenders(path.read_text(encoding="utf-8"), label))
+    return offenders
+
+
 def test_explicit_utf8_encoding_for_subprocess_and_text_io() -> None:
     """``src/``、``scripts/``、``tests/`` 的子进程文本模式与文本读写必须显式传 ``encoding=``。
 
     Windows 默认 locale 为 GBK（CP936），缺 ``encoding="utf-8"`` 时中文子进程输出与文件读写会静默
     触发 ``UnicodeDecodeError`` 或读线程吞错返回 ``stdout=None``（ruff PLW1514 只管 open，不管 subprocess/Path）。
     """
-    scan_roots = (SRC, TARGET_ROOT / "scripts", TARGET_ROOT / "tests")
-    offenders: list[str] = []
-    for root in scan_roots:
-        for path in sorted(root.rglob("*.py")):
-            label = path.relative_to(TARGET_ROOT).as_posix()
-            offenders.extend(_missing_utf8_encoding_offenders(path.read_text(encoding="utf-8"), label))
+    offenders = _text_encoding_offenders(TARGET_ROOT)
     assert offenders == [], "以下调用缺少显式 encoding='utf-8'：\n  " + "\n  ".join(offenders)
 
     # 注入反证：三类常见遗漏形态必须全被拦住。
