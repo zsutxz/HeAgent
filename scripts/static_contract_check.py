@@ -6,16 +6,16 @@
 lint job 早期阶段），这些约束会**整体失去守卫**：pytest 在收集阶段就 ImportError，红的信息是
 「缺包」，而不是「哪条依赖越线」。
 
-源码规则共用 ``_source_checks`` 的扫描范围和判据。文档链接检查直接调用标准库测试。
+源码规则共用 ``_source_checks`` 的扫描范围和判据。文档链接、台账检查直接调用标准库测试。
 其他依赖运行时的契约仍由 pytest 执行。
 
 1. **AST 搬运**（:func:`_load_contract_kernel`）：从契约测试里抽出常量表与纯函数内核
    （``FORBIDDEN_RUNTIME_IMPORTS`` / ``MAX_SOURCE_FILE_LINES`` / ``_module_imports`` …）后 exec。
    规则真源仍在测试里——测试改了规则本脚本跟着改，改到抽不出来就 fail loud（退出码 2，列出缺失名）。
-2. **直接加载**（:func:`_load_docs_link_tests`）：``tests/test_docs_links.py`` 只依赖标准库，
+2. **直接加载**（:func:`_load_contract_tests`）：文档链接和台账用例只依赖标准库，
    按路径加载后直接调用它的用例函数，不做第二份实现。
 
-判定循环是手抄复刻（非搬运）：pytest 侧改了循环逻辑（如给扫描面加排除项）本脚本不会跟随，多数
+早期的依赖方向等判定循环是手抄复刻（非搬运）：pytest 侧改了循环逻辑（如给扫描面加排除项）本脚本不会跟随，多数
 表现为响亮假红而非假绿。
 
 **判据不成立时一律 fail loud**：基线目录为空、常量抽不到、纯函数抽不到、用例集合为空，都算失败。
@@ -363,9 +363,9 @@ def _check_baselines() -> list[str]:
     return problems
 
 
-def _load_docs_link_tests(path: Path = DOCS_LINK_TEST) -> dict[str, object]:
-    """按路径加载 ``tests/test_docs_links.py``（只依赖标准库 ⇒ 零依赖环境同样可跑）。"""
-    spec = importlib.util.spec_from_file_location("_heagent_docs_link_contract", path)
+def _load_contract_tests(path: Path) -> dict[str, object]:
+    """按路径加载契约模块（只依赖标准库 ⇒ 零依赖环境同样可跑）。"""
+    spec = importlib.util.spec_from_file_location(f"_heagent_{path.stem}", path)
     if spec is None or spec.loader is None:
         _fail_loud(f"加载不到 {_rel(path) if path == DOCS_LINK_TEST else path}")
     module = importlib.util.module_from_spec(spec)
@@ -383,25 +383,24 @@ def _brief(text: str, limit: int = 200) -> str:
     return collapsed[:limit] if collapsed else "（无断言信息）"
 
 
-def _check_docs_links(path: Path = DOCS_LINK_TEST) -> list[str]:
-    """直接跑文档链接契约的五个用例（锚点、跨文件链接、todo 池位置、framework 目录树）。
-
-    用例抛**非 AssertionError**（长出 fixture 参数 ⇒ TypeError、新增 heagent import ⇒ 裸环境
-    ImportError）也要点名到用例，而不是炸掉整份预检、把前四类已算出的结果全部丢掉
-    （2026-12-08 审查 L15）。``path`` 参数供 ``--self-check`` 注入反证用。
-    """
-    tests = _load_docs_link_tests(path)
+def _check_contract_tests(path: Path) -> list[str]:
+    """运行标准库契约，模块加载和用例错误都要带文件名。"""
+    if not __debug__:
+        _fail_loud("静态预检需要启用 assert，请关闭 Python 优化模式")
+    try:
+        tests = _load_contract_tests(path)
+    except Exception as exc:
+        return [f"{path.name}: {type(exc).__name__} {_brief(str(exc))}"]
     if not tests:
-        shown = _rel(DOCS_LINK_TEST) if path == DOCS_LINK_TEST else str(path)
-        return [f"{shown}: 里没有可调用的 test_*——用例集合空了，拒绝放行"]
+        return [f"{path.name}: 没有可调用的 test_*，拒绝放行"]
     problems: list[str] = []
     for name, case in sorted(tests.items()):
         try:
             case()
         except AssertionError as exc:
-            problems.append(f"{name}: {_brief(str(exc))}")
+            problems.append(f"{path.name}::{name}: {_brief(str(exc))}")
         except Exception as exc:  # 用例自身的异常类型也要点名，不炸整份预检
-            problems.append(f"{name}: 用例抛 {type(exc).__name__}：{_brief(str(exc))}")
+            problems.append(f"{path.name}::{name}: 用例抛 {type(exc).__name__}：{_brief(str(exc))}")
     return problems
 
 
@@ -417,7 +416,8 @@ def _run_checks() -> dict[str, list[str]]:
         "source file size": _check_source_file_size(kernel),
         "cli package layout": _check_cli_layout(),
         "contract baselines": _check_baselines(),
-        "docs links": _check_docs_links(),
+        "docs links": _check_contract_tests(DOCS_LINK_TEST),
+        "deferred ledger": _check_contract_tests(REPO_ROOT / "tests/test_deferred_id_registry.py"),
         **source_checks,
     }
 
@@ -585,7 +585,7 @@ def _self_check_teeth(kernel: dict) -> list[tuple[str, bool]]:
             "    raise TypeError('not an assertion')\n",
             encoding="utf-8",
         )
-        link_problems = _check_docs_links(path=module)
+        link_problems = _check_contract_tests(module)
         cases.append(("文档链接断言失败点名到用例", any("boom" in line for line in link_problems)))
         cases.append(("文档链接非断言异常也点名到用例", any("TypeError" in line for line in link_problems)))
 

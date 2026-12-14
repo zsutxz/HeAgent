@@ -102,7 +102,7 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 | 安全口径派生副本、WS 端点可见性、`CLAUDE.md` 单源、文档链接 | `tests/test_security_posture_contract.py` + `tests/test_architecture_contracts.py` + `tests/test_docs_links.py` + `mkdocs build --strict` |
 | `heagent doctor` 检查组数与诊断码数文档同步 | `tests/test_cli_doctor.py::TestDoctorDocsCountParity` |
 | 本地门禁 / pre-commit ↔ CI `lint` 双向一致 + 运行态 `.heagent/{runs,cron,memory}` 零泄漏 | `tests/test_quality_gate.py` + `scripts/quality_gate.py`（CI `test` job `--check-runtime-state-clean`） |
-| 台账活动计数三站点一致与 67 基线 ID 守恒 | `tests/test_deferred_id_registry.py` + `tests/test_deferred_ledger.py` |
+| 台账活动计数三站点一致与 67 基线 ID 守恒 | `tests/test_deferred_id_registry.py`（CI + pre-commit 静态预检）+ `tests/test_deferred_ledger.py` |
 | 发版双版本号同步与 `CHANGELOG.md` 归节 | `tests/test_release_workflow_contract.py` |
 | 代码风格 / 严格类型 / 安全扫描 | `ruff check` + `ruff format --check` + `mypy src` + `bandit -r src/ -ll`（CI + pre-commit） |
 | 提交前呈报、中文 Conventional Commit 写法、长会话读回防串扰 | 无自动守卫 — 仅人工 / 协作纪律（Level 4） |
