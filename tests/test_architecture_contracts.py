@@ -1418,6 +1418,7 @@ def _source_checks(repo: Path) -> dict[str, list[str]]:
     """pytest 与静态预检共用扫描范围。每个文件只读取、解析一次。"""
     results: dict[str, list[str]] = {
         "global paths": [],
+        "link checks": [],
         "text encoding": [],
         "lock recovery": [],
         "test constructors": [],
@@ -1436,6 +1437,8 @@ def _source_checks(repo: Path) -> dict[str, list[str]]:
             if label != "src/heagent/config/__init__.py":
                 results["global paths"].extend(_frozen_global_path_offenders(tree, label))
             persist = label == "src/heagent/pub/persist.py"
+            allow = "is_link_or_junction" if persist else None
+            results["link checks"].extend(_bare_is_symlink_offenders(tree, label, allow_func=allow))
             if not persist:
                 results["lock recovery"].extend(_bare_lock_unlink_offenders(tree, label))
     return results
@@ -1443,7 +1446,7 @@ def _source_checks(repo: Path) -> dict[str, list[str]]:
 
 @pytest.fixture(scope="module")
 def source_checks() -> dict[str, list[str]]:
-    """在本模块的契约间共享只读检查结果。"""
+    """在本模块的五个契约间共享只读检查结果。"""
     return _source_checks(TARGET_ROOT)
 
 
@@ -1496,9 +1499,9 @@ def test_no_internal_frozen_global_config_constants(source_checks: dict[str, lis
 
 
 # ── 禁止仓内源码与脚本裸调 .is_symlink()（Windows NTFS junction 会穿透） ──
-def _bare_is_symlink_offenders(source: str, label: str, *, allow_func: str | None = None) -> list[str]:
+def _bare_is_symlink_offenders(source: str | ast.Module, label: str, *, allow_func: str | None = None) -> list[str]:
     """扫描单份源码中绕过 ``is_link_or_junction`` 的裸 ``.is_symlink()`` 调用。"""
-    tree = ast.parse(source)
+    tree = ast.parse(source) if isinstance(source, str) else source
     allowed_nodes: set[int] = set()
     if allow_func is not None:
         for node in tree.body:
@@ -1517,22 +1520,13 @@ def _bare_is_symlink_offenders(source: str, label: str, *, allow_func: str | Non
     return hits
 
 
-def test_no_bare_is_symlink_calls() -> None:
-    """``src/heagent``（除 ``pub/persist.py::is_link_or_junction`` 本体）与 ``scripts/`` 禁止裸调 ``.is_symlink()``。
+def test_no_bare_is_symlink_calls(source_checks: dict[str, list[str]]) -> None:
+    """源码、脚本和示例除 ``pub/persist.py::is_link_or_junction`` 本体外禁止裸调 ``.is_symlink()``。
 
     Windows NTFS junction 的 ``Path.is_symlink()`` 为 False，会穿透删除 / 搬迁 / 沙箱挂载防线
     （2026-12-08 审计 M3 实测复现）。全仓统一走 ``heagent.pub.persist.is_link_or_junction``。
     """
-    persist_path = (SRC / "pub" / "persist.py").resolve()
-    scan_files = [
-        *sorted(SRC.rglob("*.py")),
-        *sorted((TARGET_ROOT / "scripts").rglob("*.py")),
-    ]
-    offenders: list[str] = []
-    for path in scan_files:
-        label = path.relative_to(TARGET_ROOT).as_posix()
-        allow = "is_link_or_junction" if path.resolve() == persist_path else None
-        offenders.extend(_bare_is_symlink_offenders(path.read_text(encoding="utf-8"), label, allow_func=allow))
+    offenders = source_checks["link checks"]
     assert offenders == [], "以下位置裸调了 .is_symlink()：\n  " + "\n  ".join(offenders)
 
     # 注入反证：复现历史绕过形态，守卫必须转红。

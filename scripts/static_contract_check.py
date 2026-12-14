@@ -71,6 +71,7 @@ _KERNEL_FUNCTIONS = (
     "_missing_utf8_encoding_offenders",
     "_source_checks",
     "_frozen_global_path_offenders",
+    "_bare_is_symlink_offenders",
     "_object_new_offenders",
     "_bare_lock_unlink_offenders",
 )
@@ -486,7 +487,7 @@ def _source_check_examples(kernel: dict) -> list[tuple[str, bool]]:
             "src/heagent/pub/persist.py": "def is_link_or_junction(p): return p.is_symlink()\nlock.unlink()",
             "src/heagent/sample.py": "lock_path.unlink(missing_ok=True)",
             "scripts/sample.py": "subprocess.run(command, text=True)\nlock.unlink()",
-            "examples/sample.py": "from heagent.config import GLOBAL_SETTING_FILE",
+            "examples/sample.py": "from heagent.config import GLOBAL_SETTING_FILE\np.is_symlink()",
             "tests/sample.py": "handler = object.__new__(HttpAgentHandler)\nf.write_text('hello')",
         }.items():
             path = repo / name
@@ -499,6 +500,7 @@ def _source_check_examples(kernel: dict) -> list[tuple[str, bool]]:
             "test constructors": [["tests/sample.py", "1"]],
             "lock recovery": [["src/heagent/sample.py", "1"], ["scripts/sample.py", "2"]],
             "global paths": [["examples/sample.py", "1"]],
+            "link checks": [["examples/sample.py", "2"]],
         }
         cases = [(f"源码检查定位 {key}", actual.get(key) == value) for key, value in expected.items()]
         sample = repo / "tests/sample.py"
