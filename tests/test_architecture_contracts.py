@@ -1590,21 +1590,28 @@ def _bare_lock_unlink_offenders(source: str, label: str) -> list[str]:
     return hits
 
 
+def _lock_recovery_offenders(repo: Path) -> list[str]:
+    """让静态预检和测试复用相同的检查范围。"""
+    src = repo / "src" / "heagent"
+    persist_path = (src / "pub" / "persist.py").resolve()
+    scan_files = [
+        *[p for p in sorted(src.rglob("*.py")) if p.resolve() != persist_path],
+        *sorted((repo / "scripts").rglob("*.py")),
+    ]
+    offenders: list[str] = []
+    for path in scan_files:
+        label = path.relative_to(repo).as_posix()
+        offenders.extend(_bare_lock_unlink_offenders(path.read_text(encoding="utf-8"), label))
+    return offenders
+
+
 def test_no_bare_lock_file_unlink() -> None:
     """``src/heagent``（除 ``pub/persist.py`` 本体）与 ``scripts/`` 禁止裸调 ``.unlink()`` 删除锁文件。
 
     锁文件回收必须先非阻塞持锁再删（``persist.retire_lock``），否则持有者仍锁在旧 inode 上、新写入者
     建出同路径新文件，跨进程互斥当场失效（历史在 store / ledger / 两个迁移脚本复发 3 次）。
     """
-    persist_path = (SRC / "pub" / "persist.py").resolve()
-    scan_files = [
-        *[p for p in sorted(SRC.rglob("*.py")) if p.resolve() != persist_path],
-        *sorted((TARGET_ROOT / "scripts").rglob("*.py")),
-    ]
-    offenders: list[str] = []
-    for path in scan_files:
-        label = path.relative_to(TARGET_ROOT).as_posix()
-        offenders.extend(_bare_lock_unlink_offenders(path.read_text(encoding="utf-8"), label))
+    offenders = _lock_recovery_offenders(TARGET_ROOT)
     assert offenders == [], "以下位置绕过 persist.retire_lock 裸删锁文件：\n  " + "\n  ".join(offenders)
 
     # 注入反证：复现 eca0d014^ ledger.py 与 f9d598b5^ migrate_state_to_userhome.py 两种历史形态。
