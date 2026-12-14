@@ -6,8 +6,8 @@
 lint job 早期阶段），这些约束会**整体失去守卫**：pytest 在收集阶段就 ImportError，红的信息是
 「缺包」，而不是「哪条依赖越线」。
 
-本脚本用两条零依赖路径复算其中**六类约束**（反向依赖 / 文件规模 / cli 布局〔含 goal 子包〕 /
-基线完整性 / 文档链接 / 显式文本编码），**不引入第二份规则**。如实声明的边界：其余契约仍归 pytest 承接，且没有任何
+本脚本用两条零依赖路径复算其中的约束（反向依赖 / 文件规模 / cli 布局〔含 goal 子包〕 /
+基线完整性 / 文档链接 / 测试对象初始化 / 显式文本编码），**不引入第二份规则**。如实声明的边界：其余契约仍归 pytest 承接，且没有任何
 守卫钉住「预检覆盖了哪些契约用例」——新增契约用例会静默落在预检面外（2026-12-08 审查 L17）：
 
 1. **AST 搬运**（:func:`_load_contract_kernel`）：从契约测试里抽出常量表与纯函数内核
@@ -69,6 +69,8 @@ _KERNEL_FUNCTIONS = (
     "_module_imports",
     "_package_modules",
     "_missing_utf8_encoding_offenders",
+    "_object_new_offenders",
+    "_test_constructor_offenders",
     "_text_encoding_offenders",
 )
 
@@ -410,6 +412,7 @@ def _run_checks() -> dict[str, list[str]]:
         "cli package layout": _check_cli_layout(),
         "contract baselines": _check_baselines(),
         "docs links": _check_docs_links(),
+        "test constructors": kernel["_test_constructor_offenders"](REPO_ROOT),
         "text encoding": kernel["_text_encoding_offenders"](REPO_ROOT),
     }
 

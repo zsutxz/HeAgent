@@ -1633,16 +1633,22 @@ def _object_new_offenders(source: str, label: str) -> list[str]:
     return hits
 
 
+def _test_constructor_offenders(repo: Path) -> list[str]:
+    """让静态预检和测试复用相同的检查范围。"""
+    offenders: list[str] = []
+    for path in sorted((repo / "tests").rglob("*.py")):
+        label = path.relative_to(repo).as_posix()
+        offenders.extend(_object_new_offenders(path.read_text(encoding="utf-8"), label))
+    return offenders
+
+
 def test_no_object_new_bypassing_init_in_tests() -> None:
     """``tests/`` 禁止用 ``object.__new__(Cls)`` 跳过 ``__init__`` 拼半成品对象。
 
     历史事故（2026-12-08 审计 L19）：``object.__new__(HttpAgentHandler)`` 漏掉 A1 新增的
     ``session_store``，孤立运行即炸 AttributeError 却被并行套件顺序掩护多轮。
     """
-    offenders: list[str] = []
-    for path in sorted((TARGET_ROOT / "tests").rglob("*.py")):
-        label = path.relative_to(TARGET_ROOT).as_posix()
-        offenders.extend(_object_new_offenders(path.read_text(encoding="utf-8"), label))
+    offenders = _test_constructor_offenders(TARGET_ROOT)
     assert offenders == [], "以下测试绕过 __init__ 构造对象：\n  " + "\n  ".join(offenders)
 
     injected = _object_new_offenders("h = object.__new__(HttpAgentHandler)\n", "synthetic.py")
