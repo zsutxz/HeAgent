@@ -40,6 +40,7 @@ from heagent.cli.display import (
     show_tool_activity,
 )
 from heagent.cli.goal import _goal_runner
+from heagent.cli.goal.commands import GOAL_HELP
 from heagent.cli.help_view import _render_command_help, _render_help_list
 from heagent.cli.progress import EngineToolProgressAdapter, ToolProgress
 from heagent.cli.slash import SlashRegistry, load_custom_commands
@@ -713,26 +714,10 @@ def _build_slash_registry(
 
     registry.register_command(
         "goal",
-        "目标驱动开发（new/next/run/status/pause/resume/auto/reset）",
+        "目标驱动开发（new/next/run/status 等，详见 /help goal）",
         _goal,
         usage="/goal <子命令> [参数...]",
-        arguments=(
-            "<目标描述>       新建 goal 并执行 planning 规程（等同 new 形式）。\n"
-            "new <描述>       新建 goal；--workflow <包id> 指定 workflow 包（创建时冻结）。\n"
-            "next             推进下一条 story（每步全新会话）。\n"
-            "status           查看进度。\n"
-            "doctor           [--workflow <包id>] 预检工作流与角色技能包。\n"
-            "verify [run]     按声明子句复核证据（run = 受控重跑声明的验证命令）。\n"
-            "approve          批准等待审批的步骤。\n"
-            "reject <原因>    驳回等待审批的工作（步骤未完成）。\n"
-            "amend <补充>     带补充重跑等待审批的步骤。\n"
-            "decisions        查看追加式决策日志。\n"
-            "reset            清除 current 指针（goal 目录保留）。\n"
-            "run              连续推进 goal（步数上限由 workflow 声明；Ctrl+C 可中断）。\n"
-            "resume [回复]    记录用户回答并继续 waiting_user 步骤。\n"
-            "pause            暂停当前 goal。\n"
-            "auto [cron]      注册 cron 自动推进（默认 */15 * * * *；off 注销）。"
-        ),
+        arguments=GOAL_HELP,
         examples=["/goal new 实现用户登录", "/goal status", "/goal doctor"],
     )
 

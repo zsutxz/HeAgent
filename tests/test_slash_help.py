@@ -99,9 +99,25 @@ class TestDetailSections:
         registry = _build_registry(monkeypatch, tmp_path)
         await _help_output(registry, "goal")
         sections = _sections(capsys.readouterr().err)
-        arguments = " ".join(sections["参数:"])
-        for sub in ("new", "next", "status", "doctor", "verify", "approve", "reject", "amend", "reset", "auto"):
-            assert sub in arguments
+        arguments = [line.strip().removeprefix("/goal ") for line in sections["参数:"]]
+        assert not any(line.startswith("auto ") for line in arguments)
+        commands = {line.split()[0] for line in arguments if line and line.split()[0].isascii()}
+        assert commands == {
+            "new",
+            "next",
+            "run",
+            "status",
+            "pause",
+            "resume",
+            "reset",
+            "doctor",
+            "verify",
+            "approve",
+            "reject",
+            "amend",
+            "decisions",
+        }
+        assert "auto" not in registry.describe("goal")
         assert any(example.strip() == "/goal status" for example in sections["示例:"])
 
     @pytest.mark.asyncio

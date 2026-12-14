@@ -486,7 +486,7 @@ async def test_auto_arm_is_removed_and_registers_nothing(goal_cwd: Path, capsys:
 
     err = capsys.readouterr().err
     assert "auto has been removed" in err
-    assert "/goal auto" in err  # 用法表里的移除注记
+    assert "/goal auto" in err  # 移除提示仍点名原命令
     assert store.jobs == []
 
 

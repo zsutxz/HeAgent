@@ -537,21 +537,30 @@ async def _goal_start_new(
     )
 
 
-_GOAL_SUBCOMMAND_NAMES = (
-    "new",
-    "next",
-    "run",
-    "status",
-    "pause",
-    "resume",
-    "auto",
-    "reset",
-    "doctor",
-    "verify",
-    "approve",
-    "reject",
-    "amend",
-    "decisions",
+# 用法表、交互帮助和拼写建议共用可执行子命令。移除提示只在输入旧命令时显示。
+_GOAL_ARGUMENTS = {
+    "new": (
+        "<描述> [--workflow <包id>]  新建 goal，默认使用 GOAL_WORKFLOW_SKILL。\n"
+        "    也接受 --workflow=<包id>，描述中的 --workflow 会按选项解析。\n"
+        "    创建时冻结包 id 与 revision，改配置不换流程。当前配置包声明非法时，入口预校验会阻止所有命令。"
+    ),
+    "next": "推进下一条 story（每步全新会话）",
+    "run": "连续推进 goal（步数上限由 workflow 的 max_rounds 声明，Ctrl+C 可中断）",
+    "status": "查看进度",
+    "pause": "暂停当前 goal",
+    "resume": "[回复] 记录用户回答并继续等待中的步骤",
+    "reset": "清除 current 指针（goal 目录保留）",
+    "doctor": "[--workflow <包id>] 预检工作流及角色技能包。有活动 goal 时检查绑定包，否则检查指定包或配置包",
+    "verify": "[run] 按声明子句复核证据（run 会受控重跑验证命令）",
+    "approve": "批准等待审批的步骤（唯一能把该步标记完成的路径）",
+    "reject": "<原因> 驳回等待审批的工作（步骤未完成，修订后 /goal resume 重跑）",
+    "amend": "<补充> 带补充重跑等待审批的步骤（步骤未完成，补充进需求文档）",
+    "decisions": "查看追加式决策日志（approve/reject/amend/resume 每次一条）",
+}
+_GOAL_SUBCOMMAND_NAMES = tuple(_GOAL_ARGUMENTS)
+GOAL_HELP = "\n".join(
+    ["/goal <目标描述>  新建 goal 并执行 planning 规程（等同显式 new）"]
+    + [f"/goal {name} {detail}" for name, detail in _GOAL_ARGUMENTS.items()]
 )
 
 
@@ -564,7 +573,8 @@ def _goal_typo_subcommand(args: str) -> str | None:
     parts = args.split()
     if len(parts) != 1:
         return None
-    matches = difflib.get_close_matches(parts[0].casefold(), _GOAL_SUBCOMMAND_NAMES, n=1, cutoff=0.8)
+    # 保留旧命令的拼写保护，避免把旧命令的笔误当成新目标直接执行。
+    matches = difflib.get_close_matches(parts[0].casefold(), (*_GOAL_SUBCOMMAND_NAMES, "auto"), n=1, cutoff=0.8)
     return matches[0] if matches else None
 
 
@@ -578,7 +588,7 @@ async def _goal_declarative_dispatch(
     """Route the supported /goal commands without touching the legacy board.
 
     作用于**既有 goal** 的命令（advance/run/status/verify/pause/resume/approve/reject/
-    amend/decisions/auto/doctor）一律经 :func:`_goal_bound_workflow`（→ :func:`_goal_resolve_bound`）
+    amend/decisions/doctor）一律经 :func:`_goal_bound_workflow`（→ :func:`_goal_resolve_bound`）
     按 goal 冻结的绑定解析流程（AD-8：改配置不让运行中 goal 静默换流程）；
     ``new``（含裸描述兜底）经 :func:`_goal_start_new` 在创建时冻结选定的包 id 与 revision。
     各分支的 ``_goal_mutex`` 持有面与解析落点（锁内 / 锁外）逐字保持（A33② 冻结边界）。
@@ -652,13 +662,16 @@ async def _goal_declarative_dispatch(
             _goal_reset()
     elif head == "auto":
         _echo(
-            "[goal] auto has been removed: this workflow no longer registers cron jobs; "
+            "[goal] /goal auto has been removed: this workflow no longer registers cron jobs; "
             "schedule runs with the `cron_add` tool in a session instead.",
             err=True,
         )
         _goal_usage()
     elif (intended := _goal_typo_subcommand(args)) is not None:
-        _echo(f"[goal] unknown subcommand {args.strip()!r}; did you mean `/goal {intended}`?", err=True)
+        if intended == "auto":
+            _echo("[goal] /goal auto has been removed", err=True)
+        else:
+            _echo(f"[goal] unknown subcommand {args.strip()!r}; did you mean `/goal {intended}`?", err=True)
         _goal_usage()
     else:
         async with goal_mutex():
@@ -667,32 +680,7 @@ async def _goal_declarative_dispatch(
 
 def _goal_usage() -> None:
     """打印 /goal 子命令用法表（缺参 / 未实现 / 拼错时）。"""
-    _echo(
-        "/goal 用法：\n"
-        "  /goal <目标描述>      新建 goal 并执行 planning 规程\n"
-        "  /goal new <目标描述>  同上（显式 new 形式）\n"
-        "  /goal new <描述> --workflow <包id>（或 --workflow=<包id>）\n"
-        "                        指定 workflow 包创建（缺省 GOAL_WORKFLOW_SKILL）；包 id 与 revision\n"
-        "                        在创建时冻结，运行中改配置不换流程（既有 goal 按冻结绑定执行；\n"
-        "                        例外：当前配置包存在但声明非法时，入口预校验显性失败会挡住全部\n"
-        "                        命令——包括绑定另一合法包的活动 goal）。描述文本恰含 --workflow\n"
-        "                        时按选项解析并显性报错，不会吞进描述\n"
-        "  /goal next            推进下一条 story（每步全新会话）\n"
-        "  /goal status          查看进度\n"
-        "  /goal doctor [--workflow <包id>]\n"
-        "                        预检工作流及角色技能包（有活动 goal 预检绑定的包；无活动 goal\n"
-        "                        时 --workflow 任选包，缺省预检配置的包）\n"
-        "  /goal verify [run]    按声明子句复核证据（run = 受控重跑声明的验证命令）\n"
-        "  /goal approve         批准等待审批的步骤（唯一能把该步标记完成的路径）\n"
-        "  /goal reject <原因>   驳回等待审批的工作（步骤未完成，修订后 /goal resume 重跑）\n"
-        "  /goal amend <补充>    带补充重跑等待审批的步骤（步骤未完成，补充进需求文档）\n"
-        "  /goal decisions       查看追加式决策日志（approve/reject/amend/resume 每次一条）\n"
-        "  /goal reset           清除 current 指针（goal 目录保留）\n"
-        "  /goal run             连续推进 goal（步数上限由 workflow 的 max_rounds 声明；Ctrl+C 可中断）\n"
-        "  /goal resume [回复]   记录用户回答并继续 waiting_user 步骤\n"
-        "  /goal auto            已移除（本工作流不再注册 cron；要定时推进用会话内 `cron_add` 工具）",
-        err=True,
-    )
+    _echo("/goal 用法：\n" + GOAL_HELP, err=True)
 
 
 def _goal_reset() -> None:
