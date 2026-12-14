@@ -70,8 +70,6 @@ nav:
   - 性能调优: performance.md
   - 沙箱机制: sandbox.md
   - API 参考: api.md
-  - 附: claude-updater/latest.md
-  - 附: claude-updater/tips/new_features.md
 
 # `--strict` 下 warning 即 error。下面四条 ignore 都是**必需项**而非放水——它们是同一件事的
 # 四个面：`docs/` 是**仓库内**文档（按仓库相对路径写作），消费者是仓库读者与 CI 断言
