@@ -6,9 +6,8 @@
 lint job 早期阶段），这些约束会**整体失去守卫**：pytest 在收集阶段就 ImportError，红的信息是
 「缺包」，而不是「哪条依赖越线」。
 
-本脚本用两条零依赖路径复算其中的约束（反向依赖 / 文件规模 / cli 布局〔含 goal 子包〕 /
-基线完整性 / 文档链接 / 测试对象初始化 / 锁文件回收 / 显式文本编码），**不引入第二份规则**。如实声明的边界：其余契约仍归 pytest 承接，且没有任何
-守卫钉住「预检覆盖了哪些契约用例」——新增契约用例会静默落在预检面外（2026-12-08 审查 L17）：
+源码规则共用 ``_source_checks`` 的扫描范围和判据。文档链接检查直接调用标准库测试。
+其他依赖运行时的契约仍由 pytest 执行。
 
 1. **AST 搬运**（:func:`_load_contract_kernel`）：从契约测试里抽出常量表与纯函数内核
    （``FORBIDDEN_RUNTIME_IMPORTS`` / ``MAX_SOURCE_FILE_LINES`` / ``_module_imports`` …）后 exec。
@@ -69,11 +68,9 @@ _KERNEL_FUNCTIONS = (
     "_module_imports",
     "_package_modules",
     "_missing_utf8_encoding_offenders",
+    "_source_checks",
     "_object_new_offenders",
-    "_test_constructor_offenders",
     "_bare_lock_unlink_offenders",
-    "_lock_recovery_offenders",
-    "_text_encoding_offenders",
 )
 
 #: cli 布局白名单所在的用例（白名单本身在它的 ``assert actual == [...]`` 里）。
@@ -408,15 +405,17 @@ def _check_docs_links(path: Path = DOCS_LINK_TEST) -> list[str]:
 def _run_checks() -> dict[str, list[str]]:
     """按「越便宜越先跑」的顺序跑静态判据，返回 ``标签 → 问题清单``。"""
     kernel = _load_contract_kernel()
+    try:
+        source_checks = kernel["_source_checks"](REPO_ROOT)
+    except (ValueError, SyntaxError, OSError) as exc:
+        _fail_loud(f"源码扫描失败：{exc}")
     return {
         "reverse imports": _check_reverse_imports(kernel),
         "source file size": _check_source_file_size(kernel),
         "cli package layout": _check_cli_layout(),
         "contract baselines": _check_baselines(),
         "docs links": _check_docs_links(),
-        "test constructors": kernel["_test_constructor_offenders"](REPO_ROOT),
-        "lock recovery": kernel["_lock_recovery_offenders"](REPO_ROOT),
-        "text encoding": kernel["_text_encoding_offenders"](REPO_ROOT),
+        **source_checks,
     }
 
 
@@ -477,6 +476,41 @@ def _self_check() -> int:
     return 0 if all(ok for _label, ok in cases) else 1
 
 
+def _source_check_examples(kernel: dict) -> list[tuple[str, bool]]:
+    """验证各规则的作用范围、替代写法和空目录保护。"""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        for name, source in {
+            "src/heagent/pub/persist.py": "def is_link_or_junction(p): return p.is_symlink()\nlock.unlink()",
+            "src/heagent/sample.py": "lock_path.unlink(missing_ok=True)",
+            "scripts/sample.py": "subprocess.run(command, text=True)\nlock.unlink()",
+            "examples/sample.py": "pass",
+            "tests/sample.py": "handler = object.__new__(HttpAgentHandler)\nf.write_text('hello')",
+        }.items():
+            path = repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source, encoding="utf-8")
+        scan = kernel["_source_checks"]
+        actual = {key: [hit.split(maxsplit=1)[0].split(":", 1) for hit in hits] for key, hits in scan(repo).items()}
+        expected = {
+            "text encoding": [["scripts/sample.py", "1"], ["tests/sample.py", "2"]],
+            "test constructors": [["tests/sample.py", "1"]],
+            "lock recovery": [["src/heagent/sample.py", "1"], ["scripts/sample.py", "2"]],
+        }
+        cases = [(f"源码检查定位 {key}", actual.get(key) == value) for key, value in expected.items()]
+        sample = repo / "tests/sample.py"
+        sample.write_text("handler = HttpAgentHandler(provider, settings)", encoding="utf-8")
+        cases.append(("真实构造器不误报", not scan(repo)["test constructors"]))
+        sample.unlink()
+        try:
+            scan(repo)
+        except ValueError as exc:
+            cases.append(("测试目录为空时拒绝放行", "tests/" in str(exc)))
+        else:
+            cases.append(("测试目录为空时拒绝放行", False))
+        return cases
+
+
 def _self_check_teeth(kernel: dict) -> list[tuple[str, bool]]:
     """文件规模比较、cli 白名单提取、文档链接用例加载三条「真实执行路径」的注入反证（审查 L16）。
 
@@ -484,23 +518,7 @@ def _self_check_teeth(kernel: dict) -> list[tuple[str, bool]]:
     """
     cases: list[tuple[str, bool]] = []
 
-    with tempfile.TemporaryDirectory() as tmp:
-        repo = Path(tmp)
-        for folder, source in (
-            ("src/heagent", 'p.read_text(encoding="utf-8")'),
-            ("scripts", 'subprocess.run(command, text=True, errors="replace")'),
-            ("tests", 'f.write_text("hello")'),
-        ):
-            path = repo / folder / "sample.py"
-            path.parent.mkdir(parents=True)
-            path.write_text(source, encoding="utf-8")
-        hits = kernel["_text_encoding_offenders"](repo)
-        cases.append(
-            (
-                "文本编码缺失定位到脚本和测试",
-                [h.split(":", 1)[0] for h in hits] == ["scripts/sample.py", "tests/sample.py"],
-            )
-        )
+    cases.extend(_source_check_examples(kernel))
 
     # _fail_loud 的退出码契约：搬运面失败必须退出 2（M5）。
     try:

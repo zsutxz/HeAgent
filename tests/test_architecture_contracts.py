@@ -15,6 +15,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pytest
+
 from heagent.engine.context import iso_now
 from heagent.engine.checkpoint import _iso_now as workflow_iso_now
 from heagent.events.protocol import _now_iso as events_now_iso
@@ -1262,8 +1264,6 @@ def test_external_ws_listener_never_exposes_the_cli_bypass_surface() -> None:
     这条判据把「对外多一个端点 = 多一个暴露面」变成可执行的：即使调用方把 hub 传给对外
     listener（最坏情况），`build_ws_app` 也必须按 `mode` 拒绝注册 `/api/cli/ws`。
     """
-    import pytest
-
     pytest.importorskip("starlette")
     from starlette.routing import WebSocketRoute
 
@@ -1294,8 +1294,6 @@ def test_notification_stream_is_registered_on_every_listener_but_never_carries_t
     通知流送的是「宿主自己排的 cron 的产物」，对外 listener 本身已强制 token（fail-closed）；
     旁路旁观的是「宿主的终端」，两者暴露面不同，不能因为多了一条流就顺手把旁路也放到对外。
     """
-    import pytest
-
     pytest.importorskip("starlette")
     from starlette.routing import WebSocketRoute
 
@@ -1416,6 +1414,36 @@ def test_source_files_stay_under_the_line_ceiling() -> None:
     assert offenders == [], f"以下源文件超过 {MAX_SOURCE_FILE_LINES} 行，请先拆模块再加功能：\n" + "\n".join(offenders)
 
 
+def _source_checks(repo: Path) -> dict[str, list[str]]:
+    """pytest 与静态预检共用扫描范围。每个文件只读取、解析一次。"""
+    results: dict[str, list[str]] = {
+        "text encoding": [],
+        "lock recovery": [],
+        "test constructors": [],
+    }
+    for folder in ("src/heagent", "scripts", "examples", "tests"):
+        paths = sorted((repo / folder).rglob("*.py"))
+        if not paths:
+            raise ValueError(f"{folder}/ 未找到 Python 文件，请检查扫描路径")
+        for path in paths:
+            label = path.relative_to(repo).as_posix()
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=label)
+            results["text encoding"].extend(_missing_utf8_encoding_offenders(tree, label))
+            if folder == "tests":
+                results["test constructors"].extend(_object_new_offenders(tree, label))
+                continue
+            persist = label == "src/heagent/pub/persist.py"
+            if not persist:
+                results["lock recovery"].extend(_bare_lock_unlink_offenders(tree, label))
+    return results
+
+
+@pytest.fixture(scope="module")
+def source_checks() -> dict[str, list[str]]:
+    """在本模块的契约间共享只读检查结果。"""
+    return _source_checks(TARGET_ROOT)
+
+
 # ── 禁止仓内代码消费 import 期固化的 GLOBAL_* 路径常量 ──
 _FROZEN_GLOBAL_PATH_REPLACEMENTS: dict[str, str] = {
     "GLOBAL_CONFIG_DIR": "heagent.config.global_config_dir()（或 heagent.pub.workspace.heagent_home()）",
@@ -1518,9 +1546,9 @@ def test_no_bare_is_symlink_calls() -> None:
 
 
 # ── 禁止省略文本编码（Windows 默认 GBK 静默解码炸错） ──
-def _missing_utf8_encoding_offenders(source: str, label: str) -> list[str]:
+def _missing_utf8_encoding_offenders(source: str | ast.Module, label: str) -> list[str]:
     """扫描单份源码中未显式传 ``encoding=`` 的文本子进程与文本 I/O 调用。"""
-    tree = ast.parse(source)
+    tree = ast.parse(source) if isinstance(source, str) else source
     hits: list[str] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -1545,26 +1573,13 @@ def _missing_utf8_encoding_offenders(source: str, label: str) -> list[str]:
     return hits
 
 
-def _text_encoding_offenders(repo: Path) -> list[str]:
-    """让 pytest 与无依赖静态预检共用扫描范围和判据。"""
-    offenders: list[str] = []
-    for root in (repo / "src" / "heagent", repo / "scripts", repo / "tests"):
-        paths = sorted(root.rglob("*.py"))
-        if not paths:
-            offenders.append(f"{root} 未找到 Python 源文件，请检查扫描路径")
-        for path in paths:
-            label = path.relative_to(repo).as_posix()
-            offenders.extend(_missing_utf8_encoding_offenders(path.read_text(encoding="utf-8"), label))
-    return offenders
-
-
-def test_explicit_utf8_encoding_for_subprocess_and_text_io() -> None:
-    """``src/``、``scripts/``、``tests/`` 的子进程文本模式与文本读写必须显式传 ``encoding=``。
+def test_explicit_utf8_encoding_for_subprocess_and_text_io(source_checks: dict[str, list[str]]) -> None:
+    """``src/``、``scripts/``、``examples/``、``tests/`` 的子进程文本模式与文本读写必须显式传 ``encoding=``。
 
     Windows 默认 locale 为 GBK（CP936），缺 ``encoding="utf-8"`` 时中文子进程输出与文件读写会静默
     触发 ``UnicodeDecodeError`` 或读线程吞错返回 ``stdout=None``（ruff PLW1514 只管 open，不管 subprocess/Path）。
     """
-    offenders = _text_encoding_offenders(TARGET_ROOT)
+    offenders = source_checks["text encoding"]
     assert offenders == [], "以下调用缺少显式 encoding='utf-8'：\n  " + "\n  ".join(offenders)
 
     # 注入反证：三类常见遗漏形态必须全被拦住。
@@ -1575,9 +1590,9 @@ def test_explicit_utf8_encoding_for_subprocess_and_text_io() -> None:
 
 
 # ── 禁止绕过 persist.retire_lock 裸删 .lock 文件 ──
-def _bare_lock_unlink_offenders(source: str, label: str) -> list[str]:
+def _bare_lock_unlink_offenders(source: str | ast.Module, label: str) -> list[str]:
     """扫描对名称/属性/后缀含 ``lock`` 的对象直接调 ``.unlink()`` 的位置。"""
-    tree = ast.parse(source)
+    tree = ast.parse(source) if isinstance(source, str) else source
     hits: list[str] = []
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "unlink"):
@@ -1590,40 +1605,25 @@ def _bare_lock_unlink_offenders(source: str, label: str) -> list[str]:
     return hits
 
 
-def _lock_recovery_offenders(repo: Path) -> list[str]:
-    """让静态预检和测试复用相同的检查范围。"""
-    src = repo / "src" / "heagent"
-    persist_path = (src / "pub" / "persist.py").resolve()
-    scan_files = [
-        *[p for p in sorted(src.rglob("*.py")) if p.resolve() != persist_path],
-        *sorted((repo / "scripts").rglob("*.py")),
-    ]
-    offenders: list[str] = []
-    for path in scan_files:
-        label = path.relative_to(repo).as_posix()
-        offenders.extend(_bare_lock_unlink_offenders(path.read_text(encoding="utf-8"), label))
-    return offenders
-
-
-def test_no_bare_lock_file_unlink() -> None:
-    """``src/heagent``（除 ``pub/persist.py`` 本体）与 ``scripts/`` 禁止裸调 ``.unlink()`` 删除锁文件。
+def test_no_bare_lock_file_unlink(source_checks: dict[str, list[str]]) -> None:
+    """``src/heagent``（除 ``pub/persist.py`` 本体）、``scripts/`` 与 ``examples/`` 禁止裸调 ``.unlink()`` 删除锁文件。
 
     锁文件回收必须先非阻塞持锁再删（``persist.retire_lock``），否则持有者仍锁在旧 inode 上、新写入者
     建出同路径新文件，跨进程互斥当场失效（历史在 store / ledger / 两个迁移脚本复发 3 次）。
     """
-    offenders = _lock_recovery_offenders(TARGET_ROOT)
+    offenders = source_checks["lock recovery"]
     assert offenders == [], "以下位置绕过 persist.retire_lock 裸删锁文件：\n  " + "\n  ".join(offenders)
 
-    # 注入反证：复现 eca0d014^ ledger.py 与 f9d598b5^ migrate_state_to_userhome.py 两种历史形态。
+    # 注入反证：覆盖带参数的调用和两个迁移脚本曾使用的 lock.unlink()（2879c603、f9d598b5）。
     bad_ledger = _bare_lock_unlink_offenders("lock_path.unlink(missing_ok=True)\n", "ledger.py")
     bad_script = _bare_lock_unlink_offenders("lock.unlink()\n", "migrate.py")
     assert bad_ledger and bad_script, "注入裸删锁文件后守卫仍绿 ⇒ 这条判据没有牙齿"
 
 
 # ── 禁止 tests/ 用 object.__new__ 绕过 __init__ ──
-def _object_new_offenders(source: str, label: str) -> list[str]:
+def _object_new_offenders(source: str | ast.Module, label: str) -> list[str]:
     """扫描测试代码中绕过构造器的 ``object.__new__(...)`` 调用。"""
-    tree = ast.parse(source)
+    tree = ast.parse(source) if isinstance(source, str) else source
     hits: list[str] = []
     for node in ast.walk(tree):
         if (
@@ -1640,22 +1640,13 @@ def _object_new_offenders(source: str, label: str) -> list[str]:
     return hits
 
 
-def _test_constructor_offenders(repo: Path) -> list[str]:
-    """让静态预检和测试复用相同的检查范围。"""
-    offenders: list[str] = []
-    for path in sorted((repo / "tests").rglob("*.py")):
-        label = path.relative_to(repo).as_posix()
-        offenders.extend(_object_new_offenders(path.read_text(encoding="utf-8"), label))
-    return offenders
-
-
-def test_no_object_new_bypassing_init_in_tests() -> None:
+def test_no_object_new_bypassing_init_in_tests(source_checks: dict[str, list[str]]) -> None:
     """``tests/`` 禁止用 ``object.__new__(Cls)`` 跳过 ``__init__`` 拼半成品对象。
 
     历史事故（2026-12-08 审计 L19）：``object.__new__(HttpAgentHandler)`` 漏掉 A1 新增的
     ``session_store``，孤立运行即炸 AttributeError 却被并行套件顺序掩护多轮。
     """
-    offenders = _test_constructor_offenders(TARGET_ROOT)
+    offenders = source_checks["test constructors"]
     assert offenders == [], "以下测试绕过 __init__ 构造对象：\n  " + "\n  ".join(offenders)
 
     injected = _object_new_offenders("h = object.__new__(HttpAgentHandler)\n", "synthetic.py")
