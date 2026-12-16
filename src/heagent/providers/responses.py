@@ -16,14 +16,15 @@ Responses API 的兼容中转站（如 komapi.top 中转的 GPT-5.x 模型）。
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import sys
 from typing import TYPE_CHECKING, Any
 
 from heagent.providers.base import ProviderMetadata, parse_tool_arguments
-from heagent.providers.retry import raise_provider_error
-from heagent.pub.exceptions import ProviderError
+from heagent.providers.retry import ErrorCategory, classify_error, raise_provider_error
+from heagent.pub.exceptions import ProviderAuthError, ProviderError, ProviderRateLimitError, ProviderTimeoutError
 from heagent.pub.types import Message, ProviderResponse, Role, TokenUsage, ToolCall, ToolSchema
 
 if TYPE_CHECKING:
@@ -141,6 +142,45 @@ def _build_usage(usage: object) -> TokenUsage:
     )
 
 
+# SSE 错误发生在 HTTP 200 之后，按上游错误码映射到现有重试与回退策略。
+_MAX_ERROR_CODE_LENGTH = 64
+_STREAM_ERRORS: dict[str, tuple[type[ProviderError], int]] = {
+    "server_error": (ProviderError, 500),
+    "internal_server_error": (ProviderError, 500),
+    "service_unavailable": (ProviderError, 503),
+    "overloaded": (ProviderError, 503),
+    "timeout": (ProviderTimeoutError, 504),
+    "rate_limit_exceeded": (ProviderRateLimitError, 429),
+    "rate_limit_error": (ProviderRateLimitError, 429),
+    "invalid_api_key": (ProviderAuthError, 401),
+    "authentication_error": (ProviderAuthError, 401),
+    "permission_denied": (ProviderAuthError, 403),
+}
+
+
+def _stream_error(event: Any) -> tuple[ProviderError, bool]:
+    response = getattr(event, "response", None)
+    error = getattr(response, "error", None) or getattr(event, "error", None) or event
+    code = error.get("code") if isinstance(error, dict) else getattr(error, "code", None)
+    if event.type == "response.incomplete":
+        code = getattr(getattr(response, "incomplete_details", None), "reason", None) or code
+    # 不把上游自由文本或请求内容写入日志。
+    missing_code = code is None or code == ""
+    if not isinstance(code, str) or not code:
+        code = "unknown"
+    elif len(code) > _MAX_ERROR_CODE_LENGTH or not code.isascii() or not code.isidentifier():
+        code = "unrecognized"
+    message = f"Responses API 流异常结束（{event.type}） code={code}"
+    error_cls, status = _STREAM_ERRORS.get(code, (ProviderError, None))
+    failure = error_cls(message, status_code=status)
+    # 部分中转站只发裸 response.failed，允许一次同模型重试。
+    retryable = event.type != "response.incomplete" and (
+        (event.type == "response.failed" and missing_code)
+        or (status is not None and classify_error(failure) == ErrorCategory.TRANSIENT)
+    )
+    return failure, retryable
+
+
 class OpenAIResponsesProvider:
     """OpenAI Responses API 的 Provider 实现。
 
@@ -232,32 +272,45 @@ class OpenAIResponsesProvider:
         kwargs["stream"] = True
 
         try:
-            async with await self._client.responses.create(**kwargs) as stream:  # type: ignore[call-overload]
-                saw_text = False
-                async for event in stream:
-                    if event.type in ("response.failed", "response.incomplete", "error"):
-                        raise ProviderError(f"Responses API 流异常结束（{event.type}）")
-                    if event.type == "response.output_text.delta":
-                        saw_text = saw_text or bool(event.delta)
-                        yield ProviderResponse(
-                            content=event.delta or "",
-                            tool_calls=[],
-                            usage=_ZERO_USAGE,
-                            model=self._model,
-                            finish_reason="",
-                        )
-                    elif event.type == "response.completed":
-                        resp = event.response
-                        text, tool_calls = _parse_output(resp.output)
-                        finish_reason = "tool_calls" if tool_calls else "stop"
-                        yield ProviderResponse(
-                            # 部分兼容端点只在最终事件中返回正文。
-                            content="" if saw_text else text,
-                            tool_calls=tool_calls,
-                            usage=_build_usage(resp.usage),
-                            model=resp.model,
-                            finish_reason=finish_reason,
-                        )
+            delivered = False
+            for attempt in range(2):
+                async with await self._client.responses.create(**kwargs) as stream:  # type: ignore[call-overload]
+                    async for event in stream:
+                        if event.type in ("response.failed", "response.incomplete", "error"):
+                            failure, retryable = _stream_error(event)
+                            if delivered or attempt or not retryable:
+                                raise failure
+                            break
+                        if event.type == "response.output_text.delta":
+                            if not event.delta:
+                                continue
+                            delivered = True
+                            yield ProviderResponse(
+                                content=event.delta,
+                                tool_calls=[],
+                                usage=_ZERO_USAGE,
+                                model=self._model,
+                                finish_reason="",
+                            )
+                        elif event.type == "response.completed":
+                            resp = event.response
+                            text, tool_calls = _parse_output(resp.output)
+                            finish_reason = "tool_calls" if tool_calls else "stop"
+                            yield ProviderResponse(
+                                # 部分兼容端点只在最终事件中返回正文。
+                                content="" if delivered else text,
+                                tool_calls=tool_calls,
+                                usage=_build_usage(resp.usage),
+                                model=resp.model,
+                                finish_reason=finish_reason,
+                            )
+                            return
+                    else:
+                        if attempt and not delivered:
+                            raise failure
+                        return
+                logger.warning("%s，首个输出前重试一次", failure)
+                await asyncio.sleep(1)
         except Exception as e:
             raise_provider_error(e)
 

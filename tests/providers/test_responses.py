@@ -200,6 +200,51 @@ class TestStream:
         chunks = [c async for c in provider.stream([Message(role=Role.USER, content="hi")])]
         assert "".join(c.content for c in chunks) == "hello"
 
+    @pytest.mark.parametrize("code", [None, "server_error"])
+    @patch("heagent.providers.responses.AsyncOpenAI")
+    async def test_retry_before_first_chunk(self, mock_cls: MagicMock, code: str | None) -> None:
+        failed = _mock_event("response.failed", response=SimpleNamespace(error=SimpleNamespace(code=code)))
+        completed = _mock_event("response.completed", response=_mock_response())
+        empty = _mock_event("response.output_text.delta", delta="")
+        create = AsyncMock(side_effect=[_FakeAsyncStream([empty, failed]), _FakeAsyncStream([completed])])
+        mock_cls.return_value.responses.create = create
+        with patch("heagent.providers.responses.asyncio.sleep", new_callable=AsyncMock):
+            chunks = [c async for c in OpenAIResponsesProvider(api_key="test").stream([])]
+        assert [c.content for c in chunks] == ["hello"]
+        assert create.await_count == 2
+        assert create.await_args_list[0] == create.await_args_list[1]
+
+    @pytest.mark.parametrize(
+        ("code", "partial", "attempts", "status"),
+        [
+            ("server_error", True, 1, 500),
+            ("server_error", False, 2, 500),
+            ("context_length_exceeded", False, 1, None),
+            ("rate_limit_exceeded", False, 1, 429),
+            ("invalid_api_key", False, 1, 401),
+        ],
+    )
+    @patch("heagent.providers.responses.AsyncOpenAI")
+    async def test_failed_stream_retry_limits(
+        self, mock_cls: MagicMock, code: str, partial: bool, attempts: int, status: int | None
+    ) -> None:
+        error = SimpleNamespace(code=code, message="private input")
+        events = [_mock_event("response.output_text.delta", delta="prefix")] if partial else []
+        events.append(_mock_event("response.failed", response=SimpleNamespace(error=error)))
+        create = AsyncMock(side_effect=lambda **kwargs: _FakeAsyncStream(events))
+        mock_cls.return_value.responses.create = create
+        chunks = []
+        with (
+            patch("heagent.providers.responses.asyncio.sleep", new_callable=AsyncMock),
+            pytest.raises(ProviderError) as exc,
+        ):
+            async for chunk in OpenAIResponsesProvider(api_key="test").stream([]):
+                chunks.append(chunk.content)
+        assert chunks == (["prefix"] if partial else [])
+        assert create.await_count == attempts
+        assert exc.value.status_code == status
+        assert code in str(exc.value) and "private input" not in str(exc.value)
+
     @pytest.mark.parametrize("kind", ["response.failed", "response.incomplete", "error"])
     @patch("heagent.providers.responses.AsyncOpenAI")
     async def test_stream_failure_is_not_silent(self, mock_cls: MagicMock, kind: str) -> None:
