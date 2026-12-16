@@ -99,3 +99,34 @@ R2 要求 P2 的校验结果落 `RunSnapshot.structured_output`，而 85.1 只�
   `src/heagent/agent/stream_runtime.py`（同一条收口在流式路径上也调用）。
 - 不动面：`description` / `verify` / `covers` / `after` / 表序、E86 的 R1–R5、E84 / E85 / E87 的全部声明。
 - 处置：`/loop auto` 自动放行，Decision 记 E86 的 Notes。
+
+## Epic 细化（E88，2026-12-16）
+
+已按增量 PRD 回读 Outcome 和 Done when。十项全部映射到 R1–R10，架构决策 AD88-1 至 AD88-5 已采纳。没有待裁决项。外部实测单列，不执行发布。
+
+- R1（父 R13，P1-01）同一执行键只有一个持有者。开启文件锁后双实例 20 轮及双进程竞争每轮恰好一次成功，续租与完成交错时终态不回退。
+- R2（父 R14，P1-02）一次性任务跨分钟不重复执行。首次仍在运行时再次匹配，调用总数保持 1，成功后移除。失败重试规则有测试。
+- R3（父 R15，P1-03）容器默认 CLI 能独立启动。干净镜像使用文档所列单次、交互命令可进入运行流程，无可选依赖错误。
+- R4（父 R16，P1-04）Compose 持久化覆盖双根。只读根文件系统下能写会话、账本、运行记录、记忆和定时任务，重建后可读回。
+- R5（父 R17，P2-01）创建与运行使用一致的 Cron 语法。越界、倒序范围和缺步长在入库前拒绝，合法范围与步进仍正常。
+- R6（父 R18，P2-02）重叠运行时可辨认活动任务与最近结果。两轮乱序结束时，活动数量和最近结果均可核对，覆盖成功、失败与中断。
+- R7（父 R19，P2-03）CI 可获取历史性能基线。区分首次、下载失败和有效历史基线。记录来源，已知均值退化超过 10% 时比较失败。
+- R8（父 R20，P2-04）手动测试与发布意图分离。仅测试时发布 Job 跳过，显式发布与版本标签路径保留，用条件矩阵验证，不实际发布。
+- R9（父 R21，P3-01）Cron 空字段符合解析契约。空字段、连续逗号及首尾空片段抛出 ValueError，合法列表正常。
+- R10（父 R22，P3-02）镜像版本可追溯。指定 VERSION 构建后，检查 OCI 版本标签与输入一致。
+
+## Story 拆分（E88）
+
+按表序每组三项，均无人工门和额外 checkpoint。验证列为本地命令，外部判据沿用上表。
+
+| 编号 | 目标 | 依赖 | 风险 | 验证 |
+|---|---|---|---|---|
+| E88-S01 | 同一执行键只有一个持有者 | 无 | high | `python -m pytest -q tests/test_ledger_claim.py` |
+| E88-S02 | 容器默认 CLI 能独立启动 | 无 | medium | `python -m pytest -q tests/test_image_start.py` |
+| E88-S03 | 创建与运行使用一致的 Cron 语法 | 无 | medium | `python -m pytest -q tests/test_cron_validation.py` |
+| E88-S04 | 一次性任务跨分钟不重复执行 | 88.1 | high | `python -m pytest -q tests/test_cron_once.py` |
+| E88-S05 | Compose 持久化覆盖双根 | 88.2 | high | `python -m pytest -q tests/test_compose_storage.py` |
+| E88-S06 | CI 可获取历史性能基线 | 无 | high | `python -m pytest -q tests/test_benchmark_history.py` |
+| E88-S07 | 重叠运行时可辨认活动任务与最近结果 | 88.4 | high | `python -m pytest -q tests/test_cron_overlap.py` |
+| E88-S08 | 镜像版本可追溯 | 88.5 | low | `python -m pytest -q tests/test_image_version.py` |
+| E88-S09 | 手动测试与发布意图分离 | 88.6 | high | `python -m pytest -q tests/test_release_intent.py` |

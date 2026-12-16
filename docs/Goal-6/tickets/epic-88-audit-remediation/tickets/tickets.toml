@@ -1,0 +1,134 @@
+[[entry]]
+id = 1
+code = "E88-S01"
+type = "story"
+title = "E88-S01 · 同一执行键只有一个持有者"
+description = "开启文件锁后双实例 20 轮及双进程竞争每轮恰好一次成功，续租与完成交错时终态不回退。"
+verify = "python -m pytest -q tests/test_ledger_claim.py"
+covers = ["R1"]
+after = []
+risk = "high"
+hitl = false
+refine = false
+parallel_group = "A"
+write_set = ["src/heagent/engine/ledger.py", "tests/test_ledger_claim.py"]
+
+[[entry]]
+id = 2
+code = "E88-S02"
+type = "story"
+title = "E88-S02 · 容器默认 CLI 能独立启动"
+description = "干净镜像使用文档所列单次、交互命令可进入运行流程，无可选依赖错误。"
+verify = "python -m pytest -q tests/test_image_start.py"
+covers = ["R3"]
+after = []
+risk = "medium"
+hitl = false
+refine = false
+parallel_group = "A"
+write_set = ["Dockerfile", "deploy/README.md", "tests/test_image_start.py"]
+
+[[entry]]
+id = 3
+code = "E88-S03"
+type = "story"
+title = "E88-S03 · 创建与运行使用一致的 Cron 语法"
+description = "越界、倒序范围和缺步长在入库前拒绝，合法范围与步进仍正常。 空字段、连续逗号及首尾空片段抛出 ValueError，合法列表正常。"
+verify = "python -m pytest -q tests/test_cron_validation.py"
+covers = ["R5", "R9"]
+after = []
+risk = "medium"
+hitl = false
+refine = false
+parallel_group = "A"
+write_set = ["src/heagent/cron/expr.py", "src/heagent/tools/builtins/cron.py", "src/heagent/gui/screens/cron_add.py", "tests/test_cron_validation.py"]
+
+[[entry]]
+id = 4
+code = "E88-S04"
+type = "story"
+title = "E88-S04 · 一次性任务跨分钟不重复执行"
+description = "首次仍在运行时再次匹配，调用总数保持 1，成功后移除。失败重试规则有测试。"
+verify = "python -m pytest -q tests/test_cron_once.py"
+covers = ["R2"]
+after = ["88.1"]
+risk = "high"
+hitl = false
+refine = false
+parallel_group = "B"
+write_set = ["src/heagent/cron/scheduler.py", "tests/test_cron_once.py"]
+
+[[entry]]
+id = 5
+code = "E88-S05"
+type = "story"
+title = "E88-S05 · Compose 持久化覆盖双根"
+description = "只读根文件系统下能写会话、账本、运行记录、记忆和定时任务，重建后可读回。"
+verify = "python -m pytest -q tests/test_compose_storage.py"
+covers = ["R4"]
+after = ["88.2"]
+risk = "high"
+hitl = false
+refine = false
+parallel_group = "B"
+write_set = ["docker-compose.yml", "deploy/README.md", "Dockerfile", "tests/test_compose_storage.py"]
+
+[[entry]]
+id = 6
+code = "E88-S06"
+type = "story"
+title = "E88-S06 · CI 可获取历史性能基线"
+description = "区分首次、下载失败和有效历史基线。记录来源，已知均值退化超过 10% 时比较失败。"
+verify = "python -m pytest -q tests/test_benchmark_history.py"
+covers = ["R7"]
+after = []
+risk = "high"
+hitl = false
+refine = false
+parallel_group = "B"
+write_set = [".github/workflows/ci.yml", "scripts/benchmark_history.py", "docs/decisions/adr-0001-benchmark-regression-gate.md", "tests/test_benchmark_history.py"]
+
+[[entry]]
+id = 7
+code = "E88-S07"
+type = "story"
+title = "E88-S07 · 重叠运行时可辨认活动任务与最近结果"
+description = "两轮乱序结束时，活动数量和最近结果均可核对，覆盖成功、失败与中断。"
+verify = "python -m pytest -q tests/test_cron_overlap.py"
+covers = ["R6"]
+after = ["88.4"]
+risk = "high"
+hitl = false
+refine = false
+parallel_group = "C"
+write_set = ["src/heagent/cron/jobs.py", "src/heagent/cron/scheduler.py", "src/heagent/cron/status.py", "src/heagent/cli/cron_cmd.py", "tests/test_cron_overlap.py"]
+
+[[entry]]
+id = 8
+code = "E88-S08"
+type = "story"
+title = "E88-S08 · 镜像版本可追溯"
+description = "指定 VERSION 构建后，检查 OCI 版本标签与输入一致。"
+verify = "python -m pytest -q tests/test_image_version.py"
+covers = ["R10"]
+after = ["88.5"]
+risk = "low"
+hitl = false
+refine = false
+parallel_group = "C"
+write_set = ["Dockerfile", "tests/test_image_version.py"]
+
+[[entry]]
+id = 9
+code = "E88-S09"
+type = "story"
+title = "E88-S09 · 手动测试与发布意图分离"
+description = "仅测试时发布 Job 跳过，显式发布与版本标签路径保留，用条件矩阵验证，不实际发布。"
+verify = "python -m pytest -q tests/test_release_intent.py"
+covers = ["R8"]
+after = ["88.6"]
+risk = "high"
+hitl = false
+refine = false
+parallel_group = "C"
+write_set = [".github/workflows/ci.yml", "tests/test_release_workflow_contract.py", "tests/test_release_intent.py"]

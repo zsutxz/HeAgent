@@ -1,11 +1,20 @@
 # goal 进度：Goal-6
 
-- 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）
+- 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16）
 - Initiative：Goal-6（goal 目录本身即 initiative 根，Step 04 写定）
-- 状态：**done**（2026-12-11 收口：Step 01–08 全部 completed；四个 epic 全 `status: done`；18 条 entry `done` + 84.7 `dropped`；Step 08 已放行）
-- 当前步骤：**无** —— goal 已收口放行，下一步入口见文末「交接块」（下一条 = `none`）
+- 状态：**in_progress**（E88 增量范围已批准。2026-12-11 的放行仅覆盖 E84–E87。）
+- 当前步骤：**step-07-implement-story**（E88， `auto`）
 
-## 步骤状态
+## 步骤状态（E88 增量）
+
+| 步骤 | 名称 | 状态 | 产物 |
+|---|---|---|---|
+| 04 | define-product-scope | completed | [审批提案](step-04-define-product-scope/report.md) · [PRD](prd-audit-remediation/prd-audit-remediation.md) · [E88](tickets/epic-88-audit-remediation/epic-88-audit-remediation.md) |
+| 05 | design-architecture | completed | [架构决策](step-05-design-architecture/report.md) |
+| 06 | refine-stories | completed | [九条 Story](step-06-refine-stories/report.md) |
+| 07 | implement-story | in_progress | E88 |
+
+## 步骤状态（原 E84–E87，已放行）
 
 | 步骤 | 名称 | 状态 | 产物 |
 |---|---|---|---|
@@ -74,14 +83,17 @@
 - 2026-12-11 **A91 补登记 E85 半场 + 取证脚本落地（A91 仍 `active`）**：`epic-85-run-facts-and-verify-world-review.md` 第 88/105 行早已把「真容器人为留痕 ⇒ `LEAK 1` 且点名」归到 A91，但 A91 正文只写 E84 那条 ⇒ 本轮补登记（`open-items.md` A91 行 + `brief.md`「延期项」同步），并落一次性脚本 `.heagent/tmp/Goal-6/e85-real-container-leak.py`（段 0 `doctor` → 段 1 `create --declare` → 段 2 写前 `CLEAN(0)` → 段 3 真容器写 + `in_container=yes` → 段 4 `LEAK(1)` 点名 → 段 5 清痕后 `CLEAN(0)` + `cleanup`）。`DockerRunner` 在 daemon 不可用时静默回退 `PassthroughRunner` ⇒ 段 3 双断言防假绿；容器内实测 `docker=<not found>` ⇒ 段 0 `UNVERIFIABLE(2)`、跳过段 3 判 FAIL（不伪造证据）。闭合需同一台宿主一并取 `1 passed` + `E85-LEAK: PASS`。
 - 2026-12-11 **A91 闭合（宿主 docker 双半场取证齐备）**：① E84 真容器只读判据 ⇒ 宿主 `pytest -m integration tests/test_sandbox_docker_integration.py -q -k git_metadata -rs -m integration` = **`1 passed, 7 deselected in 1.78s`**（三段探针 + 四 key `*_rc=` + 宿主侧三条独立断言；容器内 `git add` / `git commit` 仍可用，INV-5 不回归）；② E85 真容器留痕判据 ⇒ 脚本 `.heagent/tmp/Goal-6/e85-real-container-leak.py` = `E85-LEAK: PASS`（段 0/1/2 `CLEAN` → 容器 `in_container=yes` 写入 → `ledger` `LEAK(1)` 点名 → 清痕后 `CLEAN(0)`）；③ E87 成本三项已于上一轮回填 `docs/sandbox.md` §3.3。A91 迁入 `retrospective-all-cycles.md` §三「本轮闭合」（带 `origin=新增` 与三项证据），活动项 8→7、`active` 4→3，四处计数同步（`open-items.md` 头部与速读节、`epic-overview.md` 两处、`_bmad-output/README.md` 导航行）；`docs/frame/tools.md` 的覆盖面边界改记「A91 已于 2026-12-11 宿主取证闭合」。
 
+- 2026-12-16 用户指定在 Goal-6 新开一个 Epic 处理 `docs/audit-2026-12-16.md`，原话见 `brief.md` 用户补充。保留既有 Step 01–03 和 E84–E87 放行历史，按新增范围回到 Step 04。新增 E88 覆盖 R13–R22。核对 10 项来源、验收与非目标，`tickets.py status` 可读 E84–E88，E88 `refined: false`、无 Requirements，三项依赖检查均为空。`next` 无可开工条目。未沿用上次 `auto` 授权。
+
+- 2026-12-16 用户指令 `/loop2 auto`、`auto`。`auto` 模式自动放行（Step 04 规划门：沿用已呈报的 E88 R13–R22，PRD 十项与票树核对通过）。
+
+- 2026-12-16 Step 05 通过。已核对五条架构决策、迁移与失败行为，E88 sources 已引用。
+- 2026-12-16 `auto` 模式自动放行（Step 06 细化门：采用 9 条已细化 Story，三组并行，无未决项，票树依赖检查通过）。
+
 ## 交接块（下一轮入口）
 
-- 下一条：**none（Goal-6 已完成：四个 epic 全 `done`，18 条 entry 全 `done`，Step 08 已放行）**
-- 票树实测（2026-12-11 放行后）：`tickets.py status docs/Goal-6` ⇒ `counts {total: 19, done: 18, dropped: 1}`；`problems` 三项全空、无 `blocked` / `unknown`
-- 必读：`step-08-system-integration-test/report.md` · 四份 `tickets/<E>/<E>-review.md` 与 `-retrospective.md` · `docs/sandbox.md` §3.3（P5 取舍）· `docs/frame/agent.md` 的「静默三档」「输出契约」「完成标记短路」三段
-- 未关闭的门：**无审批门**；台账两笔仍挂：A89 `frozen`（`.git` 改名绕过，待用户裁决）、A90 `active`（文件型缺失项随 A89；目录型已由 E84-S06 tmpfs 占位封住）。A91 已于 2026-12-11 闭合（宿主 docker 双半场取证），活动项 8→7
-- 本轮结论（E86 + E87 收口 + Step 08，2026-12-11）：① E86 三审把三条 **High** 全部当轮修掉——P3 只接了非流式入口（GUI/HTTP/交互 CLI 全走 `run_stream`）、P4 把「暂停 / 等用户输入」算成无进展、看门狗判据读会被 `resume()` 恢复的 `metadata` 键（续跑里用户取消会被误记成超时失败）；② E87 把 P5 写成「有理由的否决 + 三条反向断言 + 三项再评估阈值」，并在无外网的容器里用本地 wheel 实测出「装的依赖不跨命令」；③ Step 08 的跨 epic 端到端（P2 → ledger 三档）4/4 PASS，全量 6482 passed、契约五份 `[OK]`、`mkdocs --strict` rc 0；④ 顺带修掉两处**前置红**（`# nosec` 理由含 ASCII、`os.fstat` 全局替身骗 pytest 捕获）与一处本地技能 frontmatter（多行 flow sequence）
-- 宿主上下文水位：**高**（本会话：86.5 / 86.6 两条 entry + E86 三审落改 + E87 全条 + Step 08 + 五轮全量回归；建议 `/clear`）
+- 下一条：88.1–3，按 /loop auto 执行。
+- 必读：E88 票树、架构决策与对应计划。无人工门。宿主上下文水位：中。
 
 ## 开放问题
 
