@@ -142,8 +142,8 @@ class CronScheduler:
                 )
                 continue
             # 并发派发（D7）：不再在 tick 循环内 await 串行执行——长 job 阻塞循环会让执行期间
-            # 流逝的分钟对其他 job 永久错过（互相饥饿）。job 间并发、同 job 跨分钟重叠是
-            # 标准 cron 语义；同 key 双跑仍由幂等租约闸（D6 续租保证长 job 租约不过期）。
+            # 流逝的分钟对其他 job 永久错过（互相饥饿）。循环任务允许跨分钟重叠，
+            # 一次性任务跨分钟共用同一份租约。
             task = asyncio.create_task(self._execute_job(job, now=now))
             self._job_tasks.add(task)
             task.add_done_callback(self._on_job_task_done)
@@ -154,7 +154,8 @@ class CronScheduler:
             logger.warning("CronScheduler has no job_runner injected; skipping job '%s'", job.id)
             return
 
-        key = f"cron:{job.id}:{now.strftime('%Y-%m-%dT%H:%M')}"
+        slot = now.strftime("%Y-%m-%dT%H:%M") if job.recurring else "once"
+        key = f"cron:{job.id}:{slot}"
         lease_seconds = max(self._tick_seconds * 2, 120)
         claim = await self._engine.ledger.acquire(
             key,
@@ -163,6 +164,9 @@ class CronScheduler:
             metadata={"job_id": job.id, "cron": job.cron},
         )
         if not claim.acquired:
+            # 成功落账后进程可能在删除任务前退出，下次命中时只补清理。
+            if not job.recurring and claim.reason == "already completed":
+                await asyncio.to_thread(self._store.remove, job.id)
             logger.debug("Skipping cron job '%s' (%s)", job.id, claim.reason)
             return
 
@@ -201,9 +205,7 @@ class CronScheduler:
                 run_id=run_context.run_id,
                 details={"job_id": job.id, "error": str(exc)},
             )
-            # 失败路径也更新 last_run——防止每分钟无限重试。
-            # ledger.fail() 清除了 lease_expires_at，下一分钟新 key 的 acquire 会成功；
-            # last_run 不更新会导致同一个逻辑分钟被无限重入。
+            # 一次性任务失败后保留，下一次匹配时可重新获取同一个已失败的键。
             # last_error 只留「异常类型: 首行」（截断），供 `heagent cron status` 展示。
             await asyncio.to_thread(
                 self._store.update,
