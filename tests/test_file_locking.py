@@ -2,7 +2,9 @@
 
 import asyncio
 import os
+import threading
 import time
+from unittest.mock import Mock
 
 import pytest
 
@@ -132,6 +134,93 @@ class TestFileLocking:
         record = await container.ledger.get(key)
         assert record is not None
         assert record.status.value == "completed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["open", "acquire", "release"])
+@pytest.mark.parametrize("fail", [False, True], ids=["success", "worker-error"])
+async def test_file_lock_repeated_cancel_waits_for_worker(tmp_path, monkeypatch, phase, fail):
+    """线程停在返回前，连续取消不能提前关 fd 或把取消改成线程异常。"""
+    import heagent.pub.persist as persist
+
+    path = tmp_path / "cancel.lock"
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    resume = threading.Event()
+    acquire, release = persist._acquire_lock, persist._release_lock
+    lock_os = Mock(wraps=os, path=os.path, O_CREAT=os.O_CREAT, O_RDWR=os.O_RDWR)
+    monkeypatch.setattr(persist, "os", lock_os)
+    opened = []
+    entered = False
+
+    def pause():
+        loop.call_soon_threadsafe(started.set)
+        assert resume.wait(5)
+        if fail:
+            raise OSError("worker failed")
+
+    def open_lock(*args):
+        if phase == "open" and fail:
+            pause()  # open 抛错时没有 fd 移交给调用方。
+        fd = os.open(*args)
+        opened.append(fd)
+        if phase == "open":
+            pause()
+        return fd
+
+    def acquire_lock(fd, timeout):
+        acquire(fd, timeout)
+        if phase == "acquire":
+            pause()
+
+    def release_lock(fd):
+        if phase == "release":
+            pause()
+        release(fd)
+
+    lock_os.open.side_effect = open_lock
+    monkeypatch.setattr(persist, "_acquire_lock", acquire_lock)
+    monkeypatch.setattr(persist, "_release_lock", release_lock)
+
+    async def use_lock():
+        nonlocal entered
+        async with persist.file_lock(path, timeout=0):
+            entered = True
+
+    task = asyncio.create_task(use_lock())
+    try:
+        await asyncio.wait_for(started.wait(), 5)
+        for message in ("first", "second"):
+            task.cancel(message)
+            await asyncio.sleep(0)  # 让任务处理这一轮取消，线程仍由事件阻塞。
+            assert not task.done()
+            lock_os.close.assert_not_called()
+        if phase != "open":
+            other = os.open(path, os.O_RDWR)
+            try:
+                with pytest.raises(OSError, match="Failed to acquire"):
+                    acquire(other, 0)
+            finally:
+                os.close(other)
+    finally:
+        resume.set()
+        with pytest.raises(asyncio.CancelledError, match="first") as caught:
+            await asyncio.wait_for(task, 5)
+
+    assert entered == (phase == "release")
+    if fail:
+        assert isinstance(caught.value.__cause__, OSError)
+    if phase == "open" and fail:
+        lock_os.close.assert_not_called()
+    else:
+        lock_os.close.assert_called_once_with(opened[0])
+        with pytest.raises(OSError):
+            os.fstat(opened[0])
+        other = os.open(path, os.O_RDWR)
+        try:
+            acquire(other, 0)
+        finally:
+            os.close(other)
 
 
 class TestReapDanglingLocks:

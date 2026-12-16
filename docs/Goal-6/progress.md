@@ -2,7 +2,7 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16）
 - Initiative：Goal-6（goal 目录本身即 initiative 根，Step 04 写定）
-- 状态：**in-progress**（E88 88.1 重切实现中。2026-12-11 的放行仅覆盖 E84–E87。）
+- 状态：**in-progress**（E88 收口）
 - 当前步骤：**step-07-implement-story**（E88， `auto`）
 
 ## 步骤状态（E88 增量）
@@ -134,11 +134,25 @@
 
 - 2026-12-16 88.1 首轮 H1 缺凭证时拒绝变更和清理，修复加两例，重切命令 121 passed，计划追加门禁 39 passed。第二轮独立审查通过。
 
+- 2026-12-16 `auto` 模式自动放行（Step 06 追加 S10–S12，按默认值执行）。票树 31 条、无依赖错误与阻塞，G10 三条均可开工、独立写集无门，门禁串行。
+
+- 2026-12-16 并行写集校验通过，但三个子会话提前标记 built。宿主已逐条 mark in-progress 纠正，后续按宿主串行实测和独立审查收口。
+- 2026-12-16 88.10 宿主串行复跑 `python -m pytest -q tests/test_file_locking.py`，21 passed。反证 取消打开时不关闭描述符 得到 1 failed，复原后通过。
+
+- 2026-12-16 88.10 独立审查通过，文件锁取消后等待线程再关闭描述符。
+- 2026-12-16 88.10 收口脚本两次非零。首次空 index.lock，核查未占用后移至临时目录。第二次宿主重试误跳过 git add，未生成提交。已纠正临时脚本条件、去除重复计划记录，未重跑提交。88.11、88.12 宿主实测 17 passed 及 49 passed/1 skipped，反证分别一红，仍待状态推进和独立审查。
+- `loop auto` 续跑。分组复验 88.10 文件锁 21 passed，88.11–12 含 release_intent 合计 78 passed、1 skipped。8 个变更 Python 文件 Ruff 通过，3 个源码文件 mypy 通过，git diff --check 通过。CLAUDE.md 第 44 行要求逐次确认提交，未载明 closeout.md 所引例外。当前 Git 身份未配置，暂存区为空。
+
+- 用户回复「授权」，本轮以命令级 Codex 身份逐条提交 E88，不推送。88.10 复验通过。
+
 ## 交接块（下一轮入口）
 
-- 本轮结论：**blocked**。88.1 累计三轮独立审查均未通过，达到 entry 审查回环上限。两轮落改后宿主复跑 `python -m pytest -q tests/test_ledger_claim.py`：51 passed；最新审查仍复现旧持有者在接管、prune 后经 `recreate_if_missing` 写入旧结果，Cron 失权仍可能报成功并删除任务；无令牌跨任务回写与隔离存在行为兼容冲突，需回 Step 06 并补架构裁决。现有源码、测试与 plan 改动未提交。88.2–9 已 built；原 E88 三审 R2 仍未完成。
-- 未关闭的门：E88 三审、系统集成及放行。详见 [三审中间报告](tickets/epic-88-audit-remediation/epic-88-audit-remediation-review.md)。
-- 必读：E88 票树、架构决策与对应计划。无人工门。宿主上下文水位：中。
+- 下一条：88.10 E88-S10（epic-88-audit-remediation）先按显式写集提交，再交接并依次收口 88.11、88.12。
+- 票树实测：31 条，done 18、dropped 1、review 10、in-progress 2。最长链 88.1→88.4→88.7，无依赖错误。
+- 必读：tickets/epic-88-audit-remediation/ 下 E88-S01 计划、epic 和审查报告，回顾待写。
+- 未关闭的门：E88 三审闭环和 Step 08。
+- 本轮结论：88.1 已提交 9eacd895。88.10 审查通过，提交脚本连续失败，暂存区为空。三审已有三路记录，待核验合并结果。
+- 宿主上下文水位：中（已有多轮专项，建议续跑先读本块）。
 
 ## 开放问题
 

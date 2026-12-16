@@ -630,6 +630,28 @@ def _restore_bytes(path: Path, previous: bytes | None) -> None:
     atomic_write_bytes(path, previous)
 
 
+async def _wait_lock_worker(worker: asyncio.Future[R], *, on_cancel: Callable[[R], None] | None = None) -> R:
+    """取消只打断本次等待。等线程交回 fd 后再清理，并保留首次取消。"""
+    try:
+        return await asyncio.shield(worker)
+    except asyncio.CancelledError as cancelled:
+        # 每次 cancel 都会取消外层 shield，不能直接 await 底层 future。
+        while not worker.done():
+            try:
+                await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                continue
+            except Exception:
+                break  # 下方统一取回线程异常，包括取消与完成同时发生的情形。
+        try:
+            result = worker.result()
+            if on_cancel is not None:
+                on_cancel(result)
+        except Exception as exc:
+            raise cancelled from exc
+        raise
+
+
 @asynccontextmanager
 async def file_lock(path: Path, *, timeout: float = 5.0) -> AsyncIterator[None]:
     """跨进程排他锁上下文管理器（平台自适应 flock / msvcrt.locking）。
@@ -639,14 +661,17 @@ async def file_lock(path: Path, *, timeout: float = 5.0) -> AsyncIterator[None]:
     brief.md」）——per-file 锁覆盖不了「两个进程从同一状态各自推进后互相覆盖」的竞态。
 
     锁文件刻意保留不删（同 ``atomic_write_text`` 的 unlink 竞态论证）；advisory 锁随
-    进程退出自动释放，crash 不留死锁。获取/释放经 ``asyncio.to_thread`` 卸载（内部
-    锁轮询含 ``time.sleep``），不阻塞事件循环。超时抛 ``OSError``——显性失败，由调用方
-    决定重试或放弃，不静默降级。
+    进程退出自动释放，crash 不留死锁。打开、获取、释放均在线程池执行。取消时等待当前操作结束
+    再关闭 fd，获取阶段可能等到锁超时。未取消时锁超时抛 ``OSError``。
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd = await asyncio.to_thread(os.open, str(path), os.O_CREAT | os.O_RDWR)
+    loop = asyncio.get_running_loop()
+    # open 返回前取消时，下面的 try 尚未接管 fd。
+    fd = await _wait_lock_worker(
+        loop.run_in_executor(None, os.open, str(path), os.O_CREAT | os.O_RDWR), on_cancel=os.close
+    )
     try:
-        await asyncio.to_thread(_acquire_lock, fd, timeout)
+        await _wait_lock_worker(loop.run_in_executor(None, _acquire_lock, fd, timeout))
         # 取到锁还不够：POSIX 上等待者可能在我们（或回收方）unlink 之前就打开了旧 inode，
         # 此时手里这把锁锁的是**已被删除的文件**——同一路径下已有别人新建的文件与新的持有者，
         # 两侧同时「持有锁」正是互斥失效的形状。inode 对不上即按失败处理（fail-closed）。
@@ -667,7 +692,7 @@ async def file_lock(path: Path, *, timeout: float = 5.0) -> AsyncIterator[None]:
         yield
     finally:
         try:
-            await asyncio.to_thread(_release_lock, fd)
+            await _wait_lock_worker(loop.run_in_executor(None, _release_lock, fd))
         except Exception:
             logger.debug("Failed to release lock on %s", path, exc_info=True)
         finally:
