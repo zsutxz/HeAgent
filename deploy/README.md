@@ -63,6 +63,58 @@ docker compose run --rm heagent "你的问题"   # 单次执行
 docker compose run --rm heagent               # 交互模式
 ```
 
+#### Compose 双卷存储
+
+容器以 `heagent` 用户运行，根文件系统保持只读（`read_only: true`）。`/app/.env` 只读挂载，`/tmp` 是临时空间。工作目录固定为 `/app`，两处可写命名卷都要备份。
+
+| 命名卷 | 挂载点 | 持久化内容 |
+|---|---|---|
+| `heagent_data`（沿用） | `/data/heagent`（`HEAGENT_HOME`） | `projects/-app/sessions/` 会话、`projects/-app/ledger/` 账本及用户配置等 |
+| `heagent_project`（新增） | `/app/.heagent` | `runs/` 运行记录、`memory/MEMORY.md` 记忆、`cron/jobs.json` 定时任务及项目声明 |
+
+升级时保留原 Compose 项目名和工作目录，先备份已有卷和旧容器中仍需保留的文件。镜像预设两个目录的属主，Docker 初始化空卷时继承权限。已有数据不会自动迁移或改属主。若遇到权限错误，先核对卷名、容器用户的 UID/GID 和卷内属主，保留原卷排查，切勿删卷重建。
+
+#### 无 API 的容器重建验收（需要 Docker Compose）
+
+在仓库根目录用 Bash 执行。Compose 要求 `.env.production` 存在，缺失时可新建空文件，已有文件请保留。每次生成独立项目名，使用全新卷。两个一次性容器都直接运行 Python，无需 API key，也不启动监听器。第一次按 `WorkspacePaths` 写入五个探针文件，退出后容器自动移除。重建镜像后，第二个容器只读回并核对本轮标记。探针只验证存储路径，文件内容仅供验收。
+
+```bash
+(
+  set -eu
+  project="heagent-check-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
+  echo "验收项目 $project"
+  storage_check() {
+    docker compose -p "$project" run --rm -T --entrypoint python heagent - "$1" "$project" <<'PY'
+import os
+import sys
+from pathlib import Path
+from heagent.pub.workspace import WorkspacePaths
+
+mode, marker = sys.argv[1:]
+assert os.geteuid() != 0
+assert os.statvfs('/').f_flag & os.ST_RDONLY
+paths = WorkspacePaths.from_root(Path.cwd())
+assert paths.data_root == Path('/data/heagent/projects/-app')
+assert paths.state_dir == Path('/app/.heagent')
+for target in (paths.sessions / 'probe', paths.ledger / 'probe', paths.runs / 'probe',
+               paths.memory_file, paths.cron_file):
+    if mode == 'write':
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open('x', encoding='utf-8') as stream:
+            stream.write(marker)
+    assert target.read_text(encoding='utf-8') == marker, target
+    print(mode, target)
+PY
+  }
+  docker compose -p "$project" build
+  storage_check write
+  docker compose -p "$project" build
+  storage_check read
+)
+```
+
+两轮各输出五条路径且退出码为 0 即通过。命令保留两个验收卷，不删除任何卷。
+
 ### 定时任务
 
 HeAgent 内置 cron 调度器（会话内经 `cron_add` 工具登记，`heagent cron status` / `heagent cron list` 查询），进程退出后不持久。生产级定时任务建议外层系统 cron 触发单次执行：
@@ -200,10 +252,10 @@ WS_AUTH_TOKEN: <随机长串，建议 openssl rand -hex 32 生成>
 ## 生产前检查项
 
 - **API Key**：通过 `.env.production` 或环境变量注入，勿硬编码。
-- **数据目录**：记忆、会话、快照、Cron 等运行态写在用户目录 `~/.heagent/projects/<slug>/`（`HEAGENT_HOME` 可重定向），不在项目树里——容器里必须把该目录挂成 volume，否则重建即丢；项目 `.heagent/` 只剩声明区（技能 / 命令 / 角色 / 上下文），随项目走。
+- **数据目录**：会话、账本和快照等写入 `~/.heagent/projects/<slug>/`（`HEAGENT_HOME` 可重定向家目录）。运行记录、记忆、定时任务和声明文件写入项目 `.heagent/`。Compose 挂载见上方双卷说明。
 - **OS 级沙箱**：`shell` / MCP 工具执行不可信代码，须容器或 firejail 等 OS 级隔离（`SafetyGuard` 非真正安全边界）。
 - **网络权限**：限制出站到必需的 LLM API 端点即可。
-- **备份**：`~/.heagent/`（运行态数据与 TLS 材料）定期备份；项目 `.heagent/` 声明区随仓库走。
+- **备份**：定期备份用户级 HeAgent 家目录（含 TLS 材料）和项目 `.heagent/`，恢复时核对两处权限。
 - **日志**：生产环境建议 `LOG_LEVEL=WARNING`。
 
 ## 版本发布

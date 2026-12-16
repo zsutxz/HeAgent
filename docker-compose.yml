@@ -25,14 +25,16 @@ services:
       - .env.production
     environment:
       # 运行时数据持久化目录
-      - HEAGENT_DATA_DIR=/data/heagent
+      - HEAGENT_HOME=/data/heagent
       # 日志级别（生产环境建议 WARNING 减少日志量）
       - LOG_LEVEL=WARNING
 
     volumes:
-      # 持久化运行时数据（技能、记忆、会话等）
+      # 用户数据（会话、账本等），沿用原命名卷
       - heagent_data:/data/heagent
-      # 绑定宿主 .env 文件，避免每次重建
+      # 项目数据（运行记录、记忆、定时任务及声明文件）
+      - heagent_project:/app/.heagent
+      # 只读项目配置
       - ./.env.production:/app/.env:ro
 
     # 安全配置
@@ -52,4 +54,6 @@ services:
 
 volumes:
   heagent_data:
+    driver: local
+  heagent_project:
     driver: local

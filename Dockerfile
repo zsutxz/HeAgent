@@ -45,13 +45,11 @@ COPY --from=builder /build/dist/*.whl /tmp/
 RUN pip install --no-cache-dir /tmp/*.whl && \
     rm /tmp/*.whl
 
-# 创建运行时数据目录
-RUN mkdir -p /data/heagent
-
-# 创建非 root 用户
+# 预建两个挂载点，新命名卷初始化时继承非 root 用户的目录权限。
 RUN groupadd -r heagent && \
     useradd -r -g heagent -d /app -s /sbin/nologin heagent && \
-    chown -R heagent:heagent /app /data/heagent
+    mkdir -p /app/.heagent /data/heagent && \
+    chown heagent:heagent /app /app/.heagent /data/heagent
 
 USER heagent
 

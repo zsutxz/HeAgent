@@ -108,10 +108,12 @@
 - 2026-12-16 88.5 `python -m pytest -q tests/test_compose_storage.py`（附 --tb=short，禁用缓存）。仅将 `docker-compose.yml` 临时注入回归（撤回修复或翻转判据），4 failed, 1 passed in 2.62s。恢复实现后 5 passed in 1.68s。
 - 2026-12-16 88.6 `python -m pytest -q tests/test_benchmark_history.py`（附 --tb=short，禁用缓存）。仅将 `.github/workflows/ci.yml` 临时注入回归（撤回修复或翻转判据），1 failed, 22 passed in 5.41s。恢复实现后 23 passed in 4.01s。
 - 2026-12-16 88.4 审查：通过。成功落账后删除中断，下次调度只补删除，回归通过。
+- 2026-12-16 88.4 已提交 `5c46c546`。
+- 2026-12-16 88.5 审查：通过。重建模拟已读取实际挂载清单，Docker 实机缺口单列。
 
 ## 交接块（下一轮入口）
 
-- 88.4 本条通过，按序提交。
+- 88.5 本条通过，按序提交。
 - 必读：E88 票树、架构决策与对应计划。无人工门。宿主上下文水位：中。
 
 ## 开放问题
