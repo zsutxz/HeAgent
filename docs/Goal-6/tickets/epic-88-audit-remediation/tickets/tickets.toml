@@ -3,15 +3,15 @@ id = 1
 code = "E88-S01"
 type = "story"
 title = "E88-S01 · 同一执行键只有一个持有者"
-description = "开启文件锁后双实例 20 轮及双进程竞争每轮恰好一次成功，续租与完成交错时终态不回退。"
-verify = "python -m pytest -q tests/test_ledger_claim.py"
-covers = ["R1"]
+description = "开启文件锁后双实例 20 轮及双进程竞争每轮恰好一次成功，续租与完成交错时终态不回退。按 AD88-6 隔离接管与清理后的旧代，保留合法恢复，Cron 仅本代落账后报告成功和删除。"
+verify = "python -m pytest -q tests/test_ledger_claim.py tests/test_cron_once.py tests/test_coverage_ledger.py tests/test_window_reset.py"
+covers = ["R1", "R2"]
 after = []
 risk = "high"
 hitl = false
 refine = false
-parallel_group = "A"
-write_set = ["src/heagent/engine/ledger.py", "tests/test_ledger_claim.py"]
+parallel_group = "lease-recut"
+write_set = ["src/heagent/engine/ledger.py", "tests/test_ledger_claim.py", "src/heagent/cron/scheduler.py", "tests/test_cron_once.py"]
 
 [[entry]]
 id = 2

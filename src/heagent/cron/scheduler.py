@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from heagent.cron.expr import cron_matches
 from heagent.cron.jobs import CronRunStatus
 from heagent.cron.status import format_failure
-from heagent.engine import EngineContainer
+from heagent.engine import EngineContainer, ExecutionStatus
 from heagent.pub.task_shutdown import DEFAULT_STOP_TIMEOUT, await_task_stop, retrieve_task_exception
 
 if TYPE_CHECKING:
@@ -164,11 +164,19 @@ class CronScheduler:
         )
         if not claim.acquired:
             # 成功落账后进程可能在删除任务前退出，下次命中时只补清理。
-            if not job.recurring and claim.reason == "already completed":
+            if (
+                not job.recurring
+                and claim.reason == "already completed"
+                and claim.record.status == ExecutionStatus.COMPLETED
+            ):
                 await asyncio.to_thread(self._store.remove, job.id)
             logger.debug("Skipping cron job '%s' (%s)", job.id, claim.reason)
             return
 
+        claim_id = claim.record.claim_id
+        if not claim_id:
+            logger.error("Missing claim for cron job '%s'", job.id)
+            return
         run_context = self._engine.create_run_context(
             metadata={"kind": "cron", "job_id": job.id},
             workspace_root=str(getattr(self._engine, "workspace_root", "") or ""),
@@ -196,7 +204,7 @@ class CronScheduler:
             except Exception as exc:
                 outcome = CronRunStatus.FAILED
                 error = format_failure(exc)
-                await self._engine.ledger.fail(key, str(exc), metadata=metadata)
+                await self._engine.ledger.fail(key, str(exc), metadata=metadata, claim_id=claim_id)
                 self._engine.events.publish(
                     "cron_job_failed",
                     run_id=run_id,
@@ -209,11 +217,14 @@ class CronScheduler:
                 await asyncio.gather(renewal, return_exceptions=True)
 
             # 一次性任务先写幂等标记，再记录成功、删除任务。
-            await self._engine.ledger.complete(key, metadata=metadata)
+            completed = await self._engine.ledger.complete(key, metadata=metadata, claim_id=claim_id)
+            if completed.status != ExecutionStatus.COMPLETED or completed.claim_id != claim_id or completed.key != key:
+                logger.warning("Completion not confirmed for cron job '%s'", job.id)
+                return
             outcome = CronRunStatus.SUCCESS
         except asyncio.CancelledError:
             try:
-                await self._engine.ledger.fail(key, "CancelledError", metadata=metadata)
+                await self._engine.ledger.fail(key, "CancelledError", metadata=metadata, claim_id=claim_id)
             except Exception:
                 logger.exception("Failed to release cancelled cron lease '%s'", key)
             raise

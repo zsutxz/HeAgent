@@ -130,3 +130,13 @@ R2 要求 P2 的校验结果落 `RunSnapshot.structured_output`，而 85.1 只�
 | E88-S07 | 重叠运行时可辨认活动任务与最近结果 | 88.4 | high | `python -m pytest -q tests/test_cron_overlap.py` |
 | E88-S08 | 镜像版本可追溯 | 88.5 | low | `python -m pytest -q tests/test_image_version.py` |
 | E88-S09 | 手动测试与发布意图分离 | 88.6 | high | `python -m pytest -q tests/test_release_intent.py` |
+
+## Epic 细化
+
+2026-12-16 E88 仍为 refined。R1（父 R13）双实例与双进程各 20 轮唯一获胜且终态不回退。R2（父 R14）一次任务仅成功后删除。十项证据目标及 Done when 不变。采纳 AD88-6，锁内先持久化代次，prune 保留，拒绝旧代恢复，允许本代及无历史初始化，无绑定须显传代次，Cron 校验完成及代次。
+
+## Story 拆分
+
+E88-S01 原编号重切，覆盖 R1、R2，after 空，high，无门。宿主纠正规划草案的写集沿用建议，增加 scheduler.py 和 test_cron_once.py。与已建 S04 共享路径，单独串行。演示接管清理后旧代不能覆盖及一次任务仅本代成功删除。S02–09 不动。
+
+`python -m pytest -q tests/test_ledger_claim.py tests/test_cron_once.py tests/test_coverage_ledger.py tests/test_window_reset.py`

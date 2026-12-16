@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
+
+import pytest
 
 from heagent.cron.jobs import CronRunStatus, JobStore
 from heagent.cron.scheduler import CronScheduler
@@ -17,6 +19,7 @@ if TYPE_CHECKING:
 
     from heagent.cron.scheduler import JobRunner
     from heagent.engine.context import RunContext
+    from heagent.engine.ledger import ExecutionRecord
 
 
 def _scheduler(
@@ -121,3 +124,37 @@ async def test_once_recovers_interrupted_removal(tmp_path: Path) -> None:
     await ledger.complete(key)
     await _tick(scheduler, 1)
     assert store.get(job_id) is None
+
+
+@pytest.mark.parametrize("result", ["takeover", "running", "foreign_completed", "write_error"])
+async def test_once_requires_confirmed_completion(tmp_path: Path, result: str) -> None:
+    async def runner(prompt: str, context: RunContext) -> None:
+        if result == "takeover":
+            assert await ledger.heartbeat(key, lease_seconds=-1)
+            assert (await ExecutionLedger(str(tmp_path / "ledger")).acquire(key)).acquired
+
+    scheduler, store, ledger, job_id = _scheduler(tmp_path, runner)
+    key = f"cron:{job_id}:once"
+    complete = ledger.complete
+
+    async def finish(key: str, **kwargs: Any) -> ExecutionRecord:
+        if result == "write_error":
+            raise OSError("completion failed")
+        if result == "takeover":
+            return await complete(key, **kwargs)
+        record = await ledger.get(key)
+        assert record is not None
+        if result == "foreign_completed":
+            record.status = ExecutionStatus.COMPLETED
+            record.claim_id = "foreign"
+        return record
+
+    with patch.object(ledger, "complete", finish), patch.object(type(scheduler._engine.events), "publish") as publish:
+        if result == "write_error":
+            with pytest.raises(OSError, match="completion failed"):
+                await _tick(scheduler, 0)
+        else:
+            await _tick(scheduler, 0)
+    job = store.get(job_id)
+    assert job is not None and job.last_status == CronRunStatus.INTERRUPTED
+    assert all(call.args[0] != "cron_job_completed" for call in publish.call_args_list)

@@ -2,7 +2,7 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16）
 - Initiative：Goal-6（goal 目录本身即 initiative 根，Step 04 写定）
-- 状态：**in_progress**（E88 增量范围已批准。2026-12-11 的放行仅覆盖 E84–E87。）
+- 状态：**in-progress**（E88 88.1 重切实现中。2026-12-11 的放行仅覆盖 E84–E87。）
 - 当前步骤：**step-07-implement-story**（E88， `auto`）
 
 ## 步骤状态（E88 增量）
@@ -12,7 +12,7 @@
 | 04 | define-product-scope | completed | [审批提案](step-04-define-product-scope/report.md) · [PRD](prd-audit-remediation/prd-audit-remediation.md) · [E88](tickets/epic-88-audit-remediation/epic-88-audit-remediation.md) |
 | 05 | design-architecture | completed | [架构决策](step-05-design-architecture/report.md) |
 | 06 | refine-stories | completed | [九条 Story](step-06-refine-stories/report.md) |
-| 07 | implement-story | in_progress | E88 |
+| 07 | implement-story | in-progress | [E88 三审未完成](tickets/epic-88-audit-remediation/epic-88-audit-remediation-review.md) |
 
 ## 步骤状态（原 E84–E87，已放行）
 
@@ -121,10 +121,23 @@
 - 2026-12-16 88.8 审查：通过。runner 版本作用域已核对，真实镜像 inspect 仍待验证。
 - 2026-12-16 88.8 已提交 `6c7f6841`。
 - 2026-12-16 88.9 审查：通过。实际布尔表达式 12 条路径已核验，未执行发布。
+- 2026-12-16 88.9 已提交 `a84b24d3`。
+- 2026-12-16 E88 首轮三路子会话均超限，重试后 R1 和 R3 返回，R2 连续两次超限。按 loop 总则 10 停止。独立探针确认旧持有者回写覆盖新租约，88.1 由脚本置 blocked。未进入 Step 08。
+
+- 重切续跑：用户指令原话「按上述方案重切并继续」。Step 06 只读规划子会话连续两次失败（第一次 Responses API 流异常，第二次超过 15 轮未返回）；按 loop 显性失败规则继续保持 blocked。未完成架构裁决或重切，既有未提交改动保留。
+
+- 2026-12-16 用户再次指示「按上述方案重切并继续」。Step 05 增量 AD88-6 已核对接口、边界、不变量、失败、迁移和验证。E88 sources 已引用架构。原三轮失败记录保留。
+
+- 2026-12-16 `auto` 模式自动放行（Step 06 重切门：按用户「按上述方案重切并继续」执行 AD88-6，新审查从首轮开始）。28 条，依赖检查全空，无 unknown 或树问题，已核对 R1/R2、写集、命令和无前置。
+
+- 2026-12-16 88.1 实现首轮误用 uv，按预渲染适配版重试完成。`python -m pytest -q tests/test_ledger_claim.py tests/test_cron_once.py tests/test_coverage_ledger.py tests/test_window_reset.py` 119 passed。注入恢复和 Cron 代次检查缺失各 2 红、1 红，复原各 2 绿、4 绿。
+
+- 2026-12-16 88.1 首轮 H1 缺凭证时拒绝变更和清理，修复加两例，重切命令 121 passed，计划追加门禁 39 passed。第二轮独立审查通过。
 
 ## 交接块（下一轮入口）
 
-- 88.9 本条通过，按序提交。
+- 本轮结论：**blocked**。88.1 累计三轮独立审查均未通过，达到 entry 审查回环上限。两轮落改后宿主复跑 `python -m pytest -q tests/test_ledger_claim.py`：51 passed；最新审查仍复现旧持有者在接管、prune 后经 `recreate_if_missing` 写入旧结果，Cron 失权仍可能报成功并删除任务；无令牌跨任务回写与隔离存在行为兼容冲突，需回 Step 06 并补架构裁决。现有源码、测试与 plan 改动未提交。88.2–9 已 built；原 E88 三审 R2 仍未完成。
+- 未关闭的门：E88 三审、系统集成及放行。详见 [三审中间报告](tickets/epic-88-audit-remediation/epic-88-audit-remediation-review.md)。
 - 必读：E88 票树、架构决策与对应计划。无人工门。宿主上下文水位：中。
 
 ## 开放问题

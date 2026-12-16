@@ -30,13 +30,18 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import time
+import weakref
 from contextlib import asynccontextmanager, nullcontext, suppress
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
@@ -65,6 +70,13 @@ logger = logging.getLogger(__name__)
 _PRUNE_PROGRESS_INTERVAL = 500  # 每处理 500 个文件打一次 info 日志
 
 
+# 写时复制，子任务继承创建时的代次。未继承或已淘汰的键没有隐式写权限。
+_CLAIM_LIMIT = 4096
+_Slot = tuple[object, str]
+_ClaimSnapshot = MappingProxyType[_Slot, tuple[str, weakref.ReferenceType[asyncio.Task[Any]]]]
+_CLAIMS: ContextVar[_ClaimSnapshot] = ContextVar("ledger_claims", default=MappingProxyType({}))
+
+
 class ExecutionStatus(StrEnum):
     """账本中记录的执行状态。"""
 
@@ -90,6 +102,8 @@ class ExecutionRecord(BaseModel):
     finished_at: str | None = None
     # 租约过期时间；RUNNING 期间有效，完成后清空。
     lease_expires_at: str | None = None
+    # 每次成功占用生成独立代次，旧记录缺失时沿用原协议。
+    claim_id: str | None = None
     # 失败原因（FAILED 时置）。
     error: str | None = None
 
@@ -135,7 +149,14 @@ def _lease_deadline(lease_seconds: int) -> str:
 
 
 class ExecutionLedger:
-    """JSON 文件后端、防重复执行的幂等账本。"""
+    """JSON 文件后端、防重复执行的幂等账本。
+
+    新记录以成功获取时的代次校验写入。失去持有权时 complete / fail 返回当前记录，
+    heartbeat 返回 None。旧记录没有代次，直到下一次成功获取前保持原有语义。
+    成功获取的任务及随后继承其上下文的任务可隐式回写。子任务获取不会授权父任务，
+    包括 gather / wait_for 的调用方。未继承代次的调用方须先核对 acquired，再在每次
+    写入时传入获胜方的 record.claim_id。失败结果也包含当前代次，不能将其用作授权。
+    """
 
     def __init__(self, base_dir: str | None = None) -> None:
         # 账本根目录；缺省 = 当前项目运行态数据根下的 ledger/（``WorkspacePaths.ledger``），按需在 _save() 时创建。
@@ -146,6 +167,42 @@ class ExecutionLedger:
         self._lock = asyncio.Lock()
         # 跨进程文件锁开关（经 EngineContainer.enable_file_locks 注入）。
         self._enable_locks: bool = False
+        self._identity = object()
+
+    def _remember(self, key: str, claim_id: str) -> None:
+        task = asyncio.current_task()
+        if task is None:
+            return
+        claims = dict(_CLAIMS.get())
+        slot = (self._identity, key)
+        claims.pop(slot, None)
+        if len(claims) >= _CLAIM_LIMIT:
+            del claims[next(iter(claims))]
+        claims[slot] = (claim_id, weakref.ref(task))
+        _CLAIMS.set(MappingProxyType(claims))
+
+    def _bound_claim(self, key: str, claim_id: str | None) -> str | None:
+        if claim_id is not None:
+            return claim_id
+        binding = _CLAIMS.get().get((self._identity, key))
+        return binding[0] if binding else None
+
+    def _owns(self, record: ExecutionRecord, claim_id: str | None) -> bool:
+        return self._bound_claim(record.key, claim_id) == record.claim_id
+
+    def _release(self, key: str) -> None:
+        snapshot = _CLAIMS.get()
+        slot = (self._identity, key)
+        if slot in snapshot:
+            remaining = dict(snapshot)
+            del remaining[slot]
+            _CLAIMS.set(MappingProxyType(remaining))
+
+    def _reject_competitor(self, record: ExecutionRecord) -> None:
+        # 本任务重复查询自己的占用仍可完成。子任务主动竞争失败则撤销继承的权限。
+        binding = _CLAIMS.get().get((self._identity, record.key))
+        if binding and (binding[0] != record.claim_id or binding[1]() is not asyncio.current_task()):
+            self._release(record.key)
 
     # ── 公开 API ─────────────────────────────────────────────────
 
@@ -167,11 +224,13 @@ class ExecutionLedger:
         否则（无记录 / 已失败 / 租约已过期）→ 置 RUNNING、设新租约、返回 acquired=True。
         """
         async with self._mutation(key):
-            existing = await self.get(key)
+            existing, _ = await asyncio.to_thread(self._read_for_update, key, acquiring=True)
             if existing is not None:
                 if existing.status == ExecutionStatus.COMPLETED:
+                    self._release(key)
                     return LedgerClaim(acquired=False, reason="already completed", record=existing)
                 if existing.status == ExecutionStatus.RUNNING and self._is_lease_active(existing):
+                    self._reject_competitor(existing)
                     return LedgerClaim(acquired=False, reason="lease active", record=existing)
                 record = existing.model_copy(deep=True)
             else:
@@ -181,13 +240,18 @@ class ExecutionLedger:
             record.scope = scope
             record.status = ExecutionStatus.RUNNING
             record.run_id = run_id
+            claim_id = uuid4().hex
+            record.claim_id = claim_id
             record.started_at = now
             record.updated_at = now
             record.finished_at = None
             record.error = None
             record.metadata = dict(metadata or {})
             record.lease_expires_at = _lease_deadline(lease_seconds)
+            # 先隔离旧代。第二次写入失败或取消也不得回滚凭证、重新授权旧持有者。
+            await self._write(self._claim_path(key), self._credential(key, claim_id))
             await self._save(record)
+            self._remember(key, claim_id)
             return LedgerClaim(acquired=True, record=record)
 
     async def complete(
@@ -196,6 +260,7 @@ class ExecutionLedger:
         *,
         metadata: dict[str, Any] | None = None,
         recreate_if_missing: bool = False,
+        claim_id: str | None = None,
     ) -> ExecutionRecord:
         """标记一个键为 COMPLETED（幂等短路的最终态）。
 
@@ -210,10 +275,12 @@ class ExecutionLedger:
         两种容错都可在日志中观察到（重建记 warning，已 COMPLETED 幂等命中记 debug）。
         """
         async with self._mutation(key):
-            record = await self.get(key)
+            record, generation = await asyncio.to_thread(self._read_for_update, key)
             if record is None:
                 if not recreate_if_missing:
                     raise LedgerError(await self._missing_record_message("complete", key))
+                if self._bound_claim(key, claim_id) != generation:
+                    raise LedgerError(f"Cannot recreate key {key!r}: claim mismatch")
                 now = iso_now()
                 logger.warning(
                     "ledger record %r vanished before completion; recreating as COMPLETED to keep idempotency",
@@ -221,6 +288,7 @@ class ExecutionLedger:
                 )
                 record = ExecutionRecord(
                     key=key,
+                    claim_id=generation,
                     status=ExecutionStatus.COMPLETED,
                     metadata=dict(metadata or {}),
                     started_at=now,
@@ -234,6 +302,8 @@ class ExecutionLedger:
                 return record
             if record.status != ExecutionStatus.RUNNING:
                 raise RuntimeError(f"Cannot complete key {key!r}: current status is {record.status.value}")
+            if not self._owns(record, claim_id):
+                return record
             record.status = ExecutionStatus.COMPLETED
             record.updated_at = iso_now()
             record.finished_at = record.updated_at
@@ -243,16 +313,18 @@ class ExecutionLedger:
             await self._save(record)
             return record
 
-    async def fail(self, key: str, error: str, *, metadata: dict[str, Any] | None = None) -> ExecutionRecord:
+    async def fail(
+        self, key: str, error: str, *, metadata: dict[str, Any] | None = None, claim_id: str | None = None
+    ) -> ExecutionRecord:
         """标记一个键为 FAILED 并记录错误（FAILED 可被后续 acquire 重新占用）。
 
         已完成时原样返回，避免迟到的失败覆盖成功结果；不存在则抛错（P1-8 修复：防止凭空创建记录）。
         """
         async with self._mutation(key):
-            record = await self.get(key)
+            record, _ = await asyncio.to_thread(self._read_for_update, key)
             if record is None:
                 raise LedgerError(await self._missing_record_message("fail", key))
-            if record.status == ExecutionStatus.COMPLETED:
+            if record.status == ExecutionStatus.COMPLETED or not self._owns(record, claim_id):
                 return record
             record.status = ExecutionStatus.FAILED
             record.updated_at = iso_now()
@@ -264,7 +336,9 @@ class ExecutionLedger:
             await self._save(record)
             return record
 
-    async def heartbeat(self, key: str, *, lease_seconds: int = 120) -> ExecutionRecord | None:
+    async def heartbeat(
+        self, key: str, *, lease_seconds: int = 120, claim_id: str | None = None
+    ) -> ExecutionRecord | None:
         """为进行中的记录续租；非 RUNNING（已完成 / 失败 / 不存在）返回 None。
 
         唯一调用方是工具在途续租（``agent/tool_execution._renew_ledger_lease``）：返回
@@ -272,8 +346,8 @@ class ExecutionLedger:
         据此判定工具失败——账本只是幂等缓存。
         """
         async with self._mutation(key):
-            record = await self.get(key)
-            if record is None or record.status != ExecutionStatus.RUNNING:
+            record, _ = await asyncio.to_thread(self._read_for_update, key)
+            if record is None or record.status != ExecutionStatus.RUNNING or not self._owns(record, claim_id):
                 return None
             record.updated_at = iso_now()
             record.lease_expires_at = _lease_deadline(lease_seconds)
@@ -328,22 +402,74 @@ class ExecutionLedger:
         async with self._lock, guard:
             yield
 
+    def _claim_path(self, key: str) -> Path:
+        # prune 和 list_records 仅扫描 *.json，凭证独立保留。
+        return self._path(key).with_suffix(".claim")
+
+    @staticmethod
+    def _credential(key: str, claim_id: str) -> str:
+        checksum = hashlib.sha256(f"{key}\0{claim_id}".encode()).hexdigest()
+        return f"{claim_id}:{checksum}"
+
+    def _read_for_update(self, key: str, *, acquiring: bool = False) -> tuple[ExecutionRecord | None, str | None]:
+        """持锁严格读取。只有文件确实缺失才允许按无历史处理。"""
+        try:
+            text = self._claim_path(key).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            generation = None
+        except (OSError, ValueError) as exc:
+            raise LedgerError(f"Unreadable ledger credential for {key!r}") from exc
+        else:
+            generation = text.partition(":")[0]
+            if not re.fullmatch(r"[0-9a-f]{32}", generation) or text != self._credential(key, generation):
+                raise LedgerError(f"Invalid ledger credential for {key!r}")
+
+        try:
+            record = ExecutionRecord.model_validate_json(self._path(key).read_bytes())
+        except FileNotFoundError:
+            return None, generation
+        except (OSError, ValueError) as exc:
+            raise LedgerError(f"Cannot update key {key!r}: record exists but is unreadable (corrupt JSON?)") from exc
+        if record.key != key:
+            raise LedgerError(f"Ledger record key mismatch for {key!r}")
+        if generation is None and record.claim_id is not None:
+            raise LedgerError(f"Missing ledger credential for {key!r}")
+        if generation is not None and generation != record.claim_id:
+            # 凭证替换后进程可能在写记录之前退出。仅允许重新获取本来就可接管的记录。
+            retryable = record.status == ExecutionStatus.FAILED or (
+                record.status == ExecutionStatus.RUNNING and not self._is_lease_active(record)
+            )
+            if not acquiring or not retryable:
+                raise LedgerError(f"Ledger generation mismatch for {key!r}")
+        return record, generation
+
     async def _save(self, record: ExecutionRecord) -> None:
         """把一条记录原子写到磁盘（tmp + os.replace，防崩溃留半截）。"""
         payload = record.model_dump(mode="json")
         text = json.dumps(payload, ensure_ascii=False, indent=2)
+        terminal = record.key if record.status != ExecutionStatus.RUNNING else None
+        await self._write(self._path(record.key), text, release_key=terminal)
+
+    async def _write(self, path: Path, text: str, *, release_key: str | None = None) -> None:
         # 外层已负责互斥，不重复取锁。取消续租不会停止写线程，须等它退出再放锁。
-        write = asyncio.create_task(asyncio.to_thread(atomic_write_text, self._path(record.key), text))
+        # 直接持有执行器 Future。关闭循环时会取消所有 Task，to_thread 的包装任务
+        # 即使已取消，工作线程也可能仍在替换文件。保留 to_thread 的上下文传播。
+        write = asyncio.get_running_loop().run_in_executor(None, copy_context().run, atomic_write_text, path, text)
         try:
             await asyncio.shield(write)
         except asyncio.CancelledError:
-            # 清理期间仍可能再次收到取消请求，每次等待都要保护写任务。
+            # 清理期间仍可能再次收到取消请求，wait 不向执行器传播取消。
             while not write.done():
                 with suppress(asyncio.CancelledError):
                     await asyncio.wait({write})
-            if not write.cancelled() and (error := write.exception()) is not None:
-                logger.warning("Ledger write failed during cancellation", exc_info=error)
+            if not write.cancelled():
+                if (error := write.exception()) is not None:
+                    logger.warning("Ledger write failed during cancellation", exc_info=error)
+                elif release_key is not None:
+                    self._release(release_key)
             raise
+        if release_key is not None:
+            self._release(release_key)
 
     def _path(self, key: str) -> Path:
         """幂等键 → 文件路径：用 sha1(key) 命名，规避 key 中的路径分隔符 / 特殊字符。"""
@@ -378,7 +504,7 @@ class ExecutionLedger:
         保留：未过期 ``RUNNING``（在途，防误删导致重复执行副作用工具）。
 
         P1-23：不经 ``list_records``（逐条 Pydantic ``model_validate``），
-        用轻量 ``json.loads`` 只取 ``status``/``finished_at``/``lease_expires_at`` 判定过期性。
+        用轻量 ``json.loads`` 判定过期性。有代次但缺少独立凭证的记录始终保留。
         单条 JSON 解析 / 删除失败不中断整批。
 
         万级文件性能：扫描、判定、删除各占**一次**线程跳转
@@ -557,6 +683,9 @@ def _is_path_stale(path: Path, cutoff_naive: datetime, *, index: int = 0, total:
         logger.info("ledger prune: scanned %d/%d files", index, total)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
+        # 凭证丢失时，记录是仅存的代次证据。扫描和锁内复核都必须保留它。
+        if data.get("claim_id") is not None and not path.with_suffix(".claim").is_file():
+            return False
     except (KeyboardInterrupt, GeneratorExit):
         # 中断/取消时透传，不当作解析失败
         raise
