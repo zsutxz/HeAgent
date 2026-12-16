@@ -26,6 +26,7 @@ RUN pip install --no-cache-dir build && \
 
 # ---- Stage 2: Run ----
 FROM python:3.11-slim${RUNNER_DIGEST} AS runner
+ARG VERSION
 
 # CLI 镜像只安装核心依赖，默认不启动内嵌监听器。
 ENV HTTP_ENABLED=false WS_ENABLED=false
