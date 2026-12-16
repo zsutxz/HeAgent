@@ -198,7 +198,9 @@ class CronScheduler:
                 run_id=run_id,
                 details={"job_id": job.id, "schedule": job.cron},
             )
-            renewal = asyncio.create_task(self._renew_lease_while_active(key, lease_seconds))
+            renewal = asyncio.create_task(
+                self._renew_lease_while_active(key, lease_seconds, job_id=job.id, run_id=run_id)
+            )
             try:
                 await self._job_runner(job.prompt, run_context)
             except Exception as exc:
@@ -245,7 +247,7 @@ class CronScheduler:
         self._job_tasks.discard(task)
         _retrieve_task_exception(task)
 
-    async def _renew_lease_while_active(self, key: str, lease_seconds: int) -> None:
+    async def _renew_lease_while_active(self, key: str, lease_seconds: int, *, job_id: str, run_id: str) -> None:
         """执行期周期续租：终态/被清即停（返回 None 视为无需再续，不判定执行失败）。
 
         续租间隔取 ``lease_seconds // 3``（120s 租约 → 40s 一续）；续租只是幂等台账的
@@ -256,6 +258,11 @@ class CronScheduler:
             await asyncio.sleep(interval)
             if await self._engine.ledger.heartbeat(key, lease_seconds=lease_seconds) is None:
                 return
+            try:
+                await asyncio.to_thread(self._store.touch_run, job_id, run_id)
+            except Exception:
+                # 状态文件写入失败不能阻断后续台账续租。
+                logger.exception("Failed to refresh cron job '%s' run '%s'", job_id, run_id)
 
     @staticmethod
     def _matches(cron_expr: str, dt: datetime) -> bool:

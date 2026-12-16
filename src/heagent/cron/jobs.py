@@ -54,7 +54,7 @@ class CronJob(BaseModel):
     # ``CronRunStatus`` 的值；用 ``str`` 而非枚举类型是为了容错——未知取值（手改/未来版本）
     # 只让「状态展示」降级成 unknown，不得让整条 job 被当成损坏条目丢弃。
     last_status: str | None = None  # 兼容旧读者：有活动运行时为 running
-    active_runs: dict[str, str] = Field(default_factory=dict)  # run_id → UTC 开始时间
+    active_runs: dict[str, str] = Field(default_factory=dict)  # run_id → UTC 最近活动时间（开始或成功续租）
     last_completed_status: str | None = None  # 最近完成的成功或失败，与 last_run 对应
     last_started: str | None = None  # 最近一次执行**开始**时间（UTC ISO，判「卡住的 running」）
     last_success: str | None = None  # 最近一次成功时间（UTC ISO）
@@ -128,14 +128,17 @@ class JobStore:
 
         return self._modify(job_id, lambda job: job.model_copy(update=fields))
 
-    def _modify(self, job_id: str, change: Callable[[CronJob], CronJob]) -> bool:
+    def _modify(self, job_id: str, change: Callable[[CronJob], CronJob | None]) -> bool:
         """在同一把文件锁内读取最新记录、变更并写回。"""
 
         def rewrite(raw: str) -> tuple[str, bool]:
             jobs = self._decode_or_raise(raw)
             for i, job in enumerate(jobs):
                 if job.id == job_id:
-                    jobs[i] = change(job)
+                    updated = change(job)
+                    if updated is None:
+                        return raw, False
+                    jobs[i] = updated
                     return self._encode(jobs), True
             return raw or "[]", False
 
@@ -155,6 +158,17 @@ class JobStore:
             return job
 
         return self._modify(job_id, start)
+
+    def touch_run(self, job_id: str, run_id: str) -> bool:
+        """成功续租后只刷新仍在集合中的本轮，迟到的心跳不能重新登记。"""
+
+        def touch(job: CronJob) -> CronJob | None:
+            if run_id not in job.active_runs:
+                return None
+            job.active_runs[run_id] = _iso_now()
+            return job
+
+        return self._modify(job_id, touch)
 
     def finish_run(self, job_id: str, run_id: str, outcome: CronRunStatus, *, error: str | None = None) -> bool:
         """按锁内完成顺序记录结果。中断只撤销本轮，重复收尾不覆盖其他轮次。"""
@@ -280,7 +294,7 @@ def live_runs(job: CronJob, utc_now: datetime) -> dict[str, str]:
     return {
         run_id: raw
         for run_id, raw in job.active_runs.items()
-        if (started := parse_utc(raw)) is not None and utc_now - started <= RUNNING_STALE_AFTER
+        if (activity := parse_utc(raw)) is not None and utc_now - activity <= RUNNING_STALE_AFTER
     }
 
 

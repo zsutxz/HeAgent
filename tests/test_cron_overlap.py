@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from click.testing import CliRunner
@@ -186,3 +187,85 @@ async def test_cancel_during_registration_preserves_legacy_result(tmp_path: Path
     assert len(calls) == 1 and store.get(job.id) is None
     (record,) = await ledger.list_records()
     assert record.key == f"cron:{job.id}:once" and record.status == ExecutionStatus.COMPLETED
+
+
+def test_renewed_run_survives_overlap_beyond_six_hours(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    now = datetime(2026, 1, 1, 0)
+    monkeypatch.setattr("heagent.cron.jobs._iso_now", lambda: now.isoformat())
+    store = JobStore(str(tmp_path / "jobs.json"))
+    job = store.create_job("long", "* * * * *")
+    store.add(job)
+    store.start_run(job.id, "long")
+    store.start_run(job.id, "abandoned")
+
+    now = now.replace(hour=5)
+    assert store.touch_run(job.id, "long")
+    renewed = store.get(job.id)
+    assert renewed and renewed.last_started == job.created
+    assert renewed.active_runs == {"long": now.isoformat(), "abandoned": job.created}
+
+    def local_now() -> datetime:
+        return now.replace(tzinfo=UTC).astimezone().replace(tzinfo=None)
+
+    now = now.replace(hour=6)
+    assert build_status(renewed, now=local_now()).active_count == 2
+    now = now.replace(second=1)
+    assert build_status(renewed, now=local_now()).active_count == 1
+    store.start_run(job.id, "short")
+    both = store.get(job.id)
+    assert both and set(both.active_runs) == {"long", "short"}
+    assert not store.touch_run(job.id, "abandoned")
+    store.finish_run(job.id, "short", CronRunStatus.FAILED, error="short failed")
+    remaining = store.get(job.id)
+    assert remaining and remaining.last_status == "running" and remaining.last_error == "short failed"
+    now = now.replace(hour=7)
+    assert store.touch_run(job.id, "long")
+    assert not store.touch_run(job.id, "short")
+    saved = store.get(job.id)
+    assert saved == remaining.model_copy(update={"active_runs": {"long": now.isoformat()}})
+    store.finish_run(job.id, "long", CronRunStatus.SUCCESS)
+    assert not store.touch_run(job.id, "long")
+    final = store.get(job.id)
+    assert final and not final.active_runs and final.last_status == final.last_completed_status == "success"
+    assert final.last_run == final.last_success == now.isoformat() and final.last_error is None
+    store.start_run(job.id, "deleted")
+    store.remove(job.id)
+    assert not store.touch_run(job.id, "deleted")
+    assert store.get(job.id) is None
+
+
+async def test_scheduler_refreshes_only_after_successful_heartbeat(tmp_path: Path) -> None:
+    store = JobStore(str(tmp_path / "jobs.json"))
+    job = store.create_job("renew", "* * * * *")
+    store.add(job)
+    ledger = ExecutionLedger(str(tmp_path / "ledger"))
+    stopped = asyncio.Event()
+    ids: list[str] = []
+
+    async def runner(prompt: str, context: RunContext) -> None:
+        ids.append(context.run_id)
+        await asyncio.wait_for(stopped.wait(), timeout=5)
+
+    scheduler = CronScheduler(store, engine=EngineContainer(ledger=ledger), job_runner=runner)
+    now = datetime(2026, 1, 1, 12)
+    key = f"cron:{job.id}:2026-01-01T12:00"
+
+    async def tick(interval: int) -> None:
+        if renew.await_count == 1:
+            renew.return_value = None
+            stopped.set()
+        elif renew.await_count > 1:
+            await asyncio.Event().wait()
+
+    with (
+        patch("heagent.cron.scheduler.asyncio", wraps=asyncio) as clock,
+        patch.object(ledger, "heartbeat", wraps=ledger.heartbeat) as renew,
+        patch.object(store, "touch_run", wraps=store.touch_run) as touch,
+    ):
+        clock.sleep = AsyncMock(side_effect=tick)
+        await scheduler._execute_job(job, now=now)
+        assert clock.sleep.await_count == renew.await_count == 2
+        renew.assert_awaited_with(key, lease_seconds=120)
+        touch.assert_called_once_with(job.id, ids[0])
+    saved = store.get(job.id)
+    assert saved and saved.last_status == "success" and not saved.active_runs
