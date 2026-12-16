@@ -52,6 +52,8 @@ ERROR_MAX_CHARS = 200
 
 
 class CronJobState(StrEnum):
+    """定时任务的展示状态，综合活动运行、最近完成结果与中断记录判定。"""
+
     NEVER = "never"
     UNKNOWN = "unknown"
     RUNNING = "running"
