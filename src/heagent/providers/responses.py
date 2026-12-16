@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from heagent.providers.base import ProviderMetadata, parse_tool_arguments
 from heagent.providers.retry import raise_provider_error
+from heagent.pub.exceptions import ProviderError
 from heagent.pub.types import Message, ProviderResponse, Role, TokenUsage, ToolCall, ToolSchema
 
 if TYPE_CHECKING:
@@ -232,8 +233,12 @@ class OpenAIResponsesProvider:
 
         try:
             async with await self._client.responses.create(**kwargs) as stream:  # type: ignore[call-overload]
+                saw_text = False
                 async for event in stream:
+                    if event.type in ("response.failed", "response.incomplete", "error"):
+                        raise ProviderError(f"Responses API 流异常结束（{event.type}）")
                     if event.type == "response.output_text.delta":
+                        saw_text = saw_text or bool(event.delta)
                         yield ProviderResponse(
                             content=event.delta or "",
                             tool_calls=[],
@@ -243,10 +248,11 @@ class OpenAIResponsesProvider:
                         )
                     elif event.type == "response.completed":
                         resp = event.response
-                        _, tool_calls = _parse_output(resp.output)
+                        text, tool_calls = _parse_output(resp.output)
                         finish_reason = "tool_calls" if tool_calls else "stop"
                         yield ProviderResponse(
-                            content="",
+                            # 部分兼容端点只在最终事件中返回正文。
+                            content="" if saw_text else text,
                             tool_calls=tool_calls,
                             usage=_build_usage(resp.usage),
                             model=resp.model,

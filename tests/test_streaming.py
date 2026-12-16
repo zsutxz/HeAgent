@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+
 from heagent.agent.loop import AgentLoop
+from heagent.pub.exceptions import ProviderError
 from heagent.providers.base import ProviderMetadata
 from heagent.tools.registry import ToolRegistry
 from heagent.pub.types import Message, ProviderResponse, StreamEvent, TokenUsage, ToolCall
@@ -85,6 +88,28 @@ class AnonymousModelStreamProvider:
 
 
 class TestRunStream:
+    @pytest.mark.parametrize("chunks", [[], [""]])
+    async def test_empty_stream_recovers_once(self, chunks: list[str]) -> None:
+        provider = StreamStubProvider(chunks)
+        events = [e async for e in AgentLoop(provider).run_stream("test")]
+        assert provider._send_count == 1
+        assert [e.text for e in events if e.type == "text"] == ["final answer"]
+        assert [e.final_answer for e in events if e.type == "done"] == ["final answer"]
+
+    async def test_empty_retry_fails_without_done(self) -> None:
+        provider = StreamStubProvider(["  "])
+        with pytest.raises(ProviderError, match="重试后仍未返回"):
+            async for event in AgentLoop(provider).run_stream("test"):
+                assert event.type != "done"
+        assert provider._send_count == 1
+
+    async def test_filtered_stream_is_not_retried(self) -> None:
+        provider = StreamStubProvider([""], stream_finish_reason="content_filter")
+        with pytest.raises(ProviderError, match="content_filter"):
+            async for _ in AgentLoop(provider).run_stream("test"):
+                pass
+        assert provider._send_count == 0
+
     async def test_yields_text_events(self) -> None:
         provider = StreamStubProvider(["Hello", " world", "!"])
         loop = AgentLoop(provider)

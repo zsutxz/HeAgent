@@ -193,6 +193,23 @@ class TestSend:
 
 class TestStream:
     @patch("heagent.providers.responses.AsyncOpenAI")
+    async def test_completed_only_text(self, mock_cls: MagicMock) -> None:
+        events = [_mock_event("response.completed", response=_mock_response())]
+        mock_cls.return_value.responses.create = AsyncMock(return_value=_FakeAsyncStream(events))
+        provider = OpenAIResponsesProvider(api_key="sk-test")
+        chunks = [c async for c in provider.stream([Message(role=Role.USER, content="hi")])]
+        assert "".join(c.content for c in chunks) == "hello"
+
+    @pytest.mark.parametrize("kind", ["response.failed", "response.incomplete", "error"])
+    @patch("heagent.providers.responses.AsyncOpenAI")
+    async def test_stream_failure_is_not_silent(self, mock_cls: MagicMock, kind: str) -> None:
+        mock_cls.return_value.responses.create = AsyncMock(return_value=_FakeAsyncStream([_mock_event(kind)]))
+        provider = OpenAIResponsesProvider(api_key="sk-test")
+        with pytest.raises(ProviderError, match=kind):
+            async for _ in provider.stream([Message(role=Role.USER, content="hi")]):
+                pass
+
+    @patch("heagent.providers.responses.AsyncOpenAI")
     async def test_stream_yields_text_deltas(self, mock_cls: MagicMock) -> None:
         mock_client = AsyncMock()
         mock_cls.return_value = mock_client
@@ -207,6 +224,7 @@ class TestStream:
         chunks = [c async for c in p.stream([Message(role=Role.USER, content="hi")])]
         assert chunks[0].content == "Hello"
         assert chunks[1].content == " world"
+        assert "".join(c.content for c in chunks) == "Hello world"
         # 最终 chunk 携带 usage + finish_reason
         assert chunks[-1].finish_reason == "stop"
         assert chunks[-1].usage.total_tokens == 15

@@ -31,6 +31,7 @@ from heagent.agent.run_lifecycle import (
     persist_and_cache,
     record_skipped_tool_calls,
 )
+from heagent.pub.exceptions import ProviderError
 from heagent.pub.types import ProviderResponse, StreamEvent, TokenUsage
 from heagent.tools.call_summary import summarize_tool_call
 
@@ -180,6 +181,7 @@ async def stream_run(  # noqa: C901
                         details={
                             "model": response.model,
                             "finish_reason": response.finish_reason,
+                            "usage_is_estimated": usage_is_estimated,
                             "actual_tokens": response.usage.total_tokens,
                             "prompt_tokens": response.usage.prompt_tokens,
                             "completion_tokens": response.usage.completion_tokens,
@@ -189,22 +191,27 @@ async def stream_run(  # noqa: C901
 
                     from heagent.agent.context_runtime import maybe_compress, maybe_window_reset
 
+                    # 回退前保留原始历史，避免空消息进入压缩、会话或下一次请求。
+                    if not tool_calls and (finish_reason == "tool_calls" or not full_content.strip()):
+                        if finish_reason not in ("", "stop", "tool_calls"):
+                            raise ProviderError(f"模型未返回正文或工具调用（结束原因 {finish_reason}）")
+                        logger.warning(
+                            "Incomplete stream run=%s model=%s finish_reason=%s estimated_usage=%s; retrying via send",
+                            run_context.run_id,
+                            model,
+                            finish_reason,
+                            usage_is_estimated,
+                        )
+                        watchdog.touch()
+                        response = await loop._call_provider(state, run_context=run_context)
+                        if not response.tool_calls and not response.content.strip():
+                            raise ProviderError("模型重试后仍未返回正文或工具调用，请稍后重试。")
+                        if response.content and not full_content.strip():
+                            yield StreamEvent(type="text", text=response.content)
+
                     await maybe_compress(loop, state, run_context, response.usage)
                     loop._append_assistant_message(state, response)
-
-                    # 流式 delta 累积未能捕获 tool_calls、
-                    # 但 finish_reason 指示 tool_calls 时，回退到非流式调用。
-                    # 不完整消息已追加入 messages，LLM 回退调用会看到残缺历史
-                    # 并在覆盖后仍不一致——故先 pop 残缺消息、回退成功后再 append。
-                    if not response.tool_calls and finish_reason == "tool_calls":
-                        state.messages.pop()  # 移除残缺的流式 assistant 消息
-                        # 残缺流式调用的 usage 不入账：其输出已整个作废（残缺消息已 pop），
-                        # 只叠回退调用的真实 usage——两份都叠 = token/成本报表双计（审计 G5）。
-                        response = await loop._call_provider(state, run_context=run_context)
-                        loop._append_assistant_message(state, response)
-                        accumulated = loop._add_usage(accumulated, response.usage)
-                    else:
-                        accumulated = loop._add_usage(accumulated, chunk_usage)
+                    accumulated = loop._add_usage(accumulated, response.usage)
 
                     await checkpoint(loop, run_context, prompt=init.prompt, system=system_content, state=state)
 
