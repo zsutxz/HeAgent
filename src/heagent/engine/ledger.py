@@ -31,7 +31,7 @@ import hashlib
 import json
 import logging
 import time
-from contextlib import suppress
+from contextlib import asynccontextmanager, nullcontext, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -41,12 +41,13 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, Field
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import AsyncIterator, Awaitable, Callable
 
 from heagent.engine.context import iso_now
 from heagent.pub.exceptions import LedgerError
 from heagent.pub.persist import (
     atomic_write_text,
+    file_lock,
     load_json_model,
     prune_stamp_path,
     reap_dangling_locks,
@@ -165,7 +166,7 @@ class ExecutionLedger:
 
         否则（无记录 / 已失败 / 租约已过期）→ 置 RUNNING、设新租约、返回 acquired=True。
         """
-        async with self._lock:
+        async with self._mutation(key):
             existing = await self.get(key)
             if existing is not None:
                 if existing.status == ExecutionStatus.COMPLETED:
@@ -208,7 +209,7 @@ class ExecutionLedger:
         幂等缓存的意义就没了。同为已 COMPLETED 的记录也算幂等命中（不报错）。
         两种容错都可在日志中观察到（重建记 warning，已 COMPLETED 幂等命中记 debug）。
         """
-        async with self._lock:
+        async with self._mutation(key):
             record = await self.get(key)
             if record is None:
                 if not recreate_if_missing:
@@ -245,12 +246,14 @@ class ExecutionLedger:
     async def fail(self, key: str, error: str, *, metadata: dict[str, Any] | None = None) -> ExecutionRecord:
         """标记一个键为 FAILED 并记录错误（FAILED 可被后续 acquire 重新占用）。
 
-        仅在记录已存在时操作；不存在则抛错（P1-8 修复：防止凭空创建记录）。
+        已完成时原样返回，避免迟到的失败覆盖成功结果；不存在则抛错（P1-8 修复：防止凭空创建记录）。
         """
-        async with self._lock:
+        async with self._mutation(key):
             record = await self.get(key)
             if record is None:
                 raise LedgerError(await self._missing_record_message("fail", key))
+            if record.status == ExecutionStatus.COMPLETED:
+                return record
             record.status = ExecutionStatus.FAILED
             record.updated_at = iso_now()
             record.finished_at = record.updated_at
@@ -268,7 +271,7 @@ class ExecutionLedger:
         ``None`` 即「无需再续租」（记录已终态或被 prune 清掉），调用方应停止续租但不能
         据此判定工具失败——账本只是幂等缓存。
         """
-        async with self._lock:
+        async with self._mutation(key):
             record = await self.get(key)
             if record is None or record.status != ExecutionStatus.RUNNING:
                 return None
@@ -318,11 +321,29 @@ class ExecutionLedger:
 
     # ── 内部 ─────────────────────────────────────────────────────
 
+    @asynccontextmanager
+    async def _mutation(self, key: str) -> AsyncIterator[None]:
+        """实例锁在外，按键的文件锁覆盖从读取到原子替换的全过程。"""
+        guard = file_lock(self._path(key).with_suffix(".json.lock")) if self._enable_locks else nullcontext()
+        async with self._lock, guard:
+            yield
+
     async def _save(self, record: ExecutionRecord) -> None:
         """把一条记录原子写到磁盘（tmp + os.replace，防崩溃留半截）。"""
         payload = record.model_dump(mode="json")
         text = json.dumps(payload, ensure_ascii=False, indent=2)
-        await asyncio.to_thread(atomic_write_text, self._path(record.key), text, lock=self._enable_locks)
+        # 外层已负责互斥，不重复取锁。取消续租不会停止写线程，须等它退出再放锁。
+        write = asyncio.create_task(asyncio.to_thread(atomic_write_text, self._path(record.key), text))
+        try:
+            await asyncio.shield(write)
+        except asyncio.CancelledError:
+            # 清理期间仍可能再次收到取消请求，每次等待都要保护写任务。
+            while not write.done():
+                with suppress(asyncio.CancelledError):
+                    await asyncio.wait({write})
+            if not write.cancelled() and (error := write.exception()) is not None:
+                logger.warning("Ledger write failed during cancellation", exc_info=error)
+            raise
 
     def _path(self, key: str) -> Path:
         """幂等键 → 文件路径：用 sha1(key) 命名，规避 key 中的路径分隔符 / 特殊字符。"""
@@ -382,7 +403,7 @@ class ExecutionLedger:
         # 逐条 `await asyncio.to_thread(...)` 在万级文件下仅线程跳转就要数秒（实测 2 万条 9.7s），
         # 且 `read_text` 直接放在协程里会阻塞整个事件循环。
         stale = await asyncio.to_thread(_find_stale_paths, paths, cutoff_naive)
-        deleted = await asyncio.to_thread(_delete_stale, stale)
+        deleted = await asyncio.to_thread(_delete_stale, stale, cutoff_naive)
         # 无主锁的第二条回收通道（L6b）：记录已不在、锁自身也超过保留期的 ``.json.lock``。
         # 没有这一步，``_retire_record`` 里锁 unlink 失败（Windows 共享冲突）留下的锁文件
         # **永远不再被任何一次扫描命中**——候选只由记录驱动，记录已经没了。
@@ -575,7 +596,7 @@ def _is_path_stale(path: Path, cutoff_naive: datetime, *, index: int = 0, total:
     return False
 
 
-def _delete_stale(paths: list[Path]) -> int:
+def _delete_stale(paths: list[Path], cutoff_naive: datetime) -> int:
     """批量删除判定过期的 ledger 记录（**同步**，批量调用），返回删除数。
 
     每条记录走 :func:`~heagent.pub.persist.retire_lock`：**先非阻塞拿锁、拿到才删记录与配套
@@ -587,15 +608,15 @@ def _delete_stale(paths: list[Path]) -> int:
     """
     deleted = 0
     for path in paths:
-        if _retire_record(path):
+        if _retire_record(path, cutoff_naive):
             deleted += 1
     return deleted
 
 
-def _retire_record(path: Path) -> bool:
+def _retire_record(path: Path, cutoff_naive: datetime) -> bool:
     """持锁回收**一条**过期 ledger 记录及其配套 ``.lock``；返回「记录是否真被本函数删掉」。
 
-    三态与 ``RunStore._retire_run`` 逐条对齐：
+    扫描后已续租或完成的记录保留；其余情况与 ``RunStore._retire_run`` 对齐：
 
     - 记录删掉了 ⇒ ``True``（锁一并回收）；
     - 记录在判定与 unlink 之间被别人删掉（``FileNotFoundError``）⇒ 返回 ``False``，但**仍批准
@@ -607,12 +628,16 @@ def _retire_record(path: Path) -> bool:
     锁文件不存在时会由 ``retire_lock`` 顺手建一个再退役（``os.open(O_CREAT)``）：这是刻意的，
     「先看存在再决定要不要拿锁」本身就把竞态窗口放了回来（另一进程此刻正建锁加锁）。
     """
-    lock_path = path.with_name(path.name + ".lock")
+    lock_path = path.with_suffix(".json.lock")
     deleted = False
 
     def retire() -> bool:
         nonlocal deleted
         try:
+            # 扫描只提供候选，执行者可能在取锁前已经续租、重新占用或完成。
+            if not _is_path_stale(path, cutoff_naive):
+                path.stat()  # 已消失时走下方无主锁回收分支。
+                return False
             path.unlink()
         except FileNotFoundError:
             # 竞态下已被别人删：记录已不在 ⇒ 锁无主，批准回收锁（不计入本函数的删除数）。

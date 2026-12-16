@@ -89,10 +89,17 @@
 
 - 2026-12-16 Step 05 通过。已核对五条架构决策、迁移与失败行为，E88 sources 已引用。
 - 2026-12-16 `auto` 模式自动放行（Step 06 细化门：采用 9 条已细化 Story，三组并行，无未决项，票树依赖检查通过）。
+- 2026-12-16 88.1 `python -m pytest -q tests/test_ledger_claim.py`（附 --tb=short，禁用缓存）。仅将 `src/heagent/engine/ledger.py` 还原到本条前版本，8 failed in 9.60s。恢复实现后 8 passed in 8.46s。
+- 2026-12-16 88.2 `python -m pytest -q tests/test_image_start.py`（附 --tb=short，禁用缓存）。仅将 `Dockerfile` 临时注入回归（撤回修复或翻转判据），4 errors in 2.11s。恢复实现后 4 passed in 1.60s。
+- 2026-12-16 88.3 `python -m pytest -q tests/test_cron_validation.py`（附 --tb=short，禁用缓存）。仅将 `src/heagent/cron/expr.py` 临时注入回归（撤回修复或翻转判据），10 failed, 13 passed in 2.08s。恢复实现后 23 passed in 1.44s。
+- 2026-12-16 88.1 `python -m pytest -q tests/test_ledger_claim.py`（附 --tb=short，禁用缓存）。仅将 `src/heagent/engine/ledger.py` 临时注入回归（撤回修复或翻转判据），9 failed in 15.62s。恢复实现后 9 passed in 8.53s。
+- 2026-12-16 88.2 `python -m pytest -q tests/test_image_start.py`（附 --tb=short，禁用缓存）。仅将 `Dockerfile` 临时注入回归（撤回修复或翻转判据），6 errors in 2.25s。恢复实现后 6 passed in 1.91s。
+- 2026-12-16 88.3 `python -m pytest -q tests/test_cron_validation.py`（附 --tb=short，禁用缓存）。仅将 `src/heagent/cron/expr.py` 临时注入回归（撤回修复或翻转判据），11 failed, 13 passed in 2.71s。恢复实现后 24 passed in 1.65s。
+- 2026-12-16 88.1 审查：通过。重复取消与写失败交错曾有 2 红，改为等待线程结束、记录错误并保留取消，复跑 11 passed。过期租约持有者隔离及锁原语取消边界需专项处理。
 
 ## 交接块（下一轮入口）
 
-- 下一条：88.1–3，按 /loop auto 执行。
+- 88.1 本条通过，按序提交。
 - 必读：E88 票树、架构决策与对应计划。无人工门。宿主上下文水位：中。
 
 ## 开放问题
