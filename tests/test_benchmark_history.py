@@ -57,7 +57,7 @@ def sample(path, mean=0.1, name="test_a", **machine):
 
 def test_first_run_requires_confirmed_empty_response(tmp_path):
     assert select(tmp_path, [], 0).returncode == 0
-    assert (tmp_path / "output").read_text().strip() == "first=true"
+    assert (tmp_path / "output").read_text(encoding="utf-8").strip() == "first=true"
     sample(tmp_path / "current.json")
     result = invoke(tmp_path, "check", "current.json", "history", first=True)
     assert result.returncode == 0
@@ -66,8 +66,8 @@ def test_first_run_requires_confirmed_empty_response(tmp_path):
 
 def test_source_recorded_before_download(tmp_path):
     assert select(tmp_path, [RUN], 17).returncode == 0
-    assert (tmp_path / "output").read_text().strip() == "run_id=42"
-    summary = (tmp_path / "summary").read_text()
+    assert (tmp_path / "output").read_text(encoding="utf-8").strip() == "run_id=42"
+    summary = (tmp_path / "summary").read_text(encoding="utf-8")
     assert "org/project/actions/runs/42" in summary and "abcdef" in summary and "trunk" in summary
     sample(tmp_path / "current.json")
     result = invoke(tmp_path, "check", "current.json", "history")
@@ -123,7 +123,7 @@ def test_invalid_or_accumulated_archive_fails(tmp_path):
     sample(tmp_path / "current.json")
     history = tmp_path / "history"
     history.mkdir()
-    (history / "bad.json").write_text("{")
+    (history / "bad.json").write_text("{", encoding="utf-8")
     assert invoke(tmp_path, "check", "current.json", "history").returncode == 1
     sample(history / "current.json")
     result = invoke(tmp_path, "check", "current.json", "history")
@@ -147,17 +147,17 @@ def test_workflow_download_and_archive_contract():
 def test_only_explicit_source_can_be_reset(tmp_path, monkeypatch):
     monkeypatch.setenv("RESET_BENCHMARK_RUN", "42")
     assert select(tmp_path, [RUN], 1).returncode == 0
-    assert (tmp_path / "output").read_text().strip() == "first=true"
+    assert (tmp_path / "output").read_text(encoding="utf-8").strip() == "first=true"
     (tmp_path / "output").unlink()
     assert select(tmp_path, [dict(RUN, id=41)], 1).returncode == 0
-    assert (tmp_path / "output").read_text().strip() == "run_id=41"
+    assert (tmp_path / "output").read_text(encoding="utf-8").strip() == "run_id=41"
 
 
 def test_partial_loss_fails(tmp_path):
     sample(tmp_path / "current.json")
     history = tmp_path / "history/current.json"
     sample(history)
-    data = json.loads(history.read_text())
+    data = json.loads(history.read_text(encoding="utf-8"))
     data["benchmarks"].append(dict(data["benchmarks"][0], fullname="lost"))
-    history.write_text(json.dumps(data))
+    history.write_text(json.dumps(data), encoding="utf-8")
     assert invoke(tmp_path, "check", "current.json", "history").returncode == 1
