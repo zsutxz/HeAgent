@@ -22,7 +22,7 @@ from heagent.engine.workflow_resource import WorkflowResource
 from heagent.goal.application import read_workflow_binding, resolve_bound_workflow, resolve_skill_package
 from heagent.goal.doctor import diagnose_workflow
 from heagent.goal.workflow_loader import read_workflow, workflow_revision
-from heagent.skills.skill_packages import SkillCatalog, SkillResolver
+from heagent.skills.skill_packages import SkillCatalog
 from heagent.pub.frontmatter import parse_strict_pairs, split_frontmatter
 
 _PROMPT_TEMPLATE = (
@@ -698,62 +698,3 @@ async def test_frozen_revision_flows_into_verify_step(
     expected = workflow_revision(package, read_workflow(package, "workflow.md"))
     assert captured["revision"] == expected
     assert captured["workflow_id"] == "he-gated-flow"  # workflow.name（声明值），与 revision 同一次求值携带
-
-
-# ── 随包发布的模板包：catalog → loader → doctor 全绿（声明面主体）──
-
-_SHIPPED_SKILLS = Path(__file__).resolve().parents[1] / ".heagent" / "skills"
-
-_SHIPPED_WORKFLOW_PACKAGES = (("loop", "he-loop"),)
-
-
-@pytest.mark.parametrize("directory,skill_id", _SHIPPED_WORKFLOW_PACKAGES)
-def test_shipped_workflow_packages_pass_catalog_loader_and_doctor(
-    directory: str, skill_id: str, tmp_path: Path
-) -> None:
-    """每个随包工作流包：可发现、可装载、声明合规、doctor 预检零问题。
-
-    名单只收**自足包**（步骤不指名本机角色包）——`he-goal` 依赖 bmad-* 角色包，
-    缺包时 doctor 必报 role_package_missing，不适合作 CI 判据。
-    """
-    import shutil
-
-    # 本机生成的 meta.yaml 可能掩盖随包声明缺失。只带入发布包的静态文件。
-    shutil.copytree(_SHIPPED_SKILLS / directory, tmp_path / directory, ignore=shutil.ignore_patterns("meta.yaml"))
-    catalog = SkillCatalog([str(tmp_path)])
-    entry = next(item for item in catalog.scan() if item.canonical_id == skill_id)
-    assert entry.available and entry.package is not None
-    package = entry.package
-    assert SkillResolver(catalog).resolve(directory) is package
-
-    from heagent.goal.application import validate_goal_workflow
-
-    workflow = read_workflow(package, "workflow.md")
-    validate_goal_workflow(workflow)  # entrypoint / on_create / step_executor 全部合规
-    assert len(workflow.steps) >= 3
-    assert all(not step.role for step in workflow.steps)  # 步骤不依赖本机角色包（CI 可跑）
-
-    report = diagnose_workflow(workflow, package, resolve_skill_package)
-    assert report.ok and not report.problems
-
-
-def test_shipped_packages_cover_both_revision_paths() -> None:
-    """he-loop 演示派生路径（16 位十六进制摘要），he-goal 演示声明路径。
-
-    he-security / he-product / he-engineering / he-migration 已弃用移除；
-    声明 revision 的冻结语义另由 fixture 用例（声明 "7"）覆盖。
-    """
-    import re
-
-    package = resolve_skill_package("he-loop")
-    assert package is not None
-    workflow = read_workflow(package, "workflow.md")
-    revision = workflow_revision(package, workflow)
-    assert workflow.revision == ""
-    assert re.fullmatch(r"[0-9a-f]{16}", revision), revision
-
-    package = resolve_skill_package("he-goal")
-    assert package is not None
-    workflow = read_workflow(package, "workflow.md")
-    revision = workflow_revision(package, workflow)
-    assert workflow.revision != "" and revision == workflow.revision

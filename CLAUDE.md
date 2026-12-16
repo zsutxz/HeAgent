@@ -100,7 +100,7 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 | 注释与 docstring 语言分面、段标题单一形态 `# ── 段名 ──` | `tests/test_comment_conventions.py` |
 | 五份契约基线零漂移（导出 / 路由 / 异常 / 传输错误码 / 框架错误码） | `scripts/contract_snapshot.py --check` + `tests/test_contract_baselines.py`（CI + pre-commit） |
 | 安全口径派生副本、WS 端点可见性、`CLAUDE.md` 单源、文档链接 | `tests/test_security_posture_contract.py` + `tests/test_architecture_contracts.py` + `tests/test_docs_links.py` + `mkdocs build --strict` |
-| 随包工作流在缺少本机 `meta.yaml` 时可按规范名与短名加载 | `tests/test_goal_workflow_selection.py::test_shipped_workflow_packages_pass_catalog_loader_and_doctor` |
+| MkDocs 本地导航页须入库，随包工作流仅靠入库资源即可加载、解析版本，`he-loop` 兼容短名 | `tests/test_shipped_assets.py`（CI pytest + pre-commit `shipped-assets`） |
 | `heagent doctor` 检查组数与诊断码数文档同步 | `tests/test_cli_doctor.py::TestDoctorDocsCountParity` |
 | 本地门禁 / pre-commit ↔ CI `lint` 双向一致 + 运行态 `.heagent/{runs,cron,memory}` 零泄漏 | `tests/test_quality_gate.py` + `scripts/quality_gate.py`（CI `test` job `--check-runtime-state-clean`） |
 | 台账活动计数三站点一致与 67 基线 ID 守恒 | `tests/test_deferred_id_registry.py`（CI + pre-commit 静态预检）+ `tests/test_deferred_ledger.py` |

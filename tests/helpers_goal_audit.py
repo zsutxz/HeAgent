@@ -12,10 +12,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 
-def git(*args: str, cwd: Path) -> None:
+def git(*args: str, cwd: Path) -> bytes:
     """一条受控字面量 git 命令（测试夹具专用）。"""
 
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)  # noqa: S603
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True).stdout  # noqa: S603
 
 
 def commit_all(cwd: Path, message: str) -> None:
