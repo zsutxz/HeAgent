@@ -4,7 +4,7 @@
 
 | ADR | 决策 | 来源 commit | 状态 |
 |-----|------|-------------|------|
-| [ADR-001](adr-0001-benchmark-regression-gate.md) | CI 基准回归强制门禁（`--benchmark-compare-fail=mean:10%`） | `cab4552` | accepted |
+| [ADR-001](adr-0001-benchmark-regression-gate.md) | CI 基准回归强制门禁（`scripts/benchmark_history.py check`，均值较历史基线上升超过 10% 时失败） | `cab4552` | accepted |
 | [ADR-002](adr-0002-test-data-single-home.md) | 测试数据唯一宿 `tests/fixtures/` + 四条可执行判据 | `b75075a` | accepted |
 | [ADR-003](adr-0003-parametrize-coverage-scope.md) | 参数化覆盖率口径 = touched-scope | `abf96d9` | accepted |
 | [ADR-004](adr-0004-ws-tls-install-time-trust.md) | WS TLS 安装期信任（本地 CA + 长期身份密钥；默认构建期内置 CA，SPKI pin 为备选，证书可轮换而信任锚不变） | Epic 73 立项批；2026-11-30 修订默认形态（待办 T-20261130-8） | accepted |

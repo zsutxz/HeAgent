@@ -27,6 +27,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 INIT_MODULE = REPO_ROOT / "src" / "heagent" / "__init__.py"
@@ -47,11 +49,24 @@ def _release_block() -> str:
     return block
 
 
-def _release_condition() -> str:
+def _release_condition(block: str | None = None) -> str:
     """只取 job 级条件，避免误读失败摘要等 step 的 if。"""
-    conditions = re.findall(r"^    if: \$\{\{ (.+) \}\}$", _release_block(), re.MULTILINE)
+    if block is None:
+        block = _release_block()
+    conditions = re.findall(r"^    if: \$\{\{ (.+) \}\}[ \t]*$", block, re.MULTILINE)
     assert len(conditions) == 1, "expected a single release job guard"
     return conditions[0]
+
+
+def test_release_condition_accepts_trailing_whitespace() -> None:
+    block = "    if: ${{ inputs.release }}  \t\n        if: ${{ failure() }}"
+    assert _release_condition(block) == "inputs.release"
+
+
+@pytest.mark.parametrize("suffix", [" extra", "\n    if: ${{ true }}  "])
+def test_release_condition_rejects_invalid_or_duplicate_guard(suffix: str) -> None:
+    with pytest.raises(AssertionError, match="single release job guard"):
+        _release_condition("    if: ${{ inputs.release }}" + suffix)
 
 
 def test_release_job_triggers_only_on_tags_or_manual_dispatch() -> None:
@@ -196,8 +211,6 @@ def test_head_tag_matches_version_when_present() -> None:
     「没打 tag」是常态，不该算失败。CI 的 checkout 默认不取 tags，故此处在这条路径上会跳过。
     """
     if shutil.which("git") is None:
-        import pytest
-
         pytest.skip("git not available")
     try:
         result = subprocess.run(  # noqa: S603 -- 固定 argv，无外部输入
@@ -210,17 +223,11 @@ def test_head_tag_matches_version_when_present() -> None:
             timeout=30,
         )
     except (OSError, subprocess.SubprocessError) as exc:  # pragma: no cover - 环境异常
-        import pytest
-
         pytest.skip(f"git tag unavailable: {exc}")
     if result.returncode != 0:  # pragma: no cover - 环境异常
-        import pytest
-
         pytest.skip(f"git tag failed: {result.stderr.strip()[:120]}")
     tags = [line.strip() for line in result.stdout.splitlines() if line.strip().startswith("v")]
     if not tags:
-        import pytest
-
         pytest.skip("HEAD carries no v* tag (tags are created at release time)")
     version = _module_version()
     mismatched = [tag for tag in tags if tag.lstrip("v") != version]

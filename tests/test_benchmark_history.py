@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -130,17 +131,77 @@ def test_invalid_or_accumulated_archive_fails(tmp_path):
     assert result.returncode == 1 and "found 2" in result.stderr
 
 
-def test_workflow_download_and_archive_contract():
+CHECK_COMMAND = 'python scripts/benchmark_history.py check "$RUNNER_TEMP/current.json" "$RUNNER_TEMP/benchmark-history"'
+
+
+def _benchmark_job():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    job = workflow.split("\n  benchmark:", 1)[1].split("\n  dependency-review:", 1)[0]
+    return workflow.split("\n  benchmark:", 1)[1].split("\n  dependency-review:", 1)[0]
+
+
+IF_KEY = r"""(?:if|'if'|"if")[ \t]*:"""
+
+
+def _check_comparison(job):
+    # 按当前 CI 缩进切分 step，下载步骤自身有合法的 if。
+    steps = re.split(r"^      - ", job, flags=re.MULTILINE)
+    assert not re.search(r"^    " + IF_KEY, job, re.MULTILINE), "benchmark job must be unconditional"
+    checks = [i for i, step in enumerate(steps[1:], 1) if CHECK_COMMAND in step]
+    assert len(checks) == 1, "expected one benchmark comparison"
+    step = steps[checks[0]]
+    assert not re.search(r"^(?:        )?" + IF_KEY, step, re.MULTILINE), "comparison must be unconditional"
+    assert re.search(r"^          FIRST_BENCHMARK: \$\{\{ steps.history.outputs.first \}\}[ \t]*$", step, re.MULTILINE)
+    assert re.search(
+        r"^        run: \|[ \t]*\n          " + re.escape(CHECK_COMMAND) + r"[ \t]*$", step, re.MULTILINE
+    ), "expected an executable comparison command"
+    uploads = [i for i, item in enumerate(steps) if "uses: actions/upload-artifact" in item]
+    assert uploads and checks[0] < uploads[0], "compare before uploading the current baseline"
+
+
+@pytest.mark.parametrize(
+    ("original", "replacement", "error"),
+    [
+        ("    needs: test", "    needs: test\n    if: false", "unconditional"),
+        ("- name: Check benchmark regression", "- if: false", "unconditional"),
+        (
+            "- name: Check benchmark regression",
+            "- name: Check benchmark regression\n        if: ${{ false }}",
+            "unconditional",
+        ),
+        (CHECK_COMMAND, f"# {CHECK_COMMAND}", "executable"),
+        (CHECK_COMMAND, f"echo {CHECK_COMMAND}", "executable"),
+    ],
+    ids=["job-if", "if-first", "if-expression", "comment", "echo"],
+)
+def test_comparison_cannot_be_skipped(original, replacement, error):
+    job = _benchmark_job()
+    assert job.count(original) == 1
+    with pytest.raises(AssertionError, match=error):
+        _check_comparison(job.replace(original, replacement))
+
+
+@pytest.mark.parametrize("key", ["if", "'if'", '"if"'])
+def test_job_condition_after_steps_cannot_skip_comparison(key):
+    with pytest.raises(AssertionError, match="benchmark job must be unconditional"):
+        _check_comparison(_benchmark_job() + f"\n    {key}: false\n")
+
+
+@pytest.mark.parametrize("key", ["'if'", '"if"'])
+def test_quoted_comparison_condition_cannot_skip_check(key):
+    job = _benchmark_job().replace("- name: Check benchmark regression", f"- {key}: false")
+    with pytest.raises(AssertionError, match="comparison must be unconditional"):
+        _check_comparison(job)
+
+
+def test_workflow_download_and_archive_contract():
+    job = _benchmark_job()
+    _check_comparison(job)
     assert "actions: read" in job and "contents: read" in job and ": write" not in job
     assert "github.event.repository.default_branch" in job and "actions/workflows/ci.yml/runs" in job
     assert 'branch="$DEFAULT_BRANCH" -f event=push -f status=success -F per_page=1' in job
     assert "run-id: ${{ steps.history.outputs.run_id }}" in job and "github-token: ${{ github.token }}" in job
-    assert "FIRST_BENCHMARK: ${{ steps.history.outputs.first }}" in job
     assert "continue-on-error" not in job and "|| true" not in job
     assert "pytest -m benchmark" in job and "--benchmark-only" not in job
-    assert job.index("benchmark_history.py check") < job.index("actions/upload-artifact")
     assert "path: ${{ runner.temp }}/current.json" in job.split("actions/upload-artifact")[1]
 
 
