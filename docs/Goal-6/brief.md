@@ -75,6 +75,7 @@ R1–R9 与上文「总结的需求」同号同义（不在此重复正文）；
 > 只有「外部前置 / 待用户裁决 / 真实联调与证据缺口」三类可留在 goal 外；其余发现一律按闭环标准在 story / epic / goal 内解决。
 > 每条带日期、类别、来源与判据；仓库的未闭合项索引（`_bmad-output/open-items.md`）同步登记。
 
+- **2026-12-16 · 真实联调与证据缺口 · A92** · 来源为 E88 三审 R3 第 4、5、7、8 项。当前无 Docker CLI、套接字或真实 Actions 运行。需在干净镜像验证单次及交互入口、重建后读取双卷数据、核对 OCI 版本标签，并在 Actions 验证跨运行下载和超阈值失败，四项齐备后关闭。禁止为验证触发发布。
 - **2026-12-10 · 待用户裁决 · A89** · `source_plan` = `tickets/epic-84-container-git-metadata/tickets/E84-S07-rename-immunity-plan.md`
   （`dropped`）+ 同目录 `-review.md` 的 F3 · `summary` = 「按文件 ro 覆盖」只锁「已存在路径的就地写入」，`.git` 目录本身
   可被改名 / 替换后重建 ⇒ 宿主下一次 git 仍可能执行容器写的 hook；实现期已证实**整目录只读**不可行（git 在 `.git/` 根

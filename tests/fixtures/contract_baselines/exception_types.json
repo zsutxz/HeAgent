@@ -221,6 +221,20 @@
     },
     {
       "bases": [
+        "StrEnum"
+      ],
+      "module": "heagent.cron.status",
+      "name": "CronJobState"
+    },
+    {
+      "bases": [
+        "BaseModel"
+      ],
+      "module": "heagent.cron.status",
+      "name": "CronJobStatus"
+    },
+    {
+      "bases": [
         "ValueError"
       ],
       "module": "heagent.engine.checkpoint",

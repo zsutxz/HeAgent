@@ -140,3 +140,21 @@ R2 要求 P2 的校验结果落 `RunSnapshot.structured_output`，而 85.1 只�
 E88-S01 原编号重切，覆盖 R1、R2，after 空，high，无门。宿主纠正规划草案的写集沿用建议，增加 scheduler.py 和 test_cron_once.py。与已建 S04 共享路径，单独串行。演示接管清理后旧代不能覆盖及一次任务仅本代成功删除。S02–09 不动。
 
 `python -m pytest -q tests/test_ledger_claim.py tests/test_cron_once.py tests/test_coverage_ledger.py tests/test_window_reset.py`
+
+## Epic 细化
+
+2026-12-16 E88 保留原有十项、Outcome、Done when 和已批准票。三审追加三条 bug，宿主将草案中发现编号映射为实际风险。
+
+## Story 拆分
+
+同组 G10，无依赖或门，互斥写集见票树。以下命令分别验证取消时保留互斥、续租长任务可收尾、工作流跳过及版本覆盖判红。
+
+- title = "E88-S10 · 文件锁取消安全"
+- verify = "python -m pytest -q tests/test_file_locking.py"
+- risk = "high"
+- title = "E88-S11 · 长任务续租"
+- verify = "python -m pytest -q tests/test_cron_overlap.py tests/test_cron_once.py"
+- risk = "medium"
+- title = "E88-S12 · 工作流与镜像契约验证"
+- verify = "python -m pytest -q tests/test_benchmark_history.py tests/test_release_workflow_contract.py tests/test_image_version.py"
+- risk = "high"

@@ -3,7 +3,7 @@
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16）
 - Initiative：Goal-6（goal 目录本身即 initiative 根，Step 04 写定）
 - 状态：**in-progress**（E88 收口）
-- 当前步骤：**step-07-implement-story**（E88， `auto`）
+- 当前步骤：**step-08-system-integration-test**（E88， `auto`）
 
 ## 步骤状态（E88 增量）
 
@@ -11,8 +11,8 @@
 |---|---|---|---|
 | 04 | define-product-scope | completed | [审批提案](step-04-define-product-scope/report.md) · [PRD](prd-audit-remediation/prd-audit-remediation.md) · [E88](tickets/epic-88-audit-remediation/epic-88-audit-remediation.md) |
 | 05 | design-architecture | completed | [架构决策](step-05-design-architecture/report.md) |
-| 06 | refine-stories | completed | [九条 Story](step-06-refine-stories/report.md) |
-| 07 | implement-story | in-progress | [E88 三审未完成](tickets/epic-88-audit-remediation/epic-88-audit-remediation-review.md) |
+| 06 | refine-stories | completed | [十二条 Story](step-06-refine-stories/report.md) |
+| 07 | implement-story | completed | [E88 三审记录](tickets/epic-88-audit-remediation/epic-88-audit-remediation-review.md) |
 
 ## 步骤状态（原 E84–E87，已放行）
 
@@ -149,13 +149,15 @@
 
 - 88.12 二审发现带引号条件漏检。先后补测 1、4 项失败，修正后 54 passed、1 skipped。三审复核 9 个条件反例，全部通过。
 
+- E88 三审闭环，范围内未闭合 0。实机缺证移交 A92。契约检查发现两项显式导出未收录，更新单份基线后五项通过。台账计数补齐后 75 项回归通过。
+
 ## 交接块（下一轮入口）
 
-- 下一条：88.12 修复并重审。
-- 票树实测：31 条，done 18、dropped 1、review 10、in-progress 2。最长链 88.1→88.4→88.7，无依赖错误。
+- 下一条：E88 三审闭环与系统集成。
+- 票树实测：31 条，done 18、dropped 1、review 12、in-progress 0。最长链 88.1→88.4→88.7，无依赖错误。
 - 必读：tickets/epic-88-audit-remediation/ 下 E88-S01 计划、epic 和审查报告，回顾待写。
 - 未关闭的门：E88 三审闭环和 Step 08。
-- 本轮结论：88.11 已提交 8883a5eb。
+- 本轮结论：88.12 已提交 07b9e1a6。
 - 宿主上下文水位：中（已有多轮专项，建议续跑先读本块）。
 
 ## 开放问题
