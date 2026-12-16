@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from heagent.cron.expr import validate_schedule as _validate_schedule
 from heagent.tools.decorator import tool
 from heagent.tools.runtime import RuntimeSlot
 
@@ -46,42 +47,6 @@ def bind_cron_tools(store: JobStore | None) -> Iterator[None]:
 def _store() -> JobStore | None:
     runtime = _cron_runtime.get()
     return runtime.store if runtime is not None else None
-
-
-# 标准 cron 五字段（分 时 日 月 周）——工具入参校验与 cron/expr 同一口径。
-_CRON_FIELD_COUNT = 5
-
-
-def _validate_schedule(schedule: str) -> str | None:
-    """快速校验 cron 表达式合法性；非法返回错误消息，合法返回 None。
-
-    仅做基本格式检查（5 字段、每字段仅含数字/`*`/`,`/`-`/`/`），
-    不覆盖全部 cron 语义，但可拦截明显错误的输入。
-    对齐运行期解析器（cron/expr.py V2）：范围+步进（``1-30/10``）与 ``*/step`` 合法，
-    ``5/10``（纯值带步进）与步进 0 运行期同拒——校验层不得比执行层更严，也不替它放行。
-    """
-    parts = schedule.strip().split()
-    if len(parts) != _CRON_FIELD_COUNT:
-        return f"Invalid cron schedule: expected 5 fields, got {len(parts)} — example: '0 9 * * *'"
-    for i, part in enumerate(parts):
-        if part == "*":
-            continue
-        for sub in part.split(","):
-            base, _, step = sub.partition("/")
-            if step:
-                if not step.isdigit() or int(step) == 0:
-                    return f"Invalid cron field {i + 1}: {part!r}"
-                if base != "*" and "-" not in base:
-                    return f"Invalid cron field {i + 1}: {part!r}"
-            if base == "*":
-                continue
-            if "-" in base:
-                start, end = base.split("-", 1)
-                if not (start.isdigit() and end.isdigit()):
-                    return f"Invalid cron field {i + 1}: {part!r}"
-            elif not base.isdigit():
-                return f"Invalid cron field {i + 1}: {part!r}"
-    return None
 
 
 @tool

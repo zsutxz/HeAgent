@@ -9,6 +9,7 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Static, Switch
 
+from heagent.cron.expr import validate_schedule
 from heagent.cron.jobs import JobStoreError
 
 if TYPE_CHECKING:
@@ -63,7 +64,11 @@ class CronAddModal(ModalScreen[None]):
         prompt = self.query_one("#input-prompt", Input).value.strip()
         schedule = self.query_one("#input-schedule", Input).value.strip()
         enabled = self.query_one("#switch-enabled", Switch).value
-        if not prompt or not schedule:
+        if not prompt:
+            return
+        error = validate_schedule(schedule)
+        if error is not None:
+            self.query_one("#add-error", Label).update(f"[red]{escape(error)}[/]")
             return
         if self._store:
             job = self._store.create_job(prompt, schedule)

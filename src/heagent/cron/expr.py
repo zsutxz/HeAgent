@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from datetime import datetime
 
-__all__ = ["cron_matches", "parse_field"]
+__all__ = ["cron_matches", "parse_field", "validate_schedule"]
 
 logger = logging.getLogger(__name__)
 
@@ -25,8 +25,22 @@ _WARNED_EXPRS: set[str] = set()
 
 
 # 标准 cron 五字段（分 时 日 月 周）；周字段允许 7 作周日别名（POSIX/Dow 两种写法都收）。
-_CRON_FIELD_COUNT = 5
+_FIELD_RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
+_CRON_FIELD_COUNT = len(_FIELD_RANGES)
 _SUNDAY_ALIAS = 7
+
+
+def validate_schedule(schedule: str) -> str | None:
+    """创建前逐字段使用运行时解析器校验，返回首个错误或 None。"""
+    parts = schedule.split()
+    if len(parts) != _CRON_FIELD_COUNT:
+        return f"Invalid cron schedule: expected {_CRON_FIELD_COUNT} fields, got {len(parts)} — example: '0 9 * * *'"
+    for index, (part, (low, high)) in enumerate(zip(parts, _FIELD_RANGES, strict=True), start=1):
+        try:
+            parse_field(part, min_val=low, max_val=high)
+        except ValueError as exc:
+            return f"Invalid cron field {index}: {part!r} — {exc}"
+    return None
 
 
 def cron_matches(cron_expr: str, dt: datetime) -> bool:
@@ -47,12 +61,12 @@ def cron_matches(cron_expr: str, dt: datetime) -> bool:
     # _field_matches 内部对 weekday 字段 (max_val=7) 统一做 7→0 规范化。
     cron_weekday = (dt.weekday() + 1) % 7  # Monday=1...Sunday=0
     cron_values = (dt.minute, dt.hour, dt.day, dt.month, cron_weekday)
-    # 每个字段的合法范围（用于解析范围表达式）
-    field_ranges = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
-    return all(
+    # 先求值全部字段，避免 all 短路掩盖后续字段的语法错误。
+    matches = [
         _field_matches(expr, value, min_val=rng[0], max_val=rng[1])
-        for expr, value, rng in zip(parts, cron_values, field_ranges, strict=True)
-    )
+        for expr, value, rng in zip(parts, cron_values, _FIELD_RANGES, strict=True)
+    ]
+    return all(matches)
 
 
 def _field_matches(expr: str, value: int, *, min_val: int = 0, max_val: int = 59) -> bool:
@@ -101,7 +115,7 @@ def parse_field(raw: str, *, min_val: int = 0, max_val: int = 59) -> list[int]:
     for part in raw.split(","):
         part = part.strip()
         if not part:
-            continue
+            raise ValueError(f"Invalid cron field expression: empty segment in {raw!r}")
 
         # 范围+步进: "1-30/10"
         if "/" in part and "-" in part:
