@@ -118,7 +118,9 @@ def _run(*, as_json: bool, jobs_file: Path | None, detailed: bool) -> None:
     else:
         _render(statuses, path=path, detailed=detailed)
 
-    raise SystemExit(EXIT_JOB_FAILED if any(item.status is CronJobState.FAILED for item in statuses) else EXIT_OK)
+    raise SystemExit(
+        EXIT_JOB_FAILED if any(item.last_completed_status is CronJobState.FAILED for item in statuses) else EXIT_OK
+    )
 
 
 def _unreadable_reason(path: Path) -> str | None:
@@ -191,15 +193,24 @@ def _header(item: CronJobStatus) -> str:
     return f"[job {item.id}] '{_prompt_text(item)}' | {_schedule_text(item)}"
 
 
+def _activity(item: CronJobStatus) -> str:
+    result = item.last_completed_status.value if item.last_completed_status else "none"
+    return f"active {item.active_count} | last completed {result}"
+
+
 def _compact_line(item: CronJobStatus) -> str:
     """``list`` 的一行视图：状态与下次执行时间必须在这一行里看到。"""
     next_run = datetime.fromisoformat(item.next_run).strftime("%Y-%m-%d %H:%M local") if item.next_run else "n/a"
-    return f"[job {item.id}] {item.status.value:<11} | next {next_run:<24} | '{_prompt_text(item)}' | {_schedule_text(item)}"
+    return (
+        f"[job {item.id}] {item.status.value:<11} | {_activity(item)} | next {next_run:<24}"
+        f" | '{_prompt_text(item)}' | {_schedule_text(item)}"
+    )
 
 
 def _detail_lines(item: CronJobStatus) -> list[str]:
     """``status`` 的逐字段明细；缺什么就明说什么（不静默留白）。"""
     lines = [f"  status:    {item.status.value}{_status_suffix(item)}"]
+    lines.append(f"  {_activity(item)}")
     if item.last_error:
         lines.append(f"  error:     {item.last_error}")
     if item.last_success:
@@ -210,10 +221,8 @@ def _detail_lines(item: CronJobStatus) -> list[str]:
 
 def _status_suffix(item: CronJobStatus) -> str:
     """状态行后缀：把「什么时候跑的」贴着状态说清楚（never 没有时刻可说）。"""
-    if item.status is CronJobState.RUNNING:
-        return f" — started {_dual(item.last_started or item.last_run)}"
-    if item.status is CronJobState.INTERRUPTED:
-        return f" — started {_dual(item.last_started or item.last_run)} and never finished"
+    if item.status in (CronJobState.RUNNING, CronJobState.INTERRUPTED):
+        return f" — latest start {_dual(item.last_started)} — last run {_dual(item.last_run)}"
     if item.status is CronJobState.NEVER:
         return ""
     return f" — last run {_dual(item.last_run)}"

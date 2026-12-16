@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING
 
 from heagent.cron.expr import cron_matches
-from heagent.cron.jobs import CronRunStatus, _iso_now
+from heagent.cron.jobs import CronRunStatus
 from heagent.cron.status import format_failure
 from heagent.engine import EngineContainer
 from heagent.pub.task_shutdown import DEFAULT_STOP_TIMEOUT, await_task_stop, retrieve_task_exception
@@ -170,66 +169,57 @@ class CronScheduler:
             logger.debug("Skipping cron job '%s' (%s)", job.id, claim.reason)
             return
 
-        self._engine.events.publish(
-            "cron_job_started",
-            details={"job_id": job.id, "schedule": job.cron},
-        )
-        # 执行期状态：开始即写 running + last_started（供 `heagent cron status` 与滞留判死使用）。
-        # 只写这两个字段、不动 last_run——last_run 的语义仍是「一次执行**结束**的时刻」，
-        # 下面的成功/失败分支各自维护它。终态由后续 update 覆盖，本行不会残留。
-        await asyncio.to_thread(
-            self._store.update,
-            job.id,
-            last_status=CronRunStatus.RUNNING.value,
-            last_started=_iso_now(),
-        )
-
         run_context = self._engine.create_run_context(
             metadata={"kind": "cron", "job_id": job.id},
             workspace_root=str(getattr(self._engine, "workspace_root", "") or ""),
         )
-        # 执行期周期续租（D6）：固定 120s 租约对长 job 会中途过期，第二实例 acquire 同 key
-        # 成功即重复执行。heartbeat 对已终态记录返回 None，complete/fail 后迟到续租无副作用。
-        renewal = asyncio.create_task(self._renew_lease_while_active(key, lease_seconds))
+        run_id = run_context.run_id
+        metadata = {"job_id": job.id, "cron": job.cron}
+        outcome = CronRunStatus.INTERRUPTED
+        error = None
         try:
+            # 取消 to_thread 的等待不会停止写线程，必须等登记落盘后才能撤销。
+            registration = asyncio.create_task(asyncio.to_thread(self._store.start_run, job.id, run_id))
+            try:
+                await asyncio.shield(registration)
+            except asyncio.CancelledError:
+                await registration
+                raise
+            self._engine.events.publish(
+                "cron_job_started",
+                run_id=run_id,
+                details={"job_id": job.id, "schedule": job.cron},
+            )
+            renewal = asyncio.create_task(self._renew_lease_while_active(key, lease_seconds))
             try:
                 await self._job_runner(job.prompt, run_context)
+            except Exception as exc:
+                outcome = CronRunStatus.FAILED
+                error = format_failure(exc)
+                await self._engine.ledger.fail(key, str(exc), metadata=metadata)
+                self._engine.events.publish(
+                    "cron_job_failed",
+                    run_id=run_id,
+                    details={"job_id": job.id, "error": str(exc)},
+                )
+                logger.exception("Cron job '%s' execution failed", job.id)
+                return
             finally:
                 renewal.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await renewal
-        except Exception as exc:
-            await self._engine.ledger.fail(key, str(exc), metadata={"job_id": job.id, "cron": job.cron})
-            self._engine.events.publish(
-                "cron_job_failed",
-                run_id=run_context.run_id,
-                details={"job_id": job.id, "error": str(exc)},
-            )
-            # 一次性任务失败后保留，下一次匹配时可重新获取同一个已失败的键。
-            # last_error 只留「异常类型: 首行」（截断），供 `heagent cron status` 展示。
-            await asyncio.to_thread(
-                self._store.update,
-                job.id,
-                last_run=_iso_now(),
-                last_status=CronRunStatus.FAILED.value,
-                last_error=format_failure(exc),
-            )
-            logger.exception("Cron job '%s' execution failed", job.id)
-            return
+                await asyncio.gather(renewal, return_exceptions=True)
 
-        # 先写 ledger.complete（幂等标记），成功后再更新 last_run。
-        # 若顺序反过来 store.update 在前：ledger.complete 抛异常时 last_run 已更新但
-        # 幂等未标记，下一分钟重复执行。
-        await self._engine.ledger.complete(key, metadata={"job_id": job.id, "cron": job.cron})
-        finished = _iso_now()
-        await asyncio.to_thread(
-            self._store.update,
-            job.id,
-            last_run=finished,
-            last_status=CronRunStatus.SUCCESS.value,
-            last_success=finished,
-            last_error=None,  # 成功即清空上一次的失败信息（last_error 只描述「最近一次」）
-        )
+            # 一次性任务先写幂等标记，再记录成功、删除任务。
+            await self._engine.ledger.complete(key, metadata=metadata)
+            outcome = CronRunStatus.SUCCESS
+        except asyncio.CancelledError:
+            try:
+                await self._engine.ledger.fail(key, "CancelledError", metadata=metadata)
+            except Exception:
+                logger.exception("Failed to release cancelled cron lease '%s'", key)
+            raise
+        finally:
+            await asyncio.to_thread(self._store.finish_run, job.id, run_id, outcome, error=error)
+
         self._engine.events.publish(
             "cron_job_completed",
             run_id=run_context.run_id,

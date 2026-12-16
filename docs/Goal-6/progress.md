@@ -112,10 +112,15 @@
 - 2026-12-16 88.5 审查：通过。重建模拟已读取实际挂载清单，Docker 实机缺口单列。
 - 2026-12-16 88.5 已提交 `9c606059`。
 - 2026-12-16 88.6 审查：通过。工件过期与版本迁移需按来源 ID 显式重建，缺失部分基准阻断。新增测试先误用当前 run_id 导致一红，改用其他历史 ID 后 23 绿。
+- 2026-12-16 88.6 已提交 `edf626c4`。
+- 2026-12-16 88.7 `python -m pytest -q tests/test_cron_overlap.py`（附 --tb=short，禁用缓存）。仅将 `src/heagent/cron/jobs.py` 临时注入回归（撤回修复或翻转判据），4 failed, 3 passed in 2.80s。恢复实现后 7 passed in 2.17s。
+- 2026-12-16 88.8 `python -m pytest -q tests/test_image_version.py`（附 --tb=short，禁用缓存）。仅将 `Dockerfile` 临时注入回归（撤回修复或翻转判据），1 failed, 3 passed in 2.10s。恢复实现后 4 passed in 1.24s。
+- 2026-12-16 88.9 `python -m pytest -q tests/test_release_intent.py`（附 --tb=short，禁用缓存）。仅将 `.github/workflows/ci.yml` 临时注入回归（撤回修复或翻转判据），5 failed, 7 passed in 1.67s。恢复实现后 12 passed in 1.07s。
+- 2026-12-16 88.7 审查：通过。活动 2→1→0、完成顺序及取消兼容性已核验。批次静态检查发现 S06 夹具缺显式编码，a935ce45 修复，CI 相关 42 passed, 1 skipped。
 
 ## 交接块（下一轮入口）
 
-- 88.6 本条通过，按序提交。
+- 88.7 本条通过，按序提交。
 - 必读：E88 票树、架构决策与对应计划。无人工门。宿主上下文水位：中。
 
 ## 开放问题

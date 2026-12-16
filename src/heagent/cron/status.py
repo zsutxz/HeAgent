@@ -7,10 +7,7 @@
 - ``CronJob.last_run`` / ``last_started`` / ``last_success`` 由 :func:`heagent.cron.jobs._iso_now`
   写入，是 **UTC** naive ISO 字符串——**无时区后缀**，字符串形态与本地时完全一致、无法从格式分辨。
 
-状态真源：``CronScheduler._execute_job`` 在开始 / 成功 / 失败三处各写一次 ``last_status``
-（值域 :class:`~heagent.cron.jobs.CronRunStatus`），并配 ``last_started`` / ``last_success`` /
-``last_error``；``last_run`` 语义不变——只记一次执行**结束**的时刻。两个时间戳分工：
-``last_started`` 判「卡住的 running」，``last_run`` 判「上次何时跑过」。
+活动运行按 run_id 独立判龄，last_run 和 last_completed_status 只描述最近完成的结果。
 
 本模块只做纯计算（读 job 字段 + 本地时钟），不读写文件、不依赖 engine。
 """
@@ -24,7 +21,21 @@ from enum import StrEnum
 from pydantic import BaseModel
 
 from heagent.cron.expr import parse_field
-from heagent.cron.jobs import CronJob, CronRunStatus
+from heagent.cron.jobs import RUNNING_STALE_AFTER, CronJob, CronRunStatus, live_runs, parse_utc
+
+__all__ = [
+    "ERROR_MAX_CHARS",
+    "NEXT_RUN_HORIZON_DAYS",
+    "RUNNING_STALE_AFTER",
+    "CronJobState",
+    "CronJobStatus",
+    "build_status",
+    "build_statuses",
+    "format_failure",
+    "next_fire",
+    "parse_utc",
+    "resolve_state",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -39,18 +50,8 @@ NEXT_RUN_HORIZON_DAYS = 366
 #: ``last_error`` 的保留长度上限：单行展示，异常消息再长也不该把终端刷屏。
 ERROR_MAX_CHARS = 200
 
-#: ``running`` 滞留多久判为 interrupted。活进程每轮执行都会重写 ``last_started``，超过该时长
-#: 仍是 running ⇒ 记为「进程已退出、未收尾」（与 ``engine/store.close_stale_running`` 同为 6 小时）。
-RUNNING_STALE_AFTER = timedelta(hours=6)
-
 
 class CronJobState(StrEnum):
-    """展示用状态——三个落盘值 + 由时间戳派生、**不落盘**的三种。
-
-    ``NEVER``：从未有执行记录；``UNKNOWN``：旧版 ``jobs.json`` 有 ``last_run`` 但没记结果；
-    ``INTERRUPTED``：``running`` 滞留超过 :data:`RUNNING_STALE_AFTER`（进程未收尾）。
-    """
-
     NEVER = "never"
     UNKNOWN = "unknown"
     RUNNING = "running"
@@ -72,6 +73,8 @@ class CronJobStatus(BaseModel):
     recurring: bool
     enabled: bool
     status: CronJobState
+    active_count: int = 0
+    last_completed_status: CronJobState | None = None
     last_run: str | None = None  # UTC naive ISO（jobs.json 原值）
     last_started: str | None = None  # UTC naive ISO
     last_success: str | None = None  # UTC naive ISO
@@ -80,20 +83,6 @@ class CronJobStatus(BaseModel):
     next_run_utc: str | None = None  # 同一时刻的 UTC naive ISO
     seconds_until_next: int | None = None
     next_run_note: str | None = None  # 算不出 next_run 时的原因（非法表达式 / 窗口内无匹配）
-
-
-def parse_utc(raw: str | None) -> datetime | None:
-    """解析 ``jobs.json`` 里的 UTC naive ISO 字符串；空值或格式不符返回 ``None``。
-
-    格式不符只影响状态推导（降级成 unknown），不当成损坏数据——手改文件不该让整条 job 消失。
-    """
-    if not raw:
-        return None
-    try:
-        return datetime.fromisoformat(raw)
-    except ValueError:
-        logger.warning("Unparsable UTC timestamp in cron job record: %r", raw)
-        return None
 
 
 def format_failure(exc: BaseException, *, limit: int = ERROR_MAX_CHARS) -> str:
@@ -182,6 +171,8 @@ def resolve_state(
         if started is not None and utc_now - started > RUNNING_STALE_AFTER:
             return CronJobState.INTERRUPTED
         return CronJobState.RUNNING
+    if raw == CronRunStatus.INTERRUPTED.value:
+        return CronJobState.INTERRUPTED
     if raw == CronRunStatus.SUCCESS.value:
         return CronJobState.SUCCESS
     if raw == CronRunStatus.FAILED.value:
@@ -202,6 +193,17 @@ def build_status(job: CronJob, *, now: datetime | None = None) -> CronJobStatus:
         utc_now=utc_now,
     )
 
+    # 无运行集合的旧 running 记录仍按原规则判龄。
+    active_count = int(state is CronJobState.RUNNING)
+    if job.active_runs:
+        active_count = len(live_runs(job, utc_now))
+        state = CronJobState.RUNNING if active_count else CronJobState.INTERRUPTED
+    last_completed = None
+    if completed := job.completed_status:
+        last_completed = CronJobState(completed)
+    elif job.last_run:
+        last_completed = CronJobState.UNKNOWN
+
     upcoming: datetime | None = None
     note: str | None = None
     try:
@@ -219,6 +221,8 @@ def build_status(job: CronJob, *, now: datetime | None = None) -> CronJobStatus:
         recurring=job.recurring,
         enabled=job.enabled,
         status=state,
+        active_count=active_count,
+        last_completed_status=last_completed,
         last_run=job.last_run,
         last_started=job.last_started,
         last_success=job.last_success,

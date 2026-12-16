@@ -8,29 +8,33 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from heagent.pub.persist import atomic_update_text
 from heagent.pub.workspace import WorkspacePaths
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
 
 class CronRunStatus(StrEnum):
-    """``CronJob.last_status`` 的**落盘值域**——只有这三个会被写入 ``jobs.json``。
+    """``CronJob.last_status`` 的**落盘值域**。
 
     只描述「一次执行到哪一步」，不描述「有没有到过」：从未执行是 ``last_status is None``，
-    展示侧的完整状态（never / unknown / interrupted 等）由
-    :mod:`heagent.cron.status` 依时间戳派生，不回写本字段。
+    展示侧的完整状态（never / unknown 等）由 :mod:`heagent.cron.status` 依时间戳派生，不回写本字段。
     """
 
     RUNNING = "running"
     SUCCESS = "success"
     FAILED = "failed"
+    INTERRUPTED = "interrupted"
 
 
 class CronJob(BaseModel):
@@ -49,10 +53,18 @@ class CronJob(BaseModel):
     enabled: bool = True
     # ``CronRunStatus`` 的值；用 ``str`` 而非枚举类型是为了容错——未知取值（手改/未来版本）
     # 只让「状态展示」降级成 unknown，不得让整条 job 被当成损坏条目丢弃。
-    last_status: str | None = None  # running / success / failed
+    last_status: str | None = None  # 兼容旧读者：有活动运行时为 running
+    active_runs: dict[str, str] = Field(default_factory=dict)  # run_id → UTC 开始时间
+    last_completed_status: str | None = None  # 最近完成的成功或失败，与 last_run 对应
     last_started: str | None = None  # 最近一次执行**开始**时间（UTC ISO，判「卡住的 running」）
     last_success: str | None = None  # 最近一次成功时间（UTC ISO）
     last_error: str | None = None  # 最近一次失败的「异常类型: 首行消息」（成功即清空）
+
+    @property
+    def completed_status(self) -> str | None:
+        """兼容仅通过 last_status 记录成功和失败的旧文件。"""
+        raw = (self.last_completed_status or self.last_status or "").strip()
+        return raw if raw in (CronRunStatus.SUCCESS, CronRunStatus.FAILED) else None
 
 
 class JobStoreError(ValueError):
@@ -114,20 +126,57 @@ class JobStore:
     def update(self, job_id: str, **fields: object) -> bool:
         """更新指定任务的字段。返回是否找到并更新。"""
 
-        found = False
+        return self._modify(job_id, lambda job: job.model_copy(update=fields))
 
-        def rewrite(raw: str) -> tuple[str, None]:
-            nonlocal found
+    def _modify(self, job_id: str, change: Callable[[CronJob], CronJob]) -> bool:
+        """在同一把文件锁内读取最新记录、变更并写回。"""
+
+        def rewrite(raw: str) -> tuple[str, bool]:
             jobs = self._decode_or_raise(raw)
             for i, job in enumerate(jobs):
                 if job.id == job_id:
-                    jobs[i] = job.model_copy(update=fields)
-                    found = True
-                    break
-            return self._encode(jobs), None
+                    jobs[i] = change(job)
+                    return self._encode(jobs), True
+            return raw or "[]", False
 
-        atomic_update_text(self._path, rewrite)
-        return found
+        return atomic_update_text(self._path, rewrite)
+
+    def start_run(self, job_id: str, run_id: str) -> bool:
+        """登记本轮，保留此前完成的结果（包括旧格式的终态）。"""
+
+        def start(job: CronJob) -> CronJob:
+            now = _iso_now()
+            job.active_runs = live_runs(job, datetime.fromisoformat(now))
+            if run_id not in job.active_runs:
+                job.active_runs[run_id] = now
+                job.last_started = now
+            job.last_completed_status = job.completed_status
+            job.last_status = CronRunStatus.RUNNING.value
+            return job
+
+        return self._modify(job_id, start)
+
+    def finish_run(self, job_id: str, run_id: str, outcome: CronRunStatus, *, error: str | None = None) -> bool:
+        """按锁内完成顺序记录结果。中断只撤销本轮，重复收尾不覆盖其他轮次。"""
+        if outcome == CronRunStatus.RUNNING:
+            raise ValueError("expected a terminal cron status")
+
+        def finish(job: CronJob) -> CronJob:
+            if run_id not in job.active_runs:
+                return job
+            del job.active_runs[run_id]
+            now = _iso_now()
+            job.active_runs = live_runs(job, datetime.fromisoformat(now))
+            job.last_status = CronRunStatus.RUNNING.value if job.active_runs else outcome.value
+            if outcome != CronRunStatus.INTERRUPTED:
+                job.last_completed_status = outcome.value
+                job.last_run = now
+                job.last_error = error if outcome == CronRunStatus.FAILED else None
+                if outcome == CronRunStatus.SUCCESS:
+                    job.last_success = now
+            return job
+
+        return self._modify(job_id, finish)
 
     def create_job(self, prompt: str, cron: str, *, recurring: bool = True) -> CronJob:
         """工厂方法：创建新 CronJob 实例。"""
@@ -208,8 +257,35 @@ class JobStore:
         return json.dumps([j.model_dump() for j in jobs], ensure_ascii=False, indent=2)
 
 
+RUNNING_STALE_AFTER = timedelta(hours=6)
+
+
+def parse_utc(raw: str | None) -> datetime | None:
+    """解析 ``jobs.json`` 里的 UTC naive ISO 字符串；空值或格式不符返回 ``None``。
+
+    格式不符只影响状态推导（降级成 unknown），不当成损坏数据——手改文件不该让整条 job 消失。
+    """
+    if not raw:
+        return None
+    try:
+        stamp = datetime.fromisoformat(raw)
+        return stamp.astimezone(UTC).replace(tzinfo=None) if stamp.tzinfo else stamp
+    except ValueError:
+        logger.warning("Unparsable UTC timestamp in cron job record: %r", raw)
+        return None
+
+
+def live_runs(job: CronJob, utc_now: datetime) -> dict[str, str]:
+    """逐轮判龄，避免新一轮开始使过期记录重新活跃。"""
+    return {
+        run_id: raw
+        for run_id, raw in job.active_runs.items()
+        if (started := parse_utc(raw)) is not None and utc_now - started <= RUNNING_STALE_AFTER
+    }
+
+
 def _iso_now() -> str:
-    """当前时间的 UTC ISO-8601 格式字符串（无时区后缀，分钟精度）。
+    """当前时间的 UTC ISO-8601 格式字符串（无时区后缀，秒精度）。
 
     P0-1 修复：此前 jobs.py 用本地时间（time.strftime）、scheduler.py 用 UTC
     （datetime.now(tz=UTC)），同一 job 的 created 和 last_run 差 8 小时且均无
