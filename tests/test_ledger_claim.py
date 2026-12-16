@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import multiprocessing
+import os
 import threading
 from contextvars import Context
 from datetime import UTC, datetime, timedelta
@@ -672,3 +673,39 @@ async def test_cancel_credential_write_holds_lock_and_fences_old_owner(
     assert not context.run(ledger_mod._CLAIMS.get)
     with pytest.raises(LedgerError):
         await owner.heartbeat("key")
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+async def test_prune_retires_terminal_claim(tmp_path: Path, status: str) -> None:
+    ledger = _locked(tmp_path)
+    token = (await ledger.acquire("key")).record.claim_id
+    if status == "completed":
+        await ledger.complete("key")
+    else:
+        await ledger.fail("key", "failed")
+    assert await ledger.prune(retention_days=1, before=datetime.now(UTC) + timedelta(days=2)) == 1
+    assert not ledger._claim_path("key").exists()
+    with pytest.raises(LedgerError):
+        await ledger.complete("key", recreate_if_missing=True, claim_id=token)
+
+
+async def test_orphan_claim_grace_and_recheck(tmp_path: Path) -> None:
+    ledger = _locked(tmp_path)
+    claim = ledger._claim_path("key")
+    token = (await ledger.acquire("key", lease_seconds=-1)).record.claim_id
+    os.utime(claim, (1, 1))
+    assert await ledger.prune(retention_days=1) == 1
+    assert claim.exists() and claim.stat().st_mtime > 1
+    assert await ledger.prune(retention_days=1) == 0
+    assert claim.exists()
+    os.utime(claim, (1, 1))
+    async with file_lock(ledger._path("key").with_suffix(".json.lock")):
+        await ledger.prune(retention_days=1)
+        assert claim.exists()
+    await ledger.prune(retention_days=1)
+    assert not claim.exists()
+    with pytest.raises(LedgerError):
+        await ledger.complete("key", recreate_if_missing=True, claim_id=token)
+    assert (await ledger.acquire("key")).acquired
+    ledger_mod._reap_orphan_claims([claim], float("inf"))
+    assert claim.exists()

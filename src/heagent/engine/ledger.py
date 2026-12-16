@@ -30,6 +30,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import re
 import time
 import weakref
@@ -313,6 +314,15 @@ class ExecutionLedger:
             await self._save(record)
             return record
 
+    async def acknowledge_cleanup(self, key: str, *, claim_id: str) -> None:
+        """外部清理完成后，允许按保留期回收该代的完成记录。"""
+        async with self._mutation(key):
+            record, _ = await asyncio.to_thread(self._read_for_update, key)
+            if record is None or record.status != ExecutionStatus.COMPLETED or record.claim_id != claim_id:
+                return
+            if record.metadata.pop("cleanup_pending", None) is not None:
+                await self._save(record)
+
     async def fail(
         self, key: str, error: str, *, metadata: dict[str, Any] | None = None, claim_id: str | None = None
     ) -> ExecutionRecord:
@@ -403,7 +413,7 @@ class ExecutionLedger:
             yield
 
     def _claim_path(self, key: str) -> Path:
-        # prune 和 list_records 仅扫描 *.json，凭证独立保留。
+        # 终态凭证与记录一起回收，运行中记录被清理后仍可在保留期内补写。
         return self._path(key).with_suffix(".claim")
 
     @staticmethod
@@ -498,7 +508,9 @@ class ExecutionLedger:
         距上次清理不足该间隔直接返回 0，避免每次 CLI 启动重扫万级目录。
 
         删除：``COMPLETED``/``FAILED`` 中 ``finished_at`` 早于 cutoff 的终态死记录，
-        以及 ``RUNNING`` 且租约已过期的孤儿。**在途记录能存活的前提是有调用方周期续租**
+        一次性任务仍待同步成功状态时保留完成记录。终态凭证随记录回收，过期运行记录
+        的凭证从清理时起再保留一个保留期，以允许最后一个持有者补写结果。
+        另清理 ``RUNNING`` 且租约已过期的孤儿。**在途记录能存活的前提是有调用方周期续租**
         （``agent/tool_execution._renew_ledger_lease`` 覆盖工具在途；无续租的长任务
         跑超 ``lease_seconds`` 后仍会被判为孤儿——这是有意取舍，见 :meth:`heartbeat`）。
         保留：未过期 ``RUNNING``（在途，防误删导致重复执行副作用工具）。
@@ -529,7 +541,22 @@ class ExecutionLedger:
         # 逐条 `await asyncio.to_thread(...)` 在万级文件下仅线程跳转就要数秒（实测 2 万条 9.7s），
         # 且 `read_text` 直接放在协程里会阻塞整个事件循环。
         stale = await asyncio.to_thread(_find_stale_paths, paths, cutoff_naive)
-        deleted = await asyncio.to_thread(_delete_stale, stale, cutoff_naive)
+        async with self._lock:
+            deleted = await asyncio.to_thread(_delete_stale, stale, cutoff_naive)
+        # 用实际保留期计算孤立凭证的恢复窗口。before 只控制记录筛选。
+        expiry = time.time() - retention_days * 86_400
+        records = set(paths)
+        orphans = [
+            e.path
+            for e in entries
+            if not e.is_dir
+            and e.mtime <= expiry
+            and re.fullmatch(r"[0-9a-f]{40}\.claim", e.path.name)
+            and e.path.with_suffix(".json") not in records
+        ]
+        if orphans:
+            async with self._lock:
+                await asyncio.to_thread(_reap_orphan_claims, orphans, expiry)
         # 无主锁的第二条回收通道（L6b）：记录已不在、锁自身也超过保留期的 ``.json.lock``。
         # 没有这一步，``_retire_record`` 里锁 unlink 失败（Windows 共享冲突）留下的锁文件
         # **永远不再被任何一次扫描命中**——候选只由记录驱动，记录已经没了。
@@ -681,17 +708,28 @@ def _is_path_stale(path: Path, cutoff_naive: datetime, *, index: int = 0, total:
     """
     if index > 0 and index % _PRUNE_PROGRESS_INTERVAL == 0:
         logger.info("ledger prune: scanned %d/%d files", index, total)
+    data = _read_prune_candidate(path)
+    return data is not None and _is_stale(data, cutoff_naive)
+
+
+def _read_prune_candidate(path: Path) -> dict[str, Any] | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         # 凭证丢失时，记录是仅存的代次证据。扫描和锁内复核都必须保留它。
+        if not isinstance(data, dict):
+            return None
         if data.get("claim_id") is not None and not path.with_suffix(".claim").is_file():
-            return False
+            return None
     except (KeyboardInterrupt, GeneratorExit):
         # 中断/取消时透传，不当作解析失败
         raise
     except (OSError, ValueError, json.JSONDecodeError):
-        return False
+        return None
 
+    return data
+
+
+def _is_stale(data: dict[str, Any], cutoff_naive: datetime) -> bool:
     status = data.get("status", "")
     if status == "running":
         lease_raw = data.get("lease_expires_at")
@@ -713,6 +751,9 @@ def _is_path_stale(path: Path, cutoff_naive: datetime, *, index: int = 0, total:
             return False
 
     if status in ("completed", "failed"):
+        metadata = data.get("metadata")
+        if status == "completed" and isinstance(metadata, dict) and metadata.get("cleanup_pending") == "once":
+            return False
         finished_raw = data.get("finished_at")
         if not finished_raw:
             return False
@@ -723,6 +764,25 @@ def _is_path_stale(path: Path, cutoff_naive: datetime, *, index: int = 0, total:
 
     # 未知 status → 保守保留
     return False
+
+
+def _reap_orphan_claims(paths: list[Path], expiry: float) -> None:
+    """持同一把记录锁复核，避免误删刚接管或已恢复的凭证。"""
+    for path in paths:
+
+        def retire(claim: Path = path) -> bool:
+            try:
+                claim.with_suffix(".json").stat()
+            except FileNotFoundError:
+                if claim.stat().st_mtime <= expiry:
+                    claim.unlink()
+                return True
+            return False
+
+        try:
+            retire_lock(path.with_suffix(".json.lock"), retire)
+        except OSError:
+            logger.debug("ledger prune: keeping claim %s", path, exc_info=True)
 
 
 def _delete_stale(paths: list[Path], cutoff_naive: datetime) -> int:
@@ -764,10 +824,22 @@ def _retire_record(path: Path, cutoff_naive: datetime) -> bool:
         nonlocal deleted
         try:
             # 扫描只提供候选，执行者可能在取锁前已经续租、重新占用或完成。
-            if not _is_path_stale(path, cutoff_naive):
+            data = _read_prune_candidate(path)
+            if data is None or not _is_stale(data, cutoff_naive):
                 path.stat()  # 已消失时走下方无主锁回收分支。
                 return False
+            claim = path.with_suffix(".claim")
+            terminal = data.get("status") in ("completed", "failed")
+            if not terminal and data.get("claim_id") is not None:
+                # 长任务的凭证可能早已超过保留期。从清理记录时重新计算补写窗口。
+                try:
+                    os.utime(claim, None)
+                except FileNotFoundError:
+                    return False
             path.unlink()
+            if terminal and data.get("claim_id") is not None:
+                with suppress(OSError):
+                    claim.unlink(missing_ok=True)
         except FileNotFoundError:
             # 竞态下已被别人删：记录已不在 ⇒ 锁无主，批准回收锁（不计入本函数的删除数）。
             return True

@@ -147,7 +147,10 @@ class JobStore:
     def start_run(self, job_id: str, run_id: str) -> bool:
         """登记本轮，保留此前完成的结果（包括旧格式的终态）。"""
 
-        def start(job: CronJob) -> CronJob:
+        def start(job: CronJob) -> CronJob | None:
+            # 调度扫描与登记之间任务可能已停用，或已成功但尚未删除。
+            if not job.enabled or (not job.recurring and job.completed_status == CronRunStatus.SUCCESS):
+                return None
             now = _iso_now()
             job.active_runs = live_runs(job, datetime.fromisoformat(now))
             if run_id not in job.active_runs:
@@ -158,6 +161,20 @@ class JobStore:
             return job
 
         return self._modify(job_id, start)
+
+    def mark_once_completed(self, job_id: str, finished_at: str | None) -> bool:
+        """从已完成的台账恢复一次性任务，确保删除失败也不会再次调度。"""
+
+        def mark(job: CronJob) -> CronJob | None:
+            if job.recurring:
+                return None
+            job.last_completed_status = job.last_status = CronRunStatus.SUCCESS.value
+            job.last_run = job.last_success = finished_at
+            job.active_runs.clear()
+            job.last_error = None
+            return job
+
+        return self._modify(job_id, mark)
 
     def touch_run(self, job_id: str, run_id: str) -> bool:
         """成功续租后只刷新仍在集合中的本轮，迟到的心跳不能重新登记。"""
@@ -179,6 +196,9 @@ class JobStore:
             if run_id not in job.active_runs:
                 return job
             del job.active_runs[run_id]
+            if not job.recurring and outcome == CronRunStatus.SUCCESS:
+                # 代次已由台账确认，旧租约的迟到收尾不能覆盖本次成功。
+                job.active_runs.clear()
             now = _iso_now()
             job.active_runs = live_runs(job, datetime.fromisoformat(now))
             job.last_status = CronRunStatus.RUNNING.value if job.active_runs else outcome.value

@@ -160,8 +160,8 @@ async def test_cancel_during_registration_preserves_legacy_result(tmp_path: Path
 
     store = SlowStore(str(tmp_path / "jobs.json"))
     job = store.create_job("cancel", "* * * * *", recurring=False)
-    job.last_status = "success"
-    job.last_success = job.last_run = job.created
+    job.last_status = "failed"
+    job.last_run = job.created
     store.add(job)
     ledger = ExecutionLedger(str(tmp_path / "ledger"))
     calls: list[str] = []
@@ -181,7 +181,7 @@ async def test_cancel_during_registration_preserves_legacy_result(tmp_path: Path
         await task
     saved = store.get(job.id)
     assert saved and not saved.active_runs and saved.last_status == "interrupted"
-    assert saved.last_completed_status == "success" and saved.last_run == job.last_run
+    assert saved.last_completed_status == "failed" and saved.last_run == job.last_run
     assert not calls
     await scheduler._execute_job(job, now=datetime(2026, 1, 1, 12, 1))
     assert len(calls) == 1 and store.get(job.id) is None

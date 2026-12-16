@@ -155,6 +155,10 @@ class CronScheduler:
 
         slot = now.strftime("%Y-%m-%dT%H:%M") if job.recurring else "once"
         key = f"cron:{job.id}:{slot}"
+        if not job.recurring and job.completed_status == CronRunStatus.SUCCESS:
+            record = await self._engine.ledger.get(key)
+            await self._remove_once(job.id, key, record.claim_id if record else None)
+            return
         lease_seconds = max(self._tick_seconds * 2, 120)
         claim = await self._engine.ledger.acquire(
             key,
@@ -169,7 +173,8 @@ class CronScheduler:
                 and claim.reason == "already completed"
                 and claim.record.status == ExecutionStatus.COMPLETED
             ):
-                await asyncio.to_thread(self._store.remove, job.id)
+                await asyncio.to_thread(self._store.mark_once_completed, job.id, claim.record.finished_at)
+                await self._remove_once(job.id, key, claim.record.claim_id)
             logger.debug("Skipping cron job '%s' (%s)", job.id, claim.reason)
             return
 
@@ -183,16 +188,20 @@ class CronScheduler:
         )
         run_id = run_context.run_id
         metadata = {"job_id": job.id, "cron": job.cron}
+        registered = False
         outcome = CronRunStatus.INTERRUPTED
         error = None
         try:
             # 取消 to_thread 的等待不会停止写线程，必须等登记落盘后才能撤销。
             registration = asyncio.create_task(asyncio.to_thread(self._store.start_run, job.id, run_id))
             try:
-                await asyncio.shield(registration)
+                registered = await asyncio.shield(registration)
             except asyncio.CancelledError:
-                await registration
+                registered = await registration
                 raise
+            if not registered:
+                await self._engine.ledger.fail(key, "Job no longer runnable", claim_id=claim_id)
+                return
             self._engine.events.publish(
                 "cron_job_started",
                 run_id=run_id,
@@ -219,7 +228,10 @@ class CronScheduler:
                 await asyncio.gather(renewal, return_exceptions=True)
 
             # 一次性任务先写幂等标记，再记录成功、删除任务。
-            completed = await self._engine.ledger.complete(key, metadata=metadata, claim_id=claim_id)
+            completion_metadata = dict(metadata)
+            if not job.recurring:
+                completion_metadata["cleanup_pending"] = "once"
+            completed = await self._engine.ledger.complete(key, metadata=completion_metadata, claim_id=claim_id)
             if completed.status != ExecutionStatus.COMPLETED or completed.claim_id != claim_id or completed.key != key:
                 logger.warning("Completion not confirmed for cron job '%s'", job.id)
                 return
@@ -231,7 +243,8 @@ class CronScheduler:
                 logger.exception("Failed to release cancelled cron lease '%s'", key)
             raise
         finally:
-            await asyncio.to_thread(self._store.finish_run, job.id, run_id, outcome, error=error)
+            if registered:
+                await asyncio.to_thread(self._store.finish_run, job.id, run_id, outcome, error=error)
 
         self._engine.events.publish(
             "cron_job_completed",
@@ -239,8 +252,14 @@ class CronScheduler:
             details={"job_id": job.id},
         )
         if not job.recurring:
-            await asyncio.to_thread(self._store.remove, job.id)
+            await self._remove_once(job.id, key, claim_id)
             logger.info("One-shot cron job '%s' removed after execution", job.id)
+
+    async def _remove_once(self, job_id: str, key: str, claim_id: str | None) -> None:
+        # 成功状态已落盘，即使此后台账过期、删除失败，登记时也会拒绝重跑。
+        if claim_id:
+            await self._engine.ledger.acknowledge_cleanup(key, claim_id=claim_id)
+        await asyncio.to_thread(self._store.remove, job_id)
 
     def _on_job_task_done(self, task: asyncio.Task[None]) -> None:
         """done callback：摘除引用并取回孤儿终态异常（避免「Task exception was never retrieved」）。"""

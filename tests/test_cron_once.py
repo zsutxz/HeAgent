@@ -158,3 +158,68 @@ async def test_once_requires_confirmed_completion(tmp_path: Path, result: str) -
     job = store.get(job_id)
     assert job is not None and job.last_status == CronRunStatus.INTERRUPTED
     assert all(call.args[0] != "cron_job_completed" for call in publish.call_args_list)
+
+
+@pytest.mark.parametrize("action", ["delete", "disable", "completed"])
+async def test_stale_dispatch_cannot_start(tmp_path: Path, action: str) -> None:
+    calls = []
+
+    async def runner(prompt: str, ctx: RunContext) -> None:
+        calls.append(prompt)
+
+    scheduler, store, ledger, job_id = _scheduler(tmp_path, runner)
+    snapshot = store.get(job_id)
+    assert snapshot
+    if action == "delete":
+        store.remove(job_id)
+    elif action == "disable":
+        store.update(job_id, enabled=False)
+    else:
+        store.update(job_id, last_status="success")
+    with patch.object(type(scheduler._engine.events), "publish") as publish:
+        await scheduler._execute_job(snapshot, now=datetime.now())
+        publish.assert_not_called()
+    assert not calls
+    assert (await ledger.acquire(f"cron:{job_id}:once")).acquired
+    saved = store.get(job_id)
+    assert saved is None or not saved.active_runs
+
+
+@pytest.mark.parametrize("failure", ["finish_run", "remove"])
+async def test_once_survives_prune_and_restart(tmp_path: Path, failure: str) -> None:
+    calls = []
+
+    async def runner(prompt: str, ctx: RunContext) -> None:
+        calls.append(prompt)
+
+    scheduler, store, ledger, job_id = _scheduler(tmp_path, runner)
+    with (
+        patch.object(store, failure, side_effect=OSError("write failed")),
+        pytest.raises(OSError, match="write failed"),
+    ):
+        await _tick(scheduler, 0)
+    assert store.get(job_id)
+    cutoff = datetime(2100, 1, 1)
+    assert await ledger.prune(retention_days=1, before=cutoff) == int(failure == "remove")
+    fresh = ExecutionLedger(str(tmp_path / "ledger"))
+    restarted = CronScheduler(
+        JobStore(str(tmp_path / "jobs.json")), engine=EngineContainer(ledger=fresh), job_runner=runner
+    )
+    await _tick(restarted, 1)
+    assert calls == ["hello"]
+    assert store.get(job_id) is None
+    await fresh.prune(retention_days=1, before=cutoff)
+    assert not await fresh.list_records()
+
+
+async def test_legacy_once_success_only_retries_removal(tmp_path: Path) -> None:
+    calls = []
+
+    async def runner(prompt: str, ctx: RunContext) -> None:
+        calls.append(prompt)
+
+    scheduler, store, ledger, job_id = _scheduler(tmp_path, runner)
+    assert store.update(job_id, last_status="success", last_run="2025-01-01T00:00:00")
+    await _tick(scheduler, 0)
+    assert not calls and store.get(job_id) is None
+    assert not await ledger.list_records()
