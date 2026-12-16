@@ -36,6 +36,27 @@ exe 为 PyInstaller one-file 单文件产物，含内置工具 / MCP SDK / textu
 
 ### Docker
 
+CLI 镜像默认设置 `HTTP_ENABLED=false` 和 `WS_ENABLED=false`，单次和交互模式都只用终端。宿主安装的两个开关仍默认开启。镜像只安装核心依赖，如需网络入口，请先在派生镜像中安装匹配版本的 `heagent[http]`，再按需用 `-e HTTP_ENABLED=true` 或 `-e WS_ENABLED=true` 覆盖。Compose 的 `.env.production` 也能覆盖镜像默认值。
+
+#### 干净镜像冒烟（需要 Docker）
+
+在仓库根目录用 Bash 执行。以下命令不挂载宿主配置，使用 DeepSeek 示例，发送提示词会产生模型调用费用。
+
+```bash
+docker build --no-cache -t heagent:smoke .
+read -rsp 'DeepSeek API key: ' DEEPSEEK_API_KEY && echo
+export DEEPSEEK_API_KEY
+docker run --rm -e ACTIVE_PROVIDER=deepseek -e DEEPSEEK_API_KEY heagent:smoke '请只回复 OK'
+docker run --rm -it -e ACTIVE_PROVIDER=deepseek -e DEEPSEEK_API_KEY heagent:smoke
+unset DEEPSEEK_API_KEY
+```
+
+单次命令应输出模型回复并正常退出。交互命令应显示 `HeAgent interactive mode` 和输入提示符，按 Ctrl+C 退出。两种模式都不应提示安装 `heagent[http]`。若要在本地离线验证这两条路径和显式开启监听器时的缺依赖错误，运行 `python -m pytest -q tests/test_image_start.py`。
+
+#### Compose
+
+先根据 `.env.production.example` 创建 `.env.production` 并填入有效密钥，然后执行以下命令。
+
 ```bash
 docker compose build
 docker compose run --rm heagent "你的问题"   # 单次执行
