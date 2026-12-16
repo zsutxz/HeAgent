@@ -2,7 +2,7 @@
 
 **workflow 三要素**（G-10），任何一件被改掉都意味着「发版路径」变了：
 
-1. **触发面**：`release` job 只由 `v*` tag 或 `workflow_dispatch` 触发；
+1. **触发面**：`release` job 只由 `v*` tag push 或显式勾选发布的 `workflow_dispatch` 触发；
 2. **审批门**：`environment: release`（GitHub Environments 保护）；
 3. **零 secret 发布**：`id-token: write`（PyPI Trusted Publisher OIDC）。
 
@@ -47,14 +47,30 @@ def _release_block() -> str:
     return block
 
 
+def _release_condition() -> str:
+    """只取 job 级条件，避免误读失败摘要等 step 的 if。"""
+    conditions = re.findall(r"^    if: \$\{\{ (.+) \}\}$", _release_block(), re.MULTILINE)
+    assert len(conditions) == 1, "expected a single release job guard"
+    return conditions[0]
+
+
 def test_release_job_triggers_only_on_tags_or_manual_dispatch() -> None:
-    """触发条件必须是 tag 或手动 —— 不得混入 push 分支 / pull_request 自动发版。"""
-    block = _release_block()
-    condition = next((line.strip() for line in block.splitlines() if line.strip().startswith("if:")), None)
-    assert condition is not None, "release job has no `if:` guard"
-    assert "refs/tags/v" in condition, f"release is not gated on v* tags: {condition}"
-    assert "workflow_dispatch" in condition, f"release does not allow manual dispatch: {condition}"
-    assert "pull_request" not in condition, f"release must not run on pull_request: {condition}"
+    """锁定触发入口和布尔输入，条件真值表见 test_release_intent。"""
+    triggers = CI_WORKFLOW.read_text(encoding="utf-8").split("\njobs:", 1)[0]
+    assert re.search(r'^  push:\n(?:    .*\n)*    tags: \["v\*"\]', triggers, re.MULTILINE)
+    dispatch = re.search(
+        r"^  workflow_dispatch:\n    inputs:\n      release:\n((?:        .*\n)+)", triggers, re.MULTILINE
+    )
+    assert dispatch, "missing workflow_dispatch release input"
+    fields = dispatch[1].splitlines()
+    assert "        type: boolean" in fields
+    assert "        default: false" in fields
+    condition = _release_condition()
+    assert "github.event_name == 'push'" in condition
+    assert "refs/tags/v" in condition
+    assert "github.event_name == 'workflow_dispatch'" in condition
+    assert "inputs.release" in condition
+    assert "pull_request" not in condition
 
 
 def test_release_job_uses_the_release_environment() -> None:
