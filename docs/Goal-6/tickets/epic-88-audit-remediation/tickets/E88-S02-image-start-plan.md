@@ -1,7 +1,7 @@
 ---
 title: "E88-S02 · 容器默认 CLI 能独立启动"
 ticket: 2
-status: built
+status: done
 baseline_revision: "bd8efaccc45fdc233998be647534369ccf047b9c"
 ---
 

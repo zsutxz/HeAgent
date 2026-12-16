@@ -1,7 +1,7 @@
 ---
 title: "E88-S03 · 创建与运行使用一致的 Cron 语法"
 ticket: 3
-status: built
+status: done
 baseline_revision: "bd8efaccc45fdc233998be647534369ccf047b9c"
 ---
 

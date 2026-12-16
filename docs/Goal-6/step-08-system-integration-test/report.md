@@ -2,12 +2,28 @@
 type: step-report
 step: 08
 goal: Goal-6
-tested_at: 2026-12-11
-head: af23f5d5
+tested_at: 2026-12-16
+head: 9d4714f1
 verdict: 通过（放行）
 ---
 
 # Step 08 · 系统集成及测试（Goal-6 / sandcastle 借鉴 P1–P7）
+
+## E88 增量放行（2026-12-16）
+
+[增量集成报告](../tickets/epic-88-audit-remediation/epic-88-audit-remediation-integration-report.md) 逐项记录 R13–R22 的命令、结果和边界。E84–E87 下方为原版本 `af23f5d5` 的历史报告。
+
+### 评审发现
+
+五份审查范围内未闭合 0，未决 Critical 0。新增公开枚举说明已补齐。A89 待裁决，A91 已关闭，A92 保留四项真实联调缺证。
+
+### 质量门禁
+
+完整克隆回归 6686 passed、70 skipped、31 deselected、1 xfailed。跨模块 125 项和端到端四个断言通过。静态检查、类型与严格文档构建通过。无 Docker，8 项容器集成跳过。未生成 wheel。
+
+### 系统集成结论
+
+E88 本地验收通过，按 auto 放行。干净镜像启动、双卷重建、OCI 标签与真实 Actions 历史基线待 A92，均未计通过。
 
 ## 一、范围与环境
 

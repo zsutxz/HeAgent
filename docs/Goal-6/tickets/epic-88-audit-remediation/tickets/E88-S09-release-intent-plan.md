@@ -1,7 +1,7 @@
 ---
 title: "E88-S09 · 手动测试与发布意图分离"
 ticket: 9
-status: built
+status: done
 baseline_revision: "edf626c4711dd36f9256671bbd5cdc9ed26eb566"
 ---
 

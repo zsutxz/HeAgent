@@ -1,7 +1,7 @@
 ---
 title: "E88-S04 · 一次性任务跨分钟不重复执行"
 ticket: 4
-status: built
+status: done
 baseline_revision: "8d7e486e3d88d86f9a6238c06d147b9389cdd045"
 ---
 

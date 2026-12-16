@@ -2,7 +2,7 @@
 title: "E88-S11 · 长任务续租"
 ticket: 11
 baseline_revision: "9eacd895748297b80c9815c63d894b42637acb56"
-status: built
+status: done
 ---
 
 <frozen-after-approval>

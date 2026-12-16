@@ -1,7 +1,7 @@
 ---
 title: "E88-S06 · CI 可获取历史性能基线"
 ticket: 6
-status: built
+status: done
 baseline_revision: "8d7e486e3d88d86f9a6238c06d147b9389cdd045"
 ---
 

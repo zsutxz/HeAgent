@@ -2,7 +2,7 @@
 title: "E88-S12 · 工作流与镜像契约验证"
 ticket: 12
 baseline_revision: "9eacd895748297b80c9815c63d894b42637acb56"
-status: built
+status: done
 ---
 
 <frozen-after-approval>

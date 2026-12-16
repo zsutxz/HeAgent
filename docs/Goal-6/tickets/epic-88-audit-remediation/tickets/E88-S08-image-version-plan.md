@@ -1,7 +1,7 @@
 ---
 title: "E88-S08 · 镜像版本可追溯"
 ticket: 8
-status: built
+status: done
 baseline_revision: "edf626c4711dd36f9256671bbd5cdc9ed26eb566"
 ---
 

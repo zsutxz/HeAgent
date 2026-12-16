@@ -1,7 +1,7 @@
 ---
 title: "E88-S07 · 重叠运行时可辨认活动任务与最近结果"
 ticket: 7
-status: built
+status: done
 baseline_revision: "edf626c4711dd36f9256671bbd5cdc9ed26eb566"
 ---
 

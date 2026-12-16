@@ -9,6 +9,7 @@ sources: ["docs/Goal-6/architecture-audit-remediation/architecture-audit-remedia
 after: []
 risk: high
 refined: true
+status: done
 ---
 
 # E88 · 2026-12-16 全项目审查整改与回归验证

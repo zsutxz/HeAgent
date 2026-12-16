@@ -2,7 +2,7 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16）
 - Initiative：Goal-6（goal 目录本身即 initiative 根，Step 04 写定）
-- 状态：**in-progress**（E88 收口）
+- 状态：**done**（E88 已放行，外部证据见 A92）
 - 当前步骤：**step-08-system-integration-test**（E88， `auto`）
 
 ## 步骤状态（E88 增量）
@@ -13,6 +13,7 @@
 | 05 | design-architecture | completed | [架构决策](step-05-design-architecture/report.md) |
 | 06 | refine-stories | completed | [十二条 Story](step-06-refine-stories/report.md) |
 | 07 | implement-story | completed | [E88 三审记录](tickets/epic-88-audit-remediation/epic-88-audit-remediation-review.md) |
+| 08 | system-integration-test | completed | [增量验收](step-08-system-integration-test/report.md) |
 
 ## 步骤状态（原 E84–E87，已放行）
 
@@ -36,6 +37,8 @@
 - E86 `epic-86-self-report-switches`：P2 输出契约 + P3 完成标记 + P4 无进展看门狗（三键同批）；`after E85`；`refined: false`
 - E87 `epic-87-p5-tradeoff-doc`：P5 取舍（派生镜像实测 + 书面结论，不做 `per_run`）；`after E86`；`refined: false`
 - 票树实测（2026-12-10）：`epics` 4 条、`counts {total: 0}`（entry 属 Step 06）、`unpinned_after` / `undeclared_after` / `order_conflict` 全空、无 `problems`；`next` 四组为空（尚无 entry）
+
+- E88 `epic-88-audit-remediation`：12 条 done。Goal-6 合计 31 条，30 done、1 dropped。
 
 ## 决策日志（追加式，只增不改）
 
@@ -153,14 +156,16 @@
 
 - Step 08 首次全量 6682 passed、5 failed。公开枚举缺说明，回到 88.7 补齐。绝对 PYTHONPATH 解决 3 个子进程导入失败。本机未跟踪技能 idempotent_installer_drift_guard 头部多行格式不符合仓库断言，保留原文件并在干净检出核验。
 
+- 2026-12-16 Step 08 在完整 Git 克隆复跑 6686 passed、70 skipped、31 deselected、1 xfailed。跨模块 125 passed，端到端 4/4。`auto` 核对后放行，已逐条 mark 88.1–88.12 done。真实联调四项缺证见 A92，不计通过。
+
 ## 交接块（下一轮入口）
 
-- 下一条：E88 三审闭环与系统集成。
-- 票树实测：31 条，done 18、dropped 1、review 12、in-progress 0。最长链 88.1→88.4→88.7，无依赖错误。
-- 必读：tickets/epic-88-audit-remediation/ 下 E88-S01 计划、epic 和审查报告，回顾待写。
-- 未关闭的门：E88 三审闭环和 Step 08。
-- 本轮结论：88.12 已提交 07b9e1a6。
-- 宿主上下文水位：中（已有多轮专项，建议续跑先读本块）。
+- 下一条：无。Goal-6 已完成。
+- 票树实测：31 条，done 30、dropped 1，无阻塞或依赖错误。
+- 必读：Step 08 总报告及 E88 增量报告。
+- 未关闭的门：无。A89 待裁决，A92 待外部实测。
+- 本轮结论：E88 已放行，未发布或推送。
+- 宿主上下文水位：低，后续新目标另行启动。
 
 ## 开放问题
 

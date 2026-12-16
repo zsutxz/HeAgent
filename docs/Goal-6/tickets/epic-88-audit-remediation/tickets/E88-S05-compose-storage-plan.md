@@ -1,7 +1,7 @@
 ---
 title: "E88-S05 · Compose 持久化覆盖双根"
 ticket: 5
-status: built
+status: done
 baseline_revision: "8d7e486e3d88d86f9a6238c06d147b9389cdd045"
 ---
 

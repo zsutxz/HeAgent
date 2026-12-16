@@ -1,7 +1,7 @@
 ---
 title: "E88-S01 · 同一执行键只有一个持有者"
 ticket: 1
-status: built
+status: done
 baseline_revision: "bd8efaccc45fdc233998be647534369ccf047b9c"
 ---
 
