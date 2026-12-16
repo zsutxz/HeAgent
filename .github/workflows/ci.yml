@@ -154,8 +154,13 @@ jobs:
   benchmark:
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -166,44 +171,44 @@ jobs:
       - name: Install
         run: pip install -e ".[dev,http]"
 
+      - name: Find last successful default branch push
+        id: history
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RESET_BENCHMARK_RUN: ${{ vars.RESET_BENCHMARK_RUN }}
+        run: |
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f branch="$DEFAULT_BRANCH" -f event=push -f status=success -F per_page=1 \
+            > "$RUNNER_TEMP/benchmark-runs.json"
+          python scripts/benchmark_history.py select "$RUNNER_TEMP/benchmark-runs.json"
+
       - name: Download previous benchmark data
+        if: steps.history.outputs.run_id != ''
         uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.history.outputs.run_id }}
           name: benchmark-data
-          path: benchmark-data/
-        continue-on-error: true
+          path: ${{ runner.temp }}/benchmark-history
 
       - name: Run benchmarks
+        # 保留不用 benchmark fixture 的比值型性能判据。
+        run: pytest -m benchmark --benchmark-json="$RUNNER_TEMP/current.json"
+
+      - name: Check benchmark regression
+        env:
+          FIRST_BENCHMARK: ${{ steps.history.outputs.first }}
         run: |
-          # 基线取最近一次落盘（零填充序号 tail = 最新）；无基线（首次）只落盘不比较。
-          # **不加 `--benchmark-only`**：它只跑用了 `benchmark` fixture 的用例，会把「比值型」
-          # 性能判据整片跳过（66.2 的提速 >30%、66.5 的冷启动省 >20% 都不用 fixture）——
-          # 那样 Epic 66 的 Done when 在 CI 里实际无人执行。`-m benchmark` 已把范围收在性能面。
-          BASELINE=$(find benchmark-data -name "*.json" 2>/dev/null | sort | tail -1)
-          if [ -n "$BASELINE" ]; then
-            pytest --benchmark-autosave --benchmark-storage=./benchmark-data/ \
-              --benchmark-compare="$BASELINE" --benchmark-compare-fail=mean:10% -m benchmark
-          else
-            pytest --benchmark-autosave --benchmark-storage=./benchmark-data/ -m benchmark
-          fi
+          python scripts/benchmark_history.py check "$RUNNER_TEMP/current.json" "$RUNNER_TEMP/benchmark-history"
 
       - name: Upload benchmark data
         uses: actions/upload-artifact@v4
         with:
           name: benchmark-data
-          path: benchmark-data/
+          path: ${{ runner.temp }}/current.json
+          if-no-files-found: error
           retention-days: 7
-
-      - name: Compare benchmarks
-        if: success()
-        run: |
-          if find benchmark-data -name "*.json" | head -1 | grep -q json; then
-            echo "## Benchmark comparison" >> $GITHUB_STEP_SUMMARY
-            pytest-benchmark compare --group=group,func $(find benchmark-data -name "*.json") >> $GITHUB_STEP_SUMMARY 2>&1 || true
-          else
-            echo "No previous benchmark data — skipping comparison" >> $GITHUB_STEP_SUMMARY
-          fi
-        continue-on-error: true
 
   # ── 供应链安全审查（PR 触发）──
   dependency-review:
