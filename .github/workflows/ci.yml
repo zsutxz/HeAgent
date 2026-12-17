@@ -213,7 +213,8 @@ jobs:
           name: benchmark-data
           path: ${{ runner.temp }}/current.json
           if-no-files-found: error
-          retention-days: 7
+          # 基线工件取「最近一次成功 run」，仓库静默超过保留期后下次 push 必红 → 至少留一个季度。
+          retention-days: 90
 
   # ── 供应链安全审查（PR 触发）──
   dependency-review:
