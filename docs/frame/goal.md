@@ -8,7 +8,7 @@
 ## 4.13 Goal 驱动工作流 (`/goal`)
 
 `/goal` 是 CLI 层的机制入口（命令族实现位于 `cli/goal/` 子包）。当前工作流的唯一方法论入口是
-`.heagent/skills/he-goal/workflow.md`（属 `he-goal` 包，由 skill catalog 按 id/别名解析）；步骤声明中的 `role` 再解析对应的 `.heagent/skills/*/SKILL.md`。
+`he-goal` 技能包的 `workflow.md`（不随本仓库分发，由 skill catalog 按 id/别名解析）；步骤声明中的 `role` 再解析对应的角色技能包 `SKILL.md`。
 声明的确定性装载在 `goal/workflow_loader.py`（`read_workflow(package)`：frontmatter 策略、内嵌步骤、
 `required_resources` 模板必需性），产出 `engine/workflow_resource.py` 的 `WorkflowResource` 供
 `WorkflowRunner` 消费——装载与执行分离，模板文案零代码副本。

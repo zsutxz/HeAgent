@@ -34,7 +34,7 @@
 - [错误信息索引](errors.md)：传输层 37 码 + 框架 29 异常 + CLI 常见报错的「码 → 原因 → 修法」索引，附关键词跳转表。
 - [性能调优指南](performance.md)：三层分析方法、常见瓶颈判据、常用开关的推荐值与代价、benchmark 验证闭环。
 - [部署说明](../deploy/README.md)：部署资产的真实适用范围和限制，含 `local` / `lan` / `external` 三种监听姿态与各自代价。
-- `/goal` 声明式工作流契约：`.heagent/skills/he-goal/workflow.md`；`/loop`（v7，票树为规划真源）：`.heagent/skills/loop/workflow.md`。
+- `/goal` 声明式工作流契约：`he-goal` 技能包的 `workflow.md`；`/loop`（v7，票树为规划真源）：`loop` 技能包的 `workflow.md`（两包均由技能库提供，不随本仓库分发）。
 - [「沙箱机制」专题](sandbox.md)：`CommandRunner` 四档后端、端到端调用链、会话层，以及 `container` 档（2026-10-21）相对旧形态的变化。
 - [全库审查报告](audit-2026-12-06.md)（2026-12-06：变更加权 7 片；文档漂移已全部同步，代码 37 条中 33 条已修、4 条裁定不动——含 12-07 复审的 7 条）；[上一次](audit-2026-11-27.md)（2026-11-27：10 分片 104 findings；后续全库审查报告落 `docs/audit-<日期>.md`）。
 
@@ -52,7 +52,7 @@
 | LLM、工具和 Agent 如何串起来 | [`framework.md`](framework.md) 的“数据流”和“核心模块” |
 | 策略、审批、ledger、沙箱 | [`framework.md`](framework.md) 的 `engine/` 与“已知缺口”，模块细节见 [`frame/engine.md`](frame/engine.md) |
 | 沙箱到底怎么跑 / 命令有没有被隔离 | [「沙箱机制」专题](sandbox.md)（调用链、四档后端、`container` 档前提） |
-| Epic/Story 如何由 Markdown 驱动 | [`framework.md`](framework.md) 与 [`.heagent/skills/loop/workflow.md`](../.heagent/skills/loop/workflow.md) |
+| Epic/Story 如何由 Markdown 驱动 | [`framework.md`](framework.md) 与 `loop` 技能包的 `workflow.md` |
 | 事件流 / rollout 字段含义 | [`frame/events.md`](frame/events.md) 的 4.15（字段表 / 逐 kind 发射点）；契约边界见 [`framework.md`](framework.md) 4.15 |
 | 网页入口 / 写浏览器端 / HTTP API | [README「HTTP 网页入口」](../README.md) 与 [`frame/network.md`](frame/network.md) 的 4.16（SSE 重连 / 同源防线 / 限额 / 观测） |
 | 网页控制台：多项目 / 会话 / 配置面板与写入 | [`frame/network.md`](frame/network.md) 的 4.17（工作区模型 / 项目注册表 / 会话持久化 / 四层配置来源 / 写通道 10 步 / 生效语义 / 安全立场与已知缺口） |
@@ -96,7 +96,7 @@ python -m pytest -m benchmark -q --benchmark-storage=./benchmark-data --benchmar
 
 1. 运行行为：`src/`。
 2. 配置默认值和 CLI 入口：`src/heagent/config/__init__.py`、`src/heagent/cli/console.py`、`pyproject.toml`。
-3. 当前工作流：`/goal` 见 `.heagent/skills/he-goal/workflow.md`（v6 口径）；`/loop` 见 `.heagent/skills/loop/workflow.md`（v7 口径，规划真源是 `docs/<goal-id>/tickets/` 票树，指针 `docs/current`）。
+3. 当前工作流：`/goal` 见 `he-goal` 技能包的 `workflow.md`（v6 口径）；`/loop` 见 `loop` 技能包的 `workflow.md`（v7 口径，规划真源是 `docs/<goal-id>/tickets/` 票树，指针 `docs/current`）。
 4. 设计和历史说明：本目录与 `_bmad-output/`，不得覆盖前三项。
 
 新增或变更功能时，先更新对应的当前事实文档；历史规划只追加证据，不回写成“当前实现”。

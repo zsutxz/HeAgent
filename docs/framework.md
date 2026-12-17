@@ -316,7 +316,7 @@ workflow 状态写入唯一经 `workflow_transition._TRANSITIONS`（两条 AST �
 
 ### 4.13 Goal 驱动工作流 (`/goal`)
 
-声明式工作流由 `.heagent/skills/he-goal/workflow.md` 定义。**确定性内核与渲染分离**：校验、gate 装配、故事选择、
+声明式工作流由 `he-goal` 技能包的 `workflow.md` 定义（技能包不随本仓库分发）。**确定性内核与渲染分离**：校验、gate 装配、故事选择、
 checkpoint 恢复与推进 use-case 在 `goal/application.py` + `goal/workflow_support.py`（两者 click-free），
 `cli/goal/` 只是渲染薄壳 + 测试缝；CLI / GUI / cron 三入口收敛同一 use-case。跨进程互斥在
 `goal/mutex.goal_mutex()`（进程内锁 + `.heagent/goal.lock`），**变更内核自持锁**。声明门控并行是
@@ -539,7 +539,7 @@ WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、
 
 目标级编排、checkpoint、恢复和 CLI 审计由确定性测试覆盖。`tests/test_goal_workflow_smoke.py` 使用无网络执行，验证两个 story 单元、workflow/checkpoint、ledger 与 EventBus 证据，并覆盖损坏状态显式失败（legacy 阶段状态机与其 route 门控已删除）。
 
-本地可运行 `python scripts/quality_gate.py` 串行执行冒烟、默认回归/覆盖率、ruff lint、ruff format、mypy 和 bandit（`-ll`，与 CI lint job 同参数——本地门缺这一步时「本地绿 / CI 红」无从察觉）；CI 另设无凭据的 `goal-smoke` job。真实 LLM 冒烟只能作为显式外部步骤，凭据缺失必须记录 blocked。当前声明式 `/goal` 的步骤权威是 `.heagent/skills/he-goal/workflow.md`；目标目录中的 `workflow.json` 只保存运行时元数据。SafetyGuard、path_safety 与 engine sandbox 的边界地位见 §4.18。
+本地可运行 `python scripts/quality_gate.py` 串行执行冒烟、默认回归/覆盖率、ruff lint、ruff format、mypy 和 bandit（`-ll`，与 CI lint job 同参数——本地门缺这一步时「本地绿 / CI 红」无从察觉）；CI 另设无凭据的 `goal-smoke` job。真实 LLM 冒烟只能作为显式外部步骤，凭据缺失必须记录 blocked。当前声明式 `/goal` 的步骤权威是 `he-goal` 技能包的 `workflow.md`；目标目录中的 `workflow.json` 只保存运行时元数据。SafetyGuard、path_safety 与 engine sandbox 的边界地位见 §4.18。
 
 ### 8.2 Goal/Epic/Story 产物契约
 
@@ -549,11 +549,11 @@ WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、
 > Epic/Story 列表存放在工作流自己的 `epics.md`。工作流能力面校验由
 > `goal/workflow_support.py::validate_goal_workflow` 承担（entrypoint / on_create / executor 声明面）。
 
-模板位于 `.heagent/skills/he-goal/templates/`（EPIC/STORY/GOAL/gate/prompt）。历史 Epic/Story 状态只由 `_bmad-output/Goal-2-v6/sprint-status.yaml`（v6，已归档）维护（BMad 外部工具写入，src 内无路径校验；现行状态真源是 goal 树自带的 `docs/<goal-id>/tickets/` 票树，见 §8.5）；`workflow.json` 只保存运行时元数据，绝不作为第二份状态看板。
+模板位于 `he-goal` 技能包的 `templates/`（EPIC/STORY/GOAL/gate/prompt）。历史 Epic/Story 状态只由 `_bmad-output/Goal-2-v6/sprint-status.yaml`（v6，已归档）维护（BMad 外部工具写入，src 内无路径校验；现行状态真源是 goal 树自带的 `docs/<goal-id>/tickets/` 票树，见 §8.5）；`workflow.json` 只保存运行时元数据，绝不作为第二份状态看板。
 
 ### 8.3 声明式敏捷流程收口
 
-`.heagent/skills/he-goal/workflow.md` 是必需且自包含的 `/goal` 工作流。它声明初始化过程和完整的有序步骤；CLI 只把受支持的声明映射为确定性操作。`WorkflowRunner` 每次调用执行一个声明步骤，持久化从零开始编号的已完成步骤 checkpoint，并拒绝缺失输入、无效输出以及不匹配的工作流恢复状态。`brief.md` 是目标的持久需求文档（创建时保存原始请求，随后由步骤 01 在初步分析后写入派生需求）；早期创建的目标继续使用自己的 `require.md`（或更早的 `GOAL.md`），由 `goal/document.py` 按最新名称优先解析，并将解析出的文件名注入步骤提示词的 `{goal_document}`，因此工作流声明不会硬编码文件名；`brief.md` 有意不作为 `parse_artifact()` 的 Goal 产物。Goal 文档和 `workflow.json` 仍位于 `_he-output/` 下。新目标在 `checkpoint-workspace.txt` 记录绝对工作区，并将 checkpoint 存放在运行态数据区 `<data_root>/checkpoints/<goal_id>/`（`~/.heagent/projects/<slug>/checkpoints/`）；没有该标记的目标继续使用目标目录内 `checkpoints/`。无效标记会显式失败；缺少工作流也会显式失败。声明式 Runner 是唯一的 `/goal` 执行路径。转换策略仍由当前工作流及其确定性 Runner 负责。工作流本身作为技能包（`he-goal`）提供，并通过 `SkillCatalog`/`SkillResolver` 解析；因此每次运行的策略（`max_rounds`、开放问题措辞）以及步骤提示词/门禁措辞，都声明在包内的（`workflow.md`；步骤/门禁模板文件名由 frontmatter `prompt_template` / `gate_template` 键声明，文件为 `templates/prompt.md` / `templates/gate.md`）。模板是否必需也由这些声明控制：声明的模板缺失或为空时，加载器会显式失败（`required_resources` 与模板键条目都会做前缀规范化且逐项强制检查；拼写错误的名称会导致加载失败，不会被静默忽略）；未声明但内容为空的模板会在渲染提示词时显式失败，不会生成空的步骤提示词或门禁块；CLI 不包含内置模板文案。
+`he-goal` 技能包的 `workflow.md` 是必需且自包含的 `/goal` 工作流。它声明初始化过程和完整的有序步骤；CLI 只把受支持的声明映射为确定性操作。`WorkflowRunner` 每次调用执行一个声明步骤，持久化从零开始编号的已完成步骤 checkpoint，并拒绝缺失输入、无效输出以及不匹配的工作流恢复状态。`brief.md` 是目标的持久需求文档（创建时保存原始请求，随后由步骤 01 在初步分析后写入派生需求）；早期创建的目标继续使用自己的 `require.md`（或更早的 `GOAL.md`），由 `goal/document.py` 按最新名称优先解析，并将解析出的文件名注入步骤提示词的 `{goal_document}`，因此工作流声明不会硬编码文件名；`brief.md` 有意不作为 `parse_artifact()` 的 Goal 产物。Goal 文档和 `workflow.json` 仍位于 `_he-output/` 下。新目标在 `checkpoint-workspace.txt` 记录绝对工作区，并将 checkpoint 存放在运行态数据区 `<data_root>/checkpoints/<goal_id>/`（`~/.heagent/projects/<slug>/checkpoints/`）；没有该标记的目标继续使用目标目录内 `checkpoints/`。无效标记会显式失败；缺少工作流也会显式失败。声明式 Runner 是唯一的 `/goal` 执行路径。转换策略仍由当前工作流及其确定性 Runner 负责。工作流本身作为技能包（`he-goal`）提供，并通过 `SkillCatalog`/`SkillResolver` 解析；因此每次运行的策略（`max_rounds`、开放问题措辞）以及步骤提示词/门禁措辞，都声明在包内的（`workflow.md`；步骤/门禁模板文件名由 frontmatter `prompt_template` / `gate_template` 键声明，文件为 `templates/prompt.md` / `templates/gate.md`）。模板是否必需也由这些声明控制：声明的模板缺失或为空时，加载器会显式失败（`required_resources` 与模板键条目都会做前缀规范化且逐项强制检查；拼写错误的名称会导致加载失败，不会被静默忽略）；未声明但内容为空的模板会在渲染提示词时显式失败，不会生成空的步骤提示词或门禁块；CLI 不包含内置模板文案。
 
 ### 8.4 工程纪律条款
 

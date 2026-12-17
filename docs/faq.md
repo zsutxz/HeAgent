@@ -254,7 +254,7 @@ heagent run --system "你是 Python 专家" "写一个二分查找"   # 显式�
 /deferred    列出 deferred-work 台账
 /skill-merge 跨根同名技能交互收口（skills 双根）
 /goal        目标驱动开发（new/next/run/status/pause/resume/reset/doctor）
-/loop        目标驱动开发 v7（8 步工作流；来自项目自定义命令 `.heagent/commands/loop.md`）
+/loop        目标驱动开发 v7（8 步工作流；来自用户级自定义命令 `~/.heagent/commands/loop.md`）
 ```
 
 未注册的名字不会被拦截，会**当作普通 prompt** 交给模型（多花一次调用）；旧名 `/route` 已不注册。
@@ -341,13 +341,13 @@ heagent run --resume <session-id> "…"       # 指定会话
 /goal resume [回复]   提交回复并继续
 ```
 
-产物在 `_he-output/goals/<goal-id>/`。工作流契约见 `.heagent/skills/he-goal/workflow.md`，
+产物在 `_he-output/goals/<goal-id>/`。工作流契约见 `he-goal` 技能包的 `workflow.md`（不随本仓库分发），
 导读见 [`framework.md` §4.13](framework.md#413-goal-驱动工作流-goal)。
 
 ### `/loop` 怎么用，产物在哪？
 
-`/loop` 是项目级自定义命令（`.heagent/commands/loop.md`），执行契约是同包的
-`.heagent/skills/loop/SKILL.md` ＋ `workflow.md`（两者都要读）。8 步：市场调研 → 发散构思 →
+`/loop` 是用户级自定义命令（`~/.heagent/commands/loop.md`），执行契约在技能库的
+`loop` 技能包（`SKILL.md` ＋ `workflow.md`，两者都要读；不随本仓库分发）。8 步：市场调研 → 发散构思 →
 需求分析 → 产品范围 → 架构设计 → 故事细化 → 逐故事实现 → 系统集成测试；Step 04 与 Step 06 是审批门。
 
 - 触发：`/loop <大目标描述>`；`reset` 只删 `docs/current` 指针，不删 goal 目录。

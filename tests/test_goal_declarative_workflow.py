@@ -34,20 +34,16 @@ from heagent.goal import mutex as goal_mutex
 from heagent.pub.workspace import WorkspacePaths
 from heagent.goal.application import checkpoint_store, restore_runner
 from heagent.engine.workflow_resource import WorkflowResource, WorkflowStepResource
-from heagent.goal.workflow_loader import read_workflow
-from heagent.skills.skill_packages import SkillPackage
 from heagent.pub.types import Message, ProviderResponse, TokenUsage
-
-# 随包发布的真实模板：测试消费包内真源，不在测试代码里留文案副本（防漂移）。
-_SHIPPED_TEMPLATES = Path(__file__).resolve().parents[1] / ".heagent" / "skills" / "he-goal" / "templates"
+from tests.helpers_goal_templates import GATE_TEMPLATE, PROMPT_TEMPLATE
 
 
-def _shipped_gate_template() -> str:
-    return (_SHIPPED_TEMPLATES / "gate.md").read_text(encoding="utf-8").strip()
+def _gate_template() -> str:
+    return GATE_TEMPLATE.strip()
 
 
-def _shipped_prompt_template() -> str:
-    return (_SHIPPED_TEMPLATES / "prompt.md").read_text(encoding="utf-8").strip()
+def _prompt_template() -> str:
+    return PROMPT_TEMPLATE.strip()
 
 
 @pytest.fixture()
@@ -629,29 +625,6 @@ async def test_empty_subagent_output_fails_without_persisting_empty_artifact(
     assert not (goal_dir / "step-01-plan.md").exists()
 
 
-def _real_step_one() -> WorkflowStepResource:
-    """Parse the shipped workflow with the production loader and return its step 01."""
-    package = SkillPackage(
-        skill_id="he-goal",
-        root=Path(__file__).resolve().parents[1] / ".heagent" / "skills" / "he-goal",
-    )
-    return read_workflow(package, "workflow.md").steps[0]
-
-
-def test_step_one_gate_requires_the_derived_requirements_summary() -> None:
-    """Step 01 is the initial analysis: it must write and return the summarized requirements."""
-    step = _real_step_one()
-    assert required_sections(step.validation_rules) == ["需求总结"]
-    # 需求文档文件名不得写进散文：代码按 goal 解析后经 prompt 的 `Goal document` 行注入。
-    assert "`Goal document`" in step.instructions
-    assert "brief.md" not in step.instructions
-    assert "require.md" not in step.instructions
-    assert "## 总结的需求（Derived Requirements）" in step.instructions
-    WorkflowRunner.validate_output(step, "## 需求总结\n\n能验证的需求陈述")
-    with pytest.raises(WorkflowGateError):
-        WorkflowRunner.validate_output(step, "## 市场综述\n\n只有调研结论")
-
-
 def test_legacy_goal_document_is_read_and_written_in_place(tmp_path: Path) -> None:
     """A goal created before the rename keeps GOAL.md as its single document."""
     goal_dir = tmp_path / "legacy-goal"
@@ -698,7 +671,7 @@ def test_step_prompt_names_the_goal_document_resolved_in_code(
     if existing is not None:
         (goal_dir / existing).write_text(cli_goal.goal_document("demo goal", "demo"), encoding="utf-8")
     workflow = WorkflowResource(
-        name="demo", instructions="workflow instructions", steps=[], prompt_template=_shipped_prompt_template()
+        name="demo", instructions="workflow instructions", steps=[], prompt_template=_prompt_template()
     )
 
     prompt = cli_goal._goal_declarative_prompt(workflow, "step-01-market-research.md", "demo goal", goal_dir, {})
@@ -811,7 +784,7 @@ def test_step_prompt_feeds_gate_headings_to_executor(tmp_path: Path) -> None:
         instructions="workflow instructions",
         steps=[],
         prompt_template="{inputs}\n{gate}",
-        gate_template=_shipped_gate_template(),
+        gate_template=_gate_template(),
     )
     prompt = cli_goal._goal_declarative_prompt(
         workflow,
@@ -842,7 +815,7 @@ def test_step_prompt_gate_headings_satisfy_the_runner_gate(tmp_path: Path) -> No
         instructions="workflow instructions",
         steps=[step],
         prompt_template="{inputs}\n{gate}",
-        gate_template=_shipped_gate_template(),
+        gate_template=_gate_template(),
     )
     prompt = cli_goal._goal_declarative_prompt(
         workflow, step.name, "demo goal", tmp_path, {"user intent": "ship it"}, validation_rules=step.validation_rules
@@ -866,7 +839,7 @@ def test_step_prompt_without_gate_rules_has_no_gate_block(tmp_path: Path) -> Non
         instructions="workflow instructions",
         steps=[],
         prompt_template="{inputs}\n{gate}",
-        gate_template=_shipped_gate_template(),
+        gate_template=_gate_template(),
     )
     prompt = cli_goal._goal_declarative_prompt(
         workflow, "step-01-plan.md", "demo goal", tmp_path, {"user intent": "ship it"}
@@ -982,25 +955,6 @@ async def test_typo_subcommand_prints_usage_instead_of_creating_a_goal(
     assert "did you mean `/goal resume`" in err
     assert successful_step == []
     assert not (declarative_cwd / "_he-output" / "goals" / "current").exists()
-
-
-def test_bundled_workflow_ships_the_required_templates(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Templates are the package's alone: the bundled ones must carry the placeholder contract."""
-    monkeypatch.chdir(Path(__file__).resolve().parents[1])
-
-    workflow = _goal_declarative_workflow()
-
-    assert workflow is not None
-    assert workflow.max_rounds >= 1
-    # 声明行是生效开关：frontmatter 不声明 prompt_template/gate_template 就没有加载期强制，钉死防漂移。
-    assert str(workflow.frontmatter.get("prompt_template", "")).strip() == "templates/prompt.md"
-    assert str(workflow.frontmatter.get("gate_template", "")).strip() == "templates/gate.md"
-    # 维护者文档只能住在 SKILL.md：混进 workflow.md 正文会被注入每步提示词。
-    assert "模板契约" not in workflow.instructions
-    for placeholder in ("{workflow_instructions}", "{goal}", "{goal_document}", "{step}", "{gate}"):
-        assert placeholder in workflow.prompt_template
-    for placeholder in ("{sections}", "{acceptance}", "{rules}"):
-        assert placeholder in workflow.gate_template
 
 
 def test_declared_run_rounds_override_cli_defaults(declarative_cwd: Path) -> None:

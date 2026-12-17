@@ -128,7 +128,7 @@ heagent init --project
 | `--no-ws` | 本次进程不启动内嵌 WS 监听（HTTP 网页入口不受影响） |
 | `--dialog-backend auto\|tkinter\|powershell\|none` | 网页控制台「选择文件夹」的原生后端（默认 `auto` = 探测 tkinter 再退 powershell；只对回环来源生效，传 `none` 关闭） |
 
-交互模式内置 `/provider`、`/model`、`/compact`、`/clear`、`/mcp-prompt`、`/deferred`、`/skill-merge`、`/help`（`/help <命令>` 给语法、参数与示例）；自定义命令放在 `.heagent/commands/*.md`（`/loop` 即随仓库分发的一条自定义命令），自定义角色放在 `.heagent/agents/*.md`。
+交互模式内置 `/provider`、`/model`、`/compact`、`/clear`、`/mcp-prompt`、`/deferred`、`/skill-merge`、`/help`（`/help <命令>` 给语法、参数与示例）；自定义命令放在 `~/.heagent/commands/*.md`（用户级）或 `.heagent/commands/*.md`（项目级），自定义角色放在 `.heagent/agents/*.md`。
 
 ## HTTP 网页入口
 
@@ -246,8 +246,8 @@ heagent http-server --ws-host 0.0.0.0 --ws-port 9201
 
 ### `/loop`（v7，当前主力）
 
-命令来自 [`.heagent/commands/loop.md`](.heagent/commands/loop.md)，执行契约是同包 [`SKILL.md`](.heagent/skills/loop/SKILL.md) ＋ [`workflow.md`](.heagent/skills/loop/workflow.md)
-（两者都要读）：8 步——市场调研 → 发散构思 → 需求分析 → 产品范围 → 架构设计 → 故事细化 → 逐故事实现 → 系统集成测试，
+命令来自用户级自定义命令 `~/.heagent/commands/loop.md`（不随本仓库分发）；执行契约在技能库的 `loop` 技能包（`SKILL.md` ＋ `workflow.md`，
+两者都要读；同样不随本仓库分发）：8 步——市场调研 → 发散构思 → 需求分析 → 产品范围 → 架构设计 → 故事细化 → 逐故事实现 → 系统集成测试，
 Step 04 / Step 06 是审批门。
 
 - 运行状态：`docs/<goal-id>/progress.md` ＋ 指针 `docs/current`（内容是当前 goal-id：`reset` 只删指针、不删目录；每步一个全新 `task_delegate` 子会话，无 Python 状态机）。
@@ -374,7 +374,7 @@ python scripts/quality_gate.py
 | 沙箱后端、四档分级与会话目录 | [沙箱机制](docs/sandbox.md) |
 | 文档职责、权威顺序与阅读路径 | [文档索引](docs/README.md) |
 | 项目定位、设计目标和非目标 | [设计说明](docs/design.md) |
-| `/loop` 工作流（v7 主力） | [`.heagent/skills/loop/workflow.md`](.heagent/skills/loop/workflow.md)（契约）与 [同包 `SKILL.md`](.heagent/skills/loop/SKILL.md)（执行总则） |
+| `/loop` 工作流（v7 主力） | 技能库 `loop` 技能包的 `workflow.md`（契约）与同包 `SKILL.md`（执行总则）；执行入口为用户级自定义命令 `~/.heagent/commands/loop.md` |
 | 远程多项目通道设计裁定（WS 单通道 + `project_id` 编址） | [ADR-0005](docs/decisions/adr-0005-ws-remote-project-channel.md) |
 | 部署、Docker 与 Windows 可执行文件 | [部署说明](deploy/README.md) |
 | 历史规划与验收证据 | [_bmad-output/README.md](_bmad-output/README.md) |

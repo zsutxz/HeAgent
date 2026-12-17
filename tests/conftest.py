@@ -27,6 +27,7 @@ import pytest
 from heagent.config import Settings, reset_settings
 from heagent.pub.workspace import WorkspacePaths
 from heagent.tools.registry import ToolRegistry
+from tests.helpers_goal_templates import write_templates
 
 # 必须在 heagent.config 首次 import / get_settings() 之前设置（pydantic-settings 懒加载）。
 # setdefault 不覆盖用户已在环境/.env 中显式设置的值。
@@ -225,10 +226,10 @@ def _reset_token_calibration() -> None:
 
 @pytest.fixture()
 def goal_workflow_root(tmp_path: Path) -> Path:
-    """在 tmp_path 下搭 ``he-goal`` 技能包骨架，模板复用仓库随包发布的真实文件。
+    """在 tmp_path 下搭 ``he-goal`` 技能包骨架，模板由测试内联写出。
 
-    模板是 /goal 的硬性运行时依赖且 CLI 无内置兜底——此前两个 goal 测试文件各持一份
-    copytree 副本，provisioning 规则变化时极易只改一处（此处收敛为唯一定义）。
+    模板是 /goal 的硬性运行时依赖且 CLI 无内置兜底；仓库不再分发 ``he-goal`` 技能包，
+    测试也不再读盘上包文件（模板文案见 ``tests.helpers_goal_templates``）。
     调用方 fixture 自行写入各自的 ``workflow.md`` 内容后 chdir 使用。
     """
     root = tmp_path / ".heagent" / "skills" / "he-goal"
@@ -238,10 +239,7 @@ def goal_workflow_root(tmp_path: Path) -> Path:
         encoding="utf-8",
     )
     (root / "meta.yaml").write_text("canonical_id: he-goal\n", encoding="utf-8")
-    shutil.copytree(
-        Path(__file__).resolve().parents[1] / ".heagent" / "skills" / "he-goal" / "templates",
-        root / "templates",
-    )
+    write_templates(root)
     return root
 
 

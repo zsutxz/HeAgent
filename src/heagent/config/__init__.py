@@ -211,7 +211,7 @@ class Settings(BaseSettings):
     goal_checkpoint_mode: Literal["auto", "prompt"] = "prompt"
     # /goal 步骤子代理的开放问题策略：block=停 waiting_user；default=按推荐默认推进并记录假设。
     goal_open_question_mode: Literal["block", "default"] = "block"
-    # /goal 工作流包 id，由 skill catalog 按 id/别名解析（默认包 .heagent/skills/he-goal/）。
+    # /goal 工作流包 id，由 skill catalog 按 id/别名解析（默认包 he-goal，不随本仓库分发）。
     goal_workflow_skill: str = "he-goal"
     # ▶/✔ 进度公告写 stderr；与交互输入行共用终端、可能被误提交为提示词，false 静音。
     announce_progress: bool = Field(default=True)

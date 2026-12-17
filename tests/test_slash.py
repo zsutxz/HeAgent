@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -253,14 +252,6 @@ class TestGoalCommandRouting:
         registry = self._registry()
         # 自定义命令后注册、覆盖内置同名项：/goal 必须描述新工作流，而非内置状态机。
         assert registry.describe("goal") == "new workflow"
-
-    def test_shipped_loop_command_points_at_the_loop_skill_package(self) -> None:
-        """随仓库发布的命令必须指向实际存在的技能包目录（改名后易漂移的目录名引用）。"""
-        root = Path(__file__).resolve().parents[1]
-        command = (root / ".heagent" / "commands" / "loop.md").read_text(encoding="utf-8")
-        match = re.search(r"`(\.heagent/skills/[^`]+)/SKILL\.md`", command)
-        assert match, f"loop.md 必须引用技能包 SKILL.md 路径：{command!r}"
-        assert (root / match.group(1) / "SKILL.md").is_file(), f"引用的技能包不存在：{match.group(1)}"
 
 
 class TestModelCommandRegistration:
