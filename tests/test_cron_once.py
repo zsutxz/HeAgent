@@ -150,13 +150,10 @@ async def test_once_requires_confirmed_completion(tmp_path: Path, result: str) -
         return record
 
     with patch.object(ledger, "complete", finish), patch.object(type(scheduler._engine.events), "publish") as publish:
-        if result == "write_error":
-            with pytest.raises(OSError, match="completion failed"):
-                await _tick(scheduler, 0)
-        else:
-            await _tick(scheduler, 0)
+        await _tick(scheduler, 0)
     job = store.get(job_id)
-    assert job is not None and job.last_status == CronRunStatus.INTERRUPTED
+    # 未确认的完成不是成功：一次性任务不删、不发完成事件；落 unconfirmed 而非 interrupted。
+    assert job is not None and job.last_status == CronRunStatus.UNCONFIRMED
     assert all(call.args[0] != "cron_job_completed" for call in publish.call_args_list)
 
 

@@ -17,7 +17,7 @@ from heagent.cron.jobs import CronRunStatus, JobStore
 from heagent.cron.scheduler import CronScheduler
 from heagent.cron.status import build_status
 from heagent.engine import EngineContainer
-from heagent.engine.ledger import ExecutionLedger, ExecutionStatus
+from heagent.engine.ledger import ExecutionLedger, ExecutionRecord, ExecutionStatus
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -269,3 +269,42 @@ async def test_scheduler_refreshes_only_after_successful_heartbeat(tmp_path: Pat
         touch.assert_called_once_with(job.id, ids[0])
     saved = store.get(job.id)
     assert saved and saved.last_status == "success" and not saved.active_runs
+
+
+async def test_scheduler_marks_unconfirmed_when_ledger_complete_fails(tmp_path: Path) -> None:
+    """任务体已跑完但 complete 抛错 ⇒ last_status=unconfirmed（非 interrupted），原因进 last_error。"""
+    store = JobStore(str(tmp_path / "jobs.json"))
+    job = store.create_job("p", "* * * * *")
+    store.add(job)
+    ledger = ExecutionLedger(str(tmp_path / "ledger"))
+
+    async def runner(prompt: str, context: RunContext) -> None:
+        return None
+
+    scheduler = CronScheduler(store, engine=EngineContainer(ledger=ledger), job_runner=runner)
+    with patch.object(ledger, "complete", side_effect=OSError("lock timeout")):
+        await scheduler._execute_job(job, now=datetime(2026, 1, 1, 12))
+    saved = store.get(job.id)
+    assert saved and saved.last_status == "unconfirmed"
+    assert saved.last_error is not None and "台账完成确认失败" in saved.last_error
+    assert saved.last_completed_status is None and not saved.active_runs
+
+
+async def test_scheduler_marks_unconfirmed_when_completion_mismatches(tmp_path: Path) -> None:
+    """complete 返回的记录与执行代次不符 ⇒ unconfirmed，不落 interrupted。"""
+    store = JobStore(str(tmp_path / "jobs.json"))
+    job = store.create_job("p", "* * * * *")
+    store.add(job)
+    ledger = ExecutionLedger(str(tmp_path / "ledger2"))
+
+    async def runner(prompt: str, context: RunContext) -> None:
+        return None
+
+    scheduler = CronScheduler(store, engine=EngineContainer(ledger=ledger), job_runner=runner)
+    stale = ExecutionRecord(key="cron:other:x", status=ExecutionStatus.COMPLETED, claim_id="deadbeef")
+    with patch.object(ledger, "complete", AsyncMock(return_value=stale)):
+        await scheduler._execute_job(job, now=datetime(2026, 1, 1, 12))
+    saved = store.get(job.id)
+    assert saved and saved.last_status == "unconfirmed"
+    assert saved.last_error == "台账完成确认不匹配"
+    assert saved.last_completed_status is None and not saved.active_runs

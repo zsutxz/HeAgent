@@ -6,7 +6,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from heagent.cron.expr import cron_matches
 from heagent.cron.jobs import CronRunStatus
@@ -231,9 +231,9 @@ class CronScheduler:
             completion_metadata = dict(metadata)
             if not job.recurring:
                 completion_metadata["cleanup_pending"] = "once"
-            completed = await self._engine.ledger.complete(key, metadata=completion_metadata, claim_id=claim_id)
-            if completed.status != ExecutionStatus.COMPLETED or completed.claim_id != claim_id or completed.key != key:
-                logger.warning("Completion not confirmed for cron job '%s'", job.id)
+            unconfirmed, reason = await self._confirm_completion(job, key, claim_id, completion_metadata)
+            if unconfirmed is not None:
+                outcome, error = unconfirmed, reason
                 return
             outcome = CronRunStatus.SUCCESS
         except asyncio.CancelledError:
@@ -254,6 +254,28 @@ class CronScheduler:
         if not job.recurring:
             await self._remove_once(job.id, key, claim_id)
             logger.info("One-shot cron job '%s' removed after execution", job.id)
+
+    async def _confirm_completion(
+        self,
+        job: CronJob,
+        key: str,
+        claim_id: str | None,
+        completion_metadata: dict[str, Any],
+    ) -> tuple[CronRunStatus | None, str | None]:
+        """台账完成确认：成功返回 (None, None)；任务体已跑完但确认失败返回 (UNCONFIRMED, 原因)。
+
+        确认失败只是台账写不进（如文件锁超时），不把健康跑完的任务误报成进程中断
+        （展示侧映射为 unknown）。
+        """
+        try:
+            completed = await self._engine.ledger.complete(key, metadata=completion_metadata, claim_id=claim_id)
+        except Exception as exc:
+            logger.exception("Ledger completion failed for cron job '%s'", job.id)
+            return CronRunStatus.UNCONFIRMED, f"台账完成确认失败：{format_failure(exc)}"
+        if completed.status != ExecutionStatus.COMPLETED or completed.claim_id != claim_id or completed.key != key:
+            logger.warning("Completion not confirmed for cron job '%s'", job.id)
+            return CronRunStatus.UNCONFIRMED, "台账完成确认不匹配"
+        return None, None
 
     async def _remove_once(self, job_id: str, key: str, claim_id: str | None) -> None:
         # 成功状态已落盘，即使此后台账过期、删除失败，登记时也会拒绝重跑。

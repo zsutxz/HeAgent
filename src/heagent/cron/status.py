@@ -179,6 +179,9 @@ def resolve_state(
         return CronJobState.SUCCESS
     if raw == CronRunStatus.FAILED.value:
         return CronJobState.FAILED
+    if raw == CronRunStatus.UNCONFIRMED.value:
+        # 任务体已跑完但台账完成确认失败：展示 unknown，不冒充 failed 或 interrupted。
+        return CronJobState.UNKNOWN
     if raw:
         logger.warning("Unknown cron run status recorded: %r", raw)
     return CronJobState.UNKNOWN if last_run else CronJobState.NEVER

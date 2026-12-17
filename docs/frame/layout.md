@@ -266,6 +266,6 @@ src/heagent/
 └── cron/                    # 定时调度
     ├── expr.py              # 5-field cron 表达式解析纯叶子（零 heagent 导入；memory/dream 与 cron/scheduler 共用）
     ├── jobs.py              # CronJob 模型 + JobStore 持久化
-    ├── status.py            # 执行状态派生与展示（never/running/success/failed/interrupted + next fire）
+    ├── status.py            # 执行状态派生与展示（never/running/success/failed/interrupted/unknown + next fire）
     └── scheduler.py         # CronScheduler 后台调度器
 ```

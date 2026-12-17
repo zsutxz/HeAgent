@@ -363,7 +363,7 @@ heagent cron status          # 人读：每 job 一行状态 + 最后/下次执�
 heagent cron status --json   # 机器读
 ```
 
-- 状态取自 `jobs.json` 的执行记录：`never` / `running` / `success` / `failed`，卡住的 `running` 会按开始时间判成 `interrupted`。
+- 状态取自 `jobs.json` 的执行记录：`never` / `running` / `success` / `failed`，卡住的 `running` 会按开始时间判成 `interrupted`；任务体已跑完但台账完成确认失败落 `unconfirmed`，展示为 `unknown`。
 - **时间口径要注意**：`last_run` 落盘是 UTC，而 cron 表达式按**宿主本地时**匹配——输出里两列分别标注，别混读。
 - 失败原因只留「异常类型: 首行消息」（截断），完整栈仍在 `logs/heagent-*.log`。
 

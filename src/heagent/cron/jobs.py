@@ -35,6 +35,8 @@ class CronRunStatus(StrEnum):
     SUCCESS = "success"
     FAILED = "failed"
     INTERRUPTED = "interrupted"
+    # 任务体已执行完，但台账完成确认失败（complete 抛错或确认不匹配）——不是进程中断。
+    UNCONFIRMED = "unconfirmed"
 
 
 class CronJob(BaseModel):
@@ -202,7 +204,11 @@ class JobStore:
             now = _iso_now()
             job.active_runs = live_runs(job, datetime.fromisoformat(now))
             job.last_status = CronRunStatus.RUNNING.value if job.active_runs else outcome.value
-            if outcome != CronRunStatus.INTERRUPTED:
+            if outcome == CronRunStatus.UNCONFIRMED:
+                # 本轮终结但不计入完成簿记：last_status 落 unconfirmed，原因进 last_error。
+                job.last_run = now
+                job.last_error = error
+            elif outcome != CronRunStatus.INTERRUPTED:
                 job.last_completed_status = outcome.value
                 job.last_run = now
                 job.last_error = error if outcome == CronRunStatus.FAILED else None

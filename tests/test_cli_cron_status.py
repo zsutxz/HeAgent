@@ -212,6 +212,12 @@ class TestStateResolution:
     def test_running_without_timestamps_stays_running(self) -> None:
         assert resolve_state("running", last_run=None, last_started=None, utc_now=NOW) is CronJobState.RUNNING
 
+    def test_unconfirmed_status_maps_to_unknown(self) -> None:
+        """任务体已跑完但台账完成确认失败 ⇒ unknown，不冒充 failed/interrupted。"""
+        job = _job(last_status="unconfirmed", last_run=_iso_utc(NOW - timedelta(hours=2)))
+        assert build_status(job, now=NOW).status is CronJobState.UNKNOWN
+        assert resolve_state("unconfirmed", last_run=None, last_started=None, utc_now=NOW) is CronJobState.UNKNOWN
+
     def test_next_run_and_note(self) -> None:
         status = build_status(_job(cron="0 9 * * *"), now=NOW)
         assert status.next_run == "2026-11-19T09:00:00"
