@@ -101,3 +101,26 @@ async def test_gui_rejects_invalid_then_accepts_corrected_schedule() -> None:
         store.add.assert_called_once_with(store.create_job.return_value)
         refresh.assert_called_once_with()
         assert app.screen is not modal
+
+
+async def test_gui_empty_prompt_shows_error_instead_of_silent_return() -> None:
+    """空提示词与非法表达式同面反馈：写 #add-error，不无声 return。"""
+    pytest.importorskip("textual")
+    from textual.app import App
+    from textual.widgets import Input, Label
+
+    from heagent.gui.screens.cron_add import CronAddModal
+
+    store = Mock(spec=JobStore)
+    refresh = Mock()
+    modal = CronAddModal(store, refresh)
+    app = App[None]()
+    async with app.run_test():
+        await app.push_screen(modal)
+        modal.query_one("#input-prompt", Input).value = "  "
+        modal.query_one("#input-schedule", Input).value = "0 9 * * *"
+        modal._do_create()
+        assert "提示词不能为空" in str(modal.query_one("#add-error", Label).render())
+        assert app.screen is modal
+        store.create_job.assert_not_called()
+        refresh.assert_not_called()

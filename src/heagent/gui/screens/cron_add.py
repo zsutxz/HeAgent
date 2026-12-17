@@ -65,6 +65,7 @@ class CronAddModal(ModalScreen[None]):
         schedule = self.query_one("#input-schedule", Input).value.strip()
         enabled = self.query_one("#switch-enabled", Switch).value
         if not prompt:
+            self.query_one("#add-error", Label).update("[red]提示词不能为空[/]")
             return
         error = validate_schedule(schedule)
         if error is not None:
