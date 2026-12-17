@@ -423,27 +423,40 @@ class ExecutionLedger:
 
     def _read_for_update(self, key: str, *, acquiring: bool = False) -> tuple[ExecutionRecord | None, str | None]:
         """持锁严格读取。只有文件确实缺失才允许按无历史处理。"""
+        credential_error: Exception | None = None
         try:
             text = self._claim_path(key).read_text(encoding="utf-8")
         except FileNotFoundError:
             generation = None
         except (OSError, ValueError) as exc:
-            raise LedgerError(f"Unreadable ledger credential for {key!r}") from exc
+            # 凭证读不出：先按无凭证继续读记录，能不能放行由记录自身状态裁决。
+            generation, credential_error = None, exc
         else:
             generation = text.partition(":")[0]
             if not re.fullmatch(r"[0-9a-f]{32}", generation) or text != self._credential(key, generation):
-                raise LedgerError(f"Invalid ledger credential for {key!r}")
+                generation, credential_error = None, LedgerError(f"Invalid ledger credential for {key!r}")
 
         try:
             record = ExecutionRecord.model_validate_json(self._path(key).read_bytes())
         except FileNotFoundError:
+            if credential_error is not None:
+                raise LedgerError(f"Invalid ledger credential for {key!r}") from credential_error
             return None, generation
         except (OSError, ValueError) as exc:
             raise LedgerError(f"Cannot update key {key!r}: record exists but is unreadable (corrupt JSON?)") from exc
         if record.key != key:
             raise LedgerError(f"Ledger record key mismatch for {key!r}")
         if generation is None and record.claim_id is not None:
-            raise LedgerError(f"Missing ledger credential for {key!r}")
+            retryable = record.status == ExecutionStatus.FAILED or (
+                record.status == ExecutionStatus.RUNNING and not self._is_lease_active(record)
+            )
+            # 凭证缺失（非损坏）的 COMPLETED 记录自证终态：信任记录返回幂等命中，
+            # 不让备份/迁移漏拷凭证把已完成的幂等键永久锁死。
+            trusted = record.status == ExecutionStatus.COMPLETED and credential_error is None
+            if not acquiring or not (retryable or trusted):
+                if credential_error is not None:
+                    raise LedgerError(f"Invalid ledger credential for {key!r}") from credential_error
+                raise LedgerError(f"Missing ledger credential for {key!r}")
         if generation is not None and generation != record.claim_id:
             # 凭证替换后进程可能在写记录之前退出。仅允许重新获取本来就可接管的记录。
             retryable = record.status == ExecutionStatus.FAILED or (

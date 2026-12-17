@@ -543,7 +543,8 @@ async def test_restore_without_history_requires_no_claim(tmp_path: Path) -> None
     assert (await ledger.complete("key", recreate_if_missing=True)).status == ExecutionStatus.COMPLETED
 
 
-async def test_missing_credential_blocks_takeover_and_owner_updates(tmp_path: Path) -> None:
+async def test_missing_credential_owner_updates_blocked_but_takeover_self_heals(tmp_path: Path) -> None:
+    """凭证缺失：原持有者更新一律显性拒绝；可接管记录（租约过期）由 acquire 重写凭证自愈。"""
     owner, peer = _locked(tmp_path), _locked(tmp_path)
     claim = await owner.acquire("key", lease_seconds=-1)
     assert claim.acquired and claim.record.claim_id
@@ -552,8 +553,7 @@ async def test_missing_credential_blocks_takeover_and_owner_updates(tmp_path: Pa
     credential = owner._claim_path("key")
     credential.unlink()
 
-    with pytest.raises(LedgerError):
-        await peer.acquire("key")
+    # 非接管方（含原持有者）显性拒绝：凭证没了无法证明身份。
     with pytest.raises(LedgerError):
         await owner.heartbeat("key")
     with pytest.raises(LedgerError):
@@ -562,6 +562,44 @@ async def test_missing_credential_blocks_takeover_and_owner_updates(tmp_path: Pa
         await peer.fail("key", "error", claim_id=claim.record.claim_id)
     assert path.read_bytes() == before
     assert not credential.exists()
+
+    # 可接管的记录放行重取：acquire 重写凭证完成自愈，旧代次失去授权。
+    healed = await peer.acquire("key")
+    assert healed.acquired and healed.record.claim_id != claim.record.claim_id
+    assert credential.read_text(encoding="utf-8") == peer._credential("key", healed.record.claim_id)
+    blocked = await owner.acquire("key")
+    assert not blocked.acquired and blocked.reason == "lease active"
+
+
+async def test_missing_credential_completed_record_stays_idempotent(tmp_path: Path) -> None:
+    """凭证缺失（非损坏）的 COMPLETED 记录自证终态：acquire 幂等命中，不抛错锁死幂等键。"""
+    ledger = _locked(tmp_path)
+    peer = _locked(tmp_path)
+    await ledger.acquire("key")
+    await ledger.complete("key")
+    credential = ledger._claim_path("key")
+    credential.unlink()
+    hit = await peer.acquire("key")
+    assert not hit.acquired and hit.reason == "already completed"
+
+
+async def test_damaged_credential_blocks_takeover_unless_record_retryable(tmp_path: Path) -> None:
+    """凭证损坏：在途记录拒绝接管且原样保留；可接管记录放行重取自愈。"""
+    ledger = _locked(tmp_path)
+    peer = _locked(tmp_path)
+    await ledger.acquire("key")  # 默认租约未过期
+    credential = ledger._claim_path("key")
+    credential.write_bytes(b"{")
+    with pytest.raises(LedgerError):
+        await peer.acquire("key")
+    assert credential.read_bytes() == b"{"
+
+    await ledger.acquire("key2", lease_seconds=-1)
+    credential2 = ledger._claim_path("key2")
+    credential2.write_text(ledger._credential("key2", "0" * 32).partition(":")[0] + ":deadbeef", encoding="utf-8")
+    healed = await peer.acquire("key2")
+    assert healed.acquired
+    assert credential2.read_text(encoding="utf-8") == peer._credential("key2", healed.record.claim_id)
 
 
 async def test_prune_rechecks_missing_credential_before_unbound_restore(tmp_path: Path) -> None:
