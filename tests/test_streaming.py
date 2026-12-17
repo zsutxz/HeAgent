@@ -110,6 +110,15 @@ class TestRunStream:
                 pass
         assert provider._send_count == 0
 
+    async def test_discarded_stream_attempt_emits_no_duplicate_event(self) -> None:
+        """空流回退只发一条 provider_call_completed（重试那次），作废尝试不记事件。"""
+        provider = StreamStubProvider([])
+        loop = AgentLoop(provider)
+        [e async for e in loop.run_stream("test")]
+        assert provider._send_count == 1
+        emitted = [e for e in loop.engine.events.recent_events if e.event_type == "provider_call_completed"]
+        assert len(emitted) == 1
+
     async def test_yields_text_events(self) -> None:
         provider = StreamStubProvider(["Hello", " world", "!"])
         loop = AgentLoop(provider)

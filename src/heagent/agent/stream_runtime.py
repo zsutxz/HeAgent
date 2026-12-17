@@ -175,20 +175,6 @@ async def stream_run(  # noqa: C901
                             estimated=stream_estimated,
                             actual=response.usage.prompt_tokens,
                         )
-                    loop._emit(
-                        "provider_call_completed",
-                        run_context=run_context,
-                        details={
-                            "model": response.model,
-                            "finish_reason": response.finish_reason,
-                            "usage_is_estimated": usage_is_estimated,
-                            "actual_tokens": response.usage.total_tokens,
-                            "prompt_tokens": response.usage.prompt_tokens,
-                            "completion_tokens": response.usage.completion_tokens,
-                            "duration_ms": max(int((time.perf_counter() - stream_started) * 1000), 0),
-                        },
-                    )
-
                     from heagent.agent.context_runtime import maybe_compress, maybe_window_reset
 
                     # 回退前保留原始历史，避免空消息进入压缩、会话或下一次请求。
@@ -203,11 +189,27 @@ async def stream_run(  # noqa: C901
                             usage_is_estimated,
                         )
                         watchdog.touch()
+                        # 被丢弃的流式尝试不发 provider_call_completed：重试那次由
+                        # loop._call_provider 统一发，事件流不对同一轮记两笔 token。
                         response = await loop._call_provider(state, run_context=run_context)
                         if not response.tool_calls and not response.content.strip():
                             raise ProviderError("模型重试后仍未返回正文或工具调用，请稍后重试。")
                         if response.content and not full_content.strip():
                             yield StreamEvent(type="text", text=response.content)
+                    else:
+                        loop._emit(
+                            "provider_call_completed",
+                            run_context=run_context,
+                            details={
+                                "model": response.model,
+                                "finish_reason": response.finish_reason,
+                                "usage_is_estimated": usage_is_estimated,
+                                "actual_tokens": response.usage.total_tokens,
+                                "prompt_tokens": response.usage.prompt_tokens,
+                                "completion_tokens": response.usage.completion_tokens,
+                                "duration_ms": max(int((time.perf_counter() - stream_started) * 1000), 0),
+                            },
+                        )
 
                     await maybe_compress(loop, state, run_context, response.usage)
                     loop._append_assistant_message(state, response)
