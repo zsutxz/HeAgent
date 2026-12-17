@@ -56,6 +56,7 @@
 | `retry_max_attempts` | 3 | 最大重试次数 |
 | `retry_base_delay` | 1.0 | 重试基础延迟（秒） |
 | `retry_max_delay` | 30.0 | 重试最大延迟（秒） |
+| `provider_connect_retry_delay_seconds` | 180.0 | 指定 provider 连接失败（连接层错误/超时）时等待多久重试同一 provider（秒）；不做跨 provider 自动切换，默认 3 分钟 |
 | `skill_match_threshold` | 0.3 | 技能关键词匹配阈值（0.0–1.0） |
 | `skill_max_auto_invoke` | 3 | 最多自动注入技能数 |
 | `skill_max_auto_invoke_tokens` | None | 自动注入技能正文的总估算 token 预算（None 保持旧行为；超预算完整 Skill 跳过而不截断） |

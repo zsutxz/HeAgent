@@ -31,15 +31,16 @@ from heagent.agent.run_lifecycle import (
     persist_and_cache,
     record_skipped_tool_calls,
 )
+from heagent.providers.retry import stream_with_connect_retry
 from heagent.pub.exceptions import ProviderError
 from heagent.pub.types import ProviderResponse, StreamEvent, TokenUsage
 from heagent.tools.call_summary import summarize_tool_call
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator
+    from collections.abc import AsyncGenerator, AsyncIterator
 
     from heagent.agent.loop import AgentLoop
-    from heagent.pub.types import ToolCall
+    from heagent.pub.types import Message, ToolCall, ToolSchema
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +120,16 @@ async def stream_run(  # noqa: C901
                         details={"message_count": len(state.messages), "estimated_tokens": stream_estimated},
                     )
 
-                    async for chunk in loop.provider.stream(state.messages, tools=tools or None):
+                    def _open_stream(
+                        messages: list[Message] = state.messages,
+                        tool_schemas: list[ToolSchema] | None = tools or None,
+                    ) -> AsyncIterator[ProviderResponse]:
+                        return loop.provider.stream(messages, tools=tool_schemas)
+
+                    async for chunk in stream_with_connect_retry(
+                        _open_stream,
+                        delay=loop._runtime.provider_connect_retry_delay_seconds,
+                    ):
                         watchdog.touch()  # P4 进展点：流式 chunk（provider 挂死时这里最先停止刷新）
                         if chunk.content:
                             full_content += chunk.content

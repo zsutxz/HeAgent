@@ -259,6 +259,9 @@ class Settings(BaseSettings):
     retry_max_attempts: int = Field(default=3, ge=1)
     retry_base_delay: float = Field(default=1.0, ge=0.0)
     retry_max_delay: float = Field(default=30.0, ge=0.0)
+    # 指定 provider 连不上（连接层失败/超时）时等多久重试同一 provider（秒，默认 3 分钟）；
+    # 不做跨 provider 自动切换。0=立即重试（测试/特殊场景）。
+    provider_connect_retry_delay_seconds: float = Field(default=180.0, ge=0.0)
 
     # ── 技能系统参数 ──
     skill_match_threshold: float = Field(default=0.3, ge=0.0, le=1.0)

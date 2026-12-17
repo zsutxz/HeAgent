@@ -2,7 +2,7 @@
 
 核心回归：``ROUTING_POOLS`` 声明了某条目时，该条目应为 ``RoutingProvider``（按池内档位
 自动切换），并**照常放入 ``SwitchableProvider`` 池**——不影响「Multiple providers Choose」
-（启动选择 + ``/provider`` 切换 + 自动回退）。只有该一个 provider 时直接返回路由池。
+（启动选择 + ``/provider`` 手动切换）。只有该一个 provider 时直接返回路由池。
 
 路由池只此一个入口：没有按 provider 的专用开关（``ROUTING_ENABLED`` / ``GPT_ROUTING_ENABLED``
 等已移除）——条目出现在 ``ROUTING_POOLS`` 里即为启用。

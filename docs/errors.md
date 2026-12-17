@@ -144,7 +144,7 @@ CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义�
 | `E_HEAGENT` | `HeAgentError` | 框架内部错误的通用形态，未归入任何分类时才会直接出现 | 按具体子类处理；只有它本身说明该错误尚未归类 |
 | `E_PROVIDER` | `ProviderError` | Provider 调用失败，已用尽重试与回退 | 看日志 provider_call_completed 的 details.model 与上游状态码；认证问题核对该条目的 *_API_KEY |
 | `E_PROVIDER_AUTH` | `ProviderAuthError` | Provider 认证失败（401 / 403） | 核对 .env 里该条目的 *_API_KEY；池内换档刻意不覆盖认证失败（属配置问题） |
-| `E_PROVIDER_RATE_LIMIT` | `ProviderRateLimitError` | Provider 限流（429 或响应体命中 rate 关键词） | 等限流窗口重置；回退链会自动换 provider / 密钥，也可 /provider 手工切 |
+| `E_PROVIDER_RATE_LIMIT` | `ProviderRateLimitError` | Provider 限流（429 或响应体命中 rate 关键词） | 等限流窗口重置；密钥轮换 / 显式回退链会自动重试，也可 /provider 手工切 |
 | `E_PROVIDER_TIMEOUT` | `ProviderTimeoutError` | Provider 调用超时（408 / 504 或消息命中超时关键词） | 重试该调用；持续超时查网络与中转站健康度，必要时 /provider 换一家 |
 | `E_PROVIDER_RESPONSE_FORMAT` | `ProviderResponseFormatError` | Provider 返回体形状不符合预期（如 choices 为空） | 确认上游是否兼容中转站（响应契约漂移）；换官方端点或换 provider |
 | `E_TOOL` | `ToolError` | 工具执行失败（分类层，具体原因看子类） | 读工具返回正文（is_error=true）；路径类错误见 docs/faq.md 故障排查 |

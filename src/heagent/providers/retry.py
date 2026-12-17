@@ -12,21 +12,25 @@
   - ``ProviderChain``（固定回退列表）：RATE_LIMITED / AUTH_FAILED / TRANSIENT 回退，即
     「非 NON_TRANSIENT 都回退」。列表里的 provider 各自持有有效密钥，认证失败换一家就能救
     （``tests/providers/test_chain.py`` 有专测）。
-  - ``RoutingProvider`` / ``SwitchableProvider``（池内换档）：RATE_LIMITED / TRANSIENT 外加
-    404 model 不可用（:func:`is_pool_fallback_error`）。池内换档会**静默改掉用户选定的模型/vendor**，
+  - ``RoutingProvider``（池内换档）：RATE_LIMITED / TRANSIENT 外加
+    404 model 不可用（:func:`is_pool_fallback_error`）。池内换档会**静默改掉用户选定的模型**，
     认证失败属配置问题、坏请求换档也不会好，不该偷偷换；404 死档位是唯一例外——换兄弟档位正是解。
   - ``KeyRotatingProvider``（换同一 provider 的密钥）：RATE_LIMITED / AUTH_FAILED。换密钥
     正是认证失败的解。**404「模型不可用」刻意不在这一档**（2026-12-08 用户裁定，审计 L12）：
     换密钥治不了「这个账号组里没开通这个模型」，那是池内换档的活（见上条），混进来只会把
     「该换档」误当「该换 key」，白打一次同 provider。
+  - ``SwitchableProvider`` **不做自动回退**（2026-12-17 用户裁定）：只按用户选择（``/provider``）
+    工作；指定 provider 连不上时由 ``AgentLoop`` 经 :func:`call_with_connect_retry` /
+    :func:`stream_with_connect_retry` 等一段时间后重试**同一个** provider，不静默换 vendor。
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
 from enum import StrEnum
-from typing import TYPE_CHECKING, NoReturn
+from typing import TYPE_CHECKING, NoReturn, TypeVar
 
 from heagent.pub.exceptions import (
     ProviderAuthError,
@@ -34,6 +38,32 @@ from heagent.pub.exceptions import (
     ProviderRateLimitError,
     ProviderTimeoutError,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Awaitable, Callable
+
+logger = logging.getLogger(__name__)
+
+_ResultT = TypeVar("_ResultT")
+_ChunkT = TypeVar("_ChunkT")
+
+#: 连接失败重试判据的消息关键词（无 HTTP 状态码的连接层失败；见 :func:`is_connection_failure`）。
+_CONNECTION_ERROR_KEYWORDS: tuple[str, ...] = (
+    "connection",
+    "connect",
+    "timed out",
+    "timeout",
+    "unreachable",
+    "disconnected",
+    "reset by peer",
+    "broken pipe",
+    "name or service not known",
+    "nodename nor servname",
+    "getaddrinfo",
+    "network",
+)
+#: 网关/请求超时状态码同样按「连不上」处理（上游已接收请求但没回响应）。
+_CONNECTION_ERROR_STATUSES: frozenset[int] = frozenset({408, 504, 524})
 
 # HTTP 状态 → 错误类别的判据字面量（分类唯一来源，见模块 docstring）。
 _HTTP_REQUEST_TIMEOUT = 408
@@ -52,9 +82,6 @@ _MODEL_UNAVAILABLE_CJK: tuple[str, ...] = (
     "不支持该模型",
     "模型未开通",
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
 
 
 class ErrorCategory(StrEnum):
@@ -184,13 +211,29 @@ def classify_exception(error: Exception) -> ErrorCategory:
     return _classify(*_extract_status_message(error))
 
 
+def is_connection_failure(error: Exception) -> bool:
+    """连接失败（连不上 / 超时）判据：命中即等待固定间隔后重试**同一** provider。
+
+    与 ``TRANSIENT`` 刻意收窄不同：5xx 是上游已响应（归既有瞬时指数退避），这里只认
+    「没连上」——无 HTTP 状态码的连接层错误（SDK 的 APIConnectionError / APITimeoutError /
+    DNS 失败等），以及 408/504/524 网关超时。
+    """
+    status, message = _extract_status_message(error)
+    if status in _CONNECTION_ERROR_STATUSES:
+        return True
+    if status is not None and status > 0:
+        return False
+    lowered = message.lower()
+    return any(keyword in lowered for keyword in _CONNECTION_ERROR_KEYWORDS)
+
+
 def is_pool_fallback_error(error: Exception) -> bool:
     """池内换档是否值得：RATE_LIMITED / TRANSIENT 外加 404 model 不可用触发回退。
 
-    ``RoutingProvider``（声明式路由池）与 ``SwitchableProvider``（运行时 vendor 切换）共用本判据
-    ——两者都是「在同一批凭据里换一个档位」，换档会静默改掉用户选定的模型/vendor，故 AUTH_FAILED
-    （配置问题）与其余 NON_TRANSIENT（坏请求）都不回退。唯一例外是 404 且消息指明 model 不可用
-    ——该档位已死，换兄弟档位正是解。
+    ``RoutingProvider``（声明式路由池）用本判据决定是否换到兄弟档位——换档会静默改掉
+    用户选定的模型，故 AUTH_FAILED（配置问题）与其余 NON_TRANSIENT（坏请求）都不回退。
+    唯一例外是 404 且消息指明 model 不可用——该档位已死，换兄弟档位正是解。
+    ``SwitchableProvider`` **不再自动回退**（见模块 docstring），不在本判据的消费方之列。
 
     与另两方**有意不同**（见模块 docstring 策略矩阵）：``ProviderChain`` 与 ``KeyRotatingProvider``
     都回退 AUTH_FAILED——前者换一家 provider 就能救，后者换一把密钥正是解。
@@ -261,3 +304,55 @@ async def retry_with_backoff(
                 await asyncio.sleep(delay)
 
     raise last_error or ProviderError("Retry exhausted")
+
+
+async def call_with_connect_retry(
+    fn: Callable[[], Awaitable[_ResultT]],
+    *,
+    delay: float = 180.0,
+    label: str = "provider",
+) -> _ResultT:
+    """连接失败时等 ``delay`` 秒再重试同一调用，直到成功（其他错误原样上抛）。
+
+    无限重试是刻意的：指定 provider 连不上时不换 vendor，等三分钟再试；取消
+    （``asyncio.CancelledError``）可随时打断等待（它不是 ``Exception`` 子类，不在此捕获）。
+    """
+    while True:
+        try:
+            return await fn()
+        except Exception as error:  # noqa: BLE001 — 只重试连接失败，其余原样上抛
+            if not is_connection_failure(error):
+                raise
+            logger.warning(
+                "%s connection failed (%s); retrying in %gs",
+                label,
+                classify_exception(error).value,
+                delay,
+            )
+            await asyncio.sleep(delay)
+
+
+async def stream_with_connect_retry(
+    factory: Callable[[], AsyncIterator[_ChunkT]],
+    *,
+    delay: float = 180.0,
+    label: str = "provider",
+) -> AsyncIterator[_ChunkT]:
+    """流式调用的连接失败重试：仅在**尚未下发任何 chunk** 时重试（防重复前缀）。"""
+    while True:
+        delivered = False
+        try:
+            async for chunk in factory():
+                delivered = True
+                yield chunk
+            return
+        except Exception as error:  # noqa: BLE001 — 只重试连接失败，其余原样上抛
+            if delivered or not is_connection_failure(error):
+                raise
+            logger.warning(
+                "%s stream connection failed (%s); retrying in %gs",
+                label,
+                classify_exception(error).value,
+                delay,
+            )
+            await asyncio.sleep(delay)

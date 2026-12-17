@@ -68,6 +68,7 @@ from heagent.agent.tool_execution import execute_tool_call, execute_tools, invok
 from heagent.config import ResolvedRuntimeConfig, resolve_runtime_config
 from heagent.context.window_reset import WindowReset, WindowResetConfig
 from heagent.engine import EngineContainer, RunContext
+from heagent.providers.retry import call_with_connect_retry
 from heagent.pub.safe_logging import safe_log
 from heagent.pub.types import (
     Message,
@@ -540,8 +541,13 @@ class AgentLoop:
         )
 
         # 链最内层：真正调用 Provider.send。中间件（如有）会层层包裹它。
+        # 连接失败（连不上/超时）在这里等 ``provider_connect_retry_delay_seconds`` 秒后
+        # 重试同一个 provider——不在 provider 之间自动切换；其余错误原样交给中间件链。
         async def handler(req: Request) -> ProviderResponse:
-            return await self.provider.send(req.messages, tools=req.tools or None)
+            return await call_with_connect_retry(
+                lambda: self.provider.send(req.messages, tools=req.tools or None),
+                delay=self._runtime.provider_connect_retry_delay_seconds,
+            )
 
         # provider 调用耗时（中间件链整体 wall time，perf_counter 单调钟）。
         _provider_started = time.perf_counter()

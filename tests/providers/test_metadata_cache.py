@@ -2,8 +2,8 @@
 
 失效是这套缓存唯一的正确性风险面：``get_metadata()`` 的返回值随聚合层的活跃指针变化
 （``SwitchableProvider._active`` / ``ProviderChain._current_index``）。因此本文件不只测缓存
-类本身，还从**切换路径与回退路径**（``switch()`` / ``send()`` 自动回退 / ``_advance()``）
-取一次 metadata，断言读到的是新 active——只测缓存类会让「忘了接线」的缺陷漏网。
+类本身，还从**切换路径与回退路径**（``switch()`` / ``_advance()``）取一次 metadata，
+断言读到的是新 active——只测缓存类会让「忘了接线」的缺陷漏网。
 """
 
 from __future__ import annotations
@@ -217,17 +217,18 @@ async def test_switchable_metadata_follows_active_after_switch() -> None:
     assert switchable.get_metadata().name == "switchable:a"
 
 
-async def test_switchable_metadata_follows_auto_fallback() -> None:
-    """自动回退（send 成功粘性切到下一个 provider）也必须失效缓存。"""
+async def test_switchable_failure_does_not_auto_switch() -> None:
+    """active provider 失败时原样上抛，不静默切到池中其他 provider（2026-12-17 用户裁定）。"""
     switchable = SwitchableProvider(
         {"a": _StubProvider("a", fail=True), "b": _StubProvider("b")},
         default="a",
     )
     assert switchable.get_metadata().name == "switchable:a"
 
-    await switchable.send(_messages())
-    assert switchable.active == "b"
-    assert switchable.get_metadata().name == "switchable:b"
+    with pytest.raises(ProviderError):
+        await switchable.send(_messages())
+    assert switchable.active == "a"
+    assert switchable.get_metadata().name == "switchable:a"
 
 
 async def test_switchable_no_op_switch_keeps_cache_hit() -> None:

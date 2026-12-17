@@ -79,7 +79,9 @@ ProviderChain([deepseek, KeyRotatingProvider([anthropic×N])])
 ```
 
 `retry_with_backoff()` 仅对 `TRANSIENT` 错误重试；`make_retry_middleware()` 将其包装为
-Middleware 接入 `AgentLoop.middlewares`。
+Middleware 接入 `AgentLoop.middlewares`。连接失败（`is_connection_failure`：无状态码的连接层
+错误 + 408/504/524）另走固定等待重试：`call_with_connect_retry` / `stream_with_connect_retry`
+（等 `PROVIDER_CONNECT_RETRY_DELAY_SECONDS`，默认 180s，重试同一 provider）。
 
 **三层故障转移组装**（cli.py `_build_provider()`）——由内到外依次接管可恢复错误：
 
@@ -92,16 +94,14 @@ AgentLoop
   └─ middlewares = [make_retry_middleware()]         # 内层：仅 TRANSIENT 指数退避重试
 ```
 
-### switchable.py — 运行时多 vendor 切换（**外层选择层**）
+### switchable.py — 运行时多 vendor 手动切换（**外层选择层**）
 
-`SwitchableProvider` 持有 `{名称: provider}` 池（每个命名 provider 独立 key/base_url/model），实现 `BaseProvider` 协议、对 `AgentLoop` 透明。与 `ProviderChain` 的全自动按序回退不同，它以**用户当前选择**为默认起点，自动回退仅作「当前选择不可用时的应急接管」：
+`SwitchableProvider` 持有 `{名称: provider}` 池（每个命名 provider 独立 key/base_url/model），实现 `BaseProvider` 协议、对 `AgentLoop` 透明。只保留**手动切换**，**不做自动回退**（2026-12-17 用户裁定）：
 
-- **手动切换**：`switch(name)` 经交互模式 `/provider` 命令触发（cli.py）。
-- **自动回退**：当前 provider 抛 `RATE_LIMITED`/`TRANSIENT`（429/5xx/超时）或 404 model 不可用（`is_pool_fallback_error`）时自动切到池中下一个；`AUTH_FAILED`/其余 `NON_TRANSIENT` 不回退（与 chain 同精度）。
-- **粘性停留**：成功回退后 `_active` 更新为新 provider，后续不再重试已限流的旧 provider。
-- **流式约束**：`stream()` 已下发 chunk 则不回退，防重复前缀。
+- **手动切换**：`switch(name)` 经交互模式 `/provider` 命令触发（cli.py）；`send()` / `stream()` 只委托当前 active provider，失败原样上抛，不再静默换到池中其他 vendor。
+- **连接失败等待重试**：指定 provider 连不上（连接层错误/超时，判据 `is_connection_failure`）时，`AgentLoop` 经 `call_with_connect_retry` / `stream_with_connect_retry` 等 `PROVIDER_CONNECT_RETRY_DELAY_SECONDS`（默认 180 秒 = 3 分钟）后重试**同一个** provider，直到成功；取消可随时打断等待。流式仅在尚未下发任何 chunk 时重试（防重复前缀）；非连接错误按既有链路处置。
 
-可包住 `ProviderChain` 等任意 provider，与三层容错叠加：用户选择（switchable）→ 跨类型回退（chain）→ 多 key 轮换（key_rotation）→ 重试（retry）。
+可包住 `ProviderChain` 等任意 provider，与三层容错叠加：用户选择（switchable，手动）→ 跨类型回退（chain）→ 多 key 轮换（key_rotation）→ 重试（retry）。
 
 ### router.py — 智能路由（按任务特征选模型，**主动选择层**）
 

@@ -144,7 +144,7 @@ class ProviderRateLimitError(ProviderError):
 
     code: ClassVar[str] = "E_PROVIDER_RATE_LIMIT"
     description: ClassVar[str] = "Provider 限流（429 或响应体命中 rate 关键词）"
-    suggestion: ClassVar[str] = "等限流窗口重置；回退链会自动换 provider / 密钥，也可 /provider 手工切"
+    suggestion: ClassVar[str] = "等限流窗口重置；密钥轮换 / 显式回退链会自动重试，也可 /provider 手工切"
 
 
 class ProviderTimeoutError(ProviderError):

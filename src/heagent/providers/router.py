@@ -1,6 +1,6 @@
 """智能路由 Provider — 按请求内容在多个模型间自动选择（如 flash 快速版 / pro 深度版）。
 
-与 ``SwitchableProvider``（手动切换 + 出错回退）和 ``ProviderChain``（纯故障回退）
+与 ``SwitchableProvider``（仅手动切换，不做自动回退）和 ``ProviderChain``（纯故障回退）
 不同，``RoutingProvider`` 在**每次调用前**由 ``Router`` 根据请求特征（消息历史 +
 工具列表）**主动**决定用哪个 provider——这是「按任务复杂度路由」，而非「出错才切换」。
 
@@ -287,7 +287,7 @@ class RoutingProvider:
     """按请求内容智能路由到命名 provider 池（如 fast/pro）。
 
     每次 ``send``/``stream`` 前调用 ``Router.route`` 决定用哪个 provider，然后原样
-    委托；与 SwitchableProvider/ProviderChain 的「跨 vendor 出错回退」不同层——本类
+    委托；与 ProviderChain 的「跨 vendor 出错回退」不同层（SwitchableProvider 已不做自动回退）——本类
     在**无错误**的正常路径上做主动选择。
 
     **池内兄弟回退**：路由目标失败且命中池内换档判据（``is_pool_fallback_error``：

@@ -526,7 +526,7 @@ class TestInPoolFallback:
     """池内兄弟回退：限流/瞬时错误先试池内兄弟（同 vendor），非瞬时错误直接上抛。
 
     语义见 RoutingProvider docstring：flash 过载 → pro 接管，仍失败才上抛给外层
-    SwitchableProvider 跨 vendor 回退——避免「flash 单模型过载导致整条目跳 vendor」。
+    （外层 SwitchableProvider 不自动跨 vendor 回退，由 AgentLoop 等待重试同一 vendor）。
     """
 
     @staticmethod

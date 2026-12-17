@@ -89,7 +89,7 @@ heagent              # 交互模式，输入 /provider 选择
 ACTIVE_PROVIDER=deepseek
 ```
 
-条目构建顺序（也是多条目自动回退顺序）：`deepseek → claude → openai → kimi → ollama`。
+条目构建顺序：`deepseek → claude → openai → kimi → ollama`（只决定启动列表顺序；运行时不自动在 provider 之间切换）。
 
 ### 启动时问我「选哪个 Provider」，编号 1 是哪来的？
 
@@ -254,11 +254,11 @@ heagent run --system "你是 Python 专家" "写一个二分查找"   # 显式�
 /deferred    列出 deferred-work 台账
 /skill-merge 跨根同名技能交互收口（skills 双根）
 /goal        目标驱动开发（new/next/run/status/pause/resume/reset/doctor）
-/loop        目标驱动开发 v7（8 步工作流；来自用户级自定义命令 `~/.heagent/commands/loop.md`）
 ```
 
 未注册的名字不会被拦截，会**当作普通 prompt** 交给模型（多花一次调用）；旧名 `/route` 已不注册。
 `.heagent/commands/*.md` 里的自定义命令会出现在 `/help` 列表里，`custom: true` 的那几条即来自该目录。
+用户级自定义命令（如 `/loop`，来自 `~/.heagent/commands/loop.md`，不随本仓库分发）同样会出现在 `/help` 列表里。
 
 ### 命令跑了很久，终端停在 `[calling …]` 不动，正常吗？
 

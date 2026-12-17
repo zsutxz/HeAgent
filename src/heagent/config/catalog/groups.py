@@ -115,7 +115,7 @@ WHITELIST_GROUPS: tuple[ConfigGroupSpec, ...] = (
     ConfigGroupSpec(
         id="resilience",
         label="重试与退避",
-        keys=("RETRY_MAX_ATTEMPTS", "RETRY_BASE_DELAY", "RETRY_MAX_DELAY"),
+        keys=("RETRY_MAX_ATTEMPTS", "RETRY_BASE_DELAY", "RETRY_MAX_DELAY", "PROVIDER_CONNECT_RETRY_DELAY_SECONDS"),
     ),
     ConfigGroupSpec(
         id="auto_resume",

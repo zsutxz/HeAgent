@@ -2,25 +2,36 @@
 
 from __future__ import annotations
 
+import asyncio
+import types
+
 import pytest
 
-from heagent.pub.exceptions import ProviderError
+from heagent.providers import retry as retry_module
 from heagent.providers.retry import (
     ErrorCategory,
+    call_with_connect_retry,
     classify_error,
     classify_exception,
+    is_connection_failure,
     is_pool_fallback_error,
     retry_with_backoff,
+    stream_with_connect_retry,
 )
+from heagent.pub.exceptions import ProviderError
 
 
 class _FakeSdkError(Exception):
     """模拟 OpenAI/Anthropic SDK 的 APIStatusError：带 status_code 与 message。"""
 
-    def __init__(self, message: str, status_code: int) -> None:
+    def __init__(self, message: str, status_code: int | None = None) -> None:
         super().__init__(message)
         self.message = message
         self.status_code = status_code
+
+
+class _FakeConnectionError(Exception):
+    """无 HTTP 状态码的连接层异常（模拟 SDK 的 APIConnectionError / APITimeoutError）。"""
 
 
 class TestClassifyError:
@@ -214,7 +225,9 @@ async def _async_ok(val: str) -> str:
 
 
 class TestPoolFallbackPolicy:
-    """池内换档判据（``is_pool_fallback_error``）是 RoutingProvider / SwitchableProvider 的**唯一**来源。
+    """池内换档判据（``is_pool_fallback_error``）是 RoutingProvider 的**唯一**来源。
+
+    ``SwitchableProvider`` 不做自动回退（2026-12-17 用户裁定）——不消费本判据。
 
     与另两方**有意不同**（见 retry.py 模块 docstring 的策略矩阵）：ProviderChain 回退 AUTH_FAILED
     （``tests/providers/test_chain.py`` 的 401 跨 provider 用例），KeyRotatingProvider 也回退
@@ -248,3 +261,157 @@ class TestPoolFallbackPolicy:
 
         assert not hasattr(router_module.RoutingProvider, "_is_fallback_error")
         assert not hasattr(switchable_module.SwitchableProvider, "_is_fallback_error")
+
+
+class TestIsConnectionFailure:
+    """连接失败判据：只认「没连上」——无状态码的连接层错误 + 408/504/524。"""
+
+    @pytest.mark.parametrize(
+        ("status", "message", "expected"),
+        [
+            (None, "Connection error.", True),
+            (None, "Request timed out.", True),
+            (None, "getaddrinfo failed", True),
+            (None, "Connection reset by peer", True),
+            (None, "Read of closed file", False),
+            (408, "Request Timeout", True),
+            (504, "Gateway Timeout", True),
+            (524, "A timeout occurred", True),
+            (429, "Rate limited", False),
+            (503, "overloaded", False),  # 上游已响应：走既有瞬时指数退避，不算连不上
+            (401, "Unauthorized", False),
+            (400, "bad request", False),
+        ],
+    )
+    def test_matrix(self, status: int | None, message: str, expected: bool) -> None:
+        assert is_connection_failure(_FakeSdkError(message, status)) is expected
+
+    def test_sdk_connection_error_detected(self) -> None:
+        assert is_connection_failure(_FakeConnectionError("Connection error.")) is True
+        assert is_connection_failure(_FakeConnectionError("boom")) is False
+
+
+def _fake_asyncio(monkeypatch: pytest.MonkeyPatch, sleeps: list[float]) -> None:
+    """把 retry 模块里的 asyncio 换成只记录 sleep 时长的替身（测试不真等 180 秒）。"""
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr(retry_module, "asyncio", types.SimpleNamespace(sleep=fake_sleep))
+
+
+class TestCallWithConnectRetry:
+    async def test_waits_default_then_retries_same_call(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        sleeps: list[float] = []
+        _fake_asyncio(monkeypatch, sleeps)
+        calls = 0
+
+        async def fn() -> str:
+            nonlocal calls
+            calls += 1
+            if calls < 3:
+                raise _FakeConnectionError("Connection error.")
+            return "ok"
+
+        assert await call_with_connect_retry(fn) == "ok"  # 缺省等 180s（3 分钟）
+        assert calls == 3
+        assert sleeps == [180.0, 180.0]
+
+    async def test_non_connection_error_propagates_immediately(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        sleeps: list[float] = []
+        _fake_asyncio(monkeypatch, sleeps)
+        calls = 0
+
+        async def fn() -> str:
+            nonlocal calls
+            calls += 1
+            raise ProviderError("bad request", status_code=400)
+
+        with pytest.raises(ProviderError):
+            await call_with_connect_retry(fn)
+        assert calls == 1
+        assert sleeps == []
+
+    async def test_zero_delay_retries_immediately(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        sleeps: list[float] = []
+        _fake_asyncio(monkeypatch, sleeps)
+        calls = 0
+
+        async def fn() -> str:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise _FakeConnectionError("Connection error.")
+            return "ok"
+
+        assert await call_with_connect_retry(fn, delay=0.0) == "ok"
+        assert calls == 2
+        assert sleeps == [0.0]
+
+    async def test_cancellation_interrupts_sleep(self) -> None:
+        calls = 0
+
+        async def always_fail() -> str:
+            nonlocal calls
+            calls += 1
+            raise _FakeConnectionError("Connection error.")
+
+        task = asyncio.create_task(call_with_connect_retry(always_fail, delay=60.0))
+        for _ in range(10):
+            await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert calls == 1
+
+
+class TestStreamWithConnectRetry:
+    async def test_retries_when_failure_before_first_chunk(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        sleeps: list[float] = []
+        _fake_asyncio(monkeypatch, sleeps)
+        attempts = 0
+
+        async def factory():
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise _FakeConnectionError("Connection error.")
+            yield "a"
+            yield "b"
+
+        chunks = [chunk async for chunk in stream_with_connect_retry(factory, delay=7.0)]
+        assert chunks == ["a", "b"]
+        assert attempts == 2
+        assert sleeps == [7.0]
+
+    async def test_does_not_retry_after_chunk_emitted(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        sleeps: list[float] = []
+        _fake_asyncio(monkeypatch, sleeps)
+        attempts = 0
+
+        async def factory():
+            nonlocal attempts
+            attempts += 1
+            yield "a"
+            raise _FakeConnectionError("Connection reset by peer")
+
+        with pytest.raises(_FakeConnectionError):
+            _ = [chunk async for chunk in stream_with_connect_retry(factory, delay=180.0)]
+        assert attempts == 1
+        assert sleeps == []  # 已下发前缀，绝不重试（否则用户会看到重复内容）
+
+    async def test_non_connection_error_propagates_before_first_chunk(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        sleeps: list[float] = []
+        _fake_asyncio(monkeypatch, sleeps)
+        attempts = 0
+
+        async def factory():
+            nonlocal attempts
+            attempts += 1
+            raise ProviderError("bad request", status_code=400)
+            yield ""  # pragma: no cover — 使其成为异步生成器
+
+        with pytest.raises(ProviderError):
+            _ = [chunk async for chunk in stream_with_connect_retry(factory, delay=180.0)]
+        assert attempts == 1
+        assert sleeps == []

@@ -179,7 +179,9 @@ Click 命令组与启动编排在 `console.py`，装配（provider→engine→Ag
 
 `BaseProvider` 是 Protocol（`send` / `stream` / `get_metadata`）。实现有 OpenAI 兼容（含本地 Ollama）、
 Anthropic，以及四层容错包装：重试中间件（内层）→ 多密钥轮换 → 跨类型回退链 → 运行时切换 / 路由
-（外层；`SwitchableProvider` 以用户选择为起点，`RoutingProvider` 按请求特征主动选档）。装配规则在
+（外层；`SwitchableProvider` 只按用户手动选择，不做自动回退；`RoutingProvider` 按请求特征主动选档）。
+指定 provider 连接失败（连不上/超时）时由 `AgentLoop` 等 `PROVIDER_CONNECT_RETRY_DELAY_SECONDS`
+（默认 180s）重试同一 provider，不静默换 vendor。装配规则在
 `providers/composition.py`（组合根），入口层只留呈现薄壳。
 
 **约束**：`Settings` 仅 TYPE_CHECKING 引用（运行期零 config 依赖）；回退精度只对 `RATE_LIMITED` /

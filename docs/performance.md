@@ -175,6 +175,7 @@ py-spy top --pid <PID>                                  # 实时热点
 | --- | --- | --- | --- |
 | `RETRY_MAX_ATTEMPTS` | `3` | `3` | 上游频繁 5xx 时下调以免放大延迟；不稳但必要场景上调 |
 | `RETRY_BASE_DELAY` / `RETRY_MAX_DELAY` | `1.0` / `30.0` | 保持 | 与上游限流窗口对齐时再改 |
+| `PROVIDER_CONNECT_RETRY_DELAY_SECONDS` | `180` | `180` | 指定 provider 连不上时等待多久重试同一 provider；不做跨 provider 自动切换 |
 | `HTTP_REQUEST_TIMEOUT` | `0` | `0` | 保持 0：长任务别用墙钟杀，用下面的空闲判据 |
 | `HTTP_IDLE_TIMEOUT` | `300` | `300` | 单轮工具可能长时间无事件时上调 |
 | `HTTP_TOOL_INFLIGHT_TIMEOUT` | `3600` | `3600` | 有超过 1 小时的单工具（大数据导出等）时上调 |

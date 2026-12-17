@@ -49,6 +49,8 @@ RESOURCE_CEILINGS: dict[str, float] = {
     # seconds = 604800：间隔 / 超时（默认值 60 / 900 秒）
     "CRON_TICK_SECONDS": 604800.0,
     "PRUNE_MIN_INTERVAL_SECONDS": 604800.0,
+    # 连接失败重试等待（默认 180 = 3 分钟；seconds 族上界 7 天）
+    "PROVIDER_CONNECT_RETRY_DELAY_SECONDS": 604800.0,
     # bytes = 8388608：文本预算（默认值 32768 / 98304 / 49152）
     "CONTEXT_FILES_MAX_BYTES": 8_388_608.0,
     "MEMORY_INJECT_MAX_BYTES": 8_388_608.0,
