@@ -155,12 +155,30 @@ def _parse_args(argv: Sequence[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _warn_if_pre_commit_missing() -> None:
+    """本机 pre-commit hook 未安装时打 WARNING（不影响退出码）。
+
+    为什么检查它：本地门禁只在有人跑本脚本时生效，挡不住裸 ``git commit``——hook 才是提交
+    动作上的前置门。CI 环境没有 hook 概念，跳过。
+    """
+    if os.environ.get("CI"):
+        return
+    hook = ROOT / ".git" / "hooks" / "pre-commit"
+    if hook.exists():
+        return
+    print(
+        "[quality-gate] WARNING: .git/hooks/pre-commit 未安装，裸 git commit 不会过任何门；启用：pre-commit install",
+        file=sys.stderr,
+    )
+
+
 def main(*, with_audit: bool = False) -> int:
     """按门序跑到底；``with_audit`` 追加依赖漏洞扫描门（默认不跑，见模块 docstring）。
 
     刻意不收 ``argv``：``main()`` 是**无参可调用**的既有契约（测试与脚本内复用都按它调），
     参数解析只在 ``__main__`` 入口做一次。
     """
+    _warn_if_pre_commit_missing()
     before_state = snapshot_repo_runtime_state(ROOT)
     gates = (*COMMANDS, AUDIT_GATE) if with_audit else COMMANDS
     for label, command in gates:
