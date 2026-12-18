@@ -55,9 +55,7 @@ benchmark-data/
 
 # Claude Code
 .session-resume/
-docs/news.md
-docs/test.md
-docs/worldcup_prediction.md
+
 docs/claude-updater/
 
 # BMad (bmad-method installer artifacts)
@@ -82,3 +80,5 @@ project/
 # 依赖漏洞扫描报告（CI artifact / 本地 --with-audit 产物）
 pip-audit.json
 .test-review-tmp/
+todo/dig_claude/
+todo/dig/
