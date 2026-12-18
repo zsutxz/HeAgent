@@ -297,6 +297,9 @@ class JobStore:
         return json.dumps([j.model_dump() for j in jobs], ensure_ascii=False, indent=2)
 
 
+# 立场：可调项才进 Settings。本值同时是展示判定（status.interrupted）与活动 run 判定
+# （live_runs，scheduler 据此保留/删除 jobs.json 条目）的共享判据，刻意留模块常量——
+# 调小会误判/误删活动任务，不属于暴露给用户的配置面。
 RUNNING_STALE_AFTER = timedelta(hours=6)
 
 

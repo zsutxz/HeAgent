@@ -121,7 +121,7 @@ AgentLoop.run(prompt)
         context ───┘
 
 旁支：  memory（依赖 tools/context/pub.persist；对 engine 仅 TYPE_CHECKING，实例由入口层注入）
-        cron/expr.py（零 heagent 依赖的纯叶子，被 memory 与 cron/scheduler 共用）
+        cron/expr.py（零 heagent 依赖的纯叶子，被 memory、tools/builtins/cron、gui/screens/cron_add 与 cron 包内共用）
         events（运行期仅依赖 pub.exceptions；engine 单向借用 events.protocol.error_kind_for）
         network/（传输叶子：仅 stdlib + pydantic + pub.safe_logging，被入口层单向使用，禁止伸手进运行栈）
         skills/（技能库域包：只依赖 tools.path_safety 一类叶子能力，不依赖 engine/memory、不反向依赖 agent/）
@@ -137,7 +137,7 @@ AgentLoop.run(prompt)
 - `memory/` 运行期**不依赖 `engine/`**（`memory/dream.py` 的 `EngineContainer` 仅 TYPE_CHECKING 引用，实例由入口层注入、无 `default()` 回退；契约断言见 `test_architecture_contracts.py` FORBIDDEN_RUNTIME_IMPORTS）
 - `engine/` 是运行时治理层（policy/executor/store/ledger/observability + workflow 运行时模型），依赖 `pub.types`/`pub.exceptions` + `tools.call_summary`/`tools.sandbox`/`tools.path_safety`（container 另有 lazy `config` 导入）；工作流资源模型在 `engine/workflow_resource.py`；被 `agent/` 依赖（`AgentLoop` 经 `EngineContainer` 注入）
 - `events/` 是事件传输层（JSONL 对外契约），运行时**零 engine 依赖**（EngineEvent 仅 TYPE_CHECKING 引入）；反向地，`engine/` 运行期引用 `events.protocol` 的**纯函数单点** `error_kind_for`（失败分类）——events.protocol 运行期仅依赖 `pub.exceptions`，该边无环且不引入 EngineEvent→RunEvent 的反向耦合（4.15）
-- `cron/expr.py` 是**零 heagent 导入的纯叶子**（5-field cron 表达式解析：`cron_matches`/`parse_field` 等），被 `cron/scheduler`（包内）与 `memory/dream` 共用——类比 `heagent.pub.persist`（纯 util）。`memory → cron` 包级边仅指此纯叶子（做 cron 匹配），**不依赖 `cron.scheduler` 调度器**；`CronScheduler._matches` 已降为薄委托（`return cron_matches(...)`）。
+- `cron/expr.py` 是**零 heagent 导入的纯叶子**（5-field cron 表达式解析：`cron_matches`/`parse_field`/`validate_schedule` 等），被 `cron` 包内（scheduler/status）与 `memory/dream`、`tools/builtins/cron`、`gui/screens/cron_add` 共用——类比 `heagent.pub.persist`（纯 util）。`memory → cron` 包级边仅指此纯叶子（做 cron 匹配），**不依赖 `cron.scheduler` 调度器**；`tools/`、`gui/` → `cron.expr` 同理（纯叶子消费，不 reach-through 调度器）。`CronScheduler._matches` 已降为薄委托（`return cron_matches(...)`）。
 - `network/` 是**入口传输层**：只承载 HTTP 协议 / 路由 / 静态资源 / 连接与超时生命周期 / 暴露判定，运行期**不依赖运行栈**（`agent`/`engine`/`providers`/`tools`/`memory`/`skills`/`context`/`cron`/`events`）与任何配置面模块（`config`（整包：Settings/catalog/write/envfile）/`pub.projects`/`pub.workspace`——粒度必须细到模块，唯一例外是零依赖的 `pub.safe_logging`）、任何入口层模块（`cli` 包（含 `cli/wiring.py`）/`cli/goal`/`cli/http`/`gui`）；Provider 与 `AgentLoop` 的装配由入口层 `cli/http.py` 单向伸手（契约断言：`test_architecture_contracts.py` 的 FORBIDDEN_RUNTIME_IMPORTS["network"]）
 
 ---
@@ -241,7 +241,7 @@ dream = 无人监督 + 联网 + 改持久记忆，边界地位见 §4.18。
 | 组件 | 说明 |
 |------|------|
 | `CronScheduler` | asyncio 后台任务，每 `cron_tick_seconds` 秒检查到期任务 |
-| 手写 cron 解析 | 5-field（分 时 日 月 星期），支持 `*`、`*/N`、范围 `1-5`、步进 `1-30/10`、逗号列表；实现在纯叶子 `cron/expr.py`（`cron_matches`），`scheduler.py` 的 `CronScheduler._matches` 为薄委托（`memory/dream` 经 `cron.expr` 共用，不 reach-through 调度器） |
+| 手写 cron 解析 | 5-field（分 时 日 月 星期），支持 `*`、`*/N`、范围 `1-5`、步进 `1-30/10`、逗号列表；实现在纯叶子 `cron/expr.py`（`cron_matches`），`scheduler.py` 的 `CronScheduler._matches` 为薄委托（`memory/dream`、`tools/builtins/cron`、`gui/screens/cron_add` 经 `cron.expr` 共用，不 reach-through 调度器） |
 | 构造函数注入 | provider + stores，执行时创建独立 AgentLoop |
 
 一次性任务（`recurring=False`）成功后自动删除。投递语义（misfire 口径）与 dream 共用同一口径，见 §4.6 dream「触发投递语义」。

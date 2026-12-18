@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import NoReturn
 
-from heagent.providers.retry import ErrorCategory, classify_exception, is_pool_fallback_error, raise_provider_error
+from heagent.providers.retry import ErrorCategory, classify_exception, raise_provider_error
 from heagent.pub.exceptions import ProviderError
 
 
@@ -35,8 +35,8 @@ class FallbackPolicy:
     不同的容错层有不同的回退判据：
     - ProviderChain: 除了 NON_TRANSIENT 都回退（跨 provider 类型）
     - KeyRotatingProvider: 仅 RATE_LIMITED + AUTH_FAILED（同 provider 换 key）
-    - RoutingProvider: RATE_LIMITED + TRANSIENT，外加 404 model 不可用（池内换档）
-      （SwitchableProvider 已不做自动回退，不再消费本判据）
+    - RoutingProvider（池内换档）与 SwitchableProvider 不消费本类：前者直连
+      ``retry.is_pool_fallback_error``，后者已不做自动回退（2026-12-17 用户裁定）
     """
 
     @staticmethod
@@ -57,16 +57,6 @@ class FallbackPolicy:
             return False
         category = classify_exception(error)
         return category in (ErrorCategory.RATE_LIMITED, ErrorCategory.AUTH_FAILED)
-
-    @staticmethod
-    def should_fallback_pool(error: Exception) -> bool:
-        """池内换档判据（RATE_LIMITED + TRANSIENT，外加 404 model 不可用）。
-
-        ``RoutingProvider`` 用的共享判据；``SwitchableProvider`` 已不做自动回退
-        （2026-12-17 用户裁定），不再消费本方法。委托给 retry.is_pool_fallback_error
-        保持向后兼容。
-        """
-        return is_pool_fallback_error(error)
 
 
 # 重新导出，供消费方统一导入

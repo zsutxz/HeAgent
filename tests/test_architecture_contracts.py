@@ -1052,7 +1052,8 @@ def test_pyproject_does_not_declare_a_dead_pytest_benchmark_table() -> None:
     assert "--benchmark-autosave" in text, "注释里必须写清「基准落盘要显式带的旗标」"
 
 
-#: 工作流包名的静态兜底名单：派生通道（SKILL.md 读盘）失效（目录缺失等）时判据不致漏空。
+#: 工作流包名的静态兜底名单：派生通道（workflow.md 读盘）失效（目录缺失等）时判据不致漏空。
+#: he-goal / he-loop 已随仓库归档出仓，名单保留仅防回潮，与派生扫描结果取并集。
 _STATIC_WORKFLOW_PACKAGE_NAMES = ("he-goal", "he-loop")
 
 

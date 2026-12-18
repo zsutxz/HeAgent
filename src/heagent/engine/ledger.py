@@ -851,6 +851,8 @@ def _retire_record(path: Path, cutoff_naive: datetime) -> bool:
                     return False
             path.unlink()
             if terminal and data.get("claim_id") is not None:
+                # suppress 具名：记录已删（上一步 unlink 成功），凭证此时若因并发持有或权限
+                # 删不掉，仅是残留文件不破坏状态正确性——不应让整个回收因删凭证失败而报错。
                 with suppress(OSError):
                     claim.unlink(missing_ok=True)
         except FileNotFoundError:
