@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -192,6 +193,38 @@ class TestSend:
 
 
 class TestStream:
+    @pytest.mark.parametrize("tail", ["eof", "timeout", "disconnect", "cancel"])
+    @patch("heagent.providers.responses.AsyncOpenAI")
+    async def test_stream_closed_before_final_chunk(self, mock_cls: MagicMock, tail: str) -> None:
+        lifecycle = []
+
+        class Stream(_FakeAsyncStream):
+            async def __anext__(self) -> SimpleNamespace:
+                if self._idx:
+                    lifecycle.append("drain")
+                    if tail == "timeout":
+                        await asyncio.Event().wait()
+                    if tail == "cancel":
+                        raise asyncio.CancelledError
+                    if tail == "disconnect":
+                        raise ConnectionError("peer closed")
+                return await super().__anext__()
+
+            async def __aexit__(self, *args: object) -> None:
+                lifecycle.append("close")
+
+        stream = Stream([_mock_event("response.completed", response=_mock_response())])
+        mock_cls.return_value.responses.create = AsyncMock(return_value=stream)
+        chunks = OpenAIResponsesProvider(api_key="test").stream([])
+        async with asyncio.timeout(2):
+            if tail == "cancel":
+                with pytest.raises(asyncio.CancelledError):
+                    await anext(chunks)
+            else:
+                assert (await anext(chunks)).content == "hello"
+        assert lifecycle == ["drain", "close"]
+        assert await anext(chunks, None) is None
+
     @patch("heagent.providers.responses.AsyncOpenAI")
     async def test_completed_only_text(self, mock_cls: MagicMock) -> None:
         events = [_mock_event("response.completed", response=_mock_response())]

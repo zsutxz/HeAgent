@@ -181,6 +181,17 @@ def _stream_error(event: Any) -> tuple[ProviderError, bool]:
     return failure, retryable
 
 
+async def _drain_completed_stream(events: AsyncIterator[Any]) -> None:
+    """让 SDK 读到 [DONE] 或 EOF，避免 HTTP 异步生成器留到事件循环退出时回收。"""
+    try:
+        async with asyncio.timeout(0.1):
+            async for _ in events:
+                await asyncio.sleep(0)  # 持续有缓冲事件时也允许超时和取消。
+    except Exception:
+        # 完整结果已经收到，尾部断连不应触发重试。外部 CancelledError 仍向上传播。
+        logger.debug("Responses 流尾未正常结束", exc_info=True)
+
+
 class OpenAIResponsesProvider:
     """OpenAI Responses API 的 Provider 实现。
 
@@ -275,7 +286,9 @@ class OpenAIResponsesProvider:
             delivered = False
             for attempt in range(2):
                 async with await self._client.responses.create(**kwargs) as stream:  # type: ignore[call-overload]
-                    async for event in stream:
+                    final = None
+                    events = aiter(stream)
+                    async for event in events:
                         if event.type in ("response.failed", "response.incomplete", "error"):
                             failure, retryable = _stream_error(event)
                             if delivered or attempt or not retryable:
@@ -296,7 +309,7 @@ class OpenAIResponsesProvider:
                             resp = event.response
                             text, tool_calls = _parse_output(resp.output)
                             finish_reason = "tool_calls" if tool_calls else "stop"
-                            yield ProviderResponse(
+                            final = ProviderResponse(
                                 # 部分兼容端点只在最终事件中返回正文。
                                 content="" if delivered else text,
                                 tool_calls=tool_calls,
@@ -304,11 +317,15 @@ class OpenAIResponsesProvider:
                                 model=resp.model,
                                 finish_reason=finish_reason,
                             )
-                            return
+                            await _drain_completed_stream(events)
+                            break
                     else:
                         if attempt and not delivered:
                             raise failure
                         return
+                if final is not None:
+                    yield final
+                    return
                 logger.warning("%s，首个输出前重试一次", failure)
                 await asyncio.sleep(1)
         except Exception as e:
