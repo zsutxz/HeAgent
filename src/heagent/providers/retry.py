@@ -306,6 +306,21 @@ async def retry_with_backoff(
     raise last_error or ProviderError("Retry exhausted")
 
 
+async def _pause_before_retry(error: Exception, *, delay: float, label: str) -> None:
+    """连接失败重试前的共享等待点：告警措辞与休眠单源，防两处循环措辞漂移。
+
+    ``retry_with_backoff`` 刻意不用本点——它是有限次数 + 指数退避 + TRANSIENT 判据，
+    与连接失败重试（无限 + 固定间隔）形状不同，不共享循环核。
+    """
+    logger.warning(
+        "%s connection failed (%s); retrying in %gs",
+        label,
+        classify_exception(error).value,
+        delay,
+    )
+    await asyncio.sleep(delay)
+
+
 async def call_with_connect_retry(
     fn: Callable[[], Awaitable[_ResultT]],
     *,
@@ -323,13 +338,7 @@ async def call_with_connect_retry(
         except Exception as error:  # noqa: BLE001 — 只重试连接失败，其余原样上抛
             if not is_connection_failure(error):
                 raise
-            logger.warning(
-                "%s connection failed (%s); retrying in %gs",
-                label,
-                classify_exception(error).value,
-                delay,
-            )
-            await asyncio.sleep(delay)
+            await _pause_before_retry(error, delay=delay, label=label)
 
 
 async def stream_with_connect_retry(
@@ -349,10 +358,4 @@ async def stream_with_connect_retry(
         except Exception as error:  # noqa: BLE001 — 只重试连接失败，其余原样上抛
             if delivered or not is_connection_failure(error):
                 raise
-            logger.warning(
-                "%s stream connection failed (%s); retrying in %gs",
-                label,
-                classify_exception(error).value,
-                delay,
-            )
-            await asyncio.sleep(delay)
+            await _pause_before_retry(error, delay=delay, label=f"{label} stream")

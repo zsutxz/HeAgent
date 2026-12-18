@@ -558,6 +558,8 @@ _GOAL_ARGUMENTS = {
     "decisions": "查看追加式决策日志（approve/reject/amend/resume 每次一条）",
 }
 _GOAL_SUBCOMMAND_NAMES = tuple(_GOAL_ARGUMENTS)
+#: 已移除的旧子命令名：拼写保护名单与移除提示分支共用，防多处字面量漂移。
+_RETIRED_GOAL_SUBCOMMAND = "auto"
 GOAL_HELP = "\n".join(
     ["/goal <目标描述>  新建 goal 并执行 planning 规程（等同显式 new）"]
     + [f"/goal {name} {detail}" for name, detail in _GOAL_ARGUMENTS.items()]
@@ -574,7 +576,9 @@ def _goal_typo_subcommand(args: str) -> str | None:
     if len(parts) != 1:
         return None
     # 保留旧命令的拼写保护，避免把旧命令的笔误当成新目标直接执行。
-    matches = difflib.get_close_matches(parts[0].casefold(), (*_GOAL_SUBCOMMAND_NAMES, "auto"), n=1, cutoff=0.8)
+    matches = difflib.get_close_matches(
+        parts[0].casefold(), (*_GOAL_SUBCOMMAND_NAMES, _RETIRED_GOAL_SUBCOMMAND), n=1, cutoff=0.8
+    )
     return matches[0] if matches else None
 
 
@@ -660,7 +664,7 @@ async def _goal_declarative_dispatch(
     elif head == "reset":
         async with goal_mutex():
             _goal_reset()
-    elif head == "auto":
+    elif head == _RETIRED_GOAL_SUBCOMMAND:
         _echo(
             "[goal] /goal auto has been removed: this workflow no longer registers cron jobs; "
             "schedule runs with the `cron_add` tool in a session instead.",
@@ -668,7 +672,7 @@ async def _goal_declarative_dispatch(
         )
         _goal_usage()
     elif (intended := _goal_typo_subcommand(args)) is not None:
-        if intended == "auto":
+        if intended == _RETIRED_GOAL_SUBCOMMAND:
             _echo("[goal] /goal auto has been removed", err=True)
         else:
             _echo(f"[goal] unknown subcommand {args.strip()!r}; did you mean `/goal {intended}`?", err=True)

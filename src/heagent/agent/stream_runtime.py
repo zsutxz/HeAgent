@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import time
 from typing import TYPE_CHECKING
@@ -37,10 +38,10 @@ from heagent.pub.types import ProviderResponse, StreamEvent, TokenUsage
 from heagent.tools.call_summary import summarize_tool_call
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, AsyncIterator
+    from collections.abc import AsyncGenerator
 
     from heagent.agent.loop import AgentLoop
-    from heagent.pub.types import Message, ToolCall, ToolSchema
+    from heagent.pub.types import ToolCall
 
 logger = logging.getLogger(__name__)
 
@@ -120,14 +121,13 @@ async def stream_run(  # noqa: C901
                         details={"message_count": len(state.messages), "estimated_tokens": stream_estimated},
                     )
 
-                    def _open_stream(
-                        messages: list[Message] = state.messages,
-                        tool_schemas: list[ToolSchema] | None = tools or None,
-                    ) -> AsyncIterator[ProviderResponse]:
-                        return loop.provider.stream(messages, tools=tool_schemas)
+                    # partial 快照本次调用的入参，供 connect-retry 反复重开流（与旧默认参数写法等价、意图更直白）。
+                    stream_attempt = functools.partial(
+                        loop.provider.stream, messages=state.messages, tools=tools or None
+                    )
 
                     async for chunk in stream_with_connect_retry(
-                        _open_stream,
+                        stream_attempt,
                         delay=loop._runtime.provider_connect_retry_delay_seconds,
                     ):
                         watchdog.touch()  # P4 进展点：流式 chunk（provider 挂死时这里最先停止刷新）

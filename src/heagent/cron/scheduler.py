@@ -148,40 +148,16 @@ class CronScheduler:
             task.add_done_callback(self._on_job_task_done)
 
     async def _execute_job(self, job: CronJob, *, now: datetime) -> None:
-        """在执行台账授予租约时执行一个到期 job。"""
+        """在执行台账授予租约时执行一个到期 job（守门 → 执行 → 收尾）。"""
         if self._job_runner is None:
             logger.warning("CronScheduler has no job_runner injected; skipping job '%s'", job.id)
             return
-
-        slot = now.strftime("%Y-%m-%dT%H:%M") if job.recurring else "once"
-        key = f"cron:{job.id}:{slot}"
-        if not job.recurring and job.completed_status == CronRunStatus.SUCCESS:
-            record = await self._engine.ledger.get(key)
-            await self._remove_once(job.id, key, record.claim_id if record else None)
+        gated = await self._gate_job(job, now=now)
+        if gated is None:
             return
+        key, claim_id = gated
+        # 与 _gate_job 的 acquire 同口径：租约时长 = 两倍 tick 与 120s 取大。
         lease_seconds = max(self._tick_seconds * 2, 120)
-        claim = await self._engine.ledger.acquire(
-            key,
-            scope="cron",
-            lease_seconds=lease_seconds,
-            metadata={"job_id": job.id, "cron": job.cron},
-        )
-        if not claim.acquired:
-            # 成功落账后进程可能在删除任务前退出，下次命中时只补清理。
-            if (
-                not job.recurring
-                and claim.reason == "already completed"
-                and claim.record.status == ExecutionStatus.COMPLETED
-            ):
-                await asyncio.to_thread(self._store.mark_once_completed, job.id, claim.record.finished_at)
-                await self._remove_once(job.id, key, claim.record.claim_id)
-            logger.debug("Skipping cron job '%s' (%s)", job.id, claim.reason)
-            return
-
-        claim_id = claim.record.claim_id
-        if not claim_id:
-            logger.error("Missing claim for cron job '%s'", job.id)
-            return
         run_context = self._engine.create_run_context(
             metadata={"kind": "cron", "job_id": job.id},
             workspace_root=str(getattr(self._engine, "workspace_root", "") or ""),
@@ -254,6 +230,43 @@ class CronScheduler:
         if not job.recurring:
             await self._remove_once(job.id, key, claim_id)
             logger.info("One-shot cron job '%s' removed after execution", job.id)
+
+    async def _gate_job(self, job: CronJob, *, now: datetime) -> tuple[str, str] | None:
+        """到期 job 的登记前守门：决定本 tick 是否执行，通过则返回 (key, claim_id)。
+
+        - 一次性任务已完成 ⇒ 清理任务并跳过；
+        - 租约拿不到 ⇒ 「成功落账后进程退出」的幂等补清理或 debug 跳过；
+        返回 None 表示本 tick 跳过（原因已日志）。
+        """
+        slot = now.strftime("%Y-%m-%dT%H:%M") if job.recurring else "once"
+        key = f"cron:{job.id}:{slot}"
+        if not job.recurring and job.completed_status == CronRunStatus.SUCCESS:
+            record = await self._engine.ledger.get(key)
+            await self._remove_once(job.id, key, record.claim_id if record else None)
+            return None
+        lease_seconds = max(self._tick_seconds * 2, 120)
+        claim = await self._engine.ledger.acquire(
+            key,
+            scope="cron",
+            lease_seconds=lease_seconds,
+            metadata={"job_id": job.id, "cron": job.cron},
+        )
+        if not claim.acquired:
+            # 成功落账后进程可能在删除任务前退出，下次命中时只补清理。
+            if (
+                not job.recurring
+                and claim.reason == "already completed"
+                and claim.record.status == ExecutionStatus.COMPLETED
+            ):
+                await asyncio.to_thread(self._store.mark_once_completed, job.id, claim.record.finished_at)
+                await self._remove_once(job.id, key, claim.record.claim_id)
+            logger.debug("Skipping cron job '%s' (%s)", job.id, claim.reason)
+            return None
+        claim_id = claim.record.claim_id
+        if not claim_id:
+            logger.error("Missing claim for cron job '%s'", job.id)
+            return None
+        return key, claim_id
 
     async def _confirm_completion(
         self,
