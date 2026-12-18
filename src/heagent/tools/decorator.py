@@ -138,12 +138,10 @@ def tool(
             if param.default is inspect.Parameter.empty:
                 required.append(param_name)
 
-        # 组装完整的参数 Schema
         parameters: dict[str, object] = {"type": "object", "properties": properties}
         if required:
             parameters["required"] = required
 
-        # 构建 annotations（若有 read_only 或 destructive 标志）
         annotations: ToolAnnotations | None = None
         if read_only is not None or destructive is not None:
             annotations = ToolAnnotations(
@@ -151,12 +149,11 @@ def tool(
                 destructiveHint=destructive or False,
             )
 
-        # 创建 Schema 并注册到全局 Registry
         schema = ToolSchema(name=tool_name, description=tool_desc, parameters=parameters, annotations=annotations)
         registry = ToolRegistry.get()
         registry.register(schema, fn)
         if not enabled:
-            registry.disable(tool_name)  # 注册但不启用
+            registry.disable(tool_name)
         return fn
 
     # 区分 @tool 和 @tool(name="...") 两种调用方式

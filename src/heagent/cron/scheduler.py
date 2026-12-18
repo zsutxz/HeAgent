@@ -129,7 +129,6 @@ class CronScheduler:
         for job in jobs:
             if not job.enabled:
                 continue
-            # per-job ValueError 保护 —— 非法 cron 表达式仅跳过当前 job
             try:
                 if not self._matches(job.cron, now):
                     continue

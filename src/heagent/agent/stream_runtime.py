@@ -7,6 +7,8 @@
 末尾的 ``noqa: C901`` 是**实测必要**：抽出 ``_inject_*`` / ``_append_*`` / ``finish_run``
 后仍为 17 > 15，剩余复杂度全部来自流式分块消费与三处事件 ``yield``——再拆就得让
 消费块回传终值（holder 参数或内部事件），那是绕路而非简化。
+
+注释代号表（台账锚点，正文自足）：P3 = 完成标记短路，P4 = 无进展看门狗。
 """
 
 from __future__ import annotations
@@ -232,7 +234,7 @@ async def stream_run(  # noqa: C901
                         record_skipped_tool_calls(loop, state, response)
                         break
                     if not response.tool_calls:
-                        break  # 退出内层，进入 follow-up 检查
+                        break
 
                     # 先逐个公告「调用什么、作用在哪个对象上」，再执行：
                     # 工具可能耗时数十秒（shell / 联网 / 子 Agent），展示层需要在
@@ -271,8 +273,7 @@ async def stream_run(  # noqa: C901
                 with watchdog.hold():
                     has_follow_up = await loop._inject_follow_up(state)
                 if not has_follow_up:
-                    break  # 无 follow-up，外层退出
-                # 有 follow-up → 继续外层循环
+                    break
 
             # 真正完成：外层退出后统一收尾（P2 输出契约与非流式入口同一条收口）
             response, accumulated, structured_output = await enforce_output_contract(

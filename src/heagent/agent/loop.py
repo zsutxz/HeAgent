@@ -155,15 +155,15 @@ class AgentLoop:
             guard: 安全护栏（shell 命令黑名单）；缺省 ``SafetyGuard()``。非真正安全边界，须 OS 级沙箱兜底。
             middlewares: 包裹 provider 调用的中间件链（如重试/日志）；缺省空。
             max_iterations: 主循环最大轮数上限；缺省取 ``settings.max_iterations``。
-            skills: 技能记忆库（自学习闭环），可选。
-            facts: 事实记忆库，可选。
-            profile: 用户画像记忆库，可选。
+            skills: 技能记忆库（自学习闭环）。
+            facts: 事实记忆库。
+            profile: 用户画像记忆库。
             session: 会话持久化；提供 ``session_id`` 时据此恢复历史消息并在结束时落盘。
             compressor: 就地上下文压缩策略（D3：与 ``window_reset`` 互斥，每个 loop 仅取其一）。
             window_reset: 窗口重置策略配置（D3：与 ``compressor`` 互斥）；达阈值折叠为「prompt + 进度摘要」。
-            context_dir: 工作区根目录（文件工具围栏基址 + engine 落盘根），可选。
-            soul: 灵魂/人格记忆库，可选。
-            cron_store: 后台定时任务的存储后端，可选。
+            context_dir: 工作区根目录（文件工具围栏基址 + engine 落盘根）。
+            soul: 灵魂/人格记忆库。
+            cron_store: 后台定时任务的存储后端。
             engine: 运行时治理容器（policy/executor/store/ledger/observability）；
                 缺省 ``EngineContainer.default``，非安全边界（须 OS 级沙箱兜底）。
             run_context: 外部预置的运行上下文（SubAgent 委派时用）；run() 取用后即清空，一次性。
@@ -437,10 +437,6 @@ class AgentLoop:
     def _append_tool_result(self, state: AgentState, result: ToolResult) -> None:
         """把单条工具结果追加进上下文（``run``/``run_stream`` 共用）。"""
         append_tool_result(self, state, result)
-
-    # 上下文管理委托方法已移除，直接调用 context_runtime 函数：
-    # - maybe_compress(loop, state, run_context, usage)
-    # - maybe_window_reset(loop, state, run_context, prompt, system_content, usage=usage)
 
     @staticmethod
     def _add_usage(a: TokenUsage, b: TokenUsage) -> TokenUsage:

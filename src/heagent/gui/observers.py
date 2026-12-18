@@ -51,7 +51,6 @@ class GuiEventObserver:
         details = event.details or {}
         now = time.monotonic()
 
-        # 更新 state
         etype = event.event_type
         if etype == "tool_call_started":
             # 带上作用对象：状态栏显示 `file_read → src/a.py`，与 CLI 提示 / 聊天日志同一口径。
@@ -61,7 +60,6 @@ class GuiEventObserver:
         elif etype in ("tool_call_completed", "tool_call_failed", "tool_call_blocked"):
             self._state.active_tool = ""
 
-        # 追加到缓冲
         entry_details = dict(details)
         # ``tool_name`` 此前**没有**进展示字典（旧事件日志读 ``details["tool_name"]`` 恒为空 ⇒
         # 工具名从未显示过）；这里与 target / run_id / iteration 一起补齐为展示字段。

@@ -85,8 +85,6 @@ _MODEL_UNAVAILABLE_CJK: tuple[str, ...] = (
 
 
 class ErrorCategory(StrEnum):
-    """错误分类枚举。"""
-
     RATE_LIMITED = "rate_limited"  # 限流错误（429）
     AUTH_FAILED = "auth_failed"  # 认证失败（401/403）
     TRANSIENT = "transient"  # 临时错误（5xx/超时）→ 可重试
@@ -109,10 +107,8 @@ def _classify(status: int | None, message: str) -> ErrorCategory:
             return ErrorCategory.TRANSIENT
         return ErrorCategory.NON_TRANSIENT
 
-    # 限流：429 状态码或消息中包含 rate/429
     if status == _HTTP_TOO_MANY_REQUESTS or "rate" in msg or "429" in msg:
         return ErrorCategory.RATE_LIMITED
-    # 认证失败：401/403 状态码或消息中包含 auth/401/forbidden
     if status in (401, 403) or "auth" in msg or "401" in msg or "forbidden" in msg:
         return ErrorCategory.AUTH_FAILED
     # 临时错误：5xx 状态码或超时/连接/过载关键词。
@@ -128,7 +124,6 @@ def _classify(status: int | None, message: str) -> ErrorCategory:
         or "overload" in msg
     ):
         return ErrorCategory.TRANSIENT
-    # 默认归为非临时错误
     return ErrorCategory.NON_TRANSIENT
 
 
@@ -275,16 +270,7 @@ async def retry_with_backoff(
 
     退避策略：delay = min(base_delay * 2^attempt + random_jitter, max_delay)
     随机抖动（0~1秒）防止多个客户端同时重试造成惊群效应。
-
-    参数：
-        fn: 要重试的异步函数
-        max_attempts: 最大尝试次数
-        base_delay: 基础延迟（秒）
-        max_delay: 最大延迟上限（秒）
-    返回：
-        fn() 的成功返回值
-    异常：
-        非临时错误立即抛出；重试耗尽后抛出最后一次错误
+    非临时错误立即抛出；重试耗尽后抛出最后一次错误。
     """
     last_error: Exception | None = None
 
