@@ -79,7 +79,7 @@ checkpoint 恢复（`restore_runner`，恢复顺序与显性失败语义见其 d
 `depends_on ⊆ 已完成`（不允许依赖批内成员）、批大小 ≤ 上限），任一不满足即逐字节走既有串行路径。
 被授权 Story 的工具写受 per-run write allowlist 预检（`engine/policy.py` 的
 `_validate_write_allowlist`：`file_write` / `file_edit` 目标越集 → BLOCKED，走
-`PolicyEngine.evaluate() → ToolExecutor → SafetyGuard → handler` 既有治理链，零旁路）。**定位与
+固定执行链（定义见 framework §4.12），零旁路）。**定位与
 path_safety / 工作区围栏同构：纵深防御**（边界地位见 §4.18；shell 路径可绕过，故另有宿主
 Git 审计事后检测（`goal/write_audit.py` 的 `_audit_story_writes`，`cli/goal/` 子包负责编排与呈现）：per-story 会话前后只读 Git 增量基线，
 tracked 增量越出「本 Story 写集 ∪ 兄弟写集 ∪ 宿主自写产物」→ FAILED + `write_violation` → 撤销闩

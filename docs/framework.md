@@ -36,7 +36,7 @@
 - [七、扩展页索引（`docs/frame/`）](#七扩展页索引docsframe)
 - [八、技术规范](#八技术规范)
   - [8.1 目标工作流质量收口](#81-目标工作流质量收口)
-  - [8.2 Goal/Epic/Story 产物契约](#82-goalepicstory-产物契约)
+  - [8.2 Goal/Epic/Story 产物契约（已退役）](#82-goalepicstory-产物契约已退役)
   - [8.3 声明式敏捷流程收口](#83-声明式敏捷流程收口)
   - [8.4 工程纪律条款](#84-工程纪律条款)
   - [8.5 台账与规划产物布局](#85-台账与规划产物布局)
@@ -166,9 +166,8 @@ Click 命令组与启动编排在 `console.py`，装配（provider→engine→Ag
 `AgentLoop` 是顶层编排器：Provider → 工具执行 → 直到得到文本答案；流式（`run_stream`）、续跑
 （`resume` / `resume_stream`）、协作式暂停（`pause` / `unpause`）同属一个循环体。`loop.py` 是 façade，
 循环策略拆在 `run_lifecycle` / `run_persist` / `stream_runtime` / `resume_runtime` / `cancel_runtime` / `context_runtime` / `message_ports`
-（策略模块运行期不反向导入 loop）。工具执行链固定 `PolicyEngine.evaluate()` → `ToolExecutor` →
-`SafetyGuard.check()` → handler，带 ledger 幂等 / 租约；子 Agent 委派回调由 `agent/delegation.py` 组装、
-`_runtime_scope` 每次 run 绑定。
+（策略模块运行期不反向导入 loop）。工具执行链固定（完整定义见 §4.12），带 ledger 幂等 / 租约；
+子 Agent 委派回调由 `agent/delegation.py` 组装、`_runtime_scope` 每次 run 绑定。
 
 **约束**：新增 provider / tool **禁止**从 `agent/` 导入；系统提示词的注入顺序里**稳定块必须排在易变块之前**
 （自动前缀缓存按字节匹配，易变块前置会让稳定内容每次吃全价输入）。
@@ -543,19 +542,23 @@ WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、
 
 本地可运行 `python scripts/quality_gate.py` 串行执行冒烟、默认回归/覆盖率、ruff lint、ruff format、mypy 和 bandit（`-ll`，与 CI lint job 同参数——本地门缺这一步时「本地绿 / CI 红」无从察觉）；CI 另设无凭据的 `goal-smoke` job。真实 LLM 冒烟只能作为显式外部步骤，凭据缺失必须记录 blocked。当前声明式 `/goal` 的步骤权威是 `he-goal` 技能包的 `workflow.md`；目标目录中的 `workflow.json` 只保存运行时元数据。SafetyGuard、path_safety 与 engine sandbox 的边界地位见 §4.18。
 
-### 8.2 Goal/Epic/Story 产物契约
+### 8.2 Goal/Epic/Story 产物契约（已退役）
 
-> **产物契约（三层 Goal/EPIC/Story）已退役**：声明式 `/goal` 下 CLI 不写入 Goal 产物
-> （`engine/artifacts.py` 的 `validate_hierarchy` / `parse_artifact` / `validate_sprint_status_path`
-> 已随产物写路径删除，src 内无对应符号）；现行 `/goal` 持久化目标需求文档 `brief.md`，
-> Epic/Story 列表存放在工作流自己的 `epics.md`。工作流能力面校验由
-> `goal/workflow_support.py::validate_goal_workflow` 承担（entrypoint / on_create / executor 声明面）。
-
-模板位于 `he-goal` 技能包的 `templates/`（EPIC/STORY/GOAL/gate/prompt）。历史 Epic/Story 状态只由 `_bmad-output/Goal-2-v6/sprint-status.yaml`（v6，已归档）维护（BMad 外部工具写入，src 内无路径校验；现行状态真源是 goal 树自带的 `docs/<goal-id>/tickets/` 票树，见 §8.5）；`workflow.json` 只保存运行时元数据，绝不作为第二份状态看板。
+> 三层产物契约已退役：声明式 `/goal` 不写 Goal 产物（`validate_hierarchy` / `parse_artifact` /
+> `validate_sprint_status_path` 已随产物写路径删除，src 内无对应符号）；现行持久化目标需求文档
+> `brief.md`，工作流能力面校验由 `goal/workflow_support.py::validate_goal_workflow` 承担。
+> 历史 Epic/Story 状态归档于 `_bmad-output/Goal-2-v6/sprint-status.yaml`（BMad 外部工具写入，
+> src 无路径校验）；现行状态真源 = goal 树自带票树（见 §8.5）；`workflow.json` 只存运行时元数据。
 
 ### 8.3 声明式敏捷流程收口
 
-`he-goal` 技能包的 `workflow.md` 是必需且自包含的 `/goal` 工作流。它声明初始化过程和完整的有序步骤；CLI 只把受支持的声明映射为确定性操作。`WorkflowRunner` 每次调用执行一个声明步骤，持久化从零开始编号的已完成步骤 checkpoint，并拒绝缺失输入、无效输出以及不匹配的工作流恢复状态。`brief.md` 是目标的持久需求文档（创建时保存原始请求，随后由步骤 01 在初步分析后写入派生需求）；早期创建的目标继续使用自己的 `require.md`（或更早的 `GOAL.md`），由 `goal/document.py` 按最新名称优先解析，并将解析出的文件名注入步骤提示词的 `{goal_document}`，因此工作流声明不会硬编码文件名；`brief.md` 有意不作为 `parse_artifact()` 的 Goal 产物。Goal 文档和 `workflow.json` 仍位于 `_he-output/` 下。新目标在 `checkpoint-workspace.txt` 记录绝对工作区，并将 checkpoint 存放在运行态数据区 `<data_root>/checkpoints/<goal_id>/`（`~/.heagent/projects/<slug>/checkpoints/`）；没有该标记的目标继续使用目标目录内 `checkpoints/`。无效标记会显式失败；缺少工作流也会显式失败。声明式 Runner 是唯一的 `/goal` 执行路径。转换策略仍由当前工作流及其确定性 Runner 负责。工作流本身作为技能包（`he-goal`）提供，并通过 `SkillCatalog`/`SkillResolver` 解析；因此每次运行的策略（`max_rounds`、开放问题措辞）以及步骤提示词/门禁措辞，都声明在包内的（`workflow.md`；步骤/门禁模板文件名由 frontmatter `prompt_template` / `gate_template` 键声明，文件为 `templates/prompt.md` / `templates/gate.md`）。模板是否必需也由这些声明控制：声明的模板缺失或为空时，加载器会显式失败（`required_resources` 与模板键条目都会做前缀规范化且逐项强制检查；拼写错误的名称会导致加载失败，不会被静默忽略）；未声明但内容为空的模板会在渲染提示词时显式失败，不会生成空的步骤提示词或门禁块；CLI 不包含内置模板文案。
+`he-goal` 技能包的 `workflow.md` 是必需且自包含的 `/goal` 工作流：声明初始化过程与完整有序步骤，CLI 只把受支持的声明映射为确定性操作；`WorkflowRunner` 每次执行一个声明步骤，从零编号持久化 checkpoint，拒绝缺失输入、无效输出与不匹配的恢复状态。声明式 Runner 是唯一的 `/goal` 执行路径；工作流经 `SkillCatalog`/`SkillResolver` 解析，运行策略（`max_rounds`、开放问题措辞、步骤/门禁提示词）全部声明在包内（frontmatter `prompt_template` / `gate_template` 键指向 `templates/prompt.md` / `templates/gate.md`）。
+
+兼容与校验边界：
+
+- 早期目标沿用 `require.md`（或更早 `GOAL.md`），由 `goal/document.py` 按最新名称优先解析并注入步骤提示词 `{goal_document}`（工作流不硬编码文件名）；`brief.md` 是现行持久需求文档，有意不作为 Goal 产物。
+- Goal 文档与 `workflow.json` 位于 `_he-output/`；新目标在 `checkpoint-workspace.txt` 记录绝对工作区，checkpoint 存 `<data_root>/checkpoints/<goal_id>/`，无标记目标沿用目标目录内 `checkpoints/`；无效标记与缺失工作流均显性失败。
+- 模板校验：声明的模板缺失/为空 ⇒ 加载显性失败（`required_resources` 与模板键条目前缀规范化、逐项强制、拼错即失败不静默）；未声明但内容为空的模板在渲染时显性失败；CLI 不含内置模板文案。
 
 ### 8.4 工程纪律条款
 
