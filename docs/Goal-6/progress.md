@@ -2,12 +2,12 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
-- 状态：**in-progress**
-- 当前步骤：05b 已验收，待提交规划产物。
+- 状态：**in-progress**（05b 复核通过，待恢复 89.1 门禁）
+- 当前步骤：Step 05 收口，随后回 Step 06 复验 89.1。next 首条为 89.2。
 
 ## E89 增量
 
-[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[8 条 Story](tickets/epic-89-context-rules/entries.toml) 分两期执行，均待开发。
+[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[8 条 Story](tickets/epic-89-context-rules/entries.toml) 分两期执行，89.1 已 built 待提交，89.2–89.8 待开发。
 
 ## 步骤状态（E88 增量）
 
@@ -214,12 +214,29 @@
 
 - 2026-12-19 用户原话「auto」。brief.md 24414c9c3307 仅追加切分决定，门 A 冻结内容不变。auto 模式自动放行（05b，epic-89-context-rules.md 216f63170512，entries.toml cac6f6653d81，八条原字段与 HEAD 一致，按单链八批执行）。逐票 find、status、next、副本自检及差异检查通过。提交规划后先落 89.1 计划。
 
+- 2026-12-19 规划在本地分支 feat/e89-context-rules 提交 190f119b，未推送。89.1 的 `python -m pytest -q tests/test_context_rules.py tests/test_context_loader.py -k discovery` 15 通过，14 未选中。Ruff、格式、mypy、Bandit 局部通过。强制系统常开反证 1 失败、还原后 1 通过，单条审查证据已补。`python scripts/quality_gate.py` 退出 1，静态检查命中既有未跟踪安装脚本 60–61 行，按显性失败停止。未改该脚本，未提交实现。
+
+- 用户原话「auto」。本轮续跑仅授权 G6 范围内验收通过后的内部审批、检查点与最终放行，不含外部操作。按默认值执行，隔离核验 190f119b 与 89.1 写集。
+
+- 89.1 在 190f119b 加本条写集的隔离工作树复验，discovery 15 通过、14 未选中。`python scripts/quality_gate.py` 静态契约通过，全仓回归 6732 通过、8 失败，覆盖率 93.26%，退出 1。详见 `.heagent/tmp/Goal-6/89.1/resume-gate.log`。按显性失败停，未提交。
+
+- 用户原话「auto」。G6 本次续跑授权既定范围内通过验收后的内部审批、检查点与最终放行，不含外部操作。89.1 discovery 复验 15 通过、14 未选中。
+
+- 2026-12-19 `python scripts/verify_baseline.py tests/test_config.py::test_every_settings_field_is_documented_in_env_example tests/test_config_catalog.py::TestClassification::test_partition_is_complete tests/test_config_catalog.py::TestClassification::test_groups_are_emitted_once_and_cover_every_item -q` 判定 REGRESSION，190f119b 三项通过、工作树三项失败，退出 1。按显性失败停，未提交。
+
+- 2026-12-19 用户再次发来「auto」，沿用 G6 内部审批与放行范围。05b 只读规划两次失败，7f3306d24f014c288c1c13eaa8fe709f 返回 server_busy，99f9130ead80425c8936a566b7f66bd1 超出 15 次迭代。按显性失败停止，未放行、未修改票树、未提交。
+
+- 本轮用户原话「auto」。G6 既定范围内自动审批、检查点和最终放行均以验收通过为前提，外部操作除外。续跑 05b。
+
+- 2026-12-19 用户原话「auto」。auto 模式自动放行（G6 门 05b，按默认值执行，E89-S01 增补两处配置文件）。SHA256 前缀为 tickets/epic-89-context-rules/entries.toml 33cdaeae924c、同目录 epic-89-context-rules.md 9e1aae106ce1、step-05-define-scope-and-stories/define-scope-and-stories.md 83c61ac8efd2。逐字段比对 HEAD 仅 89.1 写集增加两项，八条单一目标、verify、covers、依赖、并行声明与 unknown 均通过。status 和 next 无问题或顺序冲突。提交后恢复 89.1。
+
 ## 默认裁决账本
 
 | 编号 | 事项 | 默认值 | 替代方案与影响面 |
 |---|---|---|---|
 | A1 | Assumption: 项目同路径文件无效 | 按默认值执行，保留遮蔽 | 回退系统版会影响合并和诊断，可能意外启用规则 |
 | A2 | Assumption: 请求取消 | 按默认值执行，清除触发状态 | 保留到重试会影响隔离和并发测试 |
+| A3 | Assumption: 系统规则开关的手工配置 | 按默认值执行，随 89.1 维护示例及分组 | 独立拆票会推迟配置检查通过时间，影响 89.1 收口 |
 
 ## 本地票树核验
 
@@ -232,14 +249,15 @@ python docs/Goal-6/scripts/tickets.py find docs/Goal-6 89.1
 python docs/Goal-6/scripts/check_tickets.py
 ```
 
+
 ## 交接块（下一轮入口）
 
-- 下一条 89.1 E89-S01，先提交 Step 05。
-- 票树 39 条，done 30，dropped 1，planned 8，依赖链 89.1 至 89.8。G4、G5 已完成。
-- 必读 [需求核验](step-03-analyze-requirements/analyze-requirements.md)、[PRD](prd-context-rules/prd-context-rules.md) 与 [E89](tickets/epic-89-context-rules/epic-89-context-rules.md)。计划与回顾待生成。
-- 门 A 已按用户裁决通过。架构已落盘并挂载 E89 sources，Step 05a/05b 已复验，待提交。
-- 本轮补齐需求稿并保留票树。未提交、未实现、未改票据状态。
-- 宿主上下文水位低，本轮收口 0 条，全量门禁 0 轮，未压缩。如需换会话可先 `/clear` 再发 `/loop auto`。
+- 下一条：89.2 E89-S02（epic-89-context-rules），启动前先恢复 89.1 门禁与提交。
+- 票树实测：counts {total: 39, done: 30, dropped: 1, review: 1, planned: 7} / problems 空 / longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8。
+- 必读：[89.1 计划](tickets/epic-89-context-rules/tickets/story-e89-s01-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · `tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md`（待生成）。
+- 未关闭的门：89.1 全仓回归。CONTEXT_RULES_SYSTEM_ENABLED 缺 .env.example 说明及配置分组（3 项），providers 缺 3 个公开符号文档（1 项），隔离快照缺 .heagent/skills/dig/SKILL.md（4 项）。两处配置文件均超出 89.1 写集，先回 Step 05b 重切。主工作树未跟踪安装脚本的静态检查问题仍保留。
+- 本轮结论：05b 两次规划均未返回报告。续跑时把 89.1 配置回归证据及两处文件 `.env.example` 和 `src/heagent/config/catalog/groups.py` 直接提供给只读规划子会话。89.1 built 未提交，89.2 未开工。
+- 宿主上下文水位：低（收口 0 条，全仓门禁 0 轮，未压缩）。可先 `/clear` 再发 `/loop auto`。
 
 ## 开放问题
 

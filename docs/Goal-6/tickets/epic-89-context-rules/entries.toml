@@ -1,7 +1,7 @@
 [[entry]]
 id = 1
 parallel_group = "e89-s01-discovery"
-write_set = ["src/heagent/context/rules_discovery.py", "src/heagent/config/__init__.py", "tests/test_context_rules.py"]
+write_set = ["src/heagent/context/rules_discovery.py", "src/heagent/config/__init__.py", "tests/test_context_rules.py", ".env.example", "src/heagent/config/catalog/groups.py"]
 unknown = ""
 code = "E89-S01"
 type = "story"
