@@ -5,7 +5,7 @@ parent: brief
 slug: epic-89-context-rules
 title: E89 · 系统级与项目级 Markdown 规则自动加载和按路径生效
 covers: ["R23", "R24", "R25", "R26", "R27", "R28", "R29", "R30"]
-sources: ["docs/Goal-6/brief.md", "docs/frame/context.md"]
+sources: ["docs/Goal-6/brief.md", "docs/frame/context.md", "docs/Goal-6/architecture-context-rules/architecture-context-rules.md"]
 after: []
 risk: high
 refined: true
@@ -43,3 +43,7 @@ status: in-progress
 - [ ] 条件规则 `paths: ["src/**/*.py"]` 首轮缺席，读取 `src/a.py` 后下一轮出现一次。仅访问 `docs/a.md` 的独立请求中始终缺席。
 - [ ] 超额、坏文件、目录链接越界均有解释，原上下文与正常规则仍可使用，模型输入和诊断均无根外内容。
 - [ ] 两期测试与原上下文回归通过，记录实际执行结果和未验证项。
+
+## Notes
+
+Decision: 2026-12-19 每条 Story 对应一项本地需求，按既有前置链分成八批，分别独占测试文件。内部数据结构由各计划确定。项目文件异常时仍遮蔽同路径系统规则，请求取消清除触发状态。

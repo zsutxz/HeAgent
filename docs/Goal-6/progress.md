@@ -1,9 +1,9 @@
 # goal 进度：Goal-6
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
-- Initiative：Goal-6（goal 目录本身即 initiative 根，Step 04 写定）
-- 状态：**in-progress**（项目清单已补齐，用户已授权提交票树迁移）
-- 当前步骤：E89 的 Step 05 收口核对。下一条为 89.1，尚未进入 Step 06 实现。
+- Initiative: docs/Goal-6/
+- 状态：**in-progress**
+- 当前步骤：05b 已验收，待提交规划产物。
 
 ## E89 增量
 
@@ -184,6 +184,43 @@
 
 - 2026-12-19 用户原话「提交」，同意将已有的清单迁移纳入本次提交。七份清单与迁移前内容一致，临时副本读写自检通过。
 
+- 2026-12-19 `77ed1bda` 已提交清单迁移。05b 首次委派角色不可用，改用 planner 后子会话无法读取技能资源，下一轮须将 05b 全文直接附入任务。提交后补跑 `ruff check docs/Goal-6/scripts` 通过，`mypy --follow-imports=skip docs/Goal-6/scripts` 报 27 项错误，按总则 10 停止。
+
+- 2026-12-19 用户原话「auto」。授权 G6 既定范围内经核验的内部审批、检查点和最终放行。保留用户裁决、实际人工操作与外部动作。入口核实 39 条，下一条 89.1。
+
+- 2026-12-19 补充本地脚本类型标注与动态加载检查。`ruff check docs/Goal-6/scripts` 通过，`mypy --follow-imports=skip docs/Goal-6/scripts` 退出码 1，`tickets.py` 第 78–81 行动态模块属性赋值仍有 4 项 `attr-defined` 错误。副本自检未运行。按 loop 总则 10 停止，05b 未放行。
+
+- 2026-12-19 用户再次发出「auto」，沿用 G6 既定范围内的内部审批、检查点和最终放行授权，逐门核验。入口复核 39 条，下一条 89.1。
+
+- 2026-12-19 为动态模块声明 `TicketEngine` 接口。`ruff check docs/Goal-6/scripts` 退出码 1，`tickets.py:73` 报 TC006。根据总则 10 停止，后续 mypy、副本自检与差异检查均未执行，05b 未放行。
+
+- 2026-12-19 用户原话「auto」，重复请求合并执行。G6 内部审批、检查点和最终放行均须先验收，外部动作另行授权。
+
+- 2026-12-19 用户原话「auto」。G6 既定范围内的内部审批、检查点和最终放行须逐门验收。Ruff、mypy --follow-imports=skip、票树副本检查与 Goal-6 差异检查通过。05b 首次委派超出迭代次数，重试与宿主复核均未找到 E89 的需求验证、架构和 05a 审批证据。按步骤失败停止，未放行。
+
+- 2026-12-19 用户原话「auto」。G6 既定范围内授权逐门核验后的内部审批、检查点与最终放行。保留外部操作、用户保留事项及需人工操作的决定。入口实测 6 个 Epic，39 条票，89.1 可启动，先执行 Step 03 增量核验。
+
+- 2026-12-19 用户两次回复「继续」。首次委派触及迭代上限，重试返回需求分析。PRD 八项来源及判据已核对，原 brief 字节保留，票树清单哈希未变。Step 03 总数验收失败，未将继续视为修改契约的授权。
+
+- 2026-12-19 用户原话「同意,继续auto」。仅 G6 本次 Step 03 按零新增验收。原 brief 字节保留，清单哈希不变，E84–E89 共 39 条票。auto 模式自动放行（门 A，brief.md a0c9b6fa，prd-context-rules/prd-context-rules.md dea84c87，R23–R30，按两期范围进入架构）。
+
+- 2026-12-19 架构子会话首次因 server_busy 失败，重试成功。架构 spine D01–D06 已落盘，E89 sources 已挂载，未改 epics.toml 或 entries.toml。auto 模式自动放行（门 B：架构 spine，范围 R23–R30）。
+
+- 2026-12-19 Step 05a/05b：E89 边界沿用既有范围，covers 修正为 R23–R30，8 条 entry 补齐并行组、写集与空 unknown。tickets.py status 无 problems、unpinned_after、undeclared_after、order_conflict。auto 模式自动放行两道切分门。
+
+- 2026-12-19 用户原话「auto」。撤销上条 Step 05 放行。上轮宿主直接索引 status 的可选字段 unknown 导致 KeyError，且错误替换了本地需求号。按原授权重验 G6 内部审批、检查点和最终放行，外部动作除外。门 B 版本 architecture-context-rules/architecture-context-rules.md 85f2f9de，范围 D01–D06。
+
+- 2026-12-19 用户原话「auto」，auto 模式自动放行（05a，epics.toml 46d6624c4382、epic-89-context-rules.md 8101173bb3f5，仅复核已有 E89 边界，零新增，沿用两期进入 05b）。
+
+- 2026-12-19 用户原话「auto」。brief.md 24414c9c3307 仅追加切分决定，门 A 冻结内容不变。auto 模式自动放行（05b，epic-89-context-rules.md 216f63170512，entries.toml cac6f6653d81，八条原字段与 HEAD 一致，按单链八批执行）。逐票 find、status、next、副本自检及差异检查通过。提交规划后先落 89.1 计划。
+
+## 默认裁决账本
+
+| 编号 | 事项 | 默认值 | 替代方案与影响面 |
+|---|---|---|---|
+| A1 | Assumption: 项目同路径文件无效 | 按默认值执行，保留遮蔽 | 回退系统版会影响合并和诊断，可能意外启用规则 |
+| A2 | Assumption: 请求取消 | 按默认值执行，清除触发状态 | 保留到重试会影响隔离和并发测试 |
+
 ## 本地票树核验
 
 在仓库根目录用 Python 3.11 或更高版本及 PyYAML 执行。升级 BMAD 后需重新运行副本检查，以确认清单接口仍兼容。
@@ -197,12 +234,12 @@ python docs/Goal-6/scripts/check_tickets.py
 
 ## 交接块（下一轮入口）
 
-- 下一条：89.1 E89-S01（epic-89-context-rules），通过 Step 05 收口后先落计划再改码。
-- 票树实测：counts {total: 39, done: 30, dropped: 1, planned: 8} / problems 空 / longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8。
-- 必读：`tickets/epic-89-context-rules/tickets/story-e89-s01-plan.md`（待建） · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · E89 回顾待生成。
-- 未关闭的门：05b 尚须核对八条的并行组与写集、补齐切分报告、验收并提交。
-- 本轮结论：[项目清单](../project.md) 与活动指针一致，G4、G5 已放行。沙箱内可用 `python scripts/install_bmad_tickets.py` 恢复全局脚本，随后在同一命令内用显式目标目录查询。
-- 宿主上下文水位：低（本会话收口 0 条，全量门禁 0 轮，未发生压缩）。可先 `/clear` 再发 `/loop auto`。
+- 下一条 89.1 E89-S01，先提交 Step 05。
+- 票树 39 条，done 30，dropped 1，planned 8，依赖链 89.1 至 89.8。G4、G5 已完成。
+- 必读 [需求核验](step-03-analyze-requirements/analyze-requirements.md)、[PRD](prd-context-rules/prd-context-rules.md) 与 [E89](tickets/epic-89-context-rules/epic-89-context-rules.md)。计划与回顾待生成。
+- 门 A 已按用户裁决通过。架构已落盘并挂载 E89 sources，Step 05a/05b 已复验，待提交。
+- 本轮补齐需求稿并保留票树。未提交、未实现、未改票据状态。
+- 宿主上下文水位低，本轮收口 0 条，全量门禁 0 轮，未压缩。如需换会话可先 `/clear` 再发 `/loop auto`。
 
 ## 开放问题
 

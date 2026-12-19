@@ -154,3 +154,41 @@ Decision: 2026-12-16 按用户指定在 Goal-6 追加单一 `epic-88-audit-remed
 ### Done when（E89）
 
 R23–R30 均有通过的回归证据，使用文档与实际命令一致，原 E84–E88 验收记录保留。
+
+## 总结的需求（E89 增量）
+
+用户可以跨项目复用 Markdown 规则，在项目中覆盖同路径规则，并通过 `/rules` 核对模型实际收到哪些规则。第一期 R23–R26 覆盖常驻规则与诊断，第二期 R27–R30 覆盖条件激活、逐条启停及双项目验证。两期各项均为交付必需。
+
+上述范围已记录在 E89。减少重复输入属于假设。未决细节见 [PRD](prd-context-rules/prd-context-rules.md)。
+
+## E89 信封来源
+
+- R23 发现两个目录的规则。来源为 [PRD R23](prd-context-rules/prd-context-rules.md#r23)，对应 E89 R1。
+- R24 稳定合并并隔离异常文件。来源为 [PRD R24](prd-context-rules/prd-context-rules.md#r24)，对应 E89 R2。
+- R25 常驻规则按预算自动刷新。来源为 [PRD R25](prd-context-rules/prd-context-rules.md#r25)，对应 E89 R3。
+- R26 用 /rules 核对实际状态。来源为 [PRD R26](prd-context-rules/prd-context-rules.md#r26)，对应 E89 R4。
+- R27 解析 paths 并按文件操作激活。来源为 [PRD R27](prd-context-rules/prd-context-rules.md#r27)，对应 E89 R5。
+- R28 在同一请求内动态注入。来源为 [PRD R28](prd-context-rules/prd-context-rules.md#r28)，对应 E89 R6。
+- R29 控制单条规则并解释冲突。来源为 [PRD R29](prd-context-rules/prd-context-rules.md#r29)，对应 E89 R7。
+- R30 端到端验证与用户文档。来源为 [PRD R30](prd-context-rules/prd-context-rules.md#r30)，对应 E89 R8。
+
+## Constraints
+
+系统规则默认关闭，项目规则随上下文开关生效。按渲染后的 UTF-8 字节分配预算。
+
+## Done when
+
+沿用上文 E89 完成条件，逐项核对 PRD 中的八项可观察结果。
+
+## Boundaries
+
+保留原有分层上下文顺序及预算。规则不授予工具权限，不执行 YAML 标签，不读取根外目标，不改写用户规则，不推断自然语言语义冲突。
+
+## E89 决策记录
+
+- Decision: 2026-12-19 沿用 R23–R30 与两期范围，保留 G6 历史编号与原验收条件。旧调研不作为 E89 专项证据。
+- Decision: 2026-12-19 同请求重复命中只注入一次。诊断展示相对路径，默认隐藏正文与用户绝对路径。两项均沿用 E89 既有要求。
+
+### Notes（E89 切分）
+
+Decision: 2026-12-19 保留单一 E89，两期均须交付。按来源拆分会割裂覆盖验证，按阶段或模块拆分会分散同一请求的预算、诊断和状态管理。启停、安全、联调和使用文档随 E89 验收。

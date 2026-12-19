@@ -1,5 +1,8 @@
 [[entry]]
 id = 1
+parallel_group = "e89-s01-discovery"
+write_set = ["src/heagent/context/rules_discovery.py", "src/heagent/config/__init__.py", "tests/test_context_rules.py"]
+unknown = ""
 code = "E89-S01"
 type = "story"
 title = "E89-S01 · 发现两个目录的规则"
@@ -13,6 +16,9 @@ refine = false
 
 [[entry]]
 id = 2
+parallel_group = "e89-s02-merge"
+write_set = ["src/heagent/context/rules_discovery.py", "src/heagent/context/rules_merge.py", "tests/test_context_rules.py"]
+unknown = ""
 code = "E89-S02"
 type = "story"
 title = "E89-S02 · 稳定合并并隔离异常文件"
@@ -26,6 +32,9 @@ refine = false
 
 [[entry]]
 id = 3
+parallel_group = "e89-s03-budget"
+write_set = ["src/heagent/context/rules_budget.py", "src/heagent/context/loader.py", "src/heagent/agent/system_prompt.py", "tests/test_context_rules.py"]
+unknown = ""
 code = "E89-S03"
 type = "story"
 title = "E89-S03 · 常驻规则按预算自动刷新"
@@ -39,6 +48,9 @@ refine = false
 
 [[entry]]
 id = 4
+parallel_group = "e89-s04-commands"
+write_set = ["src/heagent/cli/rules_command.py", "src/heagent/cli/interactive.py", "src/heagent/context/loader.py", "src/heagent/agent/system_prompt.py", "tests/test_context_rules.py"]
+unknown = ""
 code = "E89-S04"
 type = "story"
 title = "E89-S04 · 用 /rules 核对实际状态"
@@ -52,6 +64,9 @@ refine = false
 
 [[entry]]
 id = 5
+parallel_group = "e89-s05-paths"
+write_set = ["src/heagent/context/rules_match.py", "src/heagent/context/rules_discovery.py", "src/heagent/context/loader.py", "tests/test_context_rules.py"]
+unknown = ""
 code = "E89-S05"
 type = "story"
 title = "E89-S05 · 解析 paths 并按文件操作激活"
@@ -65,6 +80,9 @@ refine = false
 
 [[entry]]
 id = 6
+parallel_group = "e89-s06-runtime"
+write_set = ["src/heagent/agent/context_runtime.py", "src/heagent/agent/tool_execution.py", "src/heagent/agent/loop.py", "src/heagent/agent/system_prompt.py", "src/heagent/context/loader.py", "src/heagent/context/rules_budget.py", "src/heagent/tools/builtins/file.py", "tests/test_context_rules.py"]
+unknown = ""
 code = "E89-S06"
 type = "story"
 title = "E89-S06 · 在同一请求内动态注入"
@@ -78,6 +96,9 @@ refine = false
 
 [[entry]]
 id = 7
+parallel_group = "e89-s07-toggle"
+write_set = ["src/heagent/cli/rules_command.py", "src/heagent/context/rules_state.py", "src/heagent/context/loader.py", "src/heagent/context/rules_merge.py", "tests/test_context_rules.py"]
+unknown = ""
 code = "E89-S07"
 type = "story"
 title = "E89-S07 · 控制单条规则并解释冲突"
@@ -91,6 +112,9 @@ refine = false
 
 [[entry]]
 id = 8
+parallel_group = "e89-s08-integration"
+write_set = ["tests/test_context_rules.py", "docs/frame/context.md"]
+unknown = ""
 code = "E89-S08"
 type = "story"
 title = "E89-S08 · 端到端验证与用户文档"
