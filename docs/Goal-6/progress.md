@@ -2,12 +2,12 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative：Goal-6（goal 目录本身即 initiative 根，Step 04 写定）
-- 状态：**blocked**（E89 的 loop 入口契约读取受限，E88 已放行，外部证据见 A92）
-- 当前步骤：**step-07-implement-story**（E89 待开始）
+- 状态：**in-progress**（项目清单已补齐，用户已授权提交票树迁移）
+- 当前步骤：E89 的 Step 05 收口核对。下一条为 89.1，尚未进入 Step 06 实现。
 
 ## E89 增量
 
-[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[8 条 Story](tickets/epic-89-context-rules/tickets/tickets.toml) 分两期执行，均待开发。
+[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[8 条 Story](tickets/epic-89-context-rules/entries.toml) 分两期执行，均待开发。
 
 ## 步骤状态（E88 增量）
 
@@ -164,14 +164,45 @@
 
 - `/loop auto` 入口核验发现当前技能包以 Step 07 做 Epic 收口，既有记录以 Step 07 做实现。用户级 `workflow.md` 超过 8192 token，仓库归档版步骤不同。按执行总则 10 暂停，未变更票据状态或审批记录。
 
+- 用户原话 `auto`，授权在 Goal-6 既定范围内按契约核验后自动处理内部审批和最终放行。本轮未放行。系统 `workflow.md` 已完整读取，资源预算阻塞解除。按 `references/tickets.md`「清单真源」，旧名 `tickets.toml` 判红，禁止回落。旧脚本的查询结果仅供迁移核对。
+
+- 用户原话 `auto`，仅授权 Goal-6 既定范围内核验通过后的内部审批及最终放行。本轮未放行。指定脚本缺失，技能库中的 `bmad-agent-po/scripts/tickets.py` 超出 8192 token 手动加载上限。按执行总则 10 停止，未迁移清单或变更票据。
+
+- 再次收到 `auto`，授权范围仍为 Goal-6 既定范围内核验通过后的内部审批与最终放行。复核时 `status`、`next` 均因指定脚本缺失退出 2，七份清单仍为旧名，未放行。
+
+- 用户要求「只改goal6」。七份清单移至 Goal 和各 Epic 根目录，逐字节核对清单与 31 份 plan 均未改变。仅更新活动链接及交接记录，历史路径保留。
+
+- 在 Goal-6 内新增本地票树脚本。复用仓库 `_bmad/method/scripts/tickets.py` 的命令逻辑，直接读写新版清单。`mark`、`pull`、`move` 仅在临时副本验证，未改变实际任务状态。
+
+- 用户原话 `auto` 授权 Goal-6 既定范围内的内部审批、checkpoint 与最终放行，仍须逐项验收。入口缺失，本次未放行任何门。
+
+- 再次收到 `auto`，授权范围沿用 Goal-6 内部审批、checkpoint 和最终放行。复核时共享脚本与项目表仍缺失，按总则 10 保留 `blocked`，未放行。
+
+- 用户原话 `auto` 授权 Goal-6 既定范围内的内部审批、检查点及最终放行。按用户指定的全局技能布局重装并运行票据脚本，项目表缺失，按总则 10 停止，未放行。
+
+- 2026-12-19 用户回复「按你建议.」，补建 [项目清单](../project.md)，沿用 Goal-4 至 Goal-6 目录和历史验收记录。全局脚本复核通过。与 `d96a8e81` 对照，七份迁移后的 TOML 解析内容均未改变。未提交已有迁移改动，未放行 05b。
+
+- 2026-12-19 用户原话「提交」，同意将已有的清单迁移纳入本次提交。七份清单与迁移前内容一致，临时副本读写自检通过。
+
+## 本地票树核验
+
+在仓库根目录用 Python 3.11 或更高版本及 PyYAML 执行。升级 BMAD 后需重新运行副本检查，以确认清单接口仍兼容。
+
+```sh
+python docs/Goal-6/scripts/tickets.py status docs/Goal-6
+python docs/Goal-6/scripts/tickets.py next docs/Goal-6
+python docs/Goal-6/scripts/tickets.py find docs/Goal-6 89.1
+python docs/Goal-6/scripts/check_tickets.py
+```
+
 ## 交接块（下一轮入口）
 
-- Goal-6 / E89 停在入口。恢复时先读取同包 `SKILL.md`、`workflow.md`，再核对既有步骤编号和实现前置产物。
-- 恢复条件为当前版本流程契约可完整读取。宿主上下文水位未测，建议新会话执行 `/loop auto`。
-
-- 下一条为 89.1，发现系统级与项目级规则。89.2–89.8 按票据依赖顺序推进。
-- 票树共有 39 条，done 30、dropped 1、planned 8。E84–E88 验收记录保留。
-- E89 仅完成拆票，未实施或验收。原 A89 与 A92 继续保留。
+- 下一条：89.1 E89-S01（epic-89-context-rules），通过 Step 05 收口后先落计划再改码。
+- 票树实测：counts {total: 39, done: 30, dropped: 1, planned: 8} / problems 空 / longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8。
+- 必读：`tickets/epic-89-context-rules/tickets/story-e89-s01-plan.md`（待建） · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · E89 回顾待生成。
+- 未关闭的门：05b 尚须核对八条的并行组与写集、补齐切分报告、验收并提交。
+- 本轮结论：[项目清单](../project.md) 与活动指针一致，G4、G5 已放行。沙箱内可用 `python scripts/install_bmad_tickets.py` 恢复全局脚本，随后在同一命令内用显式目标目录查询。
+- 宿主上下文水位：低（本会话收口 0 条，全量门禁 0 轮，未发生压缩）。可先 `/clear` 再发 `/loop auto`。
 
 ## 开放问题
 

@@ -20,7 +20,7 @@ status: in-progress
 
 ## Outcome
 
-第一期 89.1–89.4 交付常驻规则与可见的加载结果。第二期 89.5–89.8 交付条件激活、启停、冲突提示和跨项目验证。详见 [Story 清单](tickets/tickets.toml)。
+第一期 89.1–89.4 交付常驻规则与可见的加载结果。第二期 89.5–89.8 交付条件激活、启停、冲突提示和跨项目验证。详见 [Story 清单](entries.toml)。
 
 ## Boundaries
 
