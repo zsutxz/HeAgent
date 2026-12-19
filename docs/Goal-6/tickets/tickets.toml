@@ -1,6 +1,6 @@
 # 外部参考借鉴：sandcastle 采纳项落地（P1–P7）—— epic 表序即构建顺序（E84–E87）
 # 人读编号三处一致：code / title 前缀 / epic 文件 frontmatter 的 code
-# covers 引用 brief.md 信封 Requirements（R1–R12）
+# covers 引用 brief.md 信封 Requirements（E84–E87 对应 R1–R12，E88 对应 R13–R22，E89 对应 R23–R30）
 
 [[epic]]
 id = 84
@@ -45,4 +45,13 @@ code = "E88"
 title = "E88 · 2026-12-16 全项目审查整改与回归验证"
 description = "消除账本与一次性任务重复执行，验证容器启动和双根持久化，统一 Cron 行为，恢复历史性能比较并分离手动测试与发布意图。"
 covers = ["R13", "R14", "R15", "R16", "R17", "R18", "R19", "R20", "R21", "R22"]
+after = []
+
+[[epic]]
+id = 89
+slug = "epic-89-context-rules"
+code = "E89"
+title = "E89 · 系统级与项目级 Markdown 规则自动加载和按路径生效"
+description = "用户可跨项目复用规则，在项目内覆盖同名规则，通过 /rules 核对实际注入内容的来源、状态与预算。"
+covers = ["R23", "R24", "R25", "R26", "R27", "R28", "R29", "R30"]
 after = []

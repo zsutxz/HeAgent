@@ -1,9 +1,13 @@
 # goal 进度：Goal-6
 
-- 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16）
+- 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative：Goal-6（goal 目录本身即 initiative 根，Step 04 写定）
-- 状态：**done**（E88 已放行，外部证据见 A92）
-- 当前步骤：**step-08-system-integration-test**（E88， `auto`）
+- 状态：**blocked**（E89 的 loop 入口契约读取受限，E88 已放行，外部证据见 A92）
+- 当前步骤：**step-07-implement-story**（E89 待开始）
+
+## E89 增量
+
+[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[8 条 Story](tickets/epic-89-context-rules/tickets/tickets.toml) 分两期执行，均待开发。
 
 ## 步骤状态（E88 增量）
 
@@ -158,14 +162,16 @@
 
 - 2026-12-16 Step 08 在完整 Git 克隆复跑 6686 passed、70 skipped、31 deselected、1 xfailed。跨模块 125 passed，端到端 4/4。`auto` 核对后放行，已逐条 mark 88.1–88.12 done。真实联调四项缺证见 A92，不计通过。
 
+- `/loop auto` 入口核验发现当前技能包以 Step 07 做 Epic 收口，既有记录以 Step 07 做实现。用户级 `workflow.md` 超过 8192 token，仓库归档版步骤不同。按执行总则 10 暂停，未变更票据状态或审批记录。
+
 ## 交接块（下一轮入口）
 
-- 下一条：无。Goal-6 已完成。
-- 票树实测：31 条，done 30、dropped 1，无阻塞或依赖错误。
-- 必读：Step 08 总报告及 E88 增量报告。
-- 未关闭的门：无。A89 待裁决，A92 待外部实测。
-- 本轮结论：E88 已放行，未发布或推送。
-- 宿主上下文水位：低，后续新目标另行启动。
+- Goal-6 / E89 停在入口。恢复时先读取同包 `SKILL.md`、`workflow.md`，再核对既有步骤编号和实现前置产物。
+- 恢复条件为当前版本流程契约可完整读取。宿主上下文水位未测，建议新会话执行 `/loop auto`。
+
+- 下一条为 89.1，发现系统级与项目级规则。89.2–89.8 按票据依赖顺序推进。
+- 票树共有 39 条，done 30、dropped 1、planned 8。E84–E88 验收记录保留。
+- E89 仅完成拆票，未实施或验收。原 A89 与 A92 继续保留。
 
 ## 开放问题
 

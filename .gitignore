@@ -84,3 +84,6 @@ pip-audit.json
 .test-review-tmp/
 todo/dig_claude/
 todo/dig/
+
+# CodeTour 巡览文件（本地产物，用户裁定不入库）
+.tours/
