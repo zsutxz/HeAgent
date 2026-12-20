@@ -52,6 +52,7 @@ WHITELIST_GROUPS: tuple[ConfigGroupSpec, ...] = (
             "CONTEXT_FILES_ENABLED",
             "CONTEXT_FILES_MAX_BYTES",
             "CONTEXT_FILES_USER_LEVEL",
+            "CONTEXT_RULES_SYSTEM_ENABLED",
         ),
     ),
     ConfigGroupSpec(

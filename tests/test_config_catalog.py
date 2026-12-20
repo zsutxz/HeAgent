@@ -387,7 +387,10 @@ class TestClassification:
         # + 自觉能力 4 键：OUTPUT_TAG / OUTPUT_MAX_RETRIES / COMPLETION_SIGNAL / RUN_IDLE_TIMEOUT_SECONDS
         #   （E86，三键 + 看门狗默认关；关态逐字旧行为）
         # + 连接失败重试等待 1 键：PROVIDER_CONNECT_RETRY_DELAY_SECONDS（默认 180s，重试同一 provider）
-        assert len(whitelist()) == 63
+        # + 系统规则开关 1 键（E89，独立于用户级 AGENTS.md）
+        assert "CONTEXT_RULES_SYSTEM_ENABLED" in whitelist()
+        assert classify("CONTEXT_RULES_SYSTEM_ENABLED").group == "context"
+        assert len(whitelist()) == 64
 
     def test_partition_is_complete(self) -> None:
         """AC9：每个字段都落在白名单或某条排除规则里 —— 残留 0（没有「只读但无原因」）。"""

@@ -281,6 +281,8 @@ class Settings(BaseSettings):
     context_files_max_bytes: int = Field(default=32768, ge=1)
     # 是否纳入用户级 ~/.heagent/AGENTS.md；默认关——全局文件会静默影响每个项目。
     context_files_user_level: bool = Field(default=False)
+    # 系统规则独立于用户级 AGENTS.md，仍受 context_files_enabled 总开关约束。
+    context_rules_system_enabled: bool = Field(default=False)
 
     # ── 事件传输（JSONL / rollout） ──
     # 每 run 事件落盘 <root>/.heagent/runs/<run_id>/rollout.jsonl（可 replay 回放）；含工具原始输出，按需开启。

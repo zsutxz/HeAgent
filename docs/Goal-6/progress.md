@@ -2,12 +2,12 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
-- 状态：**in-progress**（05b 复核通过，待恢复 89.1 门禁）
-- 当前步骤：Step 05 收口，随后回 Step 06 复验 89.1。next 首条为 89.2。
+- 状态：**in-progress**
+- 当前步骤：Step 06，89.1 已通过单条审查和容器全仓门禁，下一条为 89.2。
 
 ## E89 增量
 
-[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[8 条 Story](tickets/epic-89-context-rules/entries.toml) 分两期执行，89.1 已 built 待提交，89.2–89.8 待开发。
+[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[8 条 Story](tickets/epic-89-context-rules/entries.toml) 分两期执行，89.1 已 built，89.2–89.8 待开发。
 
 ## 步骤状态（E88 增量）
 
@@ -230,6 +230,18 @@
 
 - 2026-12-19 用户原话「auto」。auto 模式自动放行（G6 门 05b，按默认值执行，E89-S01 增补两处配置文件）。SHA256 前缀为 tickets/epic-89-context-rules/entries.toml 33cdaeae924c、同目录 epic-89-context-rules.md 9e1aae106ce1、step-05-define-scope-and-stories/define-scope-and-stories.md 83c61ac8efd2。逐字段比对 HEAD 仅 89.1 写集增加两项，八条单一目标、verify、covers、依赖、并行声明与 unknown 均通过。status 和 next 无问题或顺序冲突。提交后恢复 89.1。
 
+- 2026-12-19 05b 提交 e52a9529，已核对四个规划文件。Step 06 的 89.1 两次实现委派 da247d7f4ca7460dbbba8980bc78a7c1 与 c91f7906d2fa4c5fb6f3f17dae3fc2dd 均在首次响应返回 server_busy，按显性失败停止。未执行本轮实现验证，未提交实现。
+
+- 2026-12-20 续跑 89.1。宿主复跑计划中的三条命令。discovery 15 通过、1 跳过、14 未选中，规则和 loader 共 29 通过、1 跳过，配置 3 通过。Windows 使用真实 NTFS 目录联接，文件符号链接因 WinError 1314 跳过。只读审查通过。隔离副本移除配置分组键后分类守卫具名失败，恢复后通过。
+- 全仓门禁首轮因安装脚本直接调用 `is_symlink()` 退出 1。以 `e52a9529` 对照，脚本检查在工作区失败、HEAD 通过。Provider 与 dig 用例在两边均为 14 通过、5 失败。用户批准单独修复三处，并同意门禁通过后分两笔本地提交，再继续 89.2。
+- 安装脚本改用共享链接检查，临时目录验证重复安装、冲突保护与联接拒绝。补齐三个 Provider 公开符号文档。dig 改用隔离系统技能库验证命令匹配与参数转发，保留项目副本删除决定。静态契约 11 项、文档与链接检查 15 项、dig 5 项通过。
+- 本机 `.venv` 额外安装的 NumPy 2.5.2 声明使用 Python 3.12 语法，默认 mypy 目标为 3.11，解析失败。指定 `.lockenv` 解释器后同一目标下 252 个源码文件通过。后续全仓门禁使用 `.lockenv`，不修改项目版本和检查配置。
+
+- 2026-12-20 Windows 工作区全量回归 6757 通过、32 失败、25 跳过、1 预期失败、31 未选中，覆盖率 92.91%。`verify_baseline.py` 确认白名单计数在 HEAD 通过、当前失败。用户批准 05b 增补 `tests/test_config_catalog.py`，与 89.1 一起提交，8 条目标、验证和依赖不变。补上键名、分组与 64 键精确计数后配置目录 61 项通过。
+- Windows 文件锁取消场景在两边均为 5 失败、1 通过。用户批准在独立修复中给测试替身传真实 `os.SEEK_END`，复跑文件锁、分类计数、Provider 文档、链接和 dig 共 42 项通过。给子进程设置本机 `OPENSSL_CONF` 后 TLS 32 通过、证书生成 28 通过和 1 跳过。另两项沙箱测试在 HEAD 和工作区均因 Windows 盘符及符号链接权限失败，技能元数据测试仅工作区因忽略的本机技能失败。保留本机文件，按仓库 Python 3.11 门禁镜像复验待提交快照。
+
+- 2026-12-20 首次容器快照未含 Git 索引，6740 通过，导航守卫报错。重新导出 HEAD 加 17 个批准文件，容器内恢复 1779 条索引，导航测试通过。使用 `heagent-sandbox:3.11-gates` 运行 `python scripts/quality_gate.py`，6741 通过、73 跳过、31 未选中、1 预期失败，覆盖率 93.26%。Ruff、mypy（252 文件）、Bandit（中高风险 0）及其余门禁全部通过。已逐文件对照快照，独立修复提交 `20714952`。Windows 工作区的三项差异见上文。
+
 ## 默认裁决账本
 
 | 编号 | 事项 | 默认值 | 替代方案与影响面 |
@@ -252,12 +264,12 @@ python docs/Goal-6/scripts/check_tickets.py
 
 ## 交接块（下一轮入口）
 
-- 下一条：89.2 E89-S02（epic-89-context-rules），启动前先恢复 89.1 门禁与提交。
+- 下一条：89.2 E89-S02（epic-89-context-rules），稳定合并并隔离异常文件。
 - 票树实测：counts {total: 39, done: 30, dropped: 1, review: 1, planned: 7} / problems 空 / longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8。
 - 必读：[89.1 计划](tickets/epic-89-context-rules/tickets/story-e89-s01-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · `tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md`（待生成）。
-- 未关闭的门：89.1 全仓回归。CONTEXT_RULES_SYSTEM_ENABLED 缺 .env.example 说明及配置分组（3 项），providers 缺 3 个公开符号文档（1 项），隔离快照缺 .heagent/skills/dig/SKILL.md（4 项）。两处配置文件均超出 89.1 写集，先回 Step 05b 重切。主工作树未跟踪安装脚本的静态检查问题仍保留。
-- 本轮结论：05b 两次规划均未返回报告。续跑时把 89.1 配置回归证据及两处文件 `.env.example` 和 `src/heagent/config/catalog/groups.py` 直接提供给只读规划子会话。89.1 built 未提交，89.2 未开工。
-- 宿主上下文水位：低（收口 0 条，全仓门禁 0 轮，未压缩）。可先 `/clear` 再发 `/loop auto`。
+- 未关闭的门：89.1 无。后续提交须另行确认。
+- 本轮结论：89.1 的 `discover_rules` 返回按来源和相对路径排序的候选。89.2 先判断同路径项目覆盖，再处理异常原因，禁止异常项目版回退到系统版。
+- 宿主上下文水位：中（收口 1 条，多轮全仓门禁，未压缩）。可先 `/clear` 再发 `/loop next`。
 
 ## 开放问题
 

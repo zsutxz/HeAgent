@@ -49,3 +49,5 @@ status: in-progress
 Decision: 2026-12-19 每条 Story 对应一项本地需求，按既有前置链分成八批，分别独占测试文件。内部数据结构由各计划确定。项目文件异常时仍遮蔽同路径系统规则，请求取消清除触发状态。
 
 Decision: 2026-12-19 E89-S01 增加 `.env.example` 与 `src/heagent/config/catalog/groups.py` 两处手工维护的配置文件。系统规则开关的示例和分组随字段一起交付。保留八条 Story 的目标、验证命令、前置和并行组。
+
+Decision: 2026-12-20 用户批准 E89-S01 同步维护 `tests/test_config_catalog.py`。可写键从 63 个增至 64 个，须同时验证系统规则开关在上下文分组中。
