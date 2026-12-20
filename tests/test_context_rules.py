@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import multiprocessing
 import sys
 from collections.abc import AsyncIterator, Iterator
 from contextlib import aclosing, contextmanager
@@ -849,3 +850,197 @@ async def test_runtime_window_reset_without_dynamic_rules(runtime_root: Path, mo
     _reset_on_iteration(loop, monkeypatch, 1)
     await loop.run("go", system="CUSTOM")
     assert systems == ["CUSTOM", "[Progress summary]\n已完成第一步"]
+
+
+@pytest.fixture
+def controls_root(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """隔离工作区及用户规则目录。"""
+    with _rule_project(monkeypatch, "89.7") as root:
+        _write(root / ".heagent/rules/team/git.md", "项目秘密")
+        _write(root.parent / "home/rules/team/git.md", "系统秘密")
+        yield root
+
+
+def _controls_request(root: Path, command: RulesCommand) -> str:
+    with command.request():
+        return _prompt(root, Settings.model_construct(context_rules_system_enabled=True)) or ""
+
+
+async def _controls_command(command: RulesCommand, args: str = "") -> None:
+    registry = SlashRegistry()
+    command.register(registry)
+    assert await interactive._handle_slash(f"/rules {args}".strip(), registry)
+
+
+def _controls_restart(root: Path) -> None:
+    command = RulesCommand()
+    assert "秘密" not in _controls_request(root, command)
+    assert command.report is not None
+    assert ("project", "team/git.md", "disabled") in command.report.rows
+
+
+async def test_controls_restart_restore_report(controls_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """重建会话后共享规范化工作区设置，禁用不触发系统回退。"""
+    root = controls_root
+    command = RulesCommand()
+    assert "项目秘密" in _controls_request(root, command)
+    await _controls_command(command, "disable project team/git.md")
+    await _controls_command(command)
+    first = capsys.readouterr().err
+    assert "下次请求生效" in first and "[loaded]" in first
+    assert "同名遮蔽：project 'team/git.md' 覆盖 system 'team/git.md'" in first
+    assert "不推断自然语言语义矛盾" in first
+    process = multiprocessing.get_context("spawn").Process(target=_controls_restart, args=(root,))
+    process.start()
+    process.join(timeout=30)
+    assert process.exitcode == 0
+    restarted = RulesCommand()
+    assert "秘密" not in _controls_request(root / ".git/..", restarted)
+    await _controls_command(restarted)
+    second = capsys.readouterr().err
+    assert "[disabled]" in second and "[shadowed]" in second
+    assert restarted.report is not None
+    diagnostics = first + second + repr(restarted.report) + restarted.report.model_dump_json()
+    assert str(root.parent) not in diagnostics and "秘密" not in diagnostics
+    await _controls_command(restarted, "enable project team/git.md")
+    assert "项目秘密" in _controls_request(root, command)
+    assert (root / ".heagent/rules/team/git.md").read_text(encoding="utf-8") == "项目秘密"
+
+
+async def test_controls_unique_double_space_path(controls_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """斜杠命令折叠空白后，仍按唯一的真实路径启停和回显。"""
+    _write(controls_root / ".heagent/rules/a  b.md", "双空格正文")
+    command = RulesCommand()
+    assert "双空格正文" in _controls_request(controls_root, command)
+    await _controls_command(command, "disable project a  b.md")
+    assert "已禁用 project 'a  b.md'" in capsys.readouterr().err
+    assert "双空格正文" not in _controls_request(controls_root, command)
+    assert command.report is not None
+    assert ("project", "a  b.md", "disabled") in command.report.rows
+    await _controls_command(command, "enable project a b.md")
+    assert "已启用 project 'a  b.md'" in capsys.readouterr().err
+    assert "双空格正文" in _controls_request(controls_root, command)
+
+
+async def test_controls_ambiguous_whitespace_snapshot(controls_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """当前目录只剩一个文件时，仍拒绝快照中折叠后有歧义的标识。"""
+    rules = controls_root / ".heagent/rules"
+    _write(rules / "a b.md", "one")
+    _write(rules / "a  b.md", "two")
+    command = RulesCommand()
+    _controls_request(controls_root, command)
+    (rules / "a  b.md").unlink()
+    await _controls_command(command, "disable project a b.md")
+    assert "歧义" in capsys.readouterr().err
+    assert not (controls_root.parent / "home/rules-state").exists()
+
+
+async def test_controls_reject_nonprintable_whitespace(controls_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """真实路径含不换行空格，折叠后虽唯一也不能写入设置。"""
+    _write(controls_root / ".heagent/rules/a\u00a0b.md", "正文")
+    command = RulesCommand()
+    _controls_request(controls_root, command)
+    await _controls_command(command, "disable project a b.md")
+    assert "未找到可操作的规则" in capsys.readouterr().err
+    assert not (controls_root.parent / "home/rules-state").exists()
+
+
+async def test_controls_concurrent_projects_and_sources(controls_root: Path) -> None:
+    """同一用户目录下并发扫描的项目各自应用来源设置。"""
+    other = controls_root.parent / "other"
+    (other / ".git").mkdir(parents=True)
+    a, b = RulesCommand(), RulesCommand()
+
+    async def scan() -> tuple[str, str]:
+        return await asyncio.gather(
+            asyncio.to_thread(_controls_request, controls_root, a), asyncio.to_thread(_controls_request, other, b)
+        )
+
+    await scan()
+    await _controls_command(a, "disable system team/git.md")
+    (controls_root / ".heagent/rules/team/git.md").unlink()
+    left, right = await scan()
+    assert "系统秘密" not in left and "系统秘密" in right
+    await _controls_command(b, "disable system team/git.md")
+    await _controls_command(a, "enable system team/git.md")
+    left, right = await scan()
+    assert "系统秘密" in left and "系统秘密" not in right
+
+
+async def test_controls_reject_invalid_missing_ambiguous(
+    controls_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """无效参数、消失文件和非唯一快照均不得创建状态。"""
+    command = RulesCommand()
+    _controls_request(controls_root, command)
+    for arg in (
+        "disable team/git.md",
+        "disable project ../git.md",
+        "enable system /secret.md",
+        "disable local x.md",
+        "disable project git.md",
+        "enable project team//git.md",
+        "disable project C:/secret.md",
+    ):
+        await _controls_command(command, arg)
+    assert command.report is not None
+    command.report.rows += (("project", "team/git.md", "loaded"),)
+    await _controls_command(command)
+    await _controls_command(command, "disable project team/git.md")
+    (controls_root.parent / "home/rules/team/git.md").unlink()
+    await _controls_command(command, "enable system team/git.md")
+    output = capsys.readouterr().err
+    assert output.count("重复标识") == 2 and "歧义" in output and "未找到" in output
+    assert "secret" not in output and not (controls_root.parent / "home/rules-state").exists()
+
+
+async def test_controls_runtime_refresh(controls_root: Path) -> None:
+    """文件操作触发动态刷新时沿用请求开关。"""
+    _write(controls_root / ".heagent/rules/条件.md", "---\npaths: ['src/**/*.py']\n---\nDYNAMIC_ONLY")
+    _write(controls_root / "src/a.py", "sample")
+    command = RulesCommand()
+    _controls_request(controls_root, command)
+    for action, expected in (("disable", False), ("enable", True)):
+        await _controls_command(command, f"{action} project 条件.md")
+        systems: list[str] = []
+        with command.request():
+            await _runtime_loop(controls_root, [["src/a.py"]], systems).run("go", system="CUSTOM")
+        assert ["DYNAMIC_ONLY" in msg for msg in systems] == [False, expected]
+        assert command.report is not None
+        assert ("project", "条件.md", "loaded" if expected else "disabled") in command.report.rows
+
+
+async def test_controls_unsafe_state(controls_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """拒绝被重定向的存储目录，保留分层上下文并隐藏错误细节。"""
+    external = controls_root.parent / "private"
+    external.mkdir()
+    _link_directory(controls_root.parent / "home/rules-state", external)
+    _write(controls_root / "AGENTS.md", "分层上下文")
+    command = RulesCommand()
+    prompt = _controls_request(controls_root, command)
+    assert "分层上下文" in prompt and "秘密" not in prompt
+    await _controls_command(command, "disable project team/git.md")
+    await _controls_command(command)
+    output = capsys.readouterr().err
+    assert "未能保存" in output and "[state_error]" in output
+    assert str(controls_root.parent) not in output and not list(external.iterdir())
+
+
+async def test_controls_preserve_settings_on_error(controls_root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """验证路径空白歧义、未找到以及损坏设置均不覆盖原文件。"""
+    command = RulesCommand()
+    _controls_request(controls_root, command)
+    await _controls_command(command, "disable project team/git.md")
+    (state,) = (controls_root.parent / "home/rules-state").glob("*.json")
+    original = state.read_text(encoding="utf-8")
+    assert str(controls_root) not in original and "秘密" not in original
+    _write(controls_root / ".heagent/rules/a b.md", "one")
+    _write(controls_root / ".heagent/rules/a  b.md", "two")
+    await _controls_command(command, "disable project a  b.md")
+    await _controls_command(command, "disable project missing.md")
+    assert "歧义" in capsys.readouterr().err
+    assert state.read_text(encoding="utf-8") == original
+    _write(state, "损坏的设置")
+    await _controls_command(command, "enable project team/git.md")
+    assert "未能保存" in capsys.readouterr().err
+    assert state.read_text(encoding="utf-8") == "损坏的设置"

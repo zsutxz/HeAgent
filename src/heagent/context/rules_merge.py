@@ -10,6 +10,8 @@ from heagent.context.rules_discovery import RuleCandidate
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from heagent.context.rules_state import RuleKey
+
 
 @dataclass(frozen=True, slots=True)
 class MergedRules:
@@ -19,7 +21,9 @@ class MergedRules:
     skipped: tuple[RuleCandidate, ...]
 
 
-def merge_rules(candidates: Iterable[RuleCandidate]) -> MergedRules:
+def merge_rules(
+    candidates: Iterable[RuleCandidate], *, disabled: frozenset[RuleKey] | None = frozenset()
+) -> MergedRules:
     """按完整相对路径排序，同路径先列项目版，再列被遮蔽的系统版。"""
     ordered = sorted(candidates, key=lambda item: (item.relative_path, item.source == "system"))
     # 即使项目文件损坏或暂不可读，也不能意外启用同路径系统规则。
@@ -28,7 +32,15 @@ def merge_rules(candidates: Iterable[RuleCandidate]) -> MergedRules:
     skipped: list[RuleCandidate] = []
     for item in ordered:
         shadowed = item.source == "system" and item.relative_path in project_paths
-        reason = "shadowed" if shadowed else item.reason
+        reason: str | None
+        if shadowed:
+            reason = "shadowed"
+        elif disabled is None:
+            reason = "state_error"
+        elif (item.source, item.relative_path) in disabled:
+            reason = "disabled"
+        else:
+            reason = item.reason
         if reason is None:
             rules.append(item)
         else:

@@ -20,11 +20,12 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 from heagent.context.rules_budget import SECTION_SEPARATOR, SEPARATOR_BYTES, RuleBudget, budget_rules
 from heagent.context.rules_discovery import discover_rules
 from heagent.context.rules_merge import merge_rules
+from heagent.context.rules_state import RuleKey, disabled_rules
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -60,6 +61,7 @@ class RuleReport(BaseModel):
     """本次项目上下文的诊断。每行仅保留来源、相对路径及状态码。"""
 
     state: Literal["disabled", "no_workspace", "enabled", "discarded"] | None = None
+    _workspace: Path | None = PrivateAttr(default=None)
     system_enabled: bool = False
     bytes_used: int = 0
     limit: int = 0
@@ -89,6 +91,7 @@ class ContextBundle(BaseModel):
     # 最终渲染串的 UTF-8 字节数（含规则、分隔符和省略说明行）。
     bytes_used: int = 0
     rule_budget: RuleBudget = Field(default_factory=RuleBudget)
+    _disabled: frozenset[RuleKey] | None = PrivateAttr(default_factory=frozenset)
 
     @property
     def truncated(self) -> bool:
@@ -117,7 +120,7 @@ class ContextBundle(BaseModel):
 
 def refresh_rules(bundle: ContextBundle, root: Path, settings: Settings, paths: set[Path]) -> None:
     """只重选规则，保留首轮分层文件及其实际占用的字节。"""
-    merged = merge_rules(discover_rules(root, settings, rule_paths=paths))
+    merged = merge_rules(discover_rules(root, settings, rule_paths=paths), disabled=bundle._disabled)
     bundle.rule_budget = RuleBudget()
     context_bytes = len((bundle.render() or "").encode("utf-8"))
     bundle.rule_budget = budget_rules(merged, limit=settings.context_files_max_bytes, context_bytes=context_bytes)
@@ -254,7 +257,13 @@ def collect_context_files(
 
     start = Path(cwd or ".").resolve()
     # 工作区由调用方指定，分层上下文的仓库边界不扩大规则的读取范围。
-    merged = merge_rules(discover_rules(start, settings, rule_paths=rule_paths))
+    candidates = discover_rules(start, settings, rule_paths=rule_paths)
+    try:
+        disabled = disabled_rules(start) if settings.context_files_enabled else frozenset()
+    except (OSError, ValueError, RuntimeError):
+        # 状态不可用时保留分层上下文，避免重新启用已禁用的规则。
+        disabled = None
+    merged = merge_rules(candidates, disabled=disabled)
     dirs = _level_dirs(start, max_levels=max_levels)
     outermost = dirs[0]
     logger.debug("Context level chain (outermost → cwd): %s", [str(d) for d in dirs])
@@ -326,6 +335,7 @@ def collect_context_files(
         else:
             # 说明本身也受预算约束，具体省略项已留在 omitted 及 warning 中。
             bundle.omitted_note = ""
+    bundle._disabled = disabled
     bundle.rule_budget = budget_rules(merged, limit=limit, context_bytes=limit - remaining)
     bundle.bytes_used = len((bundle.render() or "").encode("utf-8"))
     return bundle
@@ -362,6 +372,8 @@ def load_context_files(
         max_levels=max_levels,
         rule_paths=rule_paths,
     )
+    if report is not None:
+        report._workspace = Path(cwd or ".").resolve()
     if capture is not None:
         capture(bundle)
     return render_context(bundle, report)

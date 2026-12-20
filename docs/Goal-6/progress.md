@@ -3,7 +3,7 @@
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
 - 状态：**in_progress**
-- 当前步骤：Step 07，89.6 复审及全仓门禁通过，用户已确认提交。
+- 当前步骤：Step 07，89.7 复审和门禁通过，用户已确认提交。
 
 ## E89 增量
 
@@ -299,13 +299,17 @@ python docs/Goal-6/scripts/check_tickets.py
 
 - 用户原话「确认提交」，同意以 tan 身份提交 89.6 已呈报的八个文件，不推送。
 
+- 89.6 提交 `4ad06bdc` 已核对八文件，作者及提交者均为 tan。89.7 依赖 89.6，按表序串行。首次专项 6 项、模块 93 项通过，变异后 3 项失败，复原 6 项通过。修复连续空格路径误拒后专项 9 项、模块 96 项通过，五文件 mypy 通过，独立复审通过。在独立工作树运行 `python scripts/quality_gate.py` 全绿，6808 通过、73 跳过、31 未选、1 预期失败、1 警告，覆盖率 93.35%。核对五个代码和测试文件与主工作区一致。见 `.heagent/tmp/Goal-6/89.7/gate.log`。
+
+- 用户原话「确认提交」，同意以 tan 身份提交 89.7 已呈报的七个文件，不推送。
+
 ## 交接块（下一轮入口）
 
-- 下一条：确认并提交 89.6 后进入 89.7，按依赖串行。
-- 票树实测：counts {total: 39, done: 30, dropped: 1, review: 6, planned: 2} / problems 空 / longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8。
-- 必读：[89.6 计划](tickets/epic-89-context-rules/tickets/story-e89-s06-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · `tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md`（待生成）。
-- 未关闭的门：89.6 无。
-- 本轮结论：89.6 已 built，复审与全仓门禁通过。拟用 tan 提交 `feat(e89-s06): 在同一请求内按文件访问动态注入规则`，含 `src/heagent/agent/` 下的 `context_runtime.py`、`loop.py`、`system_prompt.py`，`src/heagent/context/loader.py`、`src/heagent/tools/builtins/file.py`、`tests/test_context_rules.py`、89.6 计划与本进度文件。
+- 下一条：确认并提交 89.7 后，进入 89.8 端到端验证与用户文档。
+- 票树实测：counts {total: 39, done: 30, dropped: 1, review: 7, planned: 1} / problems 空 / longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8。
+- 必读：[89.7 计划](tickets/epic-89-context-rules/tickets/story-e89-s07-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · `tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md`（待生成）。
+- 未关闭的门：89.7 无。
+- 本轮结论：89.7 已 built，拟以 tan 提交 `feat(e89-s07): 按工作区启停规则并解释同名遮蔽`。
 - 宿主上下文水位：中。续跑 `/loop auto`。
 
 ## 开放问题
