@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -52,6 +53,7 @@ def _discover(source: RuleSource, base: Path, suffix: str) -> list[RuleCandidate
         try:
             entries = list(directory.iterdir())
         except OSError:
+            found.append(RuleCandidate(source, prefix.as_posix(), reason="unreadable"))
             continue
         for entry in entries:
             relative = prefix / entry.name
@@ -66,8 +68,12 @@ def _discover(source: RuleSource, base: Path, suffix: str) -> list[RuleCandidate
                     pending.append((target, relative, ancestors | {target}))
                 elif entry.suffix.lower() == ".md" and target.is_file():
                     found.append(_read_rule(source, label, target))
-            except (OSError, RuntimeError):
-                found.append(RuleCandidate(source, label, reason="unreadable"))
+            except RuntimeError:
+                # Python 3.12 及以下的 resolve(strict=True) 用 RuntimeError 表示循环链接。
+                found.append(RuleCandidate(source, label, reason="cycle"))
+            except OSError as exc:
+                reason = "cycle" if exc.errno == errno.ELOOP else "unreadable"
+                found.append(RuleCandidate(source, label, reason=reason))
     return sorted(found, key=lambda item: item.relative_path)
 
 

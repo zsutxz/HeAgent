@@ -1,9 +1,11 @@
-"""E89 规则发现及原上下文兼容性。"""
+"""E89 规则发现、合并及原上下文兼容性。"""
 
 from __future__ import annotations
 
+import errno
 import sys
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -12,16 +14,29 @@ import pytest
 from heagent.config import Settings
 from heagent.context.loader import load_context_files
 from heagent.context.rules_discovery import RuleCandidate, discover_rules
+from heagent.context.rules_merge import merge_rules
 
 
-@pytest.fixture
-def discovery_root(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    parent = Path(__file__).resolve().parents[1] / ".heagent/tmp/Goal-6/89.1"
+@contextmanager
+def _rule_project(monkeypatch: pytest.MonkeyPatch, ticket: str) -> Iterator[Path]:
+    parent = Path(__file__).resolve().parents[1] / ".heagent/tmp/Goal-6" / ticket
     parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=parent) as temp:
         project = Path(temp) / "project"
         (project / ".git").mkdir(parents=True)
         monkeypatch.setenv("HEAGENT_HOME", str(Path(temp) / "home"))
+        yield project
+
+
+@pytest.fixture
+def discovery_root(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    with _rule_project(monkeypatch, "89.1") as project:
+        yield project
+
+
+@pytest.fixture
+def merge_root(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    with _rule_project(monkeypatch, "89.2") as project:
         yield project
 
 
@@ -98,7 +113,7 @@ def test_discovery_frontmatter_and_invalid_utf8(discovery_root: Path) -> None:
 
 
 @pytest.mark.parametrize("file_link", [False, True], ids=["directories", "with-file-symlink"])
-def test_discovery_links_stay_inside_rules(
+def test_discovery_and_merge_links_stay_inside_rules(
     discovery_root: Path, monkeypatch: pytest.MonkeyPatch, file_link: bool
 ) -> None:
     rules = discovery_root / ".heagent/rules"
@@ -128,7 +143,11 @@ def test_discovery_links_stay_inside_rules(
     ]
     if file_link:
         expected.insert(1, RuleCandidate("project", "escaped.md", reason="outside_root"))
-    assert discover_rules(discovery_root, Settings.model_construct()) == expected
+    candidates = discover_rules(discovery_root, Settings.model_construct())
+    assert candidates == expected
+    merged = merge_rules(candidates)
+    assert merged.rules == (RuleCandidate("project", "ok.md", "正常"),)
+    assert merged.skipped == tuple(expected[:-1])
 
 
 @pytest.mark.parametrize("component", [".heagent", ".heagent/rules", "system"])
@@ -139,3 +158,79 @@ def test_discovery_rejects_redirected_root(discovery_root: Path, component: str)
     link.parent.mkdir(parents=True, exist_ok=True)
     _link_directory(link, outside if component == ".heagent" else outside / "rules")
     assert discover_rules(discovery_root, Settings.model_construct(context_rules_system_enabled=True)) == []
+
+
+def test_merge_uses_full_relative_paths_independent_of_scan_order(merge_root: Path) -> None:
+    project = merge_root / ".heagent/rules"
+    system = merge_root.parent / "home/rules"
+    _write(system / "git.md", "系统")
+    _write(system / "sub/git.md", "子目录")
+    _write(project / "git.md", "项目")
+    _write(project / "a/git.md", "另一目录")
+    candidates = discover_rules(merge_root, Settings.model_construct(context_rules_system_enabled=True))
+    merged = merge_rules(candidates)
+    assert merged == merge_rules(reversed(candidates))
+    assert merged.rules == (
+        RuleCandidate("project", "a/git.md", "另一目录"),
+        RuleCandidate("project", "git.md", "项目"),
+        RuleCandidate("system", "sub/git.md", "子目录"),
+    )
+    assert merged.skipped == (RuleCandidate("system", "git.md", reason="shadowed"),)
+
+
+def test_merge_invalid_project_still_shadows_system(merge_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = merge_root / ".heagent/rules"
+    system = merge_root.parent / "home/rules"
+    _write(project / "ok.md", "正常")
+    _write(system / "system.md", "保留")
+    for name in ("bad.md", "locked.md", "conditional.md"):
+        _write(system / name, "禁止回退")
+    (project / "bad.md").write_bytes(b"\xff")
+    _write(project / "conditional.md", "---\npaths: ['**']\n---\n条件正文")
+    _write(project / "locked.md", "不可读")
+    read_text = Path.read_text
+
+    def read(path: Path, *, encoding: str) -> str:
+        if path == project / "locked.md":
+            raise PermissionError(str(path))
+        return read_text(path, encoding=encoding)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    candidates = discover_rules(merge_root, Settings.model_construct(context_rules_system_enabled=True))
+    merged = merge_rules(candidates)
+    assert merged.rules == (RuleCandidate("project", "ok.md", "正常"), RuleCandidate("system", "system.md", "保留"))
+    assert merged.skipped == (
+        RuleCandidate("project", "bad.md", reason="invalid_utf8"),
+        RuleCandidate("system", "bad.md", reason="shadowed"),
+        RuleCandidate("project", "conditional.md", reason="frontmatter"),
+        RuleCandidate("system", "conditional.md", reason="shadowed"),
+        RuleCandidate("project", "locked.md", reason="unreadable"),
+        RuleCandidate("system", "locked.md", reason="shadowed"),
+    )
+
+
+def test_merge_isolates_unreadable_directory_and_link_loop(merge_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rules = merge_root / ".heagent/rules"
+    _write(rules / "private/secret.md", "不可见")
+    _write(rules / "loop.md", "循环")
+    _write(rules / "sub/ok.md", "正常")
+    iterdir, resolve = Path.iterdir, Path.resolve
+
+    def list_directory(path: Path) -> Iterator[Path]:
+        if path == rules / "private":
+            raise PermissionError(str(path))
+        return iterdir(path)
+
+    def resolve_path(path: Path, strict: bool = False) -> Path:
+        if path == rules / "loop.md":
+            raise OSError(errno.ELOOP, str(path))
+        return resolve(path, strict=strict)
+
+    monkeypatch.setattr(Path, "iterdir", list_directory)
+    monkeypatch.setattr(Path, "resolve", resolve_path)
+    merged = merge_rules(discover_rules(merge_root, Settings.model_construct()))
+    assert merged.rules == (RuleCandidate("project", "sub/ok.md", "正常"),)
+    assert merged.skipped == (
+        RuleCandidate("project", "loop.md", reason="cycle"),
+        RuleCandidate("project", "private", reason="unreadable"),
+    )
