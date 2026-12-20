@@ -108,8 +108,8 @@ class RulesCommand:
         if report is None or report.state != "enabled" or report._workspace is None:
             return "尚无可用工作区记录，请先发送消息。"
         lookup = _slash_path(path)
-        # 快照不能证明文件仍存在，写入前同时核对当前目录。
-        previous = sum(src == source and _slash_path(name) == lookup for src, name, _ in report.rows)
+        # 折叠空白只用于查找，写入前须核对快照与当前目录中的唯一原名。
+        previous = [name for src, name, _ in report.rows if src == source and _slash_path(name) == lookup]
         try:
             settings = Settings.model_construct(
                 context_files_enabled=True, context_rules_system_enabled=report.system_enabled
@@ -119,10 +119,12 @@ class RulesCommand:
                 for item in discover_rules(report._workspace, settings)
                 if item.source == source and _slash_path(item.relative_path) == lookup
             ]
-            if previous > 1 or len(matches) > 1:
+            if len(previous) > 1 or len(matches) > 1:
                 return "重复标识，目标存在歧义，未修改设置。"
             if (
-                not matches
+                not previous
+                or not matches
+                or previous[0] != matches[0].relative_path
                 or not valid_rule_key(source, matches[0].relative_path)
                 or matches[0].reason in ("outside_root", "cycle", "unreadable")
             ):
