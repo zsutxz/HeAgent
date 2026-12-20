@@ -20,7 +20,7 @@ from heagent.cli.interactive import _handle_slash, _render_command_help, _render
 from heagent.cli.slash import SlashRegistry, load_custom_commands
 
 # 内置命令全集（命令面冻结：新增斜杠命令须同步本表与 /help 元数据）。
-BUILTIN_COMMANDS = ("provider", "model", "mcp-prompt", "deferred", "clear", "compact", "help", "goal")
+BUILTIN_COMMANDS = ("provider", "model", "mcp-prompt", "deferred", "clear", "compact", "help", "goal", "rules")
 
 _SECTIONS = ("语法:", "参数:", "示例:")
 

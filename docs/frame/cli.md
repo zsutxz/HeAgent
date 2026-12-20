@@ -15,6 +15,7 @@
 | `console.py` | Click 命令组 + 参数解析 + 单次/交互的**启动编排**（`run` / `replay` / `_run_cli_impl`） |
 | `composition.py` | 装配：provider→engine→AgentLoop、soul、上下文策略、plan mode、dream 调度、事件 sink、路由提取 |
 | `interactive.py` | 单次/交互**执行**：REPL 循环、斜杠命令族、会话 id 解析、内嵌 HTTP 的挂载点 |
+| `rules_command.py` | `/rules` 查看本会话最近一次请求的规则来源、相对路径、状态和项目上下文字节预算。仅保留诊断，不存正文，不重新扫描文件。 |
 | `help_view.py` | `/help` 渲染面：列表版（名字对齐）、详情版（语法/参数/示例三段）、未知命令建议——纯展示，注册与派发仍在 `interactive.py`（守单文件 1000 行上限） |
 | `init.py` | `heagent init` 子命令（全局配置与项目上下文模板） |
 | `goal/` | `/goal` 命令族子包（commands / execution / messages / verify） |

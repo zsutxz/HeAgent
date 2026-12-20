@@ -3,11 +3,11 @@
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
 - 状态：**in-progress**
-- 当前步骤：Step 06，89.3 已通过审查和全仓门禁。下一条为 89.4。
+- 当前步骤：Step 06，89.1–89.4 已通过单条审查和全仓门禁。下一条为 89.5。
 
 ## E89 增量
 
-[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[8 条 Story](tickets/epic-89-context-rules/entries.toml) 分两期执行，89.1–89.3 已 built，89.4–89.8 待开发。
+[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[8 条 Story](tickets/epic-89-context-rules/entries.toml) 分两期执行，89.1–89.4 已 built，89.5–89.8 待开发。
 
 ## 步骤状态（E88 增量）
 
@@ -252,6 +252,14 @@
 
 - 2026-12-20 89.3 初版容器门禁 6749 项通过。修复文件名后，以真实 Linux 文件验证两个异常文件均被隔离，正常规则仍注入。宿主复跑计划，提示词 6 项通过，Windows 规则与 loader 38 通过、1 跳过，快照 1 通过。容器规则与 loader 39 项全过。`heagent-sandbox:3.11-gates` 最终快照 `python scripts/quality_gate.py` 6750 通过、73 跳过、31 未选中、1 预期失败、1 警告，覆盖率 93.29%，Ruff、mypy（254 个文件）、Bandit 及其他门禁全部通过。用户确认六个文件本地提交，继续 89.4。
 
+- 2026-12-20 89.3 已提交 `950f1c2f`。89.4 补充范围经 05b 只读复核，用户批准同步 CLI 布局守卫、模块说明和范围记录。
+
+- 2026-12-20 用户批准同步 89.4 帮助清单、README 与 FAQ，并在审核与门禁通过后按 15 个文件本地提交。命令注册前 `/help rules` 用例确认未知命令，注册后通过。规则依旧随请求自动加载，查询不触发扫描或模型调用。
+- 89.4 首轮命令 3 通过，相关回归 113 通过、1 项因 Windows 符号链接权限跳过。宿主以 StubProvider 运行两次真实流式请求，核对查询与模型输入字节数一致，删除和新增文件仅在下一次请求生效。隔离副本分别去掉普通消息的快照绑定、子任务覆盖保护，两项用例分别失败，恢复后通过。复审发现交互层捕获双 Esc 取消时仍可能展示未完成的报告，且 Linux 临时目录清理后触发测试历史写入异常。
+
+- 2026-12-20 修复双 Esc、Ctrl+C、预算和 Provider 异常后的诊断作废，并隔离测试的 readline 历史写入。复审通过。Windows 命令 7 通过、39 未选中，规则、加载器、帮助和架构 117 通过、1 跳过，另 61 项回归通过。两次流式请求再次验证通过。
+- 89.4 初版容器全仓 6754 项通过。修复后 `heagent-sandbox:3.11-gates` 规则和加载器 46 项通过，`python scripts/quality_gate.py` 6758 通过、73 跳过、31 未选中、1 预期失败、1 条 Starlette 弃用警告，覆盖率 93.30%。Ruff、mypy（255 个文件）、Bandit 和其余门禁均通过，历史写入异常未再出现。
+
 ## 默认裁决账本
 
 | 编号 | 事项 | 默认值 | 替代方案与影响面 |
@@ -274,12 +282,12 @@ python docs/Goal-6/scripts/check_tickets.py
 
 ## 交接块（下一轮入口）
 
-- 下一条：89.4 E89-S04（epic-89-context-rules），用 `/rules` 核对实际状态。
-- 票树实测：counts {total: 39, done: 30, dropped: 1, review: 3, planned: 5} / problems 空 / longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8。
-- 必读：[89.3 计划](tickets/epic-89-context-rules/tickets/story-e89-s03-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · `tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md`（待生成）。
-- 未关闭的门：89.3 无。89.4 开发前按用户确认补齐 CLI 布局守卫和模块说明的写集。
-- 本轮结论：`ContextBundle.rule_budget` 的 loaded 和 skipped 不带正文。89.4 应复用本次请求的选择和 bytes_used，避免文件变化导致诊断与实际注入不一致。
-- 宿主上下文水位：中（收口 3 条，多轮全仓门禁，未压缩）。可先 `/clear` 再发 `/loop next`。
+- 下一条：89.5 E89-S05（epic-89-context-rules），解析 paths 并按文件操作激活。
+- 票树实测：counts {total: 39, done: 30, dropped: 1, review: 4, planned: 4} / problems 空 / longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8。
+- 必读：[89.4 计划](tickets/epic-89-context-rules/tickets/story-e89-s04-rules-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · `tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md`（待生成）。
+- 未关闭的门：89.4 无。后续提交需逐笔确认。
+- 本轮结论：常驻规则随请求自动加载。`/rules` 只读最近一次请求的无正文记录，带头部文件目前标为待匹配。89.5 再解析并验证条件。
+- 宿主上下文水位：中（收口 4 条，多轮全仓门禁）。可先 `/clear` 再发 `/loop next`。
 
 ## 开放问题
 

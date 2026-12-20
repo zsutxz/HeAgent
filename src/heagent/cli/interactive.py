@@ -20,6 +20,7 @@ import click
 
 import heagent.tools.builtins  # noqa: F401
 from heagent.agent.cancel_runtime import await_in_foreground
+from heagent.agent.system_prompt import discard_rule_report
 from heagent.cli.composition import (
     _build_dream_scheduler,
     _build_event_sink,
@@ -43,6 +44,7 @@ from heagent.cli.goal import _goal_runner
 from heagent.cli.goal.commands import GOAL_HELP
 from heagent.cli.help_view import _render_command_help, _render_help_list
 from heagent.cli.progress import EngineToolProgressAdapter, ToolProgress
+from heagent.cli.rules_command import RulesCommand
 from heagent.cli.slash import SlashRegistry, load_custom_commands
 from heagent.cli.terminal import KeyInterruptMonitor
 from heagent.cli.wiring import ensure_runtime_config
@@ -384,8 +386,9 @@ async def _run_chat(
             cron_notifier=_build_cron_notifier(http, ensure_runtime_config(engine)),
         )
         dream_scheduler = _build_dream_scheduler(settings, provider, engine, session, skills, facts, profile, soul)
+        rules = RulesCommand()
         registry = _build_slash_registry(
-            provider, mcp_manager, session, session_id, loop, system, loop.cron_store, skills
+            provider, mcp_manager, session, session_id, loop, system, loop.cron_store, skills, rules
         )
         click.echo(
             f"HeAgent interactive mode (session: {session_id}). Type your message (Esc to pause, Enter to resume, double Esc to interrupt, Ctrl+C to exit)."
@@ -418,7 +421,8 @@ async def _run_chat(
                     if handled:
                         continue
 
-                await _run_prompt(loop, user_input, system, session_id)
+                with rules.request():
+                    await _run_prompt(loop, user_input, system, session_id)
         finally:
             if dream_scheduler:
                 await dream_scheduler.stop()
@@ -476,6 +480,7 @@ async def _run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_
                     break
                 if interrupt_wait in done:
                     interrupted_by_esc = True
+                    discard_rule_report()
                     # 双 Esc = 用户取消：先置意图再取消，运行栈据此把 ``metadata["cancelled"]``
                     # 落盘（A81），这条 run 之后不会被自动续跑。
                     loop.mark_user_cancelled()
@@ -495,6 +500,7 @@ async def _run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_
             await asyncio.shield(run_task)
         except asyncio.CancelledError:
             # Ctrl+C 经 asyncio.Runner 的 SIGINT 处理器同样落在这里（主任务 cancel），与双 Esc 区分开。
+            discard_rule_report()
             if interrupted_by_esc:
                 _echo_status("[interrupted] Run interrupted by double Esc.", line_state)
             else:
@@ -542,9 +548,11 @@ async def _consume_stream(
         _hub_call(hub, "publish_cancelled")
         raise
     except BudgetExceeded as exc:
+        discard_rule_report()
         click.echo(f"[budget exceeded] {exc.message}", err=True)
         _hub_call(hub, "publish_error", exc.message)
     except ERROR_FAMILIES as exc:
+        discard_rule_report()
         click.echo(f"[error] {exc.message}", err=True)
         _hub_call(hub, "publish_error", exc.message)
     finally:
@@ -613,9 +621,12 @@ def _build_slash_registry(
     system: str | None,
     cron_store: JobStore | None = None,
     skills: SkillStore | None = None,
+    rules: RulesCommand | None = None,
 ) -> SlashRegistry:
     """构造斜杠命令注册表：内置命令 + 用户自定义命令。"""
     registry = SlashRegistry()
+    rules_command = rules or RulesCommand()
+    rules_command.register(registry)
 
     async def _provider(args: str) -> None:
         await _handle_provider_cmd(["/provider", *args.split()], provider)
@@ -627,6 +638,7 @@ def _build_slash_registry(
         await _handle_mcp_prompt(f"/mcp-prompt {args}".strip(), mcp_manager)
 
     async def _clear(args: str) -> None:
+        rules_command.report = None
         if session is not None:
             session.delete(session_id)
         if loop is not None:
@@ -730,7 +742,8 @@ def _build_slash_registry(
         prompt = command.prompt
 
         async def _custom(args: str, prompt: str = prompt) -> None:
-            await _run_prompt(loop, _render_command_prompt(prompt, args), system, session_id)
+            with rules_command.request():
+                await _run_prompt(loop, _render_command_prompt(prompt, args), system, session_id)
 
         registry.register_command(command.name, command.description, _custom, custom=True)
 

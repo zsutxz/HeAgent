@@ -810,6 +810,7 @@ def test_cli_package_layout_is_pinned() -> None:
         "interactive",
         "port_finder",
         "progress",
+        "rules_command",
         "run_history",
         "runs_cmd",
         "settings_audit",

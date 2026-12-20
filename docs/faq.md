@@ -252,9 +252,12 @@ heagent run --system "你是 Python 专家" "写一个二分查找"   # 显式�
 /compact     摘要并压缩当前会话
 /mcp-prompt  调度 MCP prompt
 /deferred    列出 deferred-work 台账
+/rules       查看最近一次请求的规则来源、相对路径、生效或跳过原因及上下文字节用量与上限
 /skill-merge 跨根同名技能交互收口（skills 双根）
 /goal        目标驱动开发（new/next/run/status/pause/resume/reset/doctor）
 ```
+
+项目 `.heagent/rules/` 下的常驻 Markdown 规则会随每次新请求自动加载，无需输入命令。系统规则默认关闭。`/rules` 只显示最近一次请求的加载记录，隐藏规则正文和绝对路径。修改规则后，先发送一条新消息，再用 `/rules` 核对结果。
 
 未注册的名字不会被拦截，会**当作普通 prompt** 交给模型（多花一次调用）；旧名 `/route` 已不注册。
 `.heagent/commands/*.md` 里的自定义命令会出现在 `/help` 列表里，`custom: true` 的那几条即来自该目录。

@@ -38,3 +38,7 @@ E89-S01 的 `write_set` 在发现模块、配置定义和发现测试之外增�
 八条保留编号、表序、需求映射、并行组、风险与检查点。无未决问题。
 
 2026-12-20 门 05b 补充。全量回归发现白名单计数仍为 63。用户批准将 `tests/test_config_catalog.py` 归入 89.1 独占写集。保留所有键必须存在的检查，核对新增键、上下文分组及精确计数 64。其余七条写集与全部验收命令不变。
+
+2026-12-20 门 05b 补充。按 framework §4.1 和用户确认，将 `tests/test_architecture_contracts.py` 和 `docs/frame/cli.md` 归入 89.4 写集，分别核对 `rules_command` 的 CLI 布局契约和职责说明。其他七条未使用这两处。八条目标、验证命令、依赖及并行组均不变。
+
+2026-12-20 用户确认 89.4 同步维护内置命令表 `tests/test_slash_help.py` 和 `README.md`、`docs/faq.md` 两处命令清单。用 `/help rules` 的详情测试和文档注册契约验证命令可发现性。

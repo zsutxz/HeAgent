@@ -51,3 +51,7 @@ Decision: 2026-12-19 每条 Story 对应一项本地需求，按既有前置链�
 Decision: 2026-12-19 E89-S01 增加 `.env.example` 与 `src/heagent/config/catalog/groups.py` 两处手工维护的配置文件。系统规则开关的示例和分组随字段一起交付。保留八条 Story 的目标、验证命令、前置和并行组。
 
 Decision: 2026-12-20 用户批准 E89-S01 同步维护 `tests/test_config_catalog.py`。可写键从 63 个增至 64 个，须同时验证系统规则开关在上下文分组中。
+
+Decision: 2026-12-20 用户批准 E89-S04 增补 `tests/test_architecture_contracts.py` 和 `docs/frame/cli.md`。新增命令模块须同时列入 CLI 布局白名单和职责表，保留 R4 与原验收要求。
+
+Decision: 2026-12-20 用户批准 E89-S04 同步 `tests/test_slash_help.py` 的内置命令表、`README.md` 和 `docs/faq.md` 的命令清单。规则配置及条件示例仍由 E89-S08 交付。

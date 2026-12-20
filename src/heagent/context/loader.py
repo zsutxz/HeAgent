@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
@@ -54,6 +54,16 @@ _USER_CONTEXT_REL = ".heagent/AGENTS.md"
 
 # 省略说明行里最多列举的文件数（其余折叠为计数，避免说明行本身失控）。
 _OMISSION_LABEL_LIMIT = 10
+
+
+class RuleReport(BaseModel):
+    """本次项目上下文的诊断。每行仅保留来源、相对路径及状态码。"""
+
+    state: Literal["disabled", "no_workspace", "enabled", "discarded"] | None = None
+    system_enabled: bool = False
+    bytes_used: int = 0
+    limit: int = 0
+    rows: tuple[tuple[str, str, str], ...] = ()
 
 
 class ContextFile(BaseModel):
@@ -324,16 +334,25 @@ def load_context_files(
     user_level: bool | None = None,
     home: Path | None = None,
     max_levels: int = _MAX_LEVELS,
+    report: RuleReport | None = None,
 ) -> str | None:
     """分层扫描上下文文件，按优先级与字节预算合并返回；无文件时返回 None。
 
-    参数与 :func:`collect_context_files` 一致（本函数是其渲染包装）。
+    传入 report 时，从同一份扫描结果填充诊断，不再读取文件。
     """
-    return collect_context_files(
+    bundle = collect_context_files(
         cwd,
         settings=settings,
         max_bytes=max_bytes,
         user_level=user_level,
         home=home,
         max_levels=max_levels,
-    ).render()
+    )
+    if report is not None:
+        budget = bundle.rule_budget
+        report.bytes_used = bundle.bytes_used
+        report.limit = budget.limit
+        report.rows = tuple(
+            (item.source, item.relative_path, item.reason or "loaded") for item in (*budget.loaded, *budget.skipped)
+        )
+    return bundle.render()

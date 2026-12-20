@@ -2,20 +2,32 @@
 
 from __future__ import annotations
 
+import asyncio
 import errno
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
+from unittest.mock import Mock
 
 import pytest
+from click.testing import CliRunner
 
 from heagent.agent.system_prompt import build_system_prompt
+from heagent.cli import interactive
+from heagent.cli.console import main
+from heagent.cli.rules_command import RulesCommand
+from heagent.cli.slash import CustomSlashCommand, SlashRegistry
 from heagent.config import Settings
 from heagent.context.loader import collect_context_files, load_context_files
 from heagent.context.rules_discovery import RuleCandidate, discover_rules
 from heagent.context.rules_merge import merge_rules
+from heagent.pub.exceptions import BudgetExceeded, ProviderError
+
+if TYPE_CHECKING:
+    from heagent.agent.loop import AgentLoop
 
 
 @contextmanager
@@ -382,3 +394,154 @@ def test_prompt_isolates_non_utf8_rule_names(prompt_root: Path, monkeypatch: pyt
     for item in (*bundle.rule_budget.loaded, *bundle.rule_budget.skipped):
         assert item.relative_path.encode("utf-8")
         assert item.content is None
+
+
+def test_command_rules_reports_actual_input_before_next_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    with _rule_project(monkeypatch, "89.4") as project, monkeypatch.context() as patch:
+        patch.chdir(project)
+        patch.setattr("heagent.cli.console._setup_logging", lambda: None)
+        patch.setattr(interactive, "_setup_readline", lambda: None)
+        patch.setenv("KIMI_API_KEY", "test-key")
+        patch.setenv("CONTEXT_RULES_SYSTEM_ENABLED", "true")
+        patch.setenv("CONTEXT_FILES_MAX_BYTES", "300")
+        rules = project / ".heagent/rules"
+        _write(project / "AGENTS.md", "分层内容")
+        _write(rules / "team/git.md", "秘密正文")
+        _write(project.parent / "home/rules/team/git.md", "系统秘密")
+        _write(rules / "big.md", "超额" * 300)
+        _write(rules / "waiting.md", "---\npaths: ['*.py']\n---\n限定内容")
+        (rules / "broken.md").write_bytes(b"\xff")
+        inputs: list[str] = []
+
+        async def run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_id: str) -> None:
+            rendered = await asyncio.to_thread(loop._build_system, system, prompt)
+            assert rendered
+            inputs.append(rendered.split("<project-context>\n")[1].split("\n</project-context>")[0])
+            if len(inputs) == 1:
+                (rules / "team/git.md").unlink()
+
+        patch.setattr(interactive, "_run_prompt", run_prompt)
+        result = CliRunner().invoke(main, input="/rules\n一次\n/rules\n二次\n/rules\n/clear\n/rules\n")
+        assert result.exit_code == 0, result.output
+        assert len(inputs) == 2
+        assert "秘密正文" in inputs[0] and "系统秘密" not in inputs[0]
+        assert "系统秘密" in inputs[1] and "秘密正文" not in inputs[1]
+        output = result.output
+        assert output.count("尚无请求记录") == 2
+        _, first, second = output.split("上次请求的项目上下文：")
+        assert first.startswith(f"{len(inputs[0].encode())}/300 字节")
+        assert second.startswith(f"{len(inputs[1].encode())}/300 字节")
+        assert "project 'team/git.md'  已生效 [loaded]" in first
+        assert "system 'team/git.md'  被项目规则覆盖 [shadowed]" in first
+        assert "system 'team/git.md'  已生效 [loaded]" in second
+        assert "project 'team/git.md'" not in second
+        for reason in ("invalid_utf8", "over_budget", "frontmatter"):
+            assert f"[{reason}]" in first
+        for private in ("系统秘密", "秘密正文", "分层内容", "限定内容", str(project.parent)):
+            assert private not in output
+
+
+async def test_command_rules_isolates_sessions_and_ignores_child_prompts(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with _rule_project(monkeypatch, "89.4") as project:
+        _write(project / ".heagent/rules/parent.md", "父正文")
+        _write(project / "child/.heagent/rules/child.md", "子正文")
+        _write(project.parent / "home/rules/hidden.md", "关闭的来源")
+        rules = RulesCommand()
+        other = RulesCommand()
+        registry = SlashRegistry()
+        rules.register(registry)
+
+        async def build(command: RulesCommand, enabled: bool) -> None:
+            with command.request():
+                settings = Settings.model_construct(context_files_enabled=enabled)
+                await asyncio.to_thread(_prompt, project, settings)
+                await asyncio.to_thread(_prompt, project / "child", Settings.model_construct())
+
+        await asyncio.gather(build(rules, True), build(other, False))
+        assert await interactive._handle_slash("/rules", registry)
+        output = capsys.readouterr().err
+        assert "系统规则已禁用" in output and "parent.md" in output
+        assert "child.md" not in output and "hidden.md" not in output
+        assert rules.report is not None
+        assert "父正文" not in rules.report.model_dump_json()
+        assert str(project) not in repr(rules.report)
+        other.register(registry)
+        assert await interactive._handle_slash("/rules", registry)
+        disabled = capsys.readouterr().err
+        assert "上下文已禁用" in disabled and ".md" not in disabled
+        assert await interactive._handle_slash("/rules unexpected", registry)
+        assert "用法：/rules" in capsys.readouterr().err
+
+
+async def test_command_custom_prompt_replaces_empty_report_and_discards_cancelled_request(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with _rule_project(monkeypatch, "89.4") as project:
+        command = CustomSlashCommand(name="ask", description="询问", prompt="$ARGUMENTS")
+        monkeypatch.setattr(interactive, "load_custom_commands", lambda: [command])
+
+        async def run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_id: str) -> None:
+            await asyncio.to_thread(_prompt, project, Settings.model_construct())
+            if prompt == "取消":
+                raise asyncio.CancelledError
+
+        monkeypatch.setattr(interactive, "_run_prompt", run_prompt)
+        registry = interactive._build_slash_registry(None, None, None, "test", None, None)  # type: ignore[arg-type]
+        assert await interactive._handle_slash("/ask 空目录", registry)
+        assert await interactive._handle_slash("/rules", registry)
+        assert "未发现规则" in capsys.readouterr().err
+        _write(project / ".heagent/rules/git.md", "正文")
+        assert await interactive._handle_slash("/ask 刷新", registry)
+        assert await interactive._handle_slash("/rules", registry)
+        assert "git.md" in capsys.readouterr().err
+        with pytest.raises(asyncio.CancelledError):
+            await interactive._dispatch_slash_interactive("/ask 取消", registry)
+        assert await interactive._handle_slash("/rules", registry)
+        assert "尚无请求记录" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("outcome", ["double-esc", "ctrl-c", "budget", "provider"])
+async def test_command_discards_report_when_prompt_handles_interrupt_or_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], outcome: str
+) -> None:
+    monitor = Mock(
+        active=outcome == "double-esc",
+        interrupted=asyncio.Event(),
+        pause_toggle=asyncio.Event(),
+        resume=asyncio.Event(),
+    )
+    monkeypatch.setattr(interactive, "KeyInterruptMonitor", lambda: monitor)
+    with _rule_project(monkeypatch, "89.4") as project:
+        _write(project / ".heagent/rules/unfinished.md", "未完成请求")
+        command = RulesCommand()
+        registry = SlashRegistry()
+        command.register(registry)
+        ready = asyncio.Event()
+
+        async def stream(*args, **kwargs):
+            await asyncio.to_thread(_prompt, project, Settings.model_construct())
+            if outcome == "budget":
+                raise BudgetExceeded("budget")
+            if outcome == "provider":
+                raise ProviderError("provider")
+            ready.set()
+            yield await asyncio.Future()  # 等待真实 _run_prompt 取消流任务。
+
+        loop = Mock(run_stream=stream)
+        with command.request():
+            task = asyncio.create_task(interactive._run_prompt(loop, "运行", None, "session"))
+            if outcome in ("double-esc", "ctrl-c"):
+                await asyncio.wait_for(ready.wait(), timeout=5)
+                if outcome == "double-esc":
+                    monitor.interrupted.set()
+                else:
+                    task.cancel()
+            await asyncio.wait_for(task, timeout=5)
+        if outcome in ("double-esc", "ctrl-c"):
+            loop.mark_user_cancelled.assert_called_once_with()
+        assert await interactive._handle_slash("/rules", registry)
+        output = capsys.readouterr().err
+        assert "尚无请求记录" in output
+        assert "unfinished.md" not in output

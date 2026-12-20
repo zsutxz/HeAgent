@@ -11,18 +11,45 @@
 from __future__ import annotations
 
 import logging
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 from heagent.config import Settings, get_settings
 from heagent.context.tokens import estimate_text_tokens
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from heagent.context.loader import RuleReport
     from heagent.memory.facts import FactStore
     from heagent.memory.profile import ProfileStore
     from heagent.memory.soul import SoulStore
     from heagent.skills import SkillStore
 
 logger = logging.getLogger(__name__)
+
+_RULE_REPORT: ContextVar[RuleReport | None] = ContextVar("heagent_rule_report", default=None)
+
+
+@contextmanager
+def capture_rule_report() -> Iterator[RuleReport]:
+    """在本次请求创建的任务及 to_thread 工作线程共享同一个无正文记录器。"""
+    from heagent.context.loader import RuleReport
+
+    report = RuleReport()
+    token = _RULE_REPORT.set(report)
+    try:
+        yield report
+    finally:
+        _RULE_REPORT.reset(token)
+
+
+def discard_rule_report() -> None:
+    """调用方已处理取消或失败时，阻止未完成的请求结果进入会话。"""
+    report = _RULE_REPORT.get()
+    if report is not None:
+        report.state = "discarded"
 
 
 def build_system_prompt(
@@ -95,15 +122,25 @@ def _identity_block(soul: SoulStore | None) -> str | None:
 
 def _project_context_block(context_dir: str | None, settings: Settings | None = None) -> str | None:
     """``<project-context>``：分层发现的上下文文件（受 ``context_files_enabled`` 开关）。"""
+    report = _RULE_REPORT.get()
+    # 子任务继承 ContextVar，但不能覆盖主请求已生成的项目上下文。
+    if report is not None and report.state is not None:
+        report = None
     if not context_dir:
+        if report is not None:
+            report.state = "no_workspace"
         return None
     settings = settings or get_settings()
+    if report is not None:
+        report.state = "enabled" if settings.context_files_enabled else "disabled"
+        report.limit = settings.context_files_max_bytes
+        report.system_enabled = settings.context_rules_system_enabled
     if not settings.context_files_enabled:
         return None
     from heagent.context.loader import load_context_files
 
     # 显式传快照值：运行中不再由 loader 回读全局设置。
-    context = load_context_files(context_dir, settings=settings)
+    context = load_context_files(context_dir, settings=settings, report=report)
     if not context:
         return None
     logger.debug("Injected project context files into system prompt")

@@ -49,7 +49,7 @@ refine = false
 [[entry]]
 id = 4
 parallel_group = "e89-s04-commands"
-write_set = ["src/heagent/cli/rules_command.py", "src/heagent/cli/interactive.py", "src/heagent/context/loader.py", "src/heagent/agent/system_prompt.py", "tests/test_context_rules.py"]
+write_set = ["src/heagent/cli/rules_command.py", "src/heagent/cli/interactive.py", "src/heagent/context/loader.py", "src/heagent/agent/system_prompt.py", "tests/test_context_rules.py", "tests/test_architecture_contracts.py", "docs/frame/cli.md", "tests/test_slash_help.py", "README.md", "docs/faq.md"]
 unknown = ""
 code = "E89-S04"
 type = "story"
