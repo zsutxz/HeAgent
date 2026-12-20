@@ -14,6 +14,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from heagent.agent.run_lifecycle import AgentState, checkpoint
+from heagent.agent.system_prompt import rule_request
 from heagent.context.compressor import compression_progress
 from heagent.engine.tasks import default_task_registry
 from heagent.pub.exceptions import IterationLimitError
@@ -38,6 +39,12 @@ def begin_iteration(loop: AgentLoop, state: AgentState, run_context: RunContext)
     loop._emit("iteration_started", run_context=run_context)
     if state.iteration > state.max_iterations:
         raise IterationLimitError(f"Exceeded {state.max_iterations} iterations without final answer")
+    request = rule_request.get()
+    if request is not None and (system := request.refresh(loop._runtime)) is not None:
+        # 替换首条消息，避免回写前一轮 provider 保存的消息对象。
+        offset = int(bool(state.messages and state.messages[0].role == Role.SYSTEM))
+        prefix = [Message(role=Role.SYSTEM, content=system)] if system else []
+        state.messages = prefix + state.messages[offset:]
 
 
 def append_assistant_message(loop: AgentLoop, state: AgentState, response: ProviderResponse) -> None:
@@ -157,6 +164,11 @@ async def maybe_window_reset(
         original_prompt=prompt,
         messages=state.messages,
     )
+    # WindowReset 返回的首条 SYSTEM 只含进度摘要，后续规则刷新仍需携带它。
+    request = rule_request.get()
+    if request is not None and request.bundle is not None:
+        request.progress_summary = state.messages[0].content
+        state.messages[0] = Message(role=Role.SYSTEM, content=request.render_system())
     logger.info(
         "Window reset: %d -> %d messages (segment=%s)",
         before,

@@ -13,15 +13,18 @@ from __future__ import annotations
 import logging
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from heagent.config import Settings, get_settings
 from heagent.context.tokens import estimate_text_tokens
+from heagent.tools.runtime import RuntimeSlot
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from heagent.context.loader import RuleReport
+    from heagent.context.loader import ContextBundle, RuleReport
     from heagent.memory.facts import FactStore
     from heagent.memory.profile import ProfileStore
     from heagent.memory.soul import SoulStore
@@ -50,6 +53,38 @@ def discard_rule_report() -> None:
     report = _RULE_REPORT.get()
     if report is not None:
         report.state = "discarded"
+
+
+@dataclass(slots=True, repr=False)
+class RuleRequest:
+    """首轮构建在线程中执行，后续只更新项目上下文块。"""
+
+    paths: set[Path] = field(default_factory=set)
+    processed: int = 0
+    blocks: list[str | None] = field(default_factory=list)
+    bundle: ContextBundle | None = None
+    report: RuleReport | None = None
+    root: Path | None = None
+    progress_summary: str | None = None
+
+    def render_system(self) -> str:
+        """按原顺序重建提示，清窗摘要只保留最新一份。"""
+        return "\n\n".join(block for block in (*self.blocks, self.progress_summary) if block)
+
+    def refresh(self, settings: Settings) -> str | None:
+        """有新增路径时刷新并返回系统提示，无需刷新时返回 None。"""
+        if self.root is None or self.bundle is None or self.processed == len(self.paths):
+            return None
+        from heagent.context.loader import refresh_rules, render_context
+
+        self.processed = len(self.paths)
+        refresh_rules(self.bundle, self.root, settings, self.paths)
+        context = render_context(self.bundle, self.report)
+        self.blocks[2] = _wrap_context(context)
+        return self.render_system()
+
+
+rule_request: RuntimeSlot[RuleRequest] = RuntimeSlot("heagent_rule_request")
 
 
 def build_system_prompt(
@@ -105,6 +140,9 @@ def build_system_prompt(
         _shell_workspace_block(sandbox_workspace, container_workdir),
         _skills_block(skills, prompt, settings),
     ]
+    request = rule_request.get()
+    if request is not None and not request.blocks:
+        request.blocks = blocks
     parts = [block for block in blocks if block]
     return "\n\n".join(parts) if parts else None
 
@@ -139,8 +177,20 @@ def _project_context_block(context_dir: str | None, settings: Settings | None = 
         return None
     from heagent.context.loader import load_context_files
 
-    # 显式传快照值：运行中不再由 loader 回读全局设置。
-    context = load_context_files(context_dir, settings=settings, report=report)
+    request = rule_request.get()
+
+    def capture(bundle: ContextBundle) -> None:
+        if request is None or request.blocks or not context_dir:
+            return
+        if any(item.reason == "frontmatter" for item in bundle.rule_budget.skipped):
+            request.root = Path(context_dir).resolve()
+            request.bundle = bundle
+            request.report = report
+
+    return _wrap_context(load_context_files(context_dir, settings=settings, report=report, capture=capture))
+
+
+def _wrap_context(context: str | None) -> str | None:
     if not context:
         return None
     logger.debug("Injected project context files into system prompt")

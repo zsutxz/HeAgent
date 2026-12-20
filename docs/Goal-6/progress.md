@@ -3,7 +3,7 @@
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
 - 状态：**in_progress**
-- 当前步骤：Step 07，89.5 验收通过，按 auto 执行本条收口。
+- 当前步骤：Step 07，89.6 复审及全仓门禁通过，用户已确认提交。
 
 ## E89 增量
 
@@ -291,14 +291,22 @@ python docs/Goal-6/scripts/check_tickets.py
 - 用户同意隔离测试。S04、S05 同工作区均复现 Git 采集超时。`tmp_path` 隔离后三项通过，无 Git status 调用。主工作区 6788 通过，运行态检查发现新增 `.alive`。在 f7822579 独立工作树核对七个变更文件，`python -m pytest -q tests/test_run_commits.py tests/test_agent_loop.py tests/test_skill_meta.py --tb=short` 通过 91 项。`python scripts/quality_gate.py` 全绿，6788 通过、73 跳过、31 未选、1 预期失败，覆盖率 93.32%。日志见 `.heagent/tmp/Goal-6/89.5/worktree-gate.log`。
 - 用户指定「身份改为tan」后再次调用 `auto`。按归档契约执行前轮已呈报的 89.5 本地提交，作者与提交者均已核对为 tan，不推送。
 
+- 89.5 提交 912df459 已核对作者与提交者 tan 及七文件。89.6 首轮规划超出迭代限制，缩短读取后成功。宿主首验 6 项和 82 项通过，R2 隔离副本移除路径记录后 6 红、恢复 6 绿。R1 发现清窗时丢失摘要或规则，修复后按计划复验 11 项和 87 项通过，六文件 Ruff、格式和 mypy 通过，复审通过。独立工作树执行 `python scripts/quality_gate.py` 静态契约退出 1，见 `.heagent/tmp/Goal-6/89.6/gate.log`。按显性失败停止。
+
+- `auto` 续跑修正 89.6 文件读取编码，静态契约 11 项通过。专项 11 通过，模块回归 87 通过。单独检查测试文件时 mypy 未解析源码，原六文件范围复验通过。独立工作树 `python scripts/quality_gate.py` 退出 1，6798 通过、1 失败、73 跳过、31 未选、1 预期失败，覆盖率 93.35%。唯一失败 `tests/test_api_docstrings.py:90`。按显性失败保持 blocked，日志 `.heagent/tmp/Goal-6/89.6/utf8-gate.log`。
+
+- `auto` 续跑。补齐 `RuleRequest.refresh()` 文档字符串，公开文档测试 14 项通过。独立工作树运行 `python scripts/quality_gate.py` 全绿，6799 通过、73 跳过、31 未选、1 预期失败、1 警告，覆盖率 93.35%。主工作区六个源码和测试文件与通过门禁的副本逐一比对一致。证据见 `.heagent/tmp/Goal-6/89.6/docstrings-gate.log`。
+
+- 用户原话「确认提交」，同意以 tan 身份提交 89.6 已呈报的八个文件，不推送。
+
 ## 交接块（下一轮入口）
 
-- 下一条：89.6 E89-S06，先完成 89.5 提交。
-- 票树实测：counts {total: 39, done: 30, dropped: 1, review: 5, planned: 3} / problems 空 / longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8。
-- 必读：[89.5 计划](tickets/epic-89-context-rules/tickets/story-e89-s05-paths-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · `tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md`（待生成）。
-- 未关闭的门：按既有约定逐笔确认提交。
-- 本轮结论：三个暂停恢复测试使用独立临时目录，保留 2 秒超时。待提交 `tests/test_agent_loop.py`、`src/heagent/context/` 下的 `rules_match.py`、`rules_discovery.py`、`loader.py`、`tests/test_context_rules.py`、89.5 计划和本进度文件。
-- 宿主上下文水位：低（单条复审，1 轮全仓门禁，未压缩）。可先 `/clear` 再发 `/loop auto`。
+- 下一条：确认并提交 89.6 后进入 89.7，按依赖串行。
+- 票树实测：counts {total: 39, done: 30, dropped: 1, review: 6, planned: 2} / problems 空 / longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8。
+- 必读：[89.6 计划](tickets/epic-89-context-rules/tickets/story-e89-s06-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · `tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md`（待生成）。
+- 未关闭的门：89.6 无。
+- 本轮结论：89.6 已 built，复审与全仓门禁通过。拟用 tan 提交 `feat(e89-s06): 在同一请求内按文件访问动态注入规则`，含 `src/heagent/agent/` 下的 `context_runtime.py`、`loop.py`、`system_prompt.py`，`src/heagent/context/loader.py`、`src/heagent/tools/builtins/file.py`、`tests/test_context_rules.py`、89.6 计划与本进度文件。
+- 宿主上下文水位：中。续跑 `/loop auto`。
 
 ## 开放问题
 

@@ -6,11 +6,11 @@ import asyncio
 import errno
 import sys
 from collections.abc import AsyncIterator, Iterator
-from contextlib import contextmanager
+from contextlib import aclosing, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from click.testing import CliRunner
@@ -656,3 +656,196 @@ def test_paths_quoted_globs_and_segment_boundaries(paths_root: Path) -> None:
         assert load_context_files(str(paths_root), settings=settings, rule_paths=(path,))
     for path in ("it's/dir/pkg/d2.py", "lib/sub/a.js", "docs/root.md"):
         assert load_context_files(str(paths_root), settings=settings, rule_paths=(path,)) is None
+
+
+@pytest.fixture
+def runtime_root(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    with _rule_project(monkeypatch, "89.6") as root:
+        _write(root / ".heagent/rules/python.md", "---\npaths: ['src/**/*.py']\n---\nPY_ONLY")
+        _write(root / "src/a.py", "sample")
+        yield root
+
+
+def _runtime_loop(root: Path, batches: list[list[str]], systems: list[str]) -> AgentLoop:
+    from heagent.agent.loop import AgentLoop
+    from heagent.config import resolve_runtime_config
+    from heagent.providers.base import BaseProvider, ProviderMetadata
+    from heagent.pub.types import Message, ProviderResponse, Role, TokenUsage, ToolCall, ToolSchema
+    from heagent.tools.builtins.file import file_read
+    from heagent.tools.registry import ToolRegistry
+
+    async def send(messages: list[Message], **kwargs: object) -> ProviderResponse:
+        blocks = [m.content for m in messages if m.role == Role.SYSTEM]
+        assert len(blocks) <= 1
+        assert not blocks or messages[0].role == Role.SYSTEM
+        systems.append((blocks[0] or "") if blocks else "")
+        await asyncio.sleep(0)
+        paths = batches.pop(0) if batches else []
+        calls = [
+            ToolCall(id=f"call-{len(systems)}-{i}", name="file_read", arguments={"path": path})
+            for i, path in enumerate(paths)
+        ]
+        return ProviderResponse(
+            content="" if calls else "done",
+            tool_calls=calls,
+            usage=TokenUsage(prompt_tokens=1, completion_tokens=1, total_tokens=2),
+            model="stub",
+            finish_reason="tool_calls" if calls else "stop",
+        )
+
+    async def stream(messages: list[Message], **kwargs: object) -> AsyncIterator[ProviderResponse]:
+        yield await send(messages)
+
+    provider = Mock(spec=BaseProvider)
+    provider.send = send
+    provider.stream = stream
+    provider.get_metadata.return_value = ProviderMetadata(name="stub", model="stub")
+    registry = ToolRegistry()
+    registry.register(
+        ToolSchema(
+            name="file_read",
+            description="read",
+            parameters={"type": "object", "properties": {"path": {"type": "string"}}},
+        ),
+        file_read,
+    )
+    config = resolve_runtime_config(Settings.model_construct())
+    return AgentLoop(provider, registry=registry, context_dir=str(root), runtime_config=config)
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_runtime_next_call_union_and_report(runtime_root: Path, streaming: bool) -> None:
+    _write(runtime_root / ".heagent/rules/docs.md", "---\npaths: ['docs/**']\n---\nDOC_ONLY")
+    _write(runtime_root / ".heagent/rules/base.md", "ALWAYS")
+    _write(runtime_root / "AGENTS.md", "ORIGINAL")
+    systems: list[str] = []
+    loop = _runtime_loop(runtime_root, [["src/a.py"], ["src/a.py", "docs/missing.md"], ["docs/missing.md"]], systems)
+    command = RulesCommand()
+    with command.request():
+        if streaming:
+            async for _ in loop.run_stream("go", system="CUSTOM"):
+                pass
+        else:
+            await loop.run("go", system="CUSTOM")
+    assert [s.count("PY_ONLY") for s in systems] == [0, 1, 1, 1]
+    assert [s.count("DOC_ONLY") for s in systems] == [0, 0, 1, 1]
+    assert all(
+        s.startswith("CUSTOM\n\n<project-context>") and s.count("ALWAYS") == s.count("ORIGINAL") == 1 for s in systems
+    )
+    assert command.report is not None
+    assert ("project", "python.md", "loaded") in command.report.rows
+    assert command.report.bytes_used == len(
+        systems[-1].split("<project-context>\n")[1].split("\n</project-context>")[0].encode()
+    )
+    await loop.run("new")
+    assert "PY_ONLY" not in systems[-1] and "DOC_ONLY" not in systems[-1]
+
+
+async def test_runtime_empty_system_concurrent_sessions_and_projects(runtime_root: Path) -> None:
+    other = runtime_root.parent / "second"
+    (other / ".git").mkdir(parents=True)
+    _write(other / ".heagent/rules/python.md", "---\npaths: ['src/**/*.py']\n---\nSECOND_ONLY")
+    _write(other / "src/a.py", "other")
+
+    async def run(root: Path, path: str) -> list[str]:
+        systems: list[str] = []
+        await _runtime_loop(root, [[path]], systems).run("go")
+        return systems
+
+    first, miss, second = await asyncio.gather(
+        run(runtime_root, "src/a.py"), run(runtime_root, "docs/a.md"), run(other, "src/a.py")
+    )
+    assert first[0] == second[0] == ""
+    assert "PY_ONLY" in first[1] and "SECOND_ONLY" not in first[1]
+    assert "SECOND_ONLY" in second[1] and "PY_ONLY" not in second[1]
+    assert miss == ["", ""]
+
+
+async def test_runtime_budget_and_boundary(runtime_root: Path) -> None:
+    _write(runtime_root / ".heagent/rules/any.md", "---\npaths: ['**']\n---\n" + "大" * 20000)
+    _write(runtime_root / "AGENTS.md", "KEEP")
+    systems: list[str] = []
+    command = RulesCommand()
+    loop = _runtime_loop(runtime_root, [["../src/outside.py"], ["src/a.py"]], systems)
+    with command.request():
+        await loop.run("go")
+    assert systems[0] == systems[1] == "<project-context>\n## AGENTS.md\n\nKEEP\n</project-context>"
+    assert "PY_ONLY" in systems[2] and "大" not in systems[2] and "KEEP" in systems[2]
+    assert command.report is not None
+    assert ("project", "any.md", "over_budget") in command.report.rows
+    assert command.report.bytes_used <= command.report.limit
+
+
+async def test_runtime_cancel_then_new_request(runtime_root: Path) -> None:
+    from heagent.agent.system_prompt import rule_request
+
+    systems: list[str] = []
+    loop = _runtime_loop(runtime_root, [["src/a.py"]], systems)
+    command = RulesCommand()
+    with pytest.raises(asyncio.CancelledError), command.request():
+        async with aclosing(loop.run_stream("cancel")) as events:
+            async for event in events:
+                if event.type == "text":
+                    raise asyncio.CancelledError
+    assert command.report is None and rule_request.get() is None
+    assert "PY_ONLY" in systems[-1]
+    await loop.run("another")
+    assert systems[-1] == ""
+
+
+async def test_runtime_writable_and_denied_paths(runtime_root: Path) -> None:
+    from heagent.tools.builtins.file import collect_file_paths, file_edit, file_read, file_write
+    from heagent.tools.path_safety import bind_workspace_root
+
+    paths: set[Path] = set()
+    with bind_workspace_root(runtime_root), collect_file_paths(paths):
+        await file_read("../outside.py")
+        await file_read(".env")
+        await file_write("../outside.py", "bad")
+        assert not paths
+        await file_write("src/new.py", "content")
+        await file_edit("src/a.py", "sample", "changed")
+        assert paths == {runtime_root / "src/new.py", runtime_root / "src/a.py"}
+    assert (runtime_root / "src/a.py").read_text(encoding="utf-8") == "changed"
+
+
+def _reset_on_iteration(loop: AgentLoop, monkeypatch: pytest.MonkeyPatch, iteration: int) -> None:
+    from heagent.context.window_reset import WindowReset
+
+    reset = WindowReset(loop.provider)
+    triggers = iter([False] * (iteration - 1) + [True])
+    monkeypatch.setattr(reset, "should_trigger", lambda **kwargs: next(triggers, False))
+    monkeypatch.setattr(reset, "summarize", AsyncMock(return_value="已完成第一步"))
+    loop.window_reset = reset
+
+
+@pytest.mark.parametrize("new_path", [False, True])
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_runtime_window_reset_preserves_summary_and_rules(
+    runtime_root: Path, monkeypatch: pytest.MonkeyPatch, new_path: bool, streaming: bool
+) -> None:
+    _write(runtime_root / ".heagent/rules/docs.md", "---\npaths: ['docs/**']\n---\nDOC_ONLY")
+    _write(runtime_root / "AGENTS.md", "ORIGINAL")
+    systems: list[str] = []
+    second = "docs/first.md" if new_path else "src/a.py"
+    loop = _runtime_loop(runtime_root, [["src/a.py"], [second], ["docs/later.md"], ["src/a.py"]], systems)
+    _reset_on_iteration(loop, monkeypatch, 2)
+    if streaming:
+        async for _ in loop.run_stream("go", system="CUSTOM"):
+            pass
+    else:
+        await loop.run("go", system="CUSTOM")
+
+    assert [s.count("[Progress summary]\n已完成第一步") for s in systems] == [0, 0, 1, 1, 1]
+    assert all(s.count("CUSTOM") == s.count("ORIGINAL") == 1 for s in systems)
+    assert [s.count("PY_ONLY") for s in systems] == [0, 1, 1, 1, 1]
+    assert [s.count("DOC_ONLY") for s in systems] == [0, 0, int(new_path), 1, 1]
+
+
+async def test_runtime_window_reset_without_dynamic_rules(runtime_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (runtime_root / ".heagent/rules/python.md").unlink()
+    systems: list[str] = []
+    loop = _runtime_loop(runtime_root, [["src/a.py"]], systems)
+    _reset_on_iteration(loop, monkeypatch, 1)
+    await loop.run("go", system="CUSTOM")
+    assert systems == ["CUSTOM", "[Progress summary]\n已完成第一步"]

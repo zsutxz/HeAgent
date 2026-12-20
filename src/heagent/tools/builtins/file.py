@@ -47,6 +47,22 @@ FILE_PROGRESS_CHUNK_BYTES = 1024 * 1024
 #: 进度上报签名：``(已处理字节, 计划总量字节)``——只交换原始整数，tools 侧不感知展示层类型。
 FileProgressReporter = Callable[[int, int], None]
 
+_RULE_PATHS: RuntimeSlot[set[Path]] = RuntimeSlot("heagent_file_rule_paths")
+
+
+@contextmanager
+def collect_file_paths(paths: set[Path] | None) -> Iterator[None]:
+    """并行工具共享请求内的集合，嵌套运行单独绑定。"""
+    with _RULE_PATHS.bind(paths):
+        yield
+
+
+def _record_path(resolved: Path) -> None:
+    paths = _RULE_PATHS.get()
+    if paths is not None:
+        paths.add(resolved)
+
+
 _FILE_PROGRESS: RuntimeSlot[FileProgressReporter] = RuntimeSlot("heagent_file_progress")
 
 
@@ -82,6 +98,7 @@ def _writable(path: str) -> Path | str:
     reason = check_write_denied(path, workspace_root())
     if reason is not None:
         return f"Error: {reason}"
+    _record_path(resolved)
     return resolved
 
 
@@ -212,6 +229,7 @@ async def file_read(
         denied = check_read_denied(path, workspace_root())
         if denied is not None:
             return f"Error: {denied}"
+        _record_path(resolved)
         if not resolved.exists():
             return f"Error: file not found: {path}"
         if resolved.is_dir():

@@ -63,7 +63,7 @@ from heagent.agent.run_lifecycle import (
     on_run_failed,
 )
 from heagent.agent.stream_runtime import stream_run
-from heagent.agent.system_prompt import build_system_prompt
+from heagent.agent.system_prompt import RuleRequest, build_system_prompt, rule_request
 from heagent.agent.tool_execution import execute_tool_call, execute_tools, invoke_handler
 from heagent.config import ResolvedRuntimeConfig, resolve_runtime_config
 from heagent.context.window_reset import WindowReset, WindowResetConfig
@@ -293,7 +293,8 @@ class AgentLoop:
         """
         session_id = mask_session_id_on_resume(session_id, _resume)
         self._user_cancel_requested = False  # 新 run：清掉上一次的取消意图（只由本 run 的取消分支读）
-        return await execute_run(self, prompt, system=system, session_id=session_id, _resume=_resume)
+        with rule_request.bind(RuleRequest()):
+            return await execute_run(self, prompt, system=system, session_id=session_id, _resume=_resume)
 
     async def run_stream(
         self,
@@ -323,9 +324,10 @@ class AgentLoop:
         session_id = mask_session_id_on_resume(session_id, _resume)
         self._user_cancel_requested = False  # 新 run：清掉上一次的取消意图（只由本 run 的取消分支读）
         agen = stream_run(self, prompt, system=system, session_id=session_id, _resume=_resume)
-        async with aclosing(agen):
-            async for event in agen:
-                yield event
+        with rule_request.bind(RuleRequest()):
+            async with aclosing(agen):
+                async for event in agen:
+                    yield event
 
     # ── 恢复入口：resume / resume_stream（重建逻辑见 resume_runtime） ──
 
@@ -641,6 +643,7 @@ class AgentLoop:
         """
         from heagent.agent.delegation import build_subagent_delegates
         from heagent.tools.builtins.cron import bind_cron_tools
+        from heagent.tools.builtins.file import collect_file_paths
         from heagent.tools.builtins.memory import bind_memory_tools
         from heagent.tools.builtins.skills import bind_skill_tools
         from heagent.tools.builtins.subagent import bind_subagent_tools
@@ -649,6 +652,11 @@ class AgentLoop:
 
         with ExitStack() as stack:
             stack.enter_context(bind_workspace_root(Path(run_context.workspace_root)))
+            request = rule_request.get()
+            paths = None
+            if request and request.root and request.root == Path(run_context.workspace_root).resolve():
+                paths = request.paths
+            stack.enter_context(collect_file_paths(paths))
             stack.enter_context(bind_edit_snapshot_run(run_context.run_id))
             stack.enter_context(
                 bind_skill_tools(

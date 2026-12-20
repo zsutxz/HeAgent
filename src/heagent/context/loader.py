@@ -27,7 +27,7 @@ from heagent.context.rules_discovery import discover_rules
 from heagent.context.rules_merge import merge_rules
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
     from heagent.config import Settings
 
@@ -113,6 +113,15 @@ class ContextBundle(BaseModel):
         if self.files and self.omitted_note:
             parts.append(self.omitted_note)
         return SECTION_SEPARATOR.join(parts)
+
+
+def refresh_rules(bundle: ContextBundle, root: Path, settings: Settings, paths: set[Path]) -> None:
+    """只重选规则，保留首轮分层文件及其实际占用的字节。"""
+    merged = merge_rules(discover_rules(root, settings, rule_paths=paths))
+    bundle.rule_budget = RuleBudget()
+    context_bytes = len((bundle.render() or "").encode("utf-8"))
+    bundle.rule_budget = budget_rules(merged, limit=settings.context_files_max_bytes, context_bytes=context_bytes)
+    bundle.bytes_used = len((bundle.render() or "").encode("utf-8"))
 
 
 def _read_text(path: Path) -> str | None:
@@ -338,6 +347,7 @@ def load_context_files(
     max_levels: int = _MAX_LEVELS,
     rule_paths: Iterable[str | Path] = (),
     report: RuleReport | None = None,
+    capture: Callable[[ContextBundle], None] | None = None,
 ) -> str | None:
     """分层扫描上下文文件，按优先级与字节预算合并返回；无文件时返回 None。
 
@@ -352,6 +362,13 @@ def load_context_files(
         max_levels=max_levels,
         rule_paths=rule_paths,
     )
+    if capture is not None:
+        capture(bundle)
+    return render_context(bundle, report)
+
+
+def render_context(bundle: ContextBundle, report: RuleReport | None) -> str | None:
+    """正文和诊断始终来自同一份预算结果。"""
     if report is not None:
         budget = bundle.rule_budget
         report.bytes_used = bundle.bytes_used
