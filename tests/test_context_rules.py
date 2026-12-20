@@ -1,4 +1,4 @@
-"""E89 规则发现、合并及原上下文兼容性。"""
+"""E89 规则发现、合并、常驻注入及原上下文兼容性。"""
 
 from __future__ import annotations
 
@@ -11,8 +11,9 @@ from tempfile import TemporaryDirectory
 
 import pytest
 
+from heagent.agent.system_prompt import build_system_prompt
 from heagent.config import Settings
-from heagent.context.loader import load_context_files
+from heagent.context.loader import collect_context_files, load_context_files
 from heagent.context.rules_discovery import RuleCandidate, discover_rules
 from heagent.context.rules_merge import merge_rules
 
@@ -37,6 +38,12 @@ def discovery_root(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
 @pytest.fixture
 def merge_root(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     with _rule_project(monkeypatch, "89.2") as project:
+        yield project
+
+
+@pytest.fixture
+def prompt_root(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    with _rule_project(monkeypatch, "89.3") as project:
         yield project
 
 
@@ -234,3 +241,144 @@ def test_merge_isolates_unreadable_directory_and_link_loop(merge_root: Path, mon
         RuleCandidate("project", "loop.md", reason="cycle"),
         RuleCandidate("project", "private", reason="unreadable"),
     )
+
+
+def _prompt(project: Path, settings: Settings) -> str | None:
+    return build_system_prompt(
+        None, "请求", soul=None, context_dir=str(project), skills=None, facts=None, profile=None, settings=settings
+    )
+
+
+def test_prompt_refreshes_rules_and_keeps_workspace_boundary(prompt_root: Path) -> None:
+    work = prompt_root / "sub"
+    work.mkdir()
+    _write(prompt_root / "AGENTS.md", "上层")
+    _write(prompt_root / ".heagent/rules/outside.md", "其他工作区")
+    _write(work / "CLAUDE.md", "近端")
+    settings = Settings.model_construct(context_rules_system_enabled=True)
+    original = "## AGENTS.md\n\n上层\n\n---\n\n## sub/CLAUDE.md\n\n近端"
+    before = f"<project-context>\n{original}\n</project-context>"
+    assert _prompt(work, settings) == before
+    (work / ".heagent/rules").mkdir(parents=True)
+    assert _prompt(work, settings) == before
+
+    system = prompt_root.parent / "home/rules/z.md"
+    project = work / ".heagent/rules/a.md"
+    _write(system, "通用")
+    _write(project, "第一版")
+    _write(project.parent / "conditional.md", "---\npaths: [a]\n---\n条件")
+    expected = (
+        "<project-context>\n## system rules/z.md\n\n通用\n\n---\n\n"
+        f"## project rules/a.md\n\n第一版\n\n---\n\n{original}\n</project-context>"
+    )
+    assert _prompt(work, settings) == expected
+    _write(project, "第二版")
+    assert _prompt(work, settings) == expected.replace("第一版", "第二版")
+    disabled = Settings.model_construct(context_files_enabled=False, context_rules_system_enabled=True)
+    assert _prompt(work, disabled) is None
+    project.unlink()
+    assert _prompt(work, Settings.model_construct()) == before
+    system.unlink()
+    assert _prompt(work, settings) == before
+
+
+def test_prompt_budget_includes_separator_and_gives_project_first_choice(prompt_root: Path) -> None:
+    _write(prompt_root / "AGENTS.md", "原文")
+    _write(prompt_root / ".heagent/rules/a.md", "中文")
+    _write(prompt_root.parent / "home/rules/a.md", "已遮蔽")
+    _write(prompt_root.parent / "home/rules/b.md", "同行")
+    original = "## AGENTS.md\n\n原文"
+    project = "## project rules/a.md\n\n中文"
+    expected = f"{project}\n\n---\n\n{original}"
+    limit = len(expected.encode())
+    settings = Settings.model_construct(context_rules_system_enabled=True, context_files_max_bytes=limit)
+    assert _prompt(prompt_root, settings) == f"<project-context>\n{expected}\n</project-context>"
+    bundle = collect_context_files(str(prompt_root), settings=settings)
+    assert bundle.render() == expected
+    assert bundle.bytes_used == limit
+    assert bundle.rule_budget.loaded == (RuleCandidate("project", "a.md"),)
+    assert bundle.rule_budget.skipped == (
+        RuleCandidate("system", "a.md", reason="shadowed"),
+        RuleCandidate("system", "b.md", reason="over_budget"),
+    )
+    # 系统标题恰好少一字节，项目版放不下时余量仍可装入系统版。
+    smaller = collect_context_files(str(prompt_root), settings=settings, max_bytes=limit - 1)
+    assert smaller.render() == f"## system rules/b.md\n\n同行\n\n---\n\n{original}"
+    assert smaller.bytes_used == limit - 1
+    assert RuleCandidate("project", "a.md", reason="over_budget") in smaller.rule_budget.skipped
+    no_separator = collect_context_files(
+        str(prompt_root), settings=settings, max_bytes=len((project + original).encode())
+    )
+    assert no_separator.render() == original
+
+
+def test_prompt_rule_only_skips_oversized_rule_whole(prompt_root: Path, caplog: pytest.LogCaptureFixture) -> None:
+    _write(prompt_root / ".heagent/rules/a.md", "大" * 2000)
+    _write(prompt_root / ".heagent/rules/b.md", "小")
+    expected = "## project rules/b.md\n\n小"
+    bundle = collect_context_files(str(prompt_root), max_bytes=1500)
+    assert not bundle.empty
+    assert bundle.render() == expected
+    assert bundle.bytes_used == len(expected.encode())
+    assert bundle.truncated
+    assert bundle.rule_budget.skipped == (RuleCandidate("project", "a.md", reason="over_budget"),)
+    assert "omitted=[] truncated=[]" not in caplog.text
+    assert load_context_files(str(prompt_root), max_bytes=len(expected.encode()) - 1) is None
+
+
+def test_prompt_existing_sections_and_omission_note_respect_budget(prompt_root: Path) -> None:
+    _write(prompt_root / "AGENTS.md", "甲")
+    _write(prompt_root / "CLAUDE.md", "乙")
+    _write(prompt_root / ".heagent/rules/a.md", "规则")
+    near = "## CLAUDE.md\n\n乙"
+    limit = len(("## AGENTS.md\n\n甲" + near).encode())
+    bundle = collect_context_files(str(prompt_root), max_bytes=limit)
+    assert bundle.render() == near
+    assert bundle.omitted == ["AGENTS.md"]
+    assert bundle.bytes_used <= limit
+
+    # 省略说明能放下但会挤掉规则，不能在选完规则后再附加说明。
+    _write(prompt_root / "AGENTS.md", "甲" * 1000)
+    _write(prompt_root / ".heagent/rules/a.md", "R" * 100)
+    bundle = collect_context_files(str(prompt_root), max_bytes=200)
+    assert bundle.omitted_note
+    assert bundle.render() == f"{near}\n\n---\n\n{bundle.omitted_note}"
+    assert bundle.rule_budget.skipped == (RuleCandidate("project", "a.md", reason="over_budget"),)
+    assert bundle.bytes_used <= 200
+
+
+def test_prompt_skips_context_when_even_the_header_would_be_truncated(
+    prompt_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 模拟多级中文目录，不依赖 Windows 的长路径开关。
+    label = "/".join(["目" * 65] * 6 + ["AGENTS.md"])
+    monkeypatch.setattr("heagent.context.loader._label", lambda *_args: label)
+    _write(prompt_root / "AGENTS.md", "正文" * 1000)
+    _write(prompt_root / ".heagent/rules/r.md", "R")
+    bundle = collect_context_files(str(prompt_root), max_bytes=1024)
+    assert bundle.bytes_used <= 1024
+    assert bundle.files == []
+    assert bundle.omitted == [label]
+    assert bundle.render() == "## project rules/r.md\n\nR"
+
+
+def test_prompt_isolates_non_utf8_rule_names(prompt_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # POSIX 的非法文件名字节会被 surrogateescape 保留为代理字符。
+    candidates = [
+        RuleCandidate("project", "sub/\udcff.md", "不能注入"),
+        RuleCandidate("project", "sub/\udcfe.md", reason="unreadable"),
+        RuleCandidate("project", "正常.md", "保留"),
+    ]
+    monkeypatch.setattr("heagent.context.loader.discover_rules", lambda *_args: candidates)
+    expected = "## project rules/正常.md\n\n保留"
+    assert _prompt(prompt_root, Settings.model_construct()) == f"<project-context>\n{expected}\n</project-context>"
+    bundle = collect_context_files(str(prompt_root))
+    assert bundle.bytes_used == len(expected.encode())
+    assert bundle.rule_budget.loaded == (RuleCandidate("project", "正常.md"),)
+    assert bundle.rule_budget.skipped == (
+        RuleCandidate("project", r"sub/\udcfe.md", reason="unreadable"),
+        RuleCandidate("project", r"sub/\udcff.md", reason="invalid_path"),
+    )
+    for item in (*bundle.rule_budget.loaded, *bundle.rule_budget.skipped):
+        assert item.relative_path.encode("utf-8")
+        assert item.content is None

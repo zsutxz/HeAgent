@@ -3,11 +3,11 @@
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
 - 状态：**in-progress**
-- 当前步骤：Step 06，89.1 和 89.2 已通过审查并提交。下一条为 89.3。
+- 当前步骤：Step 06，89.3 已通过审查和全仓门禁。下一条为 89.4。
 
 ## E89 增量
 
-[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[8 条 Story](tickets/epic-89-context-rules/entries.toml) 分两期执行，89.1、89.2 已 built，89.3–89.8 待开发。
+[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[8 条 Story](tickets/epic-89-context-rules/entries.toml) 分两期执行，89.1–89.3 已 built，89.4–89.8 待开发。
 
 ## 步骤状态（E88 增量）
 
@@ -247,6 +247,11 @@
 
 - 2026-12-20 用户确认 89.2 的提交信息和五个文件，仅在本地提交，不推送。提交前复验规则与 loader 32 项通过、1 项因 Windows 文件符号链接权限跳过。Ruff 与 mypy 通过。
 
+- 2026-12-20 以 `00c04cd5` 续跑 89.3。宿主验证 1408 组渲染预算。另用超长中文相对路径复现 1024 字节预算下重复拼接标题导致 2211 字节。修复后该例为 24 字节，原 1408 组复验通过。隔离副本取消分隔符费用后 `test_prompt_budget_includes_separator_and_gives_project_first_choice` 失败，恢复后通过。
+- 首版计划复验提示词 5 项通过，规则与 loader 37 通过、1 项因 Windows 文件符号链接权限跳过，运行时配置快照通过。容器内两文件 38 项通过。单条审查发现 Linux 非 UTF-8 文件名可能中断整个提示词构建，容器用真实文件名复现 `UnicodeEncodeError`。
+
+- 2026-12-20 89.3 初版容器门禁 6749 项通过。修复文件名后，以真实 Linux 文件验证两个异常文件均被隔离，正常规则仍注入。宿主复跑计划，提示词 6 项通过，Windows 规则与 loader 38 通过、1 跳过，快照 1 通过。容器规则与 loader 39 项全过。`heagent-sandbox:3.11-gates` 最终快照 `python scripts/quality_gate.py` 6750 通过、73 跳过、31 未选中、1 预期失败、1 警告，覆盖率 93.29%，Ruff、mypy（254 个文件）、Bandit 及其他门禁全部通过。用户确认六个文件本地提交，继续 89.4。
+
 ## 默认裁决账本
 
 | 编号 | 事项 | 默认值 | 替代方案与影响面 |
@@ -269,12 +274,12 @@ python docs/Goal-6/scripts/check_tickets.py
 
 ## 交接块（下一轮入口）
 
-- 下一条：89.3 E89-S03（epic-89-context-rules），接入常驻规则和上下文预算。
-- 票树实测：counts {total: 39, done: 30, dropped: 1, review: 2, planned: 6} / problems 空 / longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8。
-- 必读：[89.2 计划](tickets/epic-89-context-rules/tickets/story-e89-s02-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · `tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md`（待生成）。
-- 未关闭的门：89.2 无。保留已有票树适配与其他文档改动。
-- 本轮结论：89.2 的 `merge_rules` 输出可用规则与无正文的跳过记录。89.3 按系统、项目和原分层上下文顺序呈现，先保留原上下文预算，余量优先项目规则。
-- 宿主上下文水位：中（收口 2 条，多轮全仓门禁，未压缩）。可先 `/clear` 再发 `/loop next`。
+- 下一条：89.4 E89-S04（epic-89-context-rules），用 `/rules` 核对实际状态。
+- 票树实测：counts {total: 39, done: 30, dropped: 1, review: 3, planned: 5} / problems 空 / longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8。
+- 必读：[89.3 计划](tickets/epic-89-context-rules/tickets/story-e89-s03-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · `tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md`（待生成）。
+- 未关闭的门：89.3 无。89.4 开发前按用户确认补齐 CLI 布局守卫和模块说明的写集。
+- 本轮结论：`ContextBundle.rule_budget` 的 loaded 和 skipped 不带正文。89.4 应复用本次请求的选择和 bytes_used，避免文件变化导致诊断与实际注入不一致。
+- 宿主上下文水位：中（收口 3 条，多轮全仓门禁，未压缩）。可先 `/clear` 再发 `/loop next`。
 
 ## 开放问题
 

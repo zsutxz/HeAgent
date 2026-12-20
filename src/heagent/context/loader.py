@@ -22,8 +22,14 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
+from heagent.context.rules_budget import SECTION_SEPARATOR, SEPARATOR_BYTES, RuleBudget, budget_rules
+from heagent.context.rules_discovery import discover_rules
+from heagent.context.rules_merge import merge_rules
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
+
+    from heagent.config import Settings
 
 logger = logging.getLogger(__name__)
 
@@ -70,28 +76,33 @@ class ContextBundle(BaseModel):
     omitted: list[str] = Field(default_factory=list)
     # 省略说明行（为空表示无省略）；由 :meth:`render` 追加在末尾。
     omitted_note: str = ""
-    # 最终渲染串的 UTF-8 字节数（含省略说明行）；无文件时为 0。
+    # 最终渲染串的 UTF-8 字节数（含规则、分隔符和省略说明行）。
     bytes_used: int = 0
+    rule_budget: RuleBudget = Field(default_factory=RuleBudget)
 
     @property
     def truncated(self) -> bool:
         """是否有段落被截断或被丢弃。"""
-        return bool(self.omitted) or any(f.truncated for f in self.files)
+        return (
+            bool(self.omitted)
+            or any(f.truncated for f in self.files)
+            or any(item.reason == "over_budget" for item in self.rule_budget.skipped)
+        )
 
     @property
     def empty(self) -> bool:
         """是否未命中任何上下文文件。"""
-        return not self.files
+        return not self.files and not self.rule_budget.sections
 
     def render(self) -> str | None:
         """渲染为注入用的文本；无文件时返回 None（不注入空块）。"""
-        if not self.files:
+        if self.empty:
             return None
-        parts = [f"## {item.label}\n\n{item.content}" for item in self.files]
-        text = "\n\n---\n\n".join(parts)
-        if self.omitted_note:
-            text = f"{text}\n\n---\n\n{self.omitted_note}"
-        return text
+        parts = list(self.rule_budget.sections)
+        parts.extend(_header(item.label) + item.content for item in self.files)
+        if self.files and self.omitted_note:
+            parts.append(self.omitted_note)
+        return SECTION_SEPARATOR.join(parts)
 
 
 def _read_text(path: Path) -> str | None:
@@ -145,6 +156,10 @@ def _label(directory: Path, rel: str, outermost: Path) -> str:
         return rel
 
 
+def _header(label: str) -> str:
+    return f"## {label}\n\n"
+
+
 def _slice_bytes(text: str, budget: int) -> str:
     """按 UTF-8 字节截断文本（不切坏多字节字符）。"""
     if budget <= 0:
@@ -191,6 +206,7 @@ def _omission_note(omitted: Iterable[str], limit: int) -> str:
 def collect_context_files(
     cwd: str | None = None,
     *,
+    settings: Settings | None = None,
     max_bytes: int | None = None,
     user_level: bool | None = None,
     home: Path | None = None,
@@ -200,21 +216,24 @@ def collect_context_files(
 
     参数：
         cwd: 起始目录，默认当前工作目录
+        settings: 本次请求的配置快照，默认使用全局配置
         max_bytes: 字节预算；None 时取 ``Settings.context_files_max_bytes``
         user_level: 是否纳入用户级文件；None 时取 ``Settings.context_files_user_level``
         home: 用户级文件的 home 根（测试注入用），默认 ``Path.home()``
         max_levels: 上溯层数上限（含起始目录）
     返回：
-        结构化结果 :class:`ContextBundle`（无命中时 ``files`` 为空）
+        结构化结果 :class:`ContextBundle`（``files`` 只含分层文件，``rule_budget`` 记录规则取舍）
     """
     # 惰性 import：context 层其余模块均不依赖 config，此处保持同样的导入期零耦合。
     from heagent.config import get_settings
 
-    settings = get_settings()
+    settings = settings or get_settings()
     limit = settings.context_files_max_bytes if max_bytes is None else max_bytes
     include_user = settings.context_files_user_level if user_level is None else user_level
 
     start = Path(cwd or ".").resolve()
+    # 工作区由调用方指定，分层上下文的仓库边界不扩大规则的读取范围。
+    merged = merge_rules(discover_rules(start, settings))
     dirs = _level_dirs(start, max_levels=max_levels)
     outermost = dirs[0]
     logger.debug("Context level chain (outermost → cwd): %s", [str(d) for d in dirs])
@@ -240,18 +259,21 @@ def collect_context_files(
             paths.append(str(directory / rel))
             contents.append(text)
 
-    sections = [f"## {label}\n\n{content}" for label, content in zip(labels, contents, strict=True)]
+    sections = [_header(label) + content for label, content in zip(labels, contents, strict=True)]
     kept: dict[int, str] = {}
     omitted: list[str] = []
     remaining = limit
     # 由近到远分配预算：越靠近 cwd 的项目文件越具体，优先保留。
     for index in reversed(range(len(sections))):
-        fitted = _fit_section(sections[index], remaining)
-        if fitted is None:
+        # 有常驻候选才启用含分隔符的严格预算，空目录保留历史渲染行为。
+        separator = SEPARATOR_BYTES if merged.rules and kept else 0
+        fitted = _fit_section(sections[index], remaining - separator)
+        # 超长相对路径可能截在标题中。此时无法剥离完整标题，重新渲染会重复计入标题。
+        if fitted is None or (merged.rules and not fitted.startswith(_header(labels[index]))):
             omitted.append(labels[index])
             continue
         kept[index] = fitted
-        remaining -= len(fitted.encode("utf-8"))
+        remaining -= separator + len(fitted.encode("utf-8"))
     omitted.reverse()
 
     files = [
@@ -268,27 +290,36 @@ def collect_context_files(
         omitted=omitted,
         omitted_note=_omission_note(omitted, limit) if omitted else "",
     )
-    rendered = bundle.render()
-    bundle.bytes_used = len(rendered.encode("utf-8")) if rendered else 0
-    if bundle.truncated:
+    truncated_labels = [item.label for item in files if item.truncated]
+    if omitted or truncated_labels:
         logger.warning(
             "Context files exceeded CONTEXT_FILES_MAX_BYTES=%d: omitted=%s truncated=%s",
             limit,
             omitted,
-            [item.label for item in files if item.truncated],
+            truncated_labels,
         )
+    if merged.rules and files and bundle.omitted_note:
+        note_bytes = SEPARATOR_BYTES + len(bundle.omitted_note.encode("utf-8"))
+        if note_bytes <= remaining:
+            remaining -= note_bytes
+        else:
+            # 说明本身也受预算约束，具体省略项已留在 omitted 及 warning 中。
+            bundle.omitted_note = ""
+    bundle.rule_budget = budget_rules(merged, limit=limit, context_bytes=limit - remaining)
+    bundle.bytes_used = len((bundle.render() or "").encode("utf-8"))
     return bundle
 
 
 def _body(section: str, label: str) -> str:
-    """从渲染段落里取回正文（截断发生在尾部，故头部标题前缀恒定可剥离）。"""
-    header = f"## {label}\n\n"
+    """从渲染段落取回正文，无常驻规则时保留旧版对残缺标题的处理。"""
+    header = _header(label)
     return section[len(header) :] if section.startswith(header) else section
 
 
 def load_context_files(
     cwd: str | None = None,
     *,
+    settings: Settings | None = None,
     max_bytes: int | None = None,
     user_level: bool | None = None,
     home: Path | None = None,
@@ -300,6 +331,7 @@ def load_context_files(
     """
     return collect_context_files(
         cwd,
+        settings=settings,
         max_bytes=max_bytes,
         user_level=user_level,
         home=home,
