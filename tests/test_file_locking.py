@@ -148,7 +148,7 @@ async def test_file_lock_repeated_cancel_waits_for_worker(tmp_path, monkeypatch,
     started = asyncio.Event()
     resume = threading.Event()
     acquire, release = persist._acquire_lock, persist._release_lock
-    lock_os = Mock(wraps=os, path=os.path, O_CREAT=os.O_CREAT, O_RDWR=os.O_RDWR)
+    lock_os = Mock(wraps=os, path=os.path, O_CREAT=os.O_CREAT, O_RDWR=os.O_RDWR, SEEK_END=os.SEEK_END)
     monkeypatch.setattr(persist, "os", lock_os)
     opened = []
     entered = False

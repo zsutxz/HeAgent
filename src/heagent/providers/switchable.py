@@ -72,10 +72,12 @@ class SwitchableProvider:
 
     @property
     def active(self) -> str:
+        """当前活跃的 provider 名称。"""
         return self._active
 
     @property
     def names(self) -> list[str]:
+        """按注册顺序返回池中所有 provider 的名称列表。"""
         return list(self._providers.keys())
 
     @property

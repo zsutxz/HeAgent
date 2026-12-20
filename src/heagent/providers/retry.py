@@ -85,6 +85,8 @@ _MODEL_UNAVAILABLE_CJK: tuple[str, ...] = (
 
 
 class ErrorCategory(StrEnum):
+    """Provider 错误分类，供重试策略区分限流、认证失败、临时错误和非临时错误。"""
+
     RATE_LIMITED = "rate_limited"  # 限流错误（429）
     AUTH_FAILED = "auth_failed"  # 认证失败（401/403）
     TRANSIENT = "transient"  # 临时错误（5xx/超时）→ 可重试
