@@ -292,14 +292,15 @@ def collect_context_files(
     sections = [_header(label) + content for label, content in zip(labels, contents, strict=True)]
     kept: dict[int, str] = {}
     omitted: list[str] = []
+    # 触发路径后仅重选规则，首轮就必须为可复用的分层上下文计入全部渲染开销。
+    strict_budget = bool(merged.rules) or any(item.reason == "frontmatter" for item in merged.skipped)
     remaining = limit
     # 由近到远分配预算：越靠近 cwd 的项目文件越具体，优先保留。
     for index in reversed(range(len(sections))):
-        # 有生效候选才启用含分隔符的严格预算，空目录保留历史渲染行为。
-        separator = SEPARATOR_BYTES if merged.rules and kept else 0
+        separator = SEPARATOR_BYTES if strict_budget and kept else 0
         fitted = _fit_section(sections[index], remaining - separator)
         # 超长相对路径可能截在标题中。此时无法剥离完整标题，重新渲染会重复计入标题。
-        if fitted is None or (merged.rules and not fitted.startswith(_header(labels[index]))):
+        if fitted is None or (strict_budget and not fitted.startswith(_header(labels[index]))):
             omitted.append(labels[index])
             continue
         kept[index] = fitted
@@ -328,7 +329,7 @@ def collect_context_files(
             omitted,
             truncated_labels,
         )
-    if merged.rules and files and bundle.omitted_note:
+    if strict_budget and files and bundle.omitted_note:
         note_bytes = SEPARATOR_BYTES + len(bundle.omitted_note.encode("utf-8"))
         if note_bytes <= remaining:
             remaining -= note_bytes
@@ -342,7 +343,7 @@ def collect_context_files(
 
 
 def _body(section: str, label: str) -> str:
-    """从渲染段落取回正文，无常驻规则时保留旧版对残缺标题的处理。"""
+    """从渲染段落取回正文，无规则时保留旧版对残缺标题的处理。"""
     header = _header(label)
     return section[len(header) :] if section.startswith(header) else section
 

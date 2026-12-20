@@ -45,6 +45,9 @@ def _read_rule(source: RuleSource, relative: str, target: Path, paths: tuple[tup
         return RuleCandidate(source, relative, reason="invalid_paths")
     if body is None:
         return RuleCandidate(source, relative, reason="frontmatter")
+    # 保留相对路径参与遮蔽，空正文不进入预算分配。
+    if not body.strip():
+        return RuleCandidate(source, relative, reason="empty")
     return RuleCandidate(source, relative, content=body)
 
 
