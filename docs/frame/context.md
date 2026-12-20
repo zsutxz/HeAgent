@@ -17,6 +17,43 @@
 
 **分层发现语义（对齐 Codex 的 `AGENTS.md` 约定）**：①**仓库边界**——自 `cwd` 向上找 `.git`/`.hg`，命中即纳入该级并停止上溯（`max_levels=8` 超限则退化为单层，不做无界上溯）；不在仓库内时只扫 `cwd` 一层，**既有行为逐字节不变**。②**层序由泛到专**——仓库根在前、`cwd` 在后，同一层内保持既有优先级 `.heagent/CONTEXT.md` > `AGENTS.md` > `CLAUDE.md`；段落标题为相对最外层目录的 POSIX 路径（`## sub/AGENTS.md`），最外层即旧标签本身。③**用户级文件** `~/.heagent/AGENTS.md` 由 `CONTEXT_FILES_USER_LEVEL` 控制，**默认关闭**（全局文件静默影响每个项目，且会让测试依赖开发机 home）；标题固定渲染为 `~/.heagent/AGENTS.md`，不泄绝对路径。④**字节预算** `CONTEXT_FILES_MAX_BYTES`（默认 32768，Codex 同量级）——超预算时**近端优先**（越靠近 cwd 越具体），单段放不下但预算 ≥1024 字节时保留头部并按**悲观标记长度**预留，末尾追加 `… (truncated — kept the first N of M bytes)`；整段丢弃者汇总为一行 `(context files omitted: N — CONTEXT_FILES_MAX_BYTES=… exhausted; raise the budget to include: …)` 并打 `logger.warning`，**绝不静默**。坏编码文件按不可读处理并告警，不打断 run。
 
+### Markdown 规则与 `/rules`
+
+**升级默认行为**。`CONTEXT_FILES_ENABLED=true` 时，HeAgent 会递归读取当前工作区根下的 `.heagent/rules/`。升级后，已有的项目规则会自动参与加载。系统规则默认关闭，开启后从 `HEAGENT_HOME` 指定目录下的 `rules/` 读取，默认位置为 `~/.heagent/rules/`。可在 `.env` 中设置以下选项，重启后使用。
+
+```dotenv
+CONTEXT_FILES_ENABLED=true
+CONTEXT_RULES_SYSTEM_ENABLED=true
+CONTEXT_FILES_MAX_BYTES=32768
+```
+
+关闭总开关会同时停用两类规则和分层上下文。`CONTEXT_FILES_USER_LEVEL` 单独控制用户级 `AGENTS.md`。规则仅指导模型行为，不授予工具权限。
+
+**编写规则**。使用 UTF-8 编码的 `.md` 文件。无头部的正文从首轮起生效。每次新请求都会重读规则。两个目录按完整相对路径合并，例如项目 `git.md` 覆盖系统 `git.md`，`team/git.md` 可与它们共存。项目版被禁用或解析失败时仍遮蔽系统版，删除项目版后下次请求可重新加载系统版。
+
+仅在处理 Python 文件时需要的说明，可写入 `.heagent/rules/python.md`。
+
+```markdown
+---
+paths: ["src/**/*.py"]
+---
+修改 Python 函数时保留类型注解。
+```
+
+`paths` 是非空的 glob 字符串列表，按工作区相对路径匹配，任一命中即可。`**` 可匹配零层或多层目录。首轮不含这条规则，文件工具读取 `src/a.py` 后，下一轮模型调用会看到正文。同一请求重复读取只注入一次。新请求重新匹配，只读 `docs/a.md` 时不会触发。
+
+**查看和启停**。在交互会话中先发送一条消息，再用 `/rules` 查看最近一次请求的来源、相对路径、状态和用量。查询保留上次请求的快照，修改文件或开关后需再发一条消息核对。按来源 `project` 或 `system` 和完整相对路径操作，设置按工作区保存，不改规则文件。
+
+```text
+/rules
+/rules disable project git.md
+/rules enable project git.md
+```
+
+**排查未生效的规则**。先检查总开关、系统开关和目录。`shadowed` 表示同路径项目版优先，`disabled` 可用 `enable` 恢复。`frontmatter` 表示尚未匹配，检查实际文件操作路径。`invalid_paths` 时检查头部和列表，`invalid_utf8` 时改用 UTF-8 保存，`outside_root` 时将链接目标移回规则目录内。
+
+**预算**。`/rules` 的用量包含分层上下文、规则标题、正文及段间分隔符，按渲染后的 UTF-8 字节计量。`CONTEXT_FILES_MAX_BYTES` 默认 32768。先为分层上下文分配，再依次给项目和系统规则。提示词中的顺序为系统规则、项目规则、分层上下文。常驻和条件规则都按整条计入，出现 `over_budget` 时可缩短内容或提高上限。
+
 ### tokens.py — Token 计量（真实 tokenizer + 在线校准，P0-3）
 
 | 函数 | 说明 |

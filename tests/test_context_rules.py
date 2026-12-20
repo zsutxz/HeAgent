@@ -667,7 +667,14 @@ def runtime_root(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
         yield root
 
 
-def _runtime_loop(root: Path, batches: list[list[str]], systems: list[str]) -> AgentLoop:
+def _runtime_loop(
+    root: Path,
+    batches: list[list[str]],
+    systems: list[str],
+    *,
+    settings: Settings | None = None,
+    reads: list[str] | None = None,
+) -> AgentLoop:
     from heagent.agent.loop import AgentLoop
     from heagent.config import resolve_runtime_config
     from heagent.providers.base import BaseProvider, ProviderMetadata
@@ -676,6 +683,8 @@ def _runtime_loop(root: Path, batches: list[list[str]], systems: list[str]) -> A
     from heagent.tools.registry import ToolRegistry
 
     async def send(messages: list[Message], **kwargs: object) -> ProviderResponse:
+        if reads is not None and messages[-1].role == Role.TOOL:
+            reads.append(messages[-1].content or "")
         blocks = [m.content for m in messages if m.role == Role.SYSTEM]
         assert len(blocks) <= 1
         assert not blocks or messages[0].role == Role.SYSTEM
@@ -710,7 +719,7 @@ def _runtime_loop(root: Path, batches: list[list[str]], systems: list[str]) -> A
         ),
         file_read,
     )
-    config = resolve_runtime_config(Settings.model_construct())
+    config = resolve_runtime_config(settings or Settings.model_construct())
     return AgentLoop(provider, registry=registry, context_dir=str(root), runtime_config=config)
 
 
@@ -1044,3 +1053,112 @@ async def test_controls_preserve_settings_on_error(controls_root: Path, capsys: 
     await _controls_command(command, "enable project team/git.md")
     assert "未能保存" in capsys.readouterr().err
     assert state.read_text(encoding="utf-8") == "损坏的设置"
+
+
+async def _e2e_report(command: RulesCommand, system: str, capsys: pytest.CaptureFixture[str]) -> str:
+    await _controls_command(command)
+    output = capsys.readouterr().err
+    context = system.split("<project-context>\n")[1].split("\n</project-context>", maxsplit=1)[0]
+    assert f"上次请求的项目上下文：{len(context.encode('utf-8'))}/512 字节" in output
+    return output
+
+
+async def test_e2e_git_overrides_refresh_and_controls(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """同一用户的两个项目分别覆盖系统规则，启停只影响当前工作区。"""
+    with _rule_project(monkeypatch, "89.8") as first:
+        second = first.parent / "second"
+        (second / ".git").mkdir(parents=True)
+        _write(first.parent / "home/rules/git.md", "系统版本")
+        git = first / ".heagent/rules/git.md"
+        _write(git, "甲初版")
+        _write(second / ".heagent/rules/git.md", "乙版本")
+        settings = Settings.model_construct(context_rules_system_enabled=True, context_files_max_bytes=512)
+        commands = {first: RulesCommand(), second: RulesCommand()}
+        for root in commands:
+            _write(root / "AGENTS.md", "分层说明")
+            _write(root / "docs/a.md", root.name)
+
+        async def check(root: Path, expected: str | None) -> None:
+            systems: list[str] = []
+            reads: list[str] = []
+            command = commands[root]
+            loop = _runtime_loop(root, [["docs/a.md"]], systems, settings=settings, reads=reads)
+            with command.request():
+                await loop.run("读取文档")
+            assert reads == [root.name]
+            assert len(systems) == 2
+            output = await _e2e_report(command, systems[-1], capsys)
+            for text in ("甲初版", "甲新版", "乙版本", "系统版本"):
+                assert all(system.count(text) == int(text == expected) for system in systems)
+                assert text not in output
+            assert all("分层说明" in system for system in systems)
+            assert str(first.parent) not in output
+            if expected == "系统版本":
+                assert "system 'git.md'  已生效 [loaded]" in output
+                assert "project 'git.md'" not in output
+            else:
+                assert "system 'git.md'  被项目规则覆盖 [shadowed]" in output
+                status = "已禁用 [disabled]" if expected is None else "已生效 [loaded]"
+                assert f"project 'git.md'  {status}" in output
+
+        await check(first, "甲初版")
+        await check(second, "乙版本")
+        _write(git, "甲新版")
+        await check(first, "甲新版")
+        await _controls_command(commands[first], "disable project git.md")
+        assert "下次请求生效" in capsys.readouterr().err
+        await check(first, None)
+        await check(second, "乙版本")
+        await _controls_command(commands[first], "enable project git.md")
+        assert "下次请求生效" in capsys.readouterr().err
+        await check(first, "甲新版")
+        git.unlink()
+        await check(first, "系统版本")
+        await check(second, "乙版本")
+
+
+async def test_e2e_conditional_rules_and_request_isolation(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """同一循环连续处理两个请求，按模型实收的上下文核对诊断。"""
+    with _rule_project(monkeypatch, "89.8") as root:
+        rules = root / ".heagent/rules"
+        _write(root / "AGENTS.md", "分层说明")
+        _write(root / "src/a.py", "# 源码")
+        _write(root / "docs/a.md", "文档内容")
+        _write(rules / "base.md", "常驻说明")
+        _write(rules / "python.md", '---\npaths: ["src/**/*.py"]\n---\n条件说明')
+        _write(rules / "big.md", "超额正文" * 100)
+        _write(rules / "broken.md", "---\npaths: []\n---\n错误正文")
+        _write(root / "outside/hidden.md", "根外正文")
+        _link_directory(rules / "escape", root / "outside")
+        command = RulesCommand()
+        systems: list[str] = []
+        reads: list[str] = []
+        batches = [["src/a.py"], ["src/a.py"], [], ["docs/a.md"]]
+        settings = Settings.model_construct(context_files_max_bytes=512)
+        loop = _runtime_loop(root, batches, systems, settings=settings, reads=reads)
+        with command.request():
+            await loop.run("重复读取源码")
+        assert reads == ["# 源码", "# 源码"]
+        assert [s.count("条件说明") for s in systems] == [0, 1, 1]
+        first = await _e2e_report(command, systems[-1], capsys)
+        assert "project 'python.md'  已生效 [loaded]" in first
+        with command.request():
+            await loop.run("只读取文档")
+        assert reads[-1] == "文档内容"
+        assert [s.count("条件说明") for s in systems[3:]] == [0, 0]
+        second = await _e2e_report(command, systems[-1], capsys)
+        assert "project 'python.md'  待匹配，条件文件未注入 [frontmatter]" in second
+        for output in (first, second):
+            assert "project 'base.md'  已生效 [loaded]" in output
+            assert "project 'big.md'  超出预算 [over_budget]" in output
+            assert "project 'broken.md'  条件无效 [invalid_paths]" in output
+            assert "project 'escape'  链接越界 [outside_root]" in output
+            assert all(text not in output for text in ("分层说明", "常驻说明", "条件说明", str(root)))
+        for system in systems:
+            assert system.count("分层说明") == system.count("常驻说明") == 1
+        for text in ("超额正文", "错误正文", "根外正文"):
+            assert all(text not in message for message in [*systems, first, second])

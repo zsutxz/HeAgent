@@ -2,8 +2,8 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
-- 状态：**in_progress**
-- 当前步骤：Step 07，89.7 复审和门禁通过，用户已确认提交。
+- 状态：**waiting_user**
+- 当前步骤：Step 07，89.8 单条复审和全仓门禁通过，待确认提交。
 
 ## E89 增量
 
@@ -303,13 +303,15 @@ python docs/Goal-6/scripts/check_tickets.py
 
 - 用户原话「确认提交」，同意以 tan 身份提交 89.7 已呈报的七个文件，不推送。
 
+- S08 端到端测试 98 项通过，独立工作树全仓门禁 6810 项通过，覆盖率 93.35%。R1/R2 单条复审通过，变异测试 1 红、复原 1 绿。仅修改测试、文档和 S08 计划，运行时代码未变。
+
 ## 交接块（下一轮入口）
 
-- 下一条：确认并提交 89.7 后，进入 89.8 端到端验证与用户文档。
+- 下一条：确认并提交 89.8 后，按 E89 已完成条件启动三镜头收口审查。
 - 票树实测：counts {total: 39, done: 30, dropped: 1, review: 7, planned: 1} / problems 空 / longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8。
 - 必读：[89.7 计划](tickets/epic-89-context-rules/tickets/story-e89-s07-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · `tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md`（待生成）。
-- 未关闭的门：89.7 无。
-- 本轮结论：89.7 已 built，拟以 tan 提交 `feat(e89-s07): 按工作区启停规则并解释同名遮蔽`。
+- 未关闭的门：按逐笔确认约定等待 89.8 提交确认。
+- 本轮结论：89.8 已 built，拟以 tan 提交 `feat(e89-s08): 完成规则加载端到端验证与用户文档`，含 `tests/test_context_rules.py`、`docs/frame/context.md`、S08 计划和本进度文件。
 - 宿主上下文水位：中。续跑 `/loop auto`。
 
 ## 开放问题
