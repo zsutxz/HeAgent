@@ -125,3 +125,71 @@ after = ["89.7"]
 risk = "medium"
 hitl = false
 refine = false
+
+[[entry]]
+id = 9
+code = "E89-S09"
+type = "bug"
+title = "E89-S09 · 核对条件规则激活前后的渲染预算"
+description = "仅有待匹配项时也按最终 UTF-8 字节计入标题、分隔符与省略说明。保留无规则时的原行为、分层上下文优先和项目优先。核对空正文、同来源排序、刚好容纳与差一字节时模型实收和诊断。"
+verify = "python -m pytest -q tests/test_context_rules_budget.py tests/test_context_rules.py tests/test_context_loader.py"
+covers = ["R1", "R3", "R4"]
+after = ["89.8"]
+risk = "high"
+hitl = false
+refine = false
+unknown = ""
+parallel_group = "e89-budget-control"
+write_set = ["src/heagent/context/rules_budget.py", "src/heagent/context/loader.py", "src/heagent/context/rules_discovery.py", "tests/test_context_rules_budget.py"]
+notes = ["F01、F05、F06，先复现，空正文保留遮蔽且不消耗标题额度。"]
+
+[[entry]]
+id = 10
+code = "E89-S10"
+type = "bug"
+title = "E89-S10 · 核对启停操作的原始相对路径"
+description = "快照与目录的唯一匹配原名不同时拒绝操作。双向空白变化、歧义、目标消失和系统来源关闭时状态文件均不变。唯一双空格文件仍可正常启停。"
+verify = "python -m pytest -q tests/test_context_rules_controls.py tests/test_context_rules.py tests/test_context_loader.py"
+covers = ["R1", "R4", "R7"]
+after = ["89.8"]
+risk = "high"
+hitl = false
+refine = false
+unknown = ""
+parallel_group = "e89-budget-control"
+write_set = ["src/heagent/cli/rules_command.py", "src/heagent/context/rules_state.py", "tests/test_context_rules_controls.py"]
+notes = ["F03，比较实际落盘状态，保留 D03。"]
+
+[[entry]]
+id = 11
+code = "E89-S11"
+type = "bug"
+title = "E89-S11 · 统一规则发现与路径解析边界"
+description = "本机 Path 保留合法文件名，字符串兼容 Windows 分隔符和 **。核对读取目标一致性、异常根的脱敏诊断、空候选和异常项目文件遮蔽。说明 paths 头部支持的子集。"
+verify = "python -m pytest -q tests/test_context_rules_paths.py tests/test_context_rules.py tests/test_context_loader.py"
+covers = ["R1", "R2", "R5", "R8"]
+after = ["89.9", "89.10"]
+risk = "medium"
+hitl = false
+refine = false
+unknown = ""
+parallel_group = "e89-paths"
+write_set = ["src/heagent/context/rules_discovery.py", "src/heagent/context/rules_match.py", "src/heagent/context/rules_merge.py", "tests/test_context_rules_paths.py", "tests/test_context_rules.py", "docs/frame/context.md"]
+notes = ["F07、F08、F11、F12。保留根重定向拒绝断言，区分缺目录与异常。"]
+
+[[entry]]
+id = 12
+code = "E89-S12"
+type = "bug"
+title = "E89-S12 · 保持恢复和清窗后的请求规则一致"
+description = "普通和流式恢复后能按合法路径激活规则。保留摘要和单份规则，清窗后诊断与模型输入一致。新路径使用本请求快照，取消、重试、回退和跨项目均不重复或串用。核对无规则的既有行为。"
+verify = "python -m pytest -q tests/test_context_rules_lifecycle.py tests/test_context_rules.py tests/test_context_loader.py tests/test_agent_loop.py"
+covers = ["R3", "R4", "R6", "R8"]
+after = ["89.11"]
+risk = "high"
+hitl = false
+refine = false
+unknown = ""
+parallel_group = "e89-lifecycle"
+write_set = ["src/heagent/agent/context_runtime.py", "src/heagent/agent/run_lifecycle.py", "src/heagent/agent/resume_runtime.py", "src/heagent/agent/stream_runtime.py", "src/heagent/agent/loop.py", "src/heagent/agent/system_prompt.py", "src/heagent/context/loader.py", "src/heagent/context/rules_discovery.py", "tests/test_context_rules_lifecycle.py", "docs/frame/context.md"]
+notes = ["F02、F04、F09、F10、F13。验证消费一次与后续仅保留一份，保持快照兼容。"]

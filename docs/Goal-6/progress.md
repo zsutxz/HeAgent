@@ -3,11 +3,11 @@
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
 - 状态：**waiting_user**
-- 当前步骤：Step 07，89.8 单条复审和全仓门禁通过，待确认提交。
+- 当前步骤：Step 05b 增量复核通过，待确认本地提交后再细化 89.9、89.10。
 
 ## E89 增量
 
-[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[8 条 Story](tickets/epic-89-context-rules/entries.toml) 分两期执行，89.1–89.5 已 built，89.6–89.8 待开发。
+[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[12 条票](tickets/epic-89-context-rules/entries.toml) 分两期执行，89.1–89.8 均已 built，89.9–89.12 已通过规划复核，待细化。
 
 ## 步骤状态（E88 增量）
 
@@ -305,14 +305,21 @@ python docs/Goal-6/scripts/check_tickets.py
 
 - S08 端到端测试 98 项通过，独立工作树全仓门禁 6810 项通过，覆盖率 93.35%。R1/R2 单条复审通过，变异测试 1 红、复原 1 绿。仅修改测试、文档和 S08 计划，运行时代码未变。
 
+- 用户原话「确认提交」。89.8 已以 tan 本地提交 7e455c9f，四文件核对通过。用户原话「auto」授权 G6 既定范围内核验后的内部审批和最终放行，保留逐笔确认，未推送。归档版初审后改按技能库活动版复核。
+
+- E89 三路初审及窄任务复核见 E89 审查报告。宿主复跑规则和上下文 98 通过，隔离副本分隔符反证 1 红、还原 1 绿。05b 首次委派超限，重试返回四条规划。首次 status 因新增 notes 误写字符串退出 1，已改为列表。复核 status 和 next 可读，临时检查脚本错误要求所有依赖等待为空，退出 1。89.11 等 89.9 和 89.10，89.12 等 89.11，属正常依赖。按总则 10 停止，未批准或提交规划。
+
+- 2026-12-20 用户原话「auto」授权 G6 既定范围内核验后的内部审批和最终放行，保留逐笔提交确认。`auto` 模式自动放行（05b：E89 追加 89.9–89.12，沿用既有边界，按默认值执行）。基线 7e455c9f，SHA-256 前缀分别为 `tickets/epic-89-context-rules/entries.toml` 62a95aa22e46、同目录 `epic-89-context-rules.md` 914f67d58202、`step-05-define-scope-and-stories/define-scope-and-stories.md` dd66af28d040。复核委派超限后缩小读取范围成功，宿主补核报告末表。status 四类问题为空，12 条编号、覆盖、写集与前置核对通过，F01–F13 各映射一次。next 的两项依赖等待均符合预期，无异常阻塞。四条 bug 均需细化。
+- Linux Python 3.11 下 `python3 -m pytest -q tests/test_docs_links.py tests/test_context_rules.py tests/test_context_loader.py --no-cov` 103 通过，`mypy src` 257 文件通过，`ruff check src tests scripts examples` 按 CI 通过。额外无路径 `ruff check` 在 .claude 和 _bmad 分别报 2420、67 项，未改这些目录。
+
 ## 交接块（下一轮入口）
 
-- 下一条：确认并提交 89.8 后，按 E89 已完成条件启动三镜头收口审查。
-- 票树实测：counts {total: 39, done: 30, dropped: 1, review: 7, planned: 1} / problems 空 / longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8。
-- 必读：[89.7 计划](tickets/epic-89-context-rules/tickets/story-e89-s07-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · `tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md`（待生成）。
-- 未关闭的门：按逐笔确认约定等待 89.8 提交确认。
-- 本轮结论：89.8 已 built，拟以 tan 提交 `feat(e89-s08): 完成规则加载端到端验证与用户文档`，含 `tests/test_context_rules.py`、`docs/frame/context.md`、S08 计划和本进度文件。
-- 宿主上下文水位：中。续跑 `/loop auto`。
+- 下一条：89.9 E89-S09、89.10 E89-S10（epic-89-context-rules），仅 ready_to_refine，ready_to_start 为空。
+- 票树实测：counts {total: 43, done: 30, dropped: 1, review: 8, planned: 4}，problems 空，longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8 → 89.9 → 89.11 → 89.12。
+- 必读：[89.8 计划](tickets/epic-89-context-rules/tickets/story-e89-s08-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · [三审报告](tickets/epic-89-context-rules/epic-89-context-rules-review.md) · 回顾待生成。
+- 未关闭的门：待确认本地提交 `docs(e89): 补充规则加载审查发现与四条修复计划`，仅含 progress.md、Step 05 报告、Step 07 汇总、E89 的 entries.toml、epic 正文及审查报告，不推送。
+- 本轮结论：本次「auto」沿用 G6 既定范围内内部审批与最终放行授权，保留逐笔提交确认。05b 三份规划文件哈希与放行记录一致，尚未提交。13 项待验证，提交后先细化 89.9、89.10，先落计划再改码。
+- 宿主上下文水位：低（本轮 0 条收口，未跑全量门禁，未压缩）。确认提交后可在同会话继续。
 
 ## 开放问题
 

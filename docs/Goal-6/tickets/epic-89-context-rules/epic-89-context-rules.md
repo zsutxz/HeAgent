@@ -55,3 +55,5 @@ Decision: 2026-12-20 用户批准 E89-S01 同步维护 `tests/test_config_catalo
 Decision: 2026-12-20 用户批准 E89-S04 增补 `tests/test_architecture_contracts.py` 和 `docs/frame/cli.md`。新增命令模块须同时列入 CLI 布局白名单和职责表，保留 R4 与原验收要求。
 
 Decision: 2026-12-20 用户批准 E89-S04 同步 `tests/test_slash_help.py` 的内置命令表、`README.md` 和 `docs/faq.md` 的命令清单。规则配置及条件示例仍由 E89-S08 交付。
+
+Decision: 2026-12-20 收口复核追加 89.9–89.12。保留 R1–R8、完成条件和前八条票。89.9、89.10 写集互斥，可同批。89.11 核对发现结果和启停，89.12 复用前述结果。按 PRD R28 和 S08 实收断言，路径事件只消费一次，本请求后续轮次保留一份，取消及新请求不继承。
