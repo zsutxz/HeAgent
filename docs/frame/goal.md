@@ -116,8 +116,7 @@ checkpoint id 同时是幂等键（`WorkflowCheckpointStore.save` 对「同 id �
 
 Goal SubAgent run snapshot 的 `context.metadata` 包含 `goal_id`、`goal_kind`（planning/story）
 与框架权威的 `kind=subagent`。metadata 仅用于观测，不能覆盖 PolicyEngine 的授权字段；
-无人值守 cron（`heagent cron add` 注册的 job；`/goal auto` 与 `/loop auto` 的自动推进入口
-不存在，见 [`docs/faq.md`](../faq.md) 的 `/loop` 段）不提升权限，审批与 sandbox 策略仍由 engine 处理；该层的边界地位见 §4.18。
+无人值守 cron（`heagent cron add` 注册的 job）不提升权限，审批与 sandbox 策略仍由 engine 处理；该层的边界地位见 §4.18。`/loop auto` 是技能工作流中的自主推进模式，不注册 cron 任务，见 [`docs/faq.md`](../faq.md) 的 `/loop` 段。
 
 `workflow.md` 是自包含的声明式入口。其 `on_create` 声明创建规范化 `GoalArtifact` 和 `current` 指针；
 每个 inline `## Step NN:` 区块声明 prompt、输入输出和 checkpoint。CLI 只映射已支持的

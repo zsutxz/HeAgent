@@ -244,14 +244,14 @@ heagent http-server --ws-host 0.0.0.0 --ws-port 9201
 
 声明式工作流：Markdown 定义步骤与门禁、代码只做解析与调度。
 
-### `/loop`（v7，当前主力）
+### `/loop`（目标驱动工作流）
 
-命令来自用户级自定义命令 `~/.heagent/commands/loop.md`（不随本仓库分发）；执行契约在技能库的 `loop` 技能包（`SKILL.md` ＋ `workflow.md`，
-两者都要读；同样不随本仓库分发）：8 步——市场调研 → 发散构思 → 需求分析 → 产品范围 → 架构设计 → 故事细化 → 逐故事实现 → 系统集成测试，
-Step 04 / Step 06 是审批门。
+`/loop` 的执行契约由系统技能库中的 `loop` 技能包提供，不随本仓库分发。入口与参数见
+`SKILL.md`，步骤、验收与停点见同包 `workflow.md` 和 `references/`；使用时以技能包当前内容为准。
 
-- 运行状态：`docs/<goal-id>/progress.md` ＋ 指针 `docs/current`（内容是当前 goal-id：`reset` 只删指针、不删目录；每步一个全新 `task_delegate` 子会话，无 Python 状态机）。
-- 规划与 story 状态：票树住 goal 目录自带的 `docs/<goal-id>/tickets/`（`tickets.py --project-root docs/<goal-id>/tickets …`，`mark` 是唯一合法写路径）；不再产出 `epics.md`，也不写 `sprint-status.yaml`。
+- `/loop <目标描述>` 创建目标，`/loop next` 推进，`/loop status` 查看状态。
+- `/loop auto` 在授权范围内自主推进并处理审批门，仍须执行验收和门禁；它不注册 cron 任务。
+- 运行状态保存在 goal 目录的 `progress.md`，`docs/current` 指向当前 goal；规划与 story 状态保存在 goal 目录的 `tickets/`。
 
 历史规划与台账（`open-items.md` / `epic-overview.md` / `retrospective-all-cycles.md` ＋ 三代归档）位于 [`_bmad-output/`](_bmad-output/README.md)，不作为当前运行时配置；布局与守卫测试见 [framework.md §8.5](docs/framework.md#85-台账与规划产物布局)。
 
@@ -374,7 +374,7 @@ python scripts/quality_gate.py
 | 沙箱后端、四档分级与会话目录 | [沙箱机制](docs/sandbox.md) |
 | 文档职责、权威顺序与阅读路径 | [文档索引](docs/README.md) |
 | 项目定位、设计目标和非目标 | [设计说明](docs/design.md) |
-| `/loop` 工作流（v7 主力） | 技能库 `loop` 技能包的 `workflow.md`（契约）与同包 `SKILL.md`（执行总则）；执行入口为用户级自定义命令 `~/.heagent/commands/loop.md` |
+| `/loop` 工作流 | 系统技能库 `loop` 技能包的 `SKILL.md`、`workflow.md` 与 `references/` |
 | 远程多项目通道设计裁定（WS 单通道 + `project_id` 编址） | [ADR-0005](docs/decisions/adr-0005-ws-remote-project-channel.md) |
 | 部署、Docker 与 Windows 可执行文件 | [部署说明](deploy/README.md) |
 | 历史规划与验收证据 | [_bmad-output/README.md](_bmad-output/README.md) |

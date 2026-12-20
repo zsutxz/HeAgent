@@ -7,9 +7,10 @@ import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 
-def main():
+def main() -> None:
     goal = Path(__file__).resolve().parents[1]
     with TemporaryDirectory(dir=goal / "scripts") as tmp:
         repo = Path(tmp)
@@ -23,14 +24,16 @@ def main():
         cli.parent.mkdir()
         shutil.copyfile(goal / "scripts/tickets.py", cli)
 
-        def run(*args, error=None):
+        def run(*args: str | Path, error: str | None = None) -> dict[str, Any]:
             result = subprocess.run([sys.executable, cli, *args], capture_output=True, encoding="utf-8")
             if error:
                 assert result.returncode, result
                 assert error in result.stderr, result
-                return None
+                return {}
             assert result.returncode == 0, result.stderr
-            return json.loads(result.stdout)
+            payload = json.loads(result.stdout)
+            assert isinstance(payload, dict), result
+            return payload
 
         epic = root / "tickets/epic-89-context-rules"
         dest = root / "tickets/epic-88-audit-remediation"

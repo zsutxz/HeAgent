@@ -258,7 +258,7 @@ heagent run --system "你是 Python 专家" "写一个二分查找"   # 显式�
 
 未注册的名字不会被拦截，会**当作普通 prompt** 交给模型（多花一次调用）；旧名 `/route` 已不注册。
 `.heagent/commands/*.md` 里的自定义命令会出现在 `/help` 列表里，`custom: true` 的那几条即来自该目录。
-用户级自定义命令（如 `/loop`，来自 `~/.heagent/commands/loop.md`，不随本仓库分发）同样会出现在 `/help` 列表里。
+已安装的用户级自定义命令也会出现在 `/help` 列表里；可用命令取决于本机配置。
 
 ### 命令跑了很久，终端停在 `[calling …]` 不动，正常吗？
 
@@ -346,15 +346,13 @@ heagent run --resume <session-id> "…"       # 指定会话
 
 ### `/loop` 怎么用，产物在哪？
 
-`/loop` 是用户级自定义命令（`~/.heagent/commands/loop.md`），执行契约在技能库的
-`loop` 技能包（`SKILL.md` ＋ `workflow.md`，两者都要读；不随本仓库分发）。8 步：市场调研 → 发散构思 →
-需求分析 → 产品范围 → 架构设计 → 故事细化 → 逐故事实现 → 系统集成测试；Step 04 与 Step 06 是审批门。
+`/loop` 的执行契约由系统技能库中的 `loop` 技能包提供，不随本仓库分发。参数与执行总则见
+`SKILL.md`，步骤、验收、门禁和停点见同包 `workflow.md` 与 `references/`。
 
-- 触发：`/loop <大目标描述>`；`reset` 只删 `docs/current` 指针，不删 goal 目录。
-- 运行状态：`docs/<goal-id>/progress.md` ＋ 指针 `docs/current`（内容是 goal 目录相对 `docs/` 的路径）；每步用一个**全新** `task_delegate` 子会话（同 epic 内声明齐全时可成批 `task_parallel`），无 Python 状态机；交接块是唯一的跨会话载体。
-- 交接与续跑：一批 entry（串行时即一条）或一个 epic 完成后，覆盖写 `progress.md` 的 `## 交接块`，并在回复里给出**可直接复制的续跑指令**——同会话发「继续」／`/clear` 后 `/loop next`／新会话发 `/loop next`，三选一；**不注册 cron、不建任何自动 job**，也**不**为「等你换会话」而停（不换就在当前会话继续）。`/loop auto` 已移除，本契约**没有无人值守档**：`plan_checkpoint` 一律停在 `ready-for-dev` 等人放行。
-- 规划与 story 状态：票树住 goal 目录自带的 `docs/<goal-id>/tickets/`（`tickets.py` 每条命令都必须带显式目录；`mark` 是唯一合法写路径）；不再产出 `epics.md`，也不写 `sprint-status.yaml`。
-- 与 `/goal` 的关系：两套工作流**互不读写**对方的产物目录（`/goal` 在 `_he-output/goals/`，`/loop` 在 `docs/`）。
+- 使用 `/loop <大目标描述>` 创建目标，`/loop next` 推进，`/loop status` 查看状态；`reset` 清除当前指针，保留 goal 目录。
+- `/loop auto` 在授权范围内连续推进并自动处理审批门，仍须执行验收和门禁；它不注册 cron 任务。
+- 运行状态保存在 goal 目录的 `progress.md`，`docs/current` 保存相对 `docs/` 的当前 goal 路径，票树保存在 goal 目录的 `tickets/`。交接和续跑按技能包当前契约执行。
+- `/goal` 与 `/loop` 的工作流和产物目录各自独立；具体规则以各自技能包为准。
 
 ### 定时任务现在是什么状态？
 

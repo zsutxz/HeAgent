@@ -577,13 +577,10 @@ Canonical 工程纪律（评审与实现共用判据）：
 
 ### 8.5 台账与规划产物布局
 
-**当前规划区是 goal 树（`docs/<goal-id>/`），不是 `_bmad-output/`。** `/loop` 每轮在 goal 目录下产出 PRD
-（`prd-<slug>/`）、架构（`architecture-<slug>/`）、逐故事报告（`step-NN-*/report.md`）、`progress.md`
-与票树 `tickets/`；指针 `docs/current` 存当前 goal-id（`reset` 只删指针、不删目录）。票树接口只走
-`_bmad/method/scripts/tickets.py`，且每条命令都要带显式根：
-`tickets.py --project-root docs/<goal-id>/tickets mark <epic-dir> <epic>.<entry> done`。
-`mark` 是 Epic/Story 状态的**唯一合法写路径**（不手改 plan frontmatter）；`done` 只在审批放行后写。
-`/goal`（v6）的产物仍落 `_he-output/goals/`，与 goal 树互不读写。
+**当前规划区是 goal 树（`docs/<goal-id>/`），不是 `_bmad-output/`。** `/loop` 的状态与规划产物位于 goal 目录，
+包括 `progress.md` 和 `tickets/`；`docs/current` 保存当前 goal 相对 `docs/` 的路径。产物布局、票树命令、
+状态与放行规则以系统 `loop` 技能包的 `SKILL.md`、`workflow.md` 和 `references/` 为准。
+`/goal` 的产物仍落 `_he-output/goals/`，与 `/loop` 的 goal 树独立。
 
 **`_bmad-output/` = 根级台账 + 历史归档**（规划/台账区，非代码事实源）：
 

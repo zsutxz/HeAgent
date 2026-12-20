@@ -4,7 +4,10 @@ import importlib.util
 import json
 import sys
 import tomllib
+from argparse import Namespace
+from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol, cast
 
 GOAL = Path(__file__).resolve().parents[1]
 ENGINE = GOAL.parents[1] / "_bmad/method/scripts/tickets.py"
@@ -19,6 +22,17 @@ class Manifest:
 
     def __str__(self) -> str:
         return "清单"
+
+
+class TicketEngine(Protocol):
+    """当前进程需要覆盖的 BMAD 模块接口。"""
+
+    BREAKDOWN: str | Manifest
+    tickets_dir: Callable[[Path], Path]
+    locate_dir: Callable[[Namespace, str], Path]
+    _folder: Callable[[Namespace], Path]
+    TicketError: type[Exception]
+    main: Callable[[], int]
 
 
 def validate_layout() -> set[Path]:
@@ -52,20 +66,23 @@ def validate_layout() -> set[Path]:
 
 def main() -> int:
     spec = importlib.util.spec_from_file_location("bmad_tickets", ENGINE)
-    engine = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(engine)
+    if spec is None or spec.loader is None:
+        raise ValueError(f"无法加载票树脚本 {ENGINE}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    engine = cast("TicketEngine", module)
     folders = validate_layout()
     if not sys.argv[1:] or sys.argv[1] not in {"status", "next", "find", "mark", "pull", "move"}:
         raise ValueError("用法 tickets.py {status,next,find,mark,pull,move} <Goal-6 或 Epic 目录> [参数]")
 
-    def locate_dir(args, name):
+    def locate_dir(args: Namespace, name: str) -> Path:
         folder = Path(name).resolve()
         if folder not in folders:
             raise engine.TicketError(f"仅允许 Goal-6 或其 Epic 目录 {folder}")
         return folder
 
     # 不允许省略目录而回退到项目的默认 initiative。
-    def folder_arg(args):
+    def folder_arg(args: Namespace) -> Path:
         if not args.dir:
             raise engine.TicketError("必须显式指定目录")
         return locate_dir(args, args.dir)
@@ -76,7 +93,10 @@ def main() -> int:
     engine.tickets_dir = lambda folder: folder / "tickets"
     engine.locate_dir = locate_dir
     engine._folder = folder_arg
-    return engine.main()
+    code = engine.main()
+    if not isinstance(code, int):
+        raise ValueError("票树脚本未返回退出码")
+    return code
 
 
 if __name__ == "__main__":
