@@ -143,11 +143,13 @@ def relative_paths(root: Path, paths: Iterable[str | Path]) -> tuple[tuple[str, 
         paths = (paths,)
     result = set()
     for path in paths:
-        name = str(path).replace("\\", "/")
-        if PureWindowsPath(name).drive and not Path(name).is_absolute():
-            continue
+        # 本机 Path 已按平台分段，POSIX 文件名中的反斜杠和冒号应原样保留。
+        if isinstance(path, str):
+            path = path.replace("\\", "/")
+            if PureWindowsPath(path).drive and not Path(path).is_absolute():
+                continue
         try:
-            parts = (root / name).resolve().relative_to(root).parts
+            parts = (root / path).resolve().relative_to(root).parts
         except (ValueError, OSError, RuntimeError):
             continue
         if parts:

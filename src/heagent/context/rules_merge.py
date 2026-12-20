@@ -41,6 +41,8 @@ def merge_rules(
             reason = "disabled"
         else:
             reason = item.reason
+        if reason is None and not (item.content or "").strip():
+            reason = "empty"
         if reason is None:
             rules.append(item)
         else:

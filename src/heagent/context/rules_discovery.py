@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import errno
 import logging
+import os
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -31,9 +33,22 @@ class RuleCandidate:
     reason: str | None = None
 
 
-def _read_rule(source: RuleSource, relative: str, target: Path, paths: tuple[tuple[str, ...], ...]) -> RuleCandidate:
+def _read_rule(
+    source: RuleSource,
+    relative: str,
+    target: Path,
+    expected: os.stat_result,
+    paths: tuple[tuple[str, ...], ...],
+) -> RuleCandidate:
     try:
-        text = target.read_text(encoding="utf-8-sig")
+        # 使用发现时校验过的文件身份，复核通过后只从同一个句柄读取。
+        with target.open(encoding="utf-8-sig") as stream:
+            opened = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(expected, opened):
+                return RuleCandidate(source, relative, reason="unreadable")
+            if target.resolve(strict=True) != target:
+                return RuleCandidate(source, relative, reason="outside_root")
+            text = stream.read()
     except UnicodeDecodeError:
         return RuleCandidate(source, relative, reason="invalid_utf8")
     except OSError:
@@ -51,13 +66,30 @@ def _read_rule(source: RuleSource, relative: str, target: Path, paths: tuple[tup
     return RuleCandidate(source, relative, content=body)
 
 
-def _discover(source: RuleSource, base: Path, suffix: str, paths: tuple[tuple[str, ...], ...]) -> list[RuleCandidate]:
+def _rule_root(source: RuleSource, base: Path, suffix: str) -> Path | None:
     try:
-        root = base.resolve(strict=True) / suffix
-        # 拒绝规则根自身或项目 .heagent 被链接重定向。
-        if root.resolve(strict=True) != root or not root.is_dir():
-            return []
-    except (OSError, RuntimeError):
+        root = base.resolve(strict=True)
+        # 逐层检查，避免把重定向到缺失目标的 .heagent 或 rules 当成缺目录。
+        for part in Path(suffix).parts:
+            root /= part
+            info = root.lstat()
+            if stat.S_ISLNK(info.st_mode) or root.resolve(strict=True) != root:
+                logger.warning("Skipping %s rule root: redirected", source)
+                return None
+            if not stat.S_ISDIR(info.st_mode):
+                logger.warning("Skipping %s rule root: not_directory", source)
+                return None
+    except FileNotFoundError:
+        return None
+    except (OSError, RuntimeError, ValueError):
+        logger.warning("Skipping %s rule root: unreadable", source)
+        return None
+    return root
+
+
+def _discover(source: RuleSource, base: Path, suffix: str, paths: tuple[tuple[str, ...], ...]) -> list[RuleCandidate]:
+    root = _rule_root(source, base, suffix)
+    if root is None:
         return []
 
     found: list[RuleCandidate] = []
@@ -66,7 +98,11 @@ def _discover(source: RuleSource, base: Path, suffix: str, paths: tuple[tuple[st
         directory, prefix, ancestors = pending.pop()
         try:
             entries = list(directory.iterdir())
-        except OSError:
+        except OSError as exc:
+            if directory == root:
+                if not isinstance(exc, FileNotFoundError):
+                    logger.warning("Skipping %s rule root: unreadable", source)
+                return []
             found.append(RuleCandidate(source, prefix.as_posix(), reason="unreadable"))
             continue
         for entry in entries:
@@ -76,12 +112,18 @@ def _discover(source: RuleSource, base: Path, suffix: str, paths: tuple[tuple[st
                 target = entry.resolve(strict=True)
                 if not target.is_relative_to(root):
                     found.append(RuleCandidate(source, label, reason="outside_root"))
-                elif target in ancestors:
+                    continue
+                if target in ancestors:
                     found.append(RuleCandidate(source, label, reason="cycle"))
-                elif target.is_dir():
+                    continue
+                info = target.stat(follow_symlinks=False)
+                if stat.S_ISDIR(info.st_mode):
                     pending.append((target, relative, ancestors | {target}))
-                elif entry.suffix.lower() == ".md" and target.is_file():
-                    found.append(_read_rule(source, label, target, paths))
+                elif entry.suffix.lower() == ".md":
+                    if stat.S_ISREG(info.st_mode):
+                        found.append(_read_rule(source, label, target, info, paths))
+                    else:
+                        found.append(RuleCandidate(source, label, reason="unreadable"))
             except RuntimeError:
                 # Python 3.12 及以下的 resolve(strict=True) 用 RuntimeError 表示循环链接。
                 found.append(RuleCandidate(source, label, reason="cycle"))
@@ -100,10 +142,18 @@ def discover_rules(
     rules: list[RuleCandidate] = []
     try:
         root = Path(project_root).resolve()
-    except (OSError, RuntimeError):
+    except FileNotFoundError:
+        return []
+    except (OSError, RuntimeError, ValueError):
+        logger.warning("Skipping project rule root: unreadable")
         return []
     paths = relative_paths(root, rule_paths)
     if settings.context_rules_system_enabled:
-        rules.extend(_discover("system", heagent_home(), "rules", paths))
+        try:
+            home = heagent_home()
+        except (OSError, RuntimeError, ValueError):
+            logger.warning("Skipping system rule root: unreadable")
+        else:
+            rules.extend(_discover("system", home, "rules", paths))
     rules.extend(_discover("project", root, ".heagent/rules", paths))
     return rules

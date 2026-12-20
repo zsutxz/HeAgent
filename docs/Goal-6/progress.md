@@ -3,7 +3,7 @@
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
 - 状态：**waiting_user**
-- 当前步骤：Step 06，89.10 已 built 且审查通过，待确认本地提交。
+- 当前步骤：Step 06，89.11 已 built 且审查通过，待本地提交确认。
 
 ## E89 增量
 
@@ -322,14 +322,20 @@ python docs/Goal-6/scripts/check_tickets.py
 
 - 89.10 基线 bce70f09。`python -m pytest -q tests/test_context_rules_controls.py tests/test_context_rules.py tests/test_context_loader.py` 113 通过。`ruff check src tests scripts examples`、两文件格式检查和 `mypy src`（257 文件）通过。隔离旧版 6 红 9 绿，撤销原名比较 4 红，复原 15 绿。
 
+- 用户原话「确认」。89.10 以 tan 本地提交 dbbee04b，五文件核对通过，未推送。空索引锁经检查无占用后移存临时目录。
+
+- 89.11 基线 dbbee04b。`python -m pytest -q tests/test_context_rules_paths.py tests/test_context_rules.py tests/test_context_loader.py` 111 通过。补测时清空 PYTHONPATH 导致导入失败，恢复工作区默认环境后 `python -m pytest -q tests/test_context_rules_controls.py tests/test_context_rules_budget.py tests/test_docs_links.py` 29 通过。`ruff check src tests scripts examples`、5 文件格式检查和 `mypy src`（257 文件）通过。旧实现 10 红 3 绿，撤销文件身份核对 1 红，复原 13 绿。
+
+- 用户原话「auto」。按技能库 loop 现行契约续跑 Goal-6，既定范围内的内部审批与最终放行仍须通过验收。89.11 在 dbbee04b 工作树复验上述两组测试 111 + 29 通过，Ruff、五文件格式、mypy 257 文件及 git diff --check 通过。按 CLAUDE.md 第 44 行保留既有本地提交确认门。
+
 ## 交接块（下一轮入口）
 
-- 下一条：89.11 E89-S11（epic-89-context-rules），ready_to_refine，ready_to_start 为空。
-- 票树实测：counts {total: 43, done: 30, dropped: 1, review: 10, planned: 2}，problems 空，longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8 → 89.9 → 89.11 → 89.12。
-- 必读：[89.10 计划](tickets/epic-89-context-rules/tickets/bug-e89-s10-plan.md) · [89.9 计划](tickets/epic-89-context-rules/tickets/bug-e89-s09-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · [三审报告](tickets/epic-89-context-rules/epic-89-context-rules-review.md) · 回顾待生成。
-- 未关闭的门：待确认本地提交 `fix(e89-s10): 启停规则前核对快照与当前目录的原始相对路径`，仅含 89.10 叶票、计划、进度、rules_command.py 和专项测试，不推送。
-- 本轮结论：89.10 F03 已核验，R1、R2 通过。提交后先细化 89.11 再落计划。
-- 宿主上下文水位：低（本轮 1 条审查通过，未跑全量门禁，未压缩）。可在同会话继续。
+- 下一条：89.12 E89-S12（epic-89-context-rules），ready_to_refine，ready_to_start 为空。
+- 票树实测：counts {total: 43, done: 30, dropped: 1, review: 11, planned: 1}，problems 空，longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8 → 89.9 → 89.11 → 89.12。
+- 必读：[89.11 计划](tickets/epic-89-context-rules/tickets/bug-e89-s11-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · [三审报告](tickets/epic-89-context-rules/epic-89-context-rules-review.md) · 回顾待生成。
+- 未关闭的门：待确认本地提交 `fix(e89-s11): 保留本机规则路径语义并核对读取目标`，仅含 docs/Goal-6/progress.md、docs/Goal-6/tickets/epic-89-context-rules/tickets/ 下的 bug-e89-s11.md 和 bug-e89-s11-plan.md、docs/frame/context.md、src/heagent/context/ 下的 rules_discovery.py、rules_match.py、rules_merge.py 及 tests/ 下的 test_context_rules.py 和 test_context_rules_paths.py，不推送。
+- 本轮结论：89.11 R1、R2 通过，Linux 140 项通过，Windows 未实跑。提交后先细化 89.12 再落计划。
+- 宿主上下文水位：低（本轮复验 1 条，未提交，未跑全量门禁，未压缩）。可在同会话继续。
 
 ## 开放问题
 

@@ -28,6 +28,8 @@ from heagent.context.rules_merge import merge_rules
 from heagent.pub.exceptions import BudgetExceeded, ProviderError
 
 if TYPE_CHECKING:
+    from typing import TextIO
+
     from heagent.agent.loop import AgentLoop
 
 
@@ -149,13 +151,13 @@ def test_discovery_and_merge_links_stay_inside_rules(
             raise
     _link_directory(rules / "escaped-dir", outside)
     _link_directory(rules / "loop", rules)
-    read_text = Path.read_text
+    open_file = Path.open
 
-    def guard(path: Path, *, encoding: str) -> str:
+    def guard(path: Path, *, encoding: str) -> TextIO:
         assert path.resolve().is_relative_to(rules.resolve())
-        return read_text(path, encoding=encoding)
+        return open_file(path, encoding=encoding)
 
-    monkeypatch.setattr(Path, "read_text", guard)
+    monkeypatch.setattr(Path, "open", guard)
     expected = [
         RuleCandidate("project", "escaped-dir", reason="outside_root"),
         RuleCandidate("project", "loop", reason="cycle"),
@@ -208,14 +210,14 @@ def test_merge_invalid_project_still_shadows_system(merge_root: Path, monkeypatc
     (project / "bad.md").write_bytes(b"\xff")
     _write(project / "conditional.md", "---\npaths: ['**']\n---\n条件正文")
     _write(project / "locked.md", "不可读")
-    read_text = Path.read_text
+    open_file = Path.open
 
-    def read(path: Path, *, encoding: str) -> str:
+    def read(path: Path, *, encoding: str) -> TextIO:
         if path == project / "locked.md":
             raise PermissionError(str(path))
-        return read_text(path, encoding=encoding)
+        return open_file(path, encoding=encoding)
 
-    monkeypatch.setattr(Path, "read_text", read)
+    monkeypatch.setattr(Path, "open", read)
     candidates = discover_rules(merge_root, Settings.model_construct(context_rules_system_enabled=True))
     merged = merge_rules(candidates)
     assert merged.rules == (RuleCandidate("project", "ok.md", "正常"), RuleCandidate("system", "system.md", "保留"))
