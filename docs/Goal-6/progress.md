@@ -2,12 +2,12 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
-- 状态：**in-progress**
-- 当前步骤：Step 06，89.1–89.4 已通过单条审查和全仓门禁。下一条为 89.5。
+- 状态：**in_progress**
+- 当前步骤：Step 07，89.5 验收通过，按 auto 执行本条收口。
 
 ## E89 增量
 
-[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[8 条 Story](tickets/epic-89-context-rules/entries.toml) 分两期执行，89.1–89.4 已 built，89.5–89.8 待开发。
+[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[8 条 Story](tickets/epic-89-context-rules/entries.toml) 分两期执行，89.1–89.5 已 built，89.6–89.8 待开发。
 
 ## 步骤状态（E88 增量）
 
@@ -280,14 +280,25 @@ python docs/Goal-6/scripts/check_tickets.py
 ```
 
 
+- 用户原话 `auto`。G6 以 `f7822579` 为基线，授权既定范围内验收通过后的内部审批、检查点及最终放行，保留逐笔提交确认。已核对票树，89.5 单独进入 Step 06。
+
+- 89.5 首次委派因子会话缺少当前流程资源未实施，重试直接提供当前契约后完成。宿主复验路径专项 31 通过，规则和加载器 76 通过，四文件 Ruff、格式和 mypy 通过。禁用 ** 匹配后 3 红，恢复后 29 绿。分行逗号路径和显式映射两例先红后绿，单条复审通过。
+- `python scripts/quality_gate.py` 默认回归约 87% 时超出 900 秒，退出 124。`tests/test_agent_loop.py` 3 个失败标记、`tests/test_skill_meta.py` 1 个，归因未定。证据在 `.heagent/tmp/Goal-6/89.5/gate.log`。按显性失败暂停，未提交、未放行。
+- 2026-12-20 `auto` 续跑，使用归档包 `.heagent/skills/.archive/loop_back20261217/`。`python scripts/verify_baseline.py tests/test_agent_loop.py tests/test_skill_meta.py -q` 退出 1，工作区 68 通过、4 失败，HEAD f7822579 全部 72 通过，判定 REGRESSION。另以 `--tb=short -p no:cacheprovider` 复跑这两个文件，180 秒超时，仅有部分进度（`.heagent/tmp/Goal-6/89.5/repro-89-5.log`）。根因未定，按显性失败保持 blocked。
+- `auto` 定向诊断。首次节点参数因 shell 未展开花括号，pytest 退出 4，未执行测试。改用 `python -m pytest -vv --tb=short -p no:cacheprovider tests/test_agent_loop.py tests/test_skill_meta.py -k "pause_resume_before_first_iteration or run_stream_pause_resume or pause_state_reset_after_cancelled_run or every_skill_md_frontmatter_holds_only_the_trigger_surface"`，21.42 秒，4 失败、68 未选，退出 1。前三项在 `run_persist.py:94` 的 `_record_vcs_facts` 等待时超时。第四项为 Git 忽略的 `.heagent/skills/idempotent_installer_drift_guard/SKILL.md` 两个触发词列表跨行导致 9 个误识别键。详见 `.heagent/tmp/Goal-6/89.5/four-repro.log`。基线差异不足以归因于 89.5。按显性失败保持 blocked，未改票树。
+- 2026-12-20 `auto` 续跑。已在 `.heagent/tmp/Goal-6/89.5/installer-skill-before.md` 备份本地技能，合并 `idempotent_installer_drift_guard` 两个触发词列表的换行，词项不变。默认 `git status --porcelain` 耗时 6.55、5.39 秒，临时设置 `core.checkStat=minimal` 和 `core.trustctime=false` 后 1.23 秒，六项变更清单一致。未修改持久 Git 配置。
+- 在 `.heagent/tmp/Goal-6/89.5/git-env.sh` 所示进程环境中，原四项通过（6.23 秒）。`python scripts/verify_baseline.py tests/test_agent_loop.py tests/test_skill_meta.py -q` 工作区 71 通过、1 失败，f7822579 全部 72 通过，退出 1（REGRESSION）。汇总未提供失败项名称，未归因。证据在同目录 `recheck-four.log` 和 `recheck-baseline.log`。按显性失败停，未重跑全仓门禁。
+- 用户同意隔离测试。S04、S05 同工作区均复现 Git 采集超时。`tmp_path` 隔离后三项通过，无 Git status 调用。主工作区 6788 通过，运行态检查发现新增 `.alive`。在 f7822579 独立工作树核对七个变更文件，`python -m pytest -q tests/test_run_commits.py tests/test_agent_loop.py tests/test_skill_meta.py --tb=short` 通过 91 项。`python scripts/quality_gate.py` 全绿，6788 通过、73 跳过、31 未选、1 预期失败，覆盖率 93.32%。日志见 `.heagent/tmp/Goal-6/89.5/worktree-gate.log`。
+- 用户指定「身份改为tan」后再次调用 `auto`。按归档契约执行前轮已呈报的 89.5 本地提交，作者与提交者均已核对为 tan，不推送。
+
 ## 交接块（下一轮入口）
 
-- 下一条：89.5 E89-S05（epic-89-context-rules），解析 paths 并按文件操作激活。
-- 票树实测：counts {total: 39, done: 30, dropped: 1, review: 4, planned: 4} / problems 空 / longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8。
-- 必读：[89.4 计划](tickets/epic-89-context-rules/tickets/story-e89-s04-rules-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · `tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md`（待生成）。
-- 未关闭的门：89.4 无。后续提交需逐笔确认。
-- 本轮结论：常驻规则随请求自动加载。`/rules` 只读最近一次请求的无正文记录，带头部文件目前标为待匹配。89.5 再解析并验证条件。
-- 宿主上下文水位：中（收口 4 条，多轮全仓门禁）。可先 `/clear` 再发 `/loop next`。
+- 下一条：89.6 E89-S06，先完成 89.5 提交。
+- 票树实测：counts {total: 39, done: 30, dropped: 1, review: 5, planned: 3} / problems 空 / longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8。
+- 必读：[89.5 计划](tickets/epic-89-context-rules/tickets/story-e89-s05-paths-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · `tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md`（待生成）。
+- 未关闭的门：按既有约定逐笔确认提交。
+- 本轮结论：三个暂停恢复测试使用独立临时目录，保留 2 秒超时。待提交 `tests/test_agent_loop.py`、`src/heagent/context/` 下的 `rules_match.py`、`rules_discovery.py`、`loader.py`、`tests/test_context_rules.py`、89.5 计划和本进度文件。
+- 宿主上下文水位：低（单条复审，1 轮全仓门禁，未压缩）。可先 `/clear` 再发 `/loop auto`。
 
 ## 开放问题
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import errno
 import sys
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,7 +21,7 @@ from heagent.cli.console import main
 from heagent.cli.rules_command import RulesCommand
 from heagent.cli.slash import CustomSlashCommand, SlashRegistry
 from heagent.config import Settings
-from heagent.context.loader import collect_context_files, load_context_files
+from heagent.context.loader import RuleReport, collect_context_files, load_context_files
 from heagent.context.rules_discovery import RuleCandidate, discover_rules
 from heagent.context.rules_merge import merge_rules
 from heagent.pub.exceptions import BudgetExceeded, ProviderError
@@ -125,7 +125,7 @@ def test_discovery_frontmatter_and_invalid_utf8(discovery_root: Path) -> None:
     _write(rules / "ok.md", "常驻")
     assert discover_rules(discovery_root, Settings.model_construct()) == [
         RuleCandidate("project", "bad.md", reason="invalid_utf8"),
-        RuleCandidate("project", "conditional.md", reason="frontmatter"),
+        RuleCandidate("project", "conditional.md", reason="invalid_paths"),
         RuleCandidate("project", "ok.md", "常驻"),
     ]
     assert (rules / "conditional.md").read_text(encoding="utf-8") == text
@@ -381,7 +381,7 @@ def test_prompt_isolates_non_utf8_rule_names(prompt_root: Path, monkeypatch: pyt
         RuleCandidate("project", "sub/\udcfe.md", reason="unreadable"),
         RuleCandidate("project", "正常.md", "保留"),
     ]
-    monkeypatch.setattr("heagent.context.loader.discover_rules", lambda *_args: candidates)
+    monkeypatch.setattr("heagent.context.loader.discover_rules", lambda *_args, **_kwargs: candidates)
     expected = "## project rules/正常.md\n\n保留"
     assert _prompt(prompt_root, Settings.model_construct()) == f"<project-context>\n{expected}\n</project-context>"
     bundle = collect_context_files(str(prompt_root))
@@ -520,7 +520,7 @@ async def test_command_discards_report_when_prompt_handles_interrupt_or_error(
         command.register(registry)
         ready = asyncio.Event()
 
-        async def stream(*args, **kwargs):
+        async def stream(*args: object, **kwargs: object) -> AsyncIterator[object]:
             await asyncio.to_thread(_prompt, project, Settings.model_construct())
             if outcome == "budget":
                 raise BudgetExceeded("budget")
@@ -545,3 +545,114 @@ async def test_command_discards_report_when_prompt_handles_interrupt_or_error(
         output = capsys.readouterr().err
         assert "尚无请求记录" in output
         assert "unfinished.md" not in output
+
+
+@pytest.fixture
+def paths_root(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    with _rule_project(monkeypatch, "89.5") as project:
+        yield project
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        """paths: ['docs/a,b.md', "src/**/*.py", lib/?.js]""",
+        "paths:\n  - docs/a,b.md\n  - src/**/*.py\n  - lib/?.js",
+        "paths:\n  - 'docs/a,b.md'\n  - src/**/*.py\n  - \"lib/?.js\"",
+    ],
+)
+def test_paths_activation_and_isolation(paths_root: Path, header: str) -> None:
+    rules = paths_root / ".heagent/rules"
+    _write(rules / "a.md", "常驻")
+    _write(rules / "b.md", f"\ufeff---\n{header}\n---\n条件正文")
+    settings = Settings.model_construct()
+    report = RuleReport()
+    for paths in [(), ("docs/a.md",), ("other/src/a.py",), ("lib/a/b.js",), ("src/a.py.txt",)]:
+        assert load_context_files(str(paths_root), settings=settings, rule_paths=paths, report=report) == (
+            "## project rules/a.md\n\n常驻"
+        )
+        assert ("project", "b.md", "frontmatter") in report.rows
+    for path in ("src/a.py", r"src\pkg\a.py", paths_root / "src/a/b/c.py", "docs/a,b.md", "lib/a.js"):
+        result = load_context_files(str(paths_root), settings=settings, rule_paths=("miss", path, path), report=report)
+        assert result and result.count("条件正文") == 1 and "paths:" not in result
+        assert ("project", "b.md", "loaded") in report.rows
+        assert report.bytes_used == len(result.encode())
+    assert "条件正文" not in (load_context_files(str(paths_root), settings=settings) or "")
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "paths: []",
+        "paths: src/*.py",
+        "paths:",
+        "paths: ['  ']",
+        "paths: [src/*.py, false]",
+        "paths: [null]",
+        "paths: [42]",
+        "paths: [0x10]",
+        "paths: [.inf]",
+        "paths: ['src/[!]']",
+        "paths: ['src/[z-a]']",
+        "paths: [!tag secret]",
+        "paths: &list [src/*.py]",
+        "paths: [*alias]",
+        "paths: [[a]]",
+        "paths: [a,,b]",
+        "paths: ['open]",
+        "paths: [a]\npaths: [b]",
+        "paths:\n  - src/*.py\n  - key: value",
+        "paths:\n  - src/*.py\n  - ? foo",
+        "paths: ['../*']",
+        "paths: ['/private/*']",
+        "paths: ['C:\\private\\*']",
+        "paths: ['src/[abc']",
+        "other: [src/*.py]",
+    ],
+)
+def test_paths_invalid_warns_and_shadows(paths_root: Path, header: str, caplog: pytest.LogCaptureFixture) -> None:
+    _write(paths_root.parent / "home/rules/a.md", "系统正文")
+    _write(paths_root / ".heagent/rules/a.md", f"---\n{header}\n---\n私密正文")
+    _write(paths_root / ".heagent/rules/b.md", "---\npaths: [a]\n未闭合")
+    report = RuleReport()
+    settings = Settings.model_construct(context_rules_system_enabled=True)
+    assert load_context_files(str(paths_root), settings=settings, report=report, rule_paths=("src/a.py",)) is None
+    assert report.rows == (
+        ("project", "a.md", "invalid_paths"),
+        ("system", "a.md", "shadowed"),
+        ("project", "b.md", "invalid_paths"),
+    )
+    assert "invalid_paths" in caplog.text and "a.md" in caplog.text
+    for secret in (str(paths_root), "私密正文", "secret", header):
+        assert secret not in caplog.text + repr(report)
+
+
+def test_paths_budget_and_boundary(paths_root: Path) -> None:
+    _write(paths_root / "AGENTS.md", "优先")
+    _write(paths_root.parent / "home/rules/a.md", "---\npaths: ['**']\n---\n条件")
+    settings = Settings.model_construct(context_rules_system_enabled=True)
+    outside = paths_root.parent / "outside"
+    outside.mkdir()
+    _link_directory(paths_root / "link", outside)
+    context = "## AGENTS.md\n\n优先"
+    assert load_context_files(str(paths_root), settings=settings, rule_paths="../outside/a") == context
+    for path in (outside / "a", "../outside/a", "link/a", r"D:\outside\a"):
+        assert load_context_files(str(paths_root), settings=settings, rule_paths=(path,)) == context
+    rendered = "## system rules/a.md\n\n条件\n\n---\n\n" + context
+    limit = len(rendered.encode())
+    for budget in (limit, limit - 1):
+        bundle = collect_context_files(str(paths_root), settings=settings, rule_paths=("a",), max_bytes=budget)
+        assert bundle.render() == (rendered if budget == limit else context)
+        assert bundle.bytes_used <= budget
+        if budget < limit:
+            assert bundle.rule_budget.skipped == (RuleCandidate("system", "a.md", reason="over_budget"),)
+
+
+def test_paths_quoted_globs_and_segment_boundaries(paths_root: Path) -> None:
+    header = r"""paths: [ 'it''s/**/pkg/**/[a-c]?.py' , "lib\\*.js", 'false', '*.md' ]"""
+    _write(paths_root / ".heagent/rules/a.md", f"---\n{header}\n---\n正文")
+    settings = Settings.model_construct()
+    for path in ("it's/pkg/a1.py", "it's/dir/pkg/sub/c2.py", "lib/a.js", "false", "root.md"):
+        assert load_context_files(str(paths_root), settings=settings, rule_paths=(path,))
+    for path in ("it's/dir/pkg/d2.py", "lib/sub/a.js", "docs/root.md"):
+        assert load_context_files(str(paths_root), settings=settings, rule_paths=(path,)) is None

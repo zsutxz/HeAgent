@@ -326,10 +326,10 @@ class TestAgentLoop:
         assert result == "done"
 
     @pytest.mark.asyncio
-    async def test_pause_resume_before_first_iteration(self) -> None:
+    async def test_pause_resume_before_first_iteration(self, tmp_path: Path) -> None:
         """pause() 后循环在首轮边界挂起（不发 LLM 调用），unpause() 后继续完成。"""
         provider = StubProvider([_final("hello")])
-        loop = AgentLoop(provider, max_iterations=10)
+        loop = AgentLoop(provider, max_iterations=10, context_dir=str(tmp_path))
 
         loop.pause()
         assert loop.is_paused is True
@@ -346,10 +346,10 @@ class TestAgentLoop:
         assert len(provider.calls) == 1
 
     @pytest.mark.asyncio
-    async def test_run_stream_pause_resume(self) -> None:
+    async def test_run_stream_pause_resume(self, tmp_path: Path) -> None:
         """流式入口同样在边界挂起，unpause 后产出事件。"""
         provider = StubProvider([_final("stream hello")])
-        loop = AgentLoop(provider, max_iterations=10)
+        loop = AgentLoop(provider, max_iterations=10, context_dir=str(tmp_path))
 
         loop.pause()
         events: list[object] = []
@@ -384,10 +384,10 @@ class TestAgentLoop:
         assert loop.last_usage.total_tokens >= loop.last_usage.prompt_tokens
 
     @pytest.mark.asyncio
-    async def test_pause_state_reset_after_cancelled_run(self) -> None:
+    async def test_pause_state_reset_after_cancelled_run(self, tmp_path: Path) -> None:
         """暂停后被取消的 run 不残留暂停态：下一次 run 应立即运行（P1 回归）。"""
         provider = StubProvider([_final("first")])
-        loop = AgentLoop(provider, max_iterations=10)
+        loop = AgentLoop(provider, max_iterations=10, context_dir=str(tmp_path))
 
         # 第一次 run：暂停 → 挂起 → 取消（模拟 CLI「暂停 + 双击 Esc 打断」）
         loop.pause()

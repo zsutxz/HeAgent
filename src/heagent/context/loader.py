@@ -221,6 +221,7 @@ def collect_context_files(
     user_level: bool | None = None,
     home: Path | None = None,
     max_levels: int = _MAX_LEVELS,
+    rule_paths: Iterable[str | Path] = (),
 ) -> ContextBundle:
     """分层收集上下文文件并按字节预算裁剪（纯读，不注入）。
 
@@ -231,6 +232,7 @@ def collect_context_files(
         user_level: 是否纳入用户级文件；None 时取 ``Settings.context_files_user_level``
         home: 用户级文件的 home 根（测试注入用），默认 ``Path.home()``
         max_levels: 上溯层数上限（含起始目录）
+        rule_paths: 本次文件操作的工作区相对路径或绝对路径，默认仅注入常驻规则
     返回：
         结构化结果 :class:`ContextBundle`（``files`` 只含分层文件，``rule_budget`` 记录规则取舍）
     """
@@ -243,7 +245,7 @@ def collect_context_files(
 
     start = Path(cwd or ".").resolve()
     # 工作区由调用方指定，分层上下文的仓库边界不扩大规则的读取范围。
-    merged = merge_rules(discover_rules(start, settings))
+    merged = merge_rules(discover_rules(start, settings, rule_paths=rule_paths))
     dirs = _level_dirs(start, max_levels=max_levels)
     outermost = dirs[0]
     logger.debug("Context level chain (outermost → cwd): %s", [str(d) for d in dirs])
@@ -275,7 +277,7 @@ def collect_context_files(
     remaining = limit
     # 由近到远分配预算：越靠近 cwd 的项目文件越具体，优先保留。
     for index in reversed(range(len(sections))):
-        # 有常驻候选才启用含分隔符的严格预算，空目录保留历史渲染行为。
+        # 有生效候选才启用含分隔符的严格预算，空目录保留历史渲染行为。
         separator = SEPARATOR_BYTES if merged.rules and kept else 0
         fitted = _fit_section(sections[index], remaining - separator)
         # 超长相对路径可能截在标题中。此时无法剥离完整标题，重新渲染会重复计入标题。
@@ -334,6 +336,7 @@ def load_context_files(
     user_level: bool | None = None,
     home: Path | None = None,
     max_levels: int = _MAX_LEVELS,
+    rule_paths: Iterable[str | Path] = (),
     report: RuleReport | None = None,
 ) -> str | None:
     """分层扫描上下文文件，按优先级与字节预算合并返回；无文件时返回 None。
@@ -347,6 +350,7 @@ def load_context_files(
         user_level=user_level,
         home=home,
         max_levels=max_levels,
+        rule_paths=rule_paths,
     )
     if report is not None:
         budget = bundle.rule_budget
