@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel, Field, PrivateAttr
 
 from heagent.context.rules_budget import SECTION_SEPARATOR, SEPARATOR_BYTES, RuleBudget, budget_rules
-from heagent.context.rules_discovery import discover_rules
+from heagent.context.rules_discovery import RuleCandidate, discover_rules, match_pending_rules
 from heagent.context.rules_merge import merge_rules
 from heagent.context.rules_state import RuleKey, disabled_rules
 
@@ -91,6 +91,7 @@ class ContextBundle(BaseModel):
     # 最终渲染串的 UTF-8 字节数（含规则、分隔符和省略说明行）。
     bytes_used: int = 0
     rule_budget: RuleBudget = Field(default_factory=RuleBudget)
+    _candidates: tuple[RuleCandidate, ...] = PrivateAttr(default=())
     _disabled: frozenset[RuleKey] | None = PrivateAttr(default_factory=frozenset)
 
     @property
@@ -120,7 +121,8 @@ class ContextBundle(BaseModel):
 
 def refresh_rules(bundle: ContextBundle, root: Path, settings: Settings, paths: set[Path]) -> None:
     """只重选规则，保留首轮分层文件及其实际占用的字节。"""
-    merged = merge_rules(discover_rules(root, settings, rule_paths=paths), disabled=bundle._disabled)
+    bundle._candidates = match_pending_rules(bundle._candidates, root, paths)
+    merged = merge_rules(bundle._candidates, disabled=bundle._disabled)
     bundle.rule_budget = RuleBudget()
     context_bytes = len((bundle.render() or "").encode("utf-8"))
     bundle.rule_budget = budget_rules(merged, limit=settings.context_files_max_bytes, context_bytes=context_bytes)
@@ -336,6 +338,7 @@ def collect_context_files(
         else:
             # 说明本身也受预算约束，具体省略项已留在 omitted 及 warning 中。
             bundle.omitted_note = ""
+    bundle._candidates = tuple(candidates)
     bundle._disabled = disabled
     bundle.rule_budget = budget_rules(merged, limit=limit, context_bytes=limit - remaining)
     bundle.bytes_used = len((bundle.render() or "").encode("utf-8"))

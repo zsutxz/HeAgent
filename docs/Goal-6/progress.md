@@ -3,11 +3,11 @@
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
 - 状态：**waiting_user**
-- 当前步骤：Step 06，89.11 已 built 且审查通过，待本地提交确认。
+- 当前步骤：Step 06，89.12 已 built 且重审通过，待本地提交确认。
 
 ## E89 增量
 
-[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[12 条票](tickets/epic-89-context-rules/entries.toml) 分两期执行，89.1–89.8 均已 built，89.9–89.12 已通过规划复核，待细化。
+[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[12 条票](tickets/epic-89-context-rules/entries.toml) 分两期执行，89.1–89.12 已 built，待提交末条后进入 Step 07。
 
 ## 步骤状态（E88 增量）
 
@@ -328,14 +328,26 @@ python docs/Goal-6/scripts/check_tickets.py
 
 - 用户原话「auto」。按技能库 loop 现行契约续跑 Goal-6，既定范围内的内部审批与最终放行仍须通过验收。89.11 在 dbbee04b 工作树复验上述两组测试 111 + 29 通过，Ruff、五文件格式、mypy 257 文件及 git diff --check 通过。按 CLAUDE.md 第 44 行保留既有本地提交确认门。
 
+- 用户原话「提交」。89.11 按清单以 tan 本地提交 f409b595，九文件已复核，未推送。
+
+- 89.12 已 pull，细化子会话超出 15 轮，缩小任务后因缺少 shell 未返回验收标准，改用文件读取重试遇到 server_busy。按 loop 显性失败规则暂停，叶票已进入 backlog，未开始实现。
+
+- 用户原话「auto」。按既定目标授权内部审批与最终放行，保留逐次提交确认。89.12 细化重试通过，五条验收标准已核对，基线 f409b595，计划已进入 in-progress。
+
+- 89.12 实现子会话缺 uv，按冻结计划实现。Linux 主验证 `python -m pytest -q tests/test_context_rules_lifecycle.py tests/test_context_rules.py tests/test_context_loader.py tests/test_agent_loop.py` 163 通过，首轮补测规则、恢复、文档与架构 105 通过。Ruff 曾报测试行过长，拆行后通过，mypy 257 文件通过。隔离反证回退 loader 与路径去重各 1 红，复原转绿。两次结束标签反例各 5 红，修后分别复跑主验证 163 通过。第三轮审查发现自定义前缀丢失，实测复现，已按契约 mark blocked。未提交，未在 Windows 验证。
+
+- 用户原话「继续修复并执行 auto」。重开 89.12 修复与审查，延续既定范围内部审批与最终放行授权，保留本地逐次提交确认。
+
+- 89.12 重开。旧快照前缀示例修前 5 红，修后 13 绿，主验证 165 通过。首审发现删除条件规则后恢复可能残留，普通及流式各 1 红。按初始前缀定位动态规则，修后 15 绿。二审首次调用 server_busy，重试后 R1、R2 均通过。最终 `python -m pytest -q tests/test_context_rules_lifecycle.py tests/test_context_rules.py tests/test_context_loader.py tests/test_agent_loop.py` 167 通过，`python -m pytest -q tests/test_context_rules_controls.py tests/test_context_rules_budget.py tests/test_context_rules_paths.py tests/test_docs_links.py tests/test_resume_persists_running.py tests/test_session_resume.py tests/test_auto_resume_end_to_end.py tests/test_architecture_contracts.py` 105 通过。Ruff、五文件格式、mypy 257 文件与差异检查通过。Windows 未实跑。
+
 ## 交接块（下一轮入口）
 
-- 下一条：89.12 E89-S12（epic-89-context-rules），ready_to_refine，ready_to_start 为空。
-- 票树实测：counts {total: 43, done: 30, dropped: 1, review: 11, planned: 1}，problems 空，longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8 → 89.9 → 89.11 → 89.12。
-- 必读：[89.11 计划](tickets/epic-89-context-rules/tickets/bug-e89-s11-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · [三审报告](tickets/epic-89-context-rules/epic-89-context-rules-review.md) · 回顾待生成。
-- 未关闭的门：待确认本地提交 `fix(e89-s11): 保留本机规则路径语义并核对读取目标`，仅含 docs/Goal-6/progress.md、docs/Goal-6/tickets/epic-89-context-rules/tickets/ 下的 bug-e89-s11.md 和 bug-e89-s11-plan.md、docs/frame/context.md、src/heagent/context/ 下的 rules_discovery.py、rules_match.py、rules_merge.py 及 tests/ 下的 test_context_rules.py 和 test_context_rules_paths.py，不推送。
-- 本轮结论：89.11 R1、R2 通过，Linux 140 项通过，Windows 未实跑。提交后先细化 89.12 再落计划。
-- 宿主上下文水位：低（本轮复验 1 条，未提交，未跑全量门禁，未压缩）。可在同会话继续。
+- 下一条：无待实现条目，89.12 本地提交后进 Step 07 E89 收口。
+- 票树实测：counts {total: 43, done: 30, dropped: 1, review: 12}，blocked 空，longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8 → 89.9 → 89.11 → 89.12。
+- 必读：[89.12 计划](tickets/epic-89-context-rules/tickets/bug-e89-s12-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · [三审报告](tickets/epic-89-context-rules/epic-89-context-rules-review.md) · 回顾待生成。
+- 未关闭的门：待确认本地提交 `fix(e89-s12): 保持恢复和清窗后的请求规则一致`，仅含 89.12 叶票、计划、进度、上下文文档、run_lifecycle.py、system_prompt.py、loader.py、rules_discovery.py 和 test_context_rules_lifecycle.py，不推送。
+- 本轮结论：重审通过，Linux 272 项通过。旧快照缺少位置记录时，完全仿照生成格式的用户示例仍有歧义。基线 f409b595。
+- 宿主上下文水位：低（本轮 1 条通过审查，未跑仓库全量门禁，未压缩）。可在同会话继续。
 
 ## 开放问题
 

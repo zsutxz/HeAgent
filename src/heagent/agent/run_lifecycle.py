@@ -43,6 +43,7 @@ from heagent.agent.run_persist import (
     persist_and_cache,
     start_run_record,
 )
+from heagent.agent.system_prompt import project_span, resume_system_prompt
 from heagent.context.history_window import fit_history_window
 from heagent.engine.hooks import SESSION_START
 from heagent.pub.exceptions import AgentResumeError
@@ -538,6 +539,21 @@ async def init_or_resume(
             # 尝试」，SessionEnd 在收尾恒发——半生命周期会让成对 hook（计时/审计）在恢复路径失真。
             if loop.engine.hooks is not None:
                 await loop.engine.hooks.run_session(SESSION_START, _resume.run_context)
+            messages = _resume.state.messages
+            has_system = bool(messages and messages[0].role == Role.SYSTEM)
+            current = messages[0].content if has_system else None
+            summary = current if _resume.run_context.metadata.get("progress_summary") else None
+            restored = await asyncio.to_thread(
+                resume_system_prompt,
+                _resume.system,
+                current,
+                summary,
+                _resume.run_context.workspace_root,
+                loop._runtime,
+                _resume.run_context.metadata.get("project_context_span"),
+            )
+            if restored is not None:
+                messages[: int(has_system)] = [Message(role=Role.SYSTEM, content=restored)] if restored else []
             # 进主循环前先落一次检查点：下一次落盘要等首个 provider 响应之后，这段窗口内另一进程的
             # 自动续跑判据（锁内二次确认 / 陈旧收尾）只能读盘面——盘上是 RUNNING 且 updated_at 新鲜，
             # 才落 not_closed 且不会被陈旧收尾收走（「有没有人在跑」由执行权锁答，见上面那次取锁）。
@@ -602,6 +618,8 @@ async def init_new_run(
             sandbox_workspace=loop._bound_sandbox_workspace(run_context),
             container_workdir=loop._bound_container_workdir(run_context),
         )
+        if (span := project_span()) is not None:
+            run_context.metadata["project_context_span"] = span
         if system_content:
             state.messages.append(Message(role=Role.SYSTEM, content=system_content))
 

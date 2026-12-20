@@ -31,6 +31,8 @@ class RuleCandidate:
     relative_path: str
     content: str | None = field(default=None, repr=False)
     reason: str | None = None
+    # 仅待匹配候选保留校验过的原文，合并时生成的诊断记录不携带它。
+    pending_text: str | None = field(default=None, repr=False, compare=False)
 
 
 def _read_rule(
@@ -53,17 +55,34 @@ def _read_rule(
         return RuleCandidate(source, relative, reason="invalid_utf8")
     except OSError:
         return RuleCandidate(source, relative, reason="unreadable")
+    return _select_rule(source, relative, text, paths)
+
+
+def _select_rule(source: RuleSource, relative: str, text: str, paths: tuple[tuple[str, ...], ...]) -> RuleCandidate:
     try:
         body = rule_body(text, paths)
     except ValueError:
         logger.warning("Skipping %s rule %r: invalid_paths", source, relative)
         return RuleCandidate(source, relative, reason="invalid_paths")
     if body is None:
-        return RuleCandidate(source, relative, reason="frontmatter")
+        return RuleCandidate(source, relative, reason="frontmatter", pending_text=text)
     # 保留相对路径参与遮蔽，空正文不进入预算分配。
     if not body.strip():
         return RuleCandidate(source, relative, reason="empty")
     return RuleCandidate(source, relative, content=body)
+
+
+def match_pending_rules(
+    candidates: tuple[RuleCandidate, ...], root: Path, paths: set[Path]
+) -> tuple[RuleCandidate, ...]:
+    """本请求内已命中的候选保持生效，只用新增路径匹配待选原文。"""
+    relative = relative_paths(root, paths)
+    return tuple(
+        _select_rule(item.source, item.relative_path, item.pending_text, relative)
+        if item.pending_text is not None
+        else item
+        for item in candidates
+    )
 
 
 def _rule_root(source: RuleSource, base: Path, suffix: str) -> Path | None:

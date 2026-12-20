@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -60,7 +61,7 @@ class RuleRequest:
     """首轮构建在线程中执行，后续只更新项目上下文块。"""
 
     paths: set[Path] = field(default_factory=set)
-    processed: int = 0
+    processed: set[Path] = field(default_factory=set)
     blocks: list[str | None] = field(default_factory=list)
     bundle: ContextBundle | None = None
     report: RuleReport | None = None
@@ -73,12 +74,16 @@ class RuleRequest:
 
     def refresh(self, settings: Settings) -> str | None:
         """有新增路径时刷新并返回系统提示，无需刷新时返回 None。"""
-        if self.root is None or self.bundle is None or self.processed == len(self.paths):
+        if self.root is None or self.bundle is None or not self.paths:
             return None
         from heagent.context.loader import refresh_rules, render_context
 
-        self.processed = len(self.paths)
-        refresh_rules(self.bundle, self.root, settings, self.paths)
+        new_paths = self.paths - self.processed
+        self.paths.clear()
+        if not new_paths:
+            return None
+        self.processed.update(new_paths)
+        refresh_rules(self.bundle, self.root, settings, new_paths)
         context = render_context(self.bundle, self.report)
         self.blocks[2] = _wrap_context(context)
         return self.render_system()
@@ -182,12 +187,86 @@ def _project_context_block(context_dir: str | None, settings: Settings | None = 
     def capture(bundle: ContextBundle) -> None:
         if request is None or request.blocks or not context_dir:
             return
-        if any(item.reason == "frontmatter" for item in bundle.rule_budget.skipped):
+        if bundle.rule_budget.loaded or any(item.reason == "frontmatter" for item in bundle.rule_budget.skipped):
             request.root = Path(context_dir).resolve()
             request.bundle = bundle
             request.report = report
 
     return _wrap_context(load_context_files(context_dir, settings=settings, report=report, capture=capture))
+
+
+def project_span() -> list[int] | None:
+    """记录初始提示中的项目块位置（字符偏移），不保存候选或路径。"""
+    request = rule_request.get()
+    if request is None or not request.blocks:
+        return None
+    prefix = "\n\n".join(part for part in request.blocks[:2] if part)
+    project = request.blocks[2]
+    start = len(prefix) + (2 if prefix and project else 0)
+    return [start, start + len(project or "")]
+
+
+# 旧快照没有位置。按生成器的块间分隔符、Markdown 标题和后续块名识别项目块。
+_SPAN_SIZE = 2
+_PROJECT_START = re.compile(r"(?:\A|(?<=\n\n))<project-context>\n(?=## [^\n]+\n\n)")
+_PROJECT_END = re.compile(r"\n</project-context>(?=\Z|\n\n<(?:memory|memory-nudge|profile|shell-workspace|skills)>\n)")
+_RULE_HEADERS = ("<project-context>\n## project rules/", "<project-context>\n## system rules/")
+
+
+def _split_project(text: str, span: object = None) -> tuple[str, str, str]:
+    """优先按初始快照的位置切分，空区间表示首轮没有项目块。"""
+    if isinstance(span, list) and len(span) == _SPAN_SIZE and all(type(n) is int for n in span):
+        start, end = span
+        if 0 <= start <= end <= len(text):
+            block = text[start:end]
+            if not block:
+                return text[:start], "", text[end:].removeprefix("\n\n")
+            if block.startswith("<project-context>\n") and block.endswith("\n</project-context>"):
+                return text[:start].removesuffix("\n\n"), block, text[end:].removeprefix("\n\n")
+    opening = _PROJECT_START.search(text)
+    if opening is None:
+        return text, "", ""
+    closing = _PROJECT_END.search(text, opening.end())
+    if closing is None:
+        return text, "", ""
+    return (
+        text[: opening.start()].removesuffix("\n\n"),
+        text[opening.start() : closing.end()],
+        text[closing.end() :].removeprefix("\n\n"),
+    )
+
+
+def resume_system_prompt(
+    system: str | None,
+    current: str | None,
+    summary: str | None,
+    context_dir: str,
+    settings: Settings,
+    span: object = None,
+) -> str | None:
+    """恢复时仅替换项目块，沿用快照中的身份、用户指令和其余提示块。"""
+    request = rule_request.get()
+    if request is None:
+        return None
+    project = _project_context_block(context_dir, settings)
+    # 有位置记录时，即便首轮 system 为空也不能把后来激活的规则当作初始提示。
+    original = system or (current if not summary and span is None else None) or ""
+    before, old, after = _split_project(original, span)
+    # 无规则时保持原窗口，除非历史消息中仍有已删除或禁用的规则。
+    if request.bundle is None:
+        # 后续激活只改变项目块，跳过原始前缀内可能存在的示例。
+        prefix = before + "\n\n" if before else ""
+        active_only = bool(
+            current
+            and current != original
+            and current.startswith(prefix)
+            and current.startswith(_RULE_HEADERS, len(prefix))
+        )
+        if summary or not (old.startswith(_RULE_HEADERS) or active_only):
+            return None
+    request.blocks = [None, before, project, after]
+    request.progress_summary = summary
+    return request.render_system()
 
 
 def _wrap_context(context: str | None) -> str | None:
