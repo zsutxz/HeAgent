@@ -9,7 +9,7 @@ sources: ["docs/Goal-6/brief.md", "docs/frame/context.md", "docs/Goal-6/architec
 after: []
 risk: high
 refined: true
-status: in-progress
+status: done
 ---
 
 # E89 · 系统级与项目级 Markdown 规则自动加载和按路径生效
