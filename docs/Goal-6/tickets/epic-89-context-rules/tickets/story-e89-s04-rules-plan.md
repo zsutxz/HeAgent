@@ -1,7 +1,7 @@
 ---
 ticket: 4
 title: E89-S04 · 用 /rules 核对实际状态
-status: built
+status: done
 baseline_revision: 950f1c2fa281984d801103c1a61ea7ee5763206b
 ---
 

@@ -1,7 +1,7 @@
 ---
 ticket: 2
 title: E89-S02 · 稳定合并并隔离异常文件
-status: built
+status: done
 baseline_revision: 9cba8b6092b93ec88cca1516612d075cfc79207e
 ---
 

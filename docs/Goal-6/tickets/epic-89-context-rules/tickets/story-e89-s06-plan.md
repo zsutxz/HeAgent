@@ -2,7 +2,7 @@
 title: "E89-S06 · 在同一请求内动态注入"
 ticket: 6
 baseline_revision: 912df459ab2f67491bf2ad92fa6faf08cba2d7fe
-status: built
+status: done
 ---
 
 ## Tasks & Acceptance

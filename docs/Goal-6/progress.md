@@ -2,12 +2,12 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
-- 状态：**in-progress**
-- 当前步骤：Step 08，E89 三审通过，待集成验证。
+- 状态：**done**
+- 当前步骤：Step 08，[系统集成验收通过](step-08-system-integration-test/system-integration-test.md)，G6 已放行。
 
 ## E89 增量
 
-[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[12 条票](tickets/epic-89-context-rules/entries.toml) 分两期执行，89.1–89.12 已 built，末条已提交，进入 Step 07。
+[规则加载](tickets/epic-89-context-rules/epic-89-context-rules.md) 覆盖 R23–R30。[12 条票](tickets/epic-89-context-rules/entries.toml) 分两期执行，89.1–89.12 已全部 done，见[集成报告](tickets/epic-89-context-rules/epic-89-context-rules-integration-report.md)。
 
 ## 步骤状态（E88 增量）
 
@@ -354,14 +354,25 @@ python docs/Goal-6/scripts/check_tickets.py
 
 - 2026-12-21 Step 07 复核 2b7c4a4c。三路均返回，报告六节与回顾三审记录齐全，13 项未闭合 0。预算反证 3 红复原 7 绿，339 通过，Ruff、mypy 通过。
 
+- 2026-12-21 Step 08 `c8be69b9` 跨模块 58 通过，默认回归 6862 通过。`python scripts/quality_gate.py` 运行态检查退出 1，按显性失败停。详见 [集成记录](step-08-system-integration-test/system-integration-test.md)。未放行，未改票。
+
+- 2026-12-21 用户原话 `auto`，在 fe02fefb 重试 G6 Step 08，仅授权目标内审批与核验通过后的放行，沿用本地提交授权，不推送。
+
+- 2026-12-21 Step 08 在 fe02fefb 隔离副本生成快照，1 passed。宿主漏设 HEAGENT_HOME，verify_world.py ledger 返回 2 UNVERIFIABLE，外层断言退出 1。按显性失败停，未放行。详见 [集成记录](step-08-system-integration-test/system-integration-test.md)。
+
+- 2026-12-21 用户原话 `auto`，续跑 fe02fefb，授权 G6 内部审批与验收通过后的最终放行，沿用本地提交授权，不推送。
+
+- 2026-12-21 Step 08 核对通过。六份回顾齐备，未闭合 0，无未决 Critical。A89 待裁决、A92 外部联调缺证，A91 已闭合。E89 计划去重后 21 组通过，跨模块 58 通过，同一快照 CLEAN → LEAK → CLEAN，缺失快照返回 2。隔离门禁退出 0，6862 通过，覆盖率 93.34%，运行目录 0 文件。
+- 2026-12-21 用户原话 `auto`，`auto` 模式自动放行（G6 Step 08，fe02fefb，系统报告 SHA-256 前缀 864f21c0fa15，E89 报告 84f0eef7df61，范围 89.1–89.12）。账本 3 条按默认值放行。逐条 `tickets.py mark docs/Goal-6 <ref> done` 后复核通过，84.7 保持 dropped。
+
 ## 交接块（下一轮入口）
 
-- 下一条：无待实现条目，转 Step 08。
-- 票树实测：counts {total: 43, done: 30, dropped: 1, review: 12}，problems 空，blocked 空，longest_remaining_chain 89.1 → 89.2 → 89.3 → 89.4 → 89.5 → 89.6 → 89.7 → 89.8 → 89.9 → 89.11 → 89.12。
-- 必读：[89.12 计划](tickets/epic-89-context-rules/tickets/bug-e89-s12-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · [三审报告](tickets/epic-89-context-rules/epic-89-context-rules-review.md) · [回顾](tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md)。
-- 未关闭的门：Step 08 集成与放行。
-- 本轮结论：E89 三审通过，保留旧快照边界说明。
-- 宿主上下文水位：低（0 条新增实现、未压缩、未跑全量，继续）。
+- 下一条：none（G6 已完成）。
+- 票树实测：counts {total: 43, done: 42, dropped: 1}，problems 空，blocked 空，longest_remaining_chain 空。
+- 必读：[89.12 计划](tickets/epic-89-context-rules/tickets/bug-e89-s12-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · [回顾](tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md) · [集成报告](step-08-system-integration-test/system-integration-test.md)。
+- 未关闭的门：无。
+- 本轮结论：E89 已放行，出目标事项见 brief.md 的 A89 与 A92。
+- 宿主上下文水位：低（本轮新增实现 0，完整门禁 1 轮，未压缩，无需续跑）。
 
 ## 开放问题
 

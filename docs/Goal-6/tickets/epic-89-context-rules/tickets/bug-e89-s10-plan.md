@@ -2,7 +2,7 @@
 title: "E89-S10 · 核对启停操作的原始相对路径"
 ticket: 10
 baseline_revision: bce70f093830fba49a5fd357f164145ac7f122d4
-status: built
+status: done
 ---
 
 ## Code Map

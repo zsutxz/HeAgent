@@ -2,7 +2,7 @@
 title: "E89-S09 · 核对条件规则激活前后的渲染预算"
 ticket: 9
 baseline_revision: b350a28b9b84224eb014c20411c97cb874552ee3
-status: built
+status: done
 ---
 
 ## Code Map

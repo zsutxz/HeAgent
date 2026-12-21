@@ -2,7 +2,7 @@
 title: "E89-S08 · 端到端验证与用户文档"
 ticket: 8
 baseline_revision: 3fe32988ec52822504eee2583e02422b08e9c078
-status: built
+status: done
 ---
 
 ## Tasks & Acceptance

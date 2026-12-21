@@ -1,7 +1,7 @@
 ---
 ticket: 1
 title: E89-S01 · 发现两个目录的规则
-status: built
+status: done
 baseline_revision: 190f119b3a225fec408649fbc28b41edd1ef177a
 ---
 

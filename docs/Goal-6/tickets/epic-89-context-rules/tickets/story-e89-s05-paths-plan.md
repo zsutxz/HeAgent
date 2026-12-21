@@ -2,7 +2,7 @@
 title: "E89-S05 · 解析 paths 并按文件操作激活"
 ticket: 5
 baseline_revision: f78225791ddcd53f0f4c406b0daa3387321f7633
-status: built
+status: done
 ---
 
 # E89-S05 · 条件规则匹配

@@ -2,7 +2,7 @@
 title: "E89-S12 · 保持恢复和清窗后的请求规则一致"
 ticket: 12
 baseline_revision: f409b59567b08a273a4693821eadc83a3d9ecf15
-status: built
+status: done
 ---
 
 ## Code Map

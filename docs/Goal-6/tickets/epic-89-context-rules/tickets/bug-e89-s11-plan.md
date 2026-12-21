@@ -2,7 +2,7 @@
 title: "E89-S11 · 统一规则发现与路径解析边界"
 ticket: 11
 baseline_revision: dbbee04bbb5fb1cd9fc6525ccb2a2eb656041110
-status: built
+status: done
 ---
 
 ## Code Map

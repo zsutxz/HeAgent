@@ -1,7 +1,7 @@
 ---
 ticket: 3
 title: E89-S03 · 常驻规则按预算自动刷新
-status: built
+status: done
 baseline_revision: 00c04cd5f7f19852e5b77b776ea8141f6fcb696c
 ---
 

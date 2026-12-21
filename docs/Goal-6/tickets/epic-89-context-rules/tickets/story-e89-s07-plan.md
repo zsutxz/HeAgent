@@ -2,7 +2,7 @@
 title: "E89-S07 · 控制单条规则并解释冲突"
 ticket: 7
 baseline_revision: 4ad06bdcd8cf2a4f7527d205d012f5cea3c0572b
-status: built
+status: done
 ---
 
 ## Tasks & Acceptance
