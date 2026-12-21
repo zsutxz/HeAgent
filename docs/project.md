@@ -22,7 +22,7 @@ HeAgent 是一个自学习 AI Agent 框架。它以单进程异步 Python 库编
 |---|---|---|---|---|
 | G4 | Goal-4 | WS 远程项目通道（多项目控制） | done | [E78 增量已放行](Goal-4/progress.md) |
 | G5 | Goal-5 | 崩溃后自动恢复运行 | done | [E80–E83 已放行](Goal-5/progress.md) |
-| G6 | Goal-6 | sandcastle 采纳项、全项目审查整改与规则加载 | done | [E84–E89 已放行](Goal-6/progress.md) |
+| G6 | Goal-6 | sandcastle 采纳项、全项目审查整改与规则加载 | in-progress | [E88 追加 88.13](Goal-6/progress.md) |
 
 ## 决策记录
 

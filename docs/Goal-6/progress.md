@@ -2,8 +2,8 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
-- 状态：**done**
-- 当前步骤：Step 08，[系统集成验收通过](step-08-system-integration-test/system-integration-test.md)，G6 已放行。
+- 状态：**in-progress**（E88 追加修复）
+- 当前步骤：88.13 已就绪，待开发。保留此前的[系统集成验收记录](step-08-system-integration-test/system-integration-test.md)，该记录未覆盖本次追加项。
 
 ## E89 增量
 
@@ -260,6 +260,8 @@
 - 2026-12-20 修复双 Esc、Ctrl+C、预算和 Provider 异常后的诊断作废，并隔离测试的 readline 历史写入。复审通过。Windows 命令 7 通过、39 未选中，规则、加载器、帮助和架构 117 通过、1 跳过，另 61 项回归通过。两次流式请求再次验证通过。
 - 89.4 初版容器全仓 6754 项通过。修复后 `heagent-sandbox:3.11-gates` 规则和加载器 46 项通过，`python scripts/quality_gate.py` 6758 通过、73 跳过、31 未选中、1 预期失败、1 条 Starlette 弃用警告，覆盖率 93.30%。Ruff、mypy（255 个文件）、Bandit 和其余门禁均通过，历史写入异常未再出现。
 
+- 2026-12-21 用户原文 `auto`。G6 仅追加 88.13，沿用已放行的前置步骤，02B 本增量 skipped。授权目标内审批与本地收口提交，不含部署。规划首轮超迭代，按已核实事实重试通过。auto 模式自动放行（05b，brief、epics、E88、entries、Step 05 合并 SHA256 前缀 e7ce404bfcbb6ad5，按默认值执行）。status/next/find 核对 44 条，唯 88.13 就绪，无 drift、unknown 或依赖冲突。
+
 ## 默认裁决账本
 
 | 编号 | 事项 | 默认值 | 替代方案与影响面 |
@@ -367,12 +369,9 @@ python docs/Goal-6/scripts/check_tickets.py
 
 ## 交接块（下一轮入口）
 
-- 下一条：none（G6 已完成）。
-- 票树实测：counts {total: 43, done: 42, dropped: 1}，problems 空，blocked 空，longest_remaining_chain 空。
-- 必读：[89.12 计划](tickets/epic-89-context-rules/tickets/bug-e89-s12-plan.md) · [E89](tickets/epic-89-context-rules/epic-89-context-rules.md) · [回顾](tickets/epic-89-context-rules/epic-89-context-rules-retrospective.md) · [集成报告](step-08-system-integration-test/system-integration-test.md)。
-- 未关闭的门：无。
-- 本轮结论：E89 已放行，出目标事项见 brief.md 的 A89 与 A92。
-- 宿主上下文水位：低（本轮新增实现 0，完整门禁 1 轮，未压缩，无需续跑）。
+- 下一条：[88.13 · Shell 工作目录跟随当前运行的目标项目](tickets/epic-88-audit-remediation/tickets/bug-e88-s13.md)（P0）。
+- 票树共 44 条，42 done、1 dropped、1 ready-for-dev。E89 保持 done。
+- 待验证：[实施计划](tickets/epic-88-audit-remediation/tickets/E88-S13-project-cwd-plan.md)中的并发隔离、目录失效、各执行路径和 Android 新旧会话回归。
 
 ## 开放问题
 

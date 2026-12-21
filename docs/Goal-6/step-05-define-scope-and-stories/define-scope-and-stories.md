@@ -65,3 +65,15 @@ E89-S01 的 `write_set` 在发现模块、配置定义和发现测试之外增�
 E89 的 Outcome、Done when 和 R1–R8 保持不变。四条修复分三批，均无人工门或额外检查点。89.12 要区分路径事件只消费一次和同一请求后续轮次保留一份规则，取消及新请求不继承激活状态。
 
 `tickets.py` 对 `bug` 强制细化，即使清单写了 `refine = false`。89.9、89.10 当前在 `ready_to_refine`，先逐条复现并明确验收，再以 `next` 确认是否可开工。89.11 和 89.12 的 `waiting_on` 分别为 `[9, 10]` 和 `[11]`，与表内前置一致。复核时逐条比对等待对象，并独立检查异常阻塞、漂移及未决问题。
+
+# E88 增量复核（2026-12-21）
+
+## Epic 细化
+
+沿 Goal-6 brief R31 → E88 R11 → 88.13 核对，无 unknown。维持 Step 05a 原 E88 边界。验收覆盖并发隔离、目录失效拒绝执行及 Android 切换验证。
+
+Decision: 2026-12-21 executor.py 无会话时直接调用 handler，原生 Docker、Firejail、WinJob 仅有会话时绑定。扩展写集覆盖上述路径，保留专用沙箱语义。
+
+## Story 拆分
+
+E88-S13 编号连续、标题匹配、目标单一。88.13 为 bug、high，hitl=false，after=[]，无前置冲突，covers 为 R11。project-cwd 组仅此一条，写集见 entries.toml。pytest 新增并发测试及 sandbox、docker、ws_project_adapter 回归为判据。票树未报告缺陷或依赖冲突。

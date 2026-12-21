@@ -4,12 +4,12 @@ code: E88
 parent: brief
 slug: epic-88-audit-remediation
 title: E88 · 2026-12-16 全项目审查整改与回归验证
-covers: ["R13", "R14", "R15", "R16", "R17", "R18", "R19", "R20", "R21", "R22"]
-sources: ["docs/Goal-6/architecture-audit-remediation/architecture-audit-remediation.md", "docs/Goal-6/prd-audit-remediation/prd-audit-remediation.md", "docs/audit/audit-2026-12-16.md"]
+covers: ["R13", "R14", "R15", "R16", "R17", "R18", "R19", "R20", "R21", "R22", "R31"]
+sources: ["docs/Goal-6/architecture-audit-remediation/architecture-audit-remediation.md", "docs/Goal-6/prd-audit-remediation/prd-audit-remediation.md", "docs/audit/audit-2026-12-16.md", "docs/audit/audit-2026-12-20-fromclient-heagent-project-cwd.md"]
 after: []
 risk: high
 refined: true
-status: done
+status: in-progress
 ---
 
 # E88 · 2026-12-16 全项目审查整改与回归验证
@@ -24,7 +24,7 @@ status: done
 
 ## Boundaries
 
-限 R13–R22。保留原 Epic 验收历史、循环任务并发能力和显式发布路径。排除实际发布和无关架构重写。
+原审查限 R13–R22。追加 R31，范围为多项目 Shell 工作目录及其回归验证。保留原 Epic 验收历史、循环任务并发能力和显式发布路径。排除实际发布和无关架构重写。
 
 ## Done when
 
@@ -33,6 +33,8 @@ status: done
 - [ ] R17–R18、R21 创建和运行语法一致，空片段被拒绝，重叠任务可正确观测。
 - [ ] R19–R20 历史基线能阻止超阈值回归，仅测试运行不会触发发布。
 - [ ] 完成回归、收口审查和增量集成验收。外部环境缺失的验证单列，不能计作通过。
+
+- [ ] R31 并发执行时各项目读写独立，目标目录不可用时拒绝执行，Android 切换与追问结果可核对。
 
 ## Requirements
 
@@ -47,6 +49,8 @@ status: done
 - R9（父 R21，P3-01）Cron 空字段符合解析契约。空字段、连续逗号及首尾空片段抛出 ValueError，合法列表正常。
 - R10（父 R22，P3-02）镜像版本可追溯。指定 VERSION 构建后，检查 OCI 版本标签与输入一致。
 
+- R11（父 R31，P0）[88.13](tickets/E88-S13-project-cwd-plan.md) 修复 Shell 工作目录未跟随目标项目的问题。
+
 ## Notes
 
 Decision: 2026-12-16 采用 AD88-1 至 AD88-5。失败下次匹配重试，循环并发保留，CLI 镜像默认关闭监听，手动发布显式选择。保留架构规定的兼容性与外部证据边界。
@@ -54,3 +58,5 @@ Decision: 2026-12-16 采用 AD88-1 至 AD88-5。失败下次匹配重试，循�
 Decision: 2026-12-16 用户批准重切 88.1，采用 AD88-6。原 R1/R2 和 Done when 保留，补充代次持久化、跨任务显式交接和 Cron 失权验证。
 
 Decision: 2026-12-16 三审合并后追加 S10–S12，分别处理取消安全、长任务续租与交付验证，沿用原十项要求。
+
+Decision: 2026-12-21 追加 88.13。无独立会话时按运行项目确定目录，显式沙箱会话仍使用隔离目录，禁止将项目根交给会话清理。
