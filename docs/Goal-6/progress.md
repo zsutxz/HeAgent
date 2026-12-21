@@ -372,13 +372,15 @@ python docs/Goal-6/scripts/check_tickets.py
 
 ## 交接块（下一轮入口）
 
-- 下一条：88.13 E88-S13（epic-88-audit-remediation，在做）
-- 票树实测：counts {'total': 44, 'done': 42, 'dropped': 1, 'in-progress': 1} / problems 空 / longest_remaining_chain ['88.13']
+- 下一条：none（先转 Step 07 E88 增量复核）
+- 票树实测：counts {'total': 44, 'done': 42, 'dropped': 1, 'review': 1} / problems 空 / longest_remaining_chain ['88.13']
 - 必读：tickets/epic-88-audit-remediation/ 下的 tickets/E88-S13-project-cwd-plan.md、epic-88-audit-remediation.md 和 epic-88-audit-remediation-retrospective.md。
-- 未关闭的门：无
-- 本轮结论：替身补充和会话兼容已复核。
+- 未关闭的门：Windows、Android 证据待核
+- 本轮结论：88.13 built，独立审查已通过。
 - 宿主上下文水位：低（本轮至多一条，无压缩，完整门禁不足两轮，续跑先读交接块）。
 
 ## 开放问题
 
 - Q1 计数订正（已入 R8，E84 内落地）；Q2/Q3/Q4 已由 `你来定` 裁决；Q5 P4 阈值基准（取不到就保持默认 0=关）；Q6 沙箱能力矩阵文档不纳入本 goal（P5 取舍里作「未来重启条件」）；Q7 P1 只读覆盖面 vs `git worktree add`（E84 判据内显式处理）
+
+- 2026-12-21 Step 07 E88 三镜头完成。S13 发现并修复 3 个 P1：会话优先 cwd、Docker 降级宿主 cwd、WinJob POSIX 包装。追加会话目录失效守卫后指定回归 246 passed、8 skipped，Ruff、格式、mypy、静态契约和契约快照通过。报告结论为有条件通过，未闭合项仅为 Windows/真实沙箱/Android 外部证据。

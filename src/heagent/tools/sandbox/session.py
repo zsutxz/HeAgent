@@ -209,7 +209,7 @@ class SandboxSession:
     async def run(self, command: str, *, timeout: int) -> str:
         """在当前会话执行命令：cd 前缀 + 执行 + cwd/rc 回填 + 输出清理。"""
         runner = self.runner
-        if isinstance(runner, DockerRunner):
+        if isinstance(runner, DockerRunner) and await runner.is_available():
             # docker 后端：cd 用容器侧 cwd，宿主 cmd/POSIX wrap 不适用
             # （宿主路径在容器内不存在；Windows 宿主的 cmd wrap 语法喂给 sh 必坏）。
             result = await runner.run(self._wrap_docker(command), timeout=timeout)
@@ -220,9 +220,7 @@ class SandboxSession:
             if rc is not None:
                 result = self._rewrite_exit_code(result, rc)
             return self._strip_marker(result)
-        # Windows 上 create_subprocess_shell 走 cmd wrap（Passthrough/WinJob 均 cmd）；
-        # Linux 上 sh（Passthrough/Firejail 均 POSIX）。WinJob 恒 cmd。
-        cmd_shell = isinstance(runner, WinJobBackend) or sys.platform == "win32"
+        cmd_shell = sys.platform == "win32" and isinstance(runner, WinJobBackend)
         result = await runner.run(self._wrap(command, cmd_shell=cmd_shell), timeout=timeout)
         new_cwd = self._extract_cwd(result)
         if new_cwd is not None:

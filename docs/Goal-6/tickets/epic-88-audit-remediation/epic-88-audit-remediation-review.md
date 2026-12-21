@@ -1,86 +1,60 @@
 ---
-review_loop_iteration: 1
+review_loop_iteration: 2
 status: completed
 ---
-# E88 收口审查（已完成）
+# E88 收口审查
 
 ## 范围
 
-审查 `bd8efacc..a84b24d3`，覆盖 S01–S09 和十条需求。依据为增量 PRD、各票计划和 E88 完成标准。采用 `loop`、`bmad-code-review` 和 `code_review`。宿主已执行各计划的专项命令，另见进度记录。`python scripts/static_contract_check.py` 初次发现 S06 测试编码缺失，`a935ce45` 后 PASS。尚未进入 Step 08。
+本轮覆盖 E88-S01～S13，重点审查增量提交 `a0df5c55` 及其后对 S13 的 P1 修复。判据来自 E88 Requirements、R31、各票 Verification 与客户端审计报告。实跑命令包括 `python -m pytest -q tests/test_shell_project_workspace.py tests/test_sandbox.py tests/test_sandbox_docker.py tests/test_ws_project_adapter.py tests/test_winjob_backend.py`，结果 246 passed、8 skipped，`ruff check src tests scripts examples`、`ruff format --check src tests scripts examples`、`mypy src`、`python scripts/static_contract_check.py` 均通过。Linux 环境未提供 Docker、Firejail、ADB，Windows 专项按平台跳过。
 
 ## 镜头一 · 规格对账
 
-R1 规格映射通过，十项均有对应计划，无错位。实际验收需保留下面的运行证据缺口。
+- S01–S12 保留原收口证据，票树均已完成，原四项外部证据仍由 A92 台账管理。
+- S13 已实现运行项目优先级、Shell 子进程 `cwd`、无效项目显式失败、会话目录优先、Firejail/Docker/WinJob 选择路径和降级回归。
+- `src/heagent/tools/sandbox/process.py:281-299` 统一选择会话目录或运行项目，并校验目录有效性。
+- `src/heagent/tools/sandbox/session.py:209-233` 对 Docker 可用性和 WinJob 平台选择包装方式，降级使用宿主 Shell 语义。
+- 并发项目、文件/Git/Shell 交叉读写、服务进程 cwd 不变、会话清理不删除项目均有回归。
+
+结论为本地规格对账通过。真实 Windows/WinJob、Docker/Firejail 和 Android 新旧会话仍缺证据，不能把这些场景写成已通过。
 
 ## 镜头二 · 不变量与守卫反脆弱
 
-R2 子会话 `a46aa715caf7457b867b7fcf42e8fa4c` 和 `6080d4339b434b12ac5b025a659b19ab` 均达到 15 轮上限，无完整返回。下表仅是条目阶段的宿主反证，不能替代 Epic R2。
+| 注入或边界 | 结果 | 去向 |
+|---|---|---|
+| 把 Shell cwd 恢复为服务进程 cwd | 并发、失效项目和降级用例失败 | 已落改，反证保留 |
+| 禁止执行期间 `os.chdir()` | 测试通过 | 已落改 |
+| 删除或替换运行项目 | `NotADirectoryError` 或启动失败，无误写 | 已落改 |
+| 删除或替换会话目录 | `NotADirectoryError`，不回退到项目 | 已落改 |
+| 有效会话叠加失效项目 | 会话目录优先执行 | 已落改 |
+| Docker 不可用的持久会话 | 使用宿主会话 cwd，写入会话目录 | 已落改 |
+| Linux WinJob 降级持久会话 | 使用 POSIX Shell 包装 | 已落改 |
 
-| 条目 | 注入 | 首次或追加判红 | 最终专项通过 |
-|---|---|---:|---:|
-| S01 | 撤回锁及追加取消写失败场景 | 9 + 2 | 11 |
-| S02 | 打开容器 HTTP 默认值 | 6 个夹具错误 | 6 |
-| S03 | 跳过空段 | 11 | 24 |
-| S04 | 恢复分钟键 | 3 | 4 |
-| S05 | 恢复旧 Compose | 4 | 5 |
-| S06 | 恢复旧下载步骤 | 1 | 23 |
-| S07 | 清空所有活动记录 | 4 | 7 |
-| S08 | 删除 runner 版本声明 | 1 | 4 |
-| S09 | 恢复旧发布条件 | 5 | 12 |
+会话、项目和后端默认目录的优先顺序已固定为会话目录、运行项目、后端构造配置。`os.chdir()` 未被实现调用。未发现凭据、日志或路径围栏回归。
 
 ## 镜头三 · 三镜头对抗
 
-## 评审发现
+1. 原生后端真实挂载未在本机运行，只有参数和 Mock 证据，标记为外部证据缺口。
+2. Windows `cmd` 与 WinJob 原生行为未在 Windows 执行，标记为外部证据缺口。
+3. Android 客户端项目切换、错误历史纠正和服务重启后的逐轮关联未实测，标记为外部证据缺口。
+4. 子代理工作区传递链已静态追踪并有既有回归，但没有真实子代理跨项目 Shell 的直接端到端证据，标记为外部证据缺口。
+5. 目录失效、并发、降级、会话清理及服务 cwd 不变均有直接测试，已落改。
+6. 旧会话的错误历史没有被删除，纠正路径仍需要 Android 侧观察，标记为外部证据缺口。
+7. Docker 探测和会话包装曾出现回退 cwd 错误，已补 `is_available()` 和宿主包装测试，246 项回归通过。
+8. WinJob 在 POSIX 的错误包装曾出现，已限制为 Windows 平台条件并补回归。
+9. 会话目录有效性曾缺守卫，已在唯一选择函数补齐并验证。
+10. 全局 cwd 短暂切换曾无法由前后值断言发现，已加入运行期间 `os.chdir` 反证。
 
-| 编号 | 级别 | 位置与结论 |
-|---|---|---|
-| 1 | High | `src/heagent/engine/ledger.py:169,212,250,274` 旧持有者在租约接管后仍能失败、完成或续租新记录。已复现。 |
-| 2 | Medium 待核 | `src/heagent/pub/persist.py:647-675` 等锁及释放时取消，需核验后台线程和描述符生命周期。 |
-| 3 | 已覆盖 | `tests/test_cron_once.py:114` 已落账未移除，下一次匹配仅清理。仍可补独立进程重启验证。 |
-| 4 | 外部缺证 | `Dockerfile:29` 干净镜像单次及交互入口未实测。 |
-| 5 | 外部缺证 | `docker-compose.yml:28-36` 双卷写入与重建未实测。 |
-| 6 | Medium 待核 | `src/heagent/cron/jobs.py:145,278` 超六小时的活跃运行会被按开始时间过滤，需核实长任务的最终结果。 |
-| 7 | 外部缺证 | `.github/workflows/ci.yml:175-212` 历史下载权限及真实跨运行比较未联调。 |
-| 8 | 外部缺证 | `Dockerfile:29-38` OCI 标签未实机 inspect。 |
-| 9 | 驳回 | `src/heagent/cron/expr.py:65` 已完整解析五字段。 |
-| 10 | 驳回 | `.github/workflows/ci.yml` 发布条件经 12 项矩阵验证，手动默认不发布。 |
-
-## 初审落改清单
-
-1. 88.1 已阻塞。隔离探针 `python .heagent/tmp/Goal-6/88/takeover.py` 开启两个账本的共享锁，A 以负租期获取，B 以 120 秒租期接管。分别以独立键执行 A 的迟到操作。`fail` 使 B 变为 failed，C 随即成功获取；`complete` 使 B 变为 completed；`heartbeat` 可将 B 的租期延至 600 秒。建议为每次获取分配唯一标识，并在续租和终态写入时核对。保留并发互斥和旧记录读取兼容性。
-2. 恢复后补 R2，再合并核验第 2、6 项，按闭环门处理。第 4、5、7、8 项需独立环境证据。禁止实际发布。
-
-## 初审结论（历史）
-
-R1 映射无遗漏，R2 无结果，R3 已确认 1 项 High，2 项待核，4 项外部缺证。三审不通过，未放行。
-
-## R2 补审与三路合并待核清单（2026-12-16）
-
-R1、R3 沿用原快照。R2 只读复核 `f8a76993fe3148dc84019fc78f2f7774`，未运行门禁。R1 的需求覆盖不等于行为验证。
-
-- H1（R3 #1）旧持有者写回。M1、M2（R3 #2、#6）取消后线程仍可能访问已关闭描述符，超六小时的运行在另一轮开始或结束时会被删除。对应 persist.py:647、jobs.py:149,165。
-- H2（R2）tests/test_benchmark_history.py:133 只查命令顺序，待注入跳过比较条件。
-- M3（R2）tests/test_ledger_claim.py:42 只查进程返回，与 H1 同查落盘。M4（R2）tests/test_release_workflow_contract.py:52 行尾锚点依赖。M5（R2）tests/test_image_version.py:17 未查多键覆盖，与 #8 分开验证。
-- L1、L2（R2）README.md:108 漏状态，docs/decisions/README.md:7 旧比较命令。其余 #3–5、#7–10 沿用 R3 分类。现有异常展示只截断，未据此声称全链路脱敏。错误族、监听默认与文档一致。
-
-## 三审合并核验（9eacd895）
-
-H1 与 M3 已在 88.1 修复并通过注入。M1 追加 E88-S10，M2/L1 追加 E88-S11，H2/M4/M5/L2 追加 E88-S12。R2 采用上文补审，三路均已有记录。
+上述发现中，代码级高优先级项均已落改并重跑。剩余事项属于真实平台或客户端联调证据缺口，不能在本地伪造关闭。
 
 ## 落改清单
 
-以 `07b9e1a6` 的实现为准，前文保留初审过程。
-
-| 发现 | 处置与验证 |
-|---|---|
-| H1、M3（R3 #1） | 88.1 检查租约代次及实际落盘，旧持有者不能写回。 |
-| M1（#2） | 88.10 等待线程退出再关闭描述符，取消用例通过。 |
-| M2、L1（#6） | 88.11 续租时刷新对应运行，补齐中断说明。去掉刷新后接线用例失败。 |
-| H2、M4、M5、L2 | 88.12 修正比较、发布条件、镜像版本测试和 ADR 索引。作业尾部及引号键反例分两轮先红，修复后 9 种组合均能拦截。 |
-| #3、#9、#10 | 分别由一次性任务清理、表达式解析和发布意图矩阵覆盖，无需改动。 |
-| #4、#5、#7、#8 | 真实联调与证据缺口，见 `brief.md` 与活动台账 A92。无 Docker 和 Actions 实测，未计通过。 |
-| 契约基线 | 88.7 的显式导出清单使两个现有类型进入快照。仅更新 exceptions，未删条目。 |
+- `process.py` 的 Shell cwd 与统一工作区选择，已落改并通过 246 项回归。
+- Docker、Firejail、WinJob 的运行项目选择，已落改并通过参数及降级回归。
+- 持久会话的 Docker/WinJob 降级包装，已落改并通过组合回归。
+- 会话目录有效性守卫，已落改并通过删除和普通文件注入。
+- 外部平台及 Android 验收，出 Goal 的真实联调与证据缺口，记录在 integration report，不冒充通过。
 
 ## 结论
 
-R1 对账 10 项，无错位。R2 补审 6 项全部修正。R3 共 10 项，修正 3 项、已有覆盖 3 项、外部缺证 4 项。范围内未闭合 0。专项合并 252 passed、1 skipped，`python scripts/contract_snapshot.py --check` 五项通过，`python scripts/static_contract_check.py` 11 项通过。外部缺证单列。
+镜头一通过，镜头二通过，镜头三为有条件通过。E88 本地代码收口通过，S13 的外部平台和 Android 证据仍未闭合。当前不进入最终放行，先保留 E88 为 in-progress。

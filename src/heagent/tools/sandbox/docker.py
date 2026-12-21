@@ -634,16 +634,15 @@ class DockerRunner:
         self._pause(reason)
         return self._paused_result()
 
-    async def run(self, command: str, *, timeout: int) -> str:
-        # 探测缓存未暖时经线程池探测：run() 首触不再阻塞事件循环最长一个探针预算；
-        # engine 装配链在 resolver 可用性闸处已同步探测过（构造期探测是装配协议的一部分）。
-        """在容器里执行一条 shell 命令并返回输出（镜像、挂载与资源限额由本档位 profile 决定）。"""
+    async def is_available(self) -> bool:
+        """会话选取包装方式和执行命令共用探测缓存，首次探测不阻塞事件循环。"""
         if self._probe_cache is None:
-            reason = await asyncio.to_thread(_probe_daemon_reason, self._docker_path)
-            self._probe_cache = reason == _PROBE_OK
-            self._last_probe_reason = reason
-            self._last_health_probe = time.monotonic()
-        if not self._probe_cache:
+            return await asyncio.to_thread(lambda: self.available)
+        return self.available
+
+    async def run(self, command: str, *, timeout: int) -> str:
+        """在容器里执行一条 shell 命令并返回输出（镜像、挂载与资源限额由本档位 profile 决定）。"""
+        if not await self.is_available():
             logger.warning(
                 "DockerRunner not available (CLI missing or daemon unreachable); falling back to Passthrough"
             )

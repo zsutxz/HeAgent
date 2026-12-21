@@ -19,3 +19,5 @@
 | `python -m pytest -q -o pythonpath= tests/test_context_rules_budget.py -k pending` | PYTHONPATH 指向隔离副本，去掉 loader.py:298 的待匹配判断后 3 失败 4 通过，复原 7 通过 |
 | `python -m ruff check $(git diff --name-only 20714952 2b7c4a4c -- src tests \| grep '\.py$')` | 通过 |
 | `python -m mypy src/heagent` | 257 文件通过 |
+
+| E88 | `a0df5c55` + S13 收口修复 | 本地三镜头完成，代码问题已闭环；Windows、真实 Docker/Firejail、Android 仍为外部证据缺口 | 有条件通过 |

@@ -1048,7 +1048,8 @@ class TestFirejailSessionWorkspace:
         """bind per-run 目录 → argv 含 ``--private=<该目录>``，优先于构造期 workspace_root。"""
         captured = self._capture_exec(monkeypatch)
         backend = FirejailBackend(workspace_root="/constructor-root")
-        session = tmp_path / "session-run"
+        session = tmp_path / "resolved-session"
+        session.mkdir()
         with bind_sandbox_workspace(session):
             await backend.run("ls", timeout=10)
         assert f"--private={session}" in captured[0]
@@ -1070,7 +1071,9 @@ class TestFirejailSessionWorkspace:
         assert captured[0] == ["/usr/bin/firejail", "--", "sh", "-c", "ls"]
 
     @pytest.mark.asyncio
-    async def test_unavailable_with_bind_still_passthrough(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def test_unavailable_with_bind_still_passthrough(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
         """firejail 不可用 + 会话目录已解析 → 维持 warn + Passthrough 降级，无新增失败路径。"""
         monkeypatch.setattr(shutil, "which", lambda p: None)
 
@@ -1089,7 +1092,9 @@ class TestFirejailSessionWorkspace:
 
         monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
         monkeypatch.setattr(asyncio, "create_subprocess_shell", fake_shell)
-        with bind_sandbox_workspace(Path("/resolved-session")):
+        session = tmp_path / "resolved-session"
+        session.mkdir()
+        with bind_sandbox_workspace(session):
             result = await FirejailBackend().run("echo hi", timeout=10)
         assert "pw_out" in result
 
@@ -1366,12 +1371,16 @@ async def test_session_preserves_tail_marker_after_stdout_truncation(tmp_path: P
 
 
 def _docker_session_runner(tmp_path: Path, outputs: list[str]) -> object:
-    """构造真 ``DockerRunner`` 子类：只替换 ``run`` 以捕获 wrap 文本并回放预置输出。"""
+    """构造真 ``DockerRunner`` 子类：模拟可用后端，捕获 wrap 文本并回放预置输出。"""
     from heagent.tools.sandbox.docker import DockerRunner
 
     captured: list[str] = []
 
     class _Capturing(DockerRunner):
+        @property
+        def available(self) -> bool:
+            return True
+
         async def run(self, command: str, *, timeout: int) -> str:
             captured.append(command)
             return outputs.pop(0) if outputs else "exit_code=0\n"

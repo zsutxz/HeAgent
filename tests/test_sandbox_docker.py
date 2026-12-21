@@ -578,16 +578,19 @@ def test_build_run_argv_without_git_metadata_emits_no_ro_mounts(tmp_path: Path):
 
 async def test_run_uses_bound_workspace_and_formats_result(  # 判据6：会话目录挂载 + 结果如实回传
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ):
     spawn_calls: list = []
     fake = _FakeProc(returncode=0, stdout=b"hello", stderr=b"")
     _install(spawn_calls, fake, monkeypatch)
     monkeypatch.setattr(f"{MODULE}._probe_daemon_reason", lambda p: _PROBE_OK)  # 替身链不真实探测 daemon
     runner = DockerRunner()
-    with bind_sandbox_workspace(Path("E:/demo/session")):
+    session = tmp_path / "session"
+    session.mkdir()
+    with bind_sandbox_workspace(session):
         result = await runner.run("echo hello", timeout=5)
     assert result == _format_result(0, b"hello", b"")
-    assert spawn_calls[0][spawn_calls[0].index("-v") + 1] == "E:/demo/session:/workspace"
+    assert spawn_calls[0][spawn_calls[0].index("-v") + 1] == f"{session.as_posix()}:/workspace"
     assert "-w" in spawn_calls[0]
 
 
@@ -738,15 +741,19 @@ async def test_workspace_fallback_mount(  # 判据13：workspace_root 兜底挂�
     assert spawn_calls[0][spawn_calls[0].index("-v") + 1] == "E:/demo/ws:/workspace"
 
 
-async def test_workspace_bind_wins_over_fallback(monkeypatch: pytest.MonkeyPatch):  # 判据13b：FR-1 优先
+async def test_workspace_bind_wins_over_fallback(  # 判据13b：FR-1 优先
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
     spawn_calls: list = []
     fake = _FakeProc(returncode=0, stdout=b"ok", stderr=b"")
     _install(spawn_calls, fake, monkeypatch)
     monkeypatch.setattr(f"{MODULE}._probe_daemon_reason", lambda p: _PROBE_OK)
     runner = DockerRunner(workspace=Path("E:/demo/ws"))
-    with bind_sandbox_workspace(Path("E:/demo/session")):
+    session = tmp_path / "session"
+    session.mkdir()
+    with bind_sandbox_workspace(session):
         await runner.run("echo ok", timeout=5)
-    assert spawn_calls[0][spawn_calls[0].index("-v") + 1] == "E:/demo/session:/workspace"
+    assert spawn_calls[0][spawn_calls[0].index("-v") + 1] == f"{session.as_posix()}:/workspace"
 
 
 def test_resource_limits_argv_mapping(monkeypatch: pytest.MonkeyPatch):  # 判据14：限额 argv 映射

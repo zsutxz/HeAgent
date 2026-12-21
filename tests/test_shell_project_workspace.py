@@ -3,6 +3,7 @@
 import asyncio
 import os
 import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
@@ -17,6 +18,7 @@ from heagent.tools.sandbox import (
     FirejailBackend,
     PassthroughRunner,
     SandboxSession,
+    WinJobBackend,
     bind_command_runner,
     bind_sandbox_session,
     bind_sandbox_workspace,
@@ -94,6 +96,52 @@ async def test_invalid_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     assert Path.cwd() == service
 
 
+async def test_passthrough_session_with_invalid_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, workspace = tmp_path / "project", tmp_path / "session"
+    project.mkdir()
+    workspace.mkdir()
+    monkeypatch.chdir(tmp_path)
+    with bind_workspace_root(project), bind_sandbox_workspace(workspace):
+        project.rmdir()
+        result = await PassthroughRunner().run(_PWD, timeout=5)
+    status, label, directory = result.splitlines()
+    assert (status, label) == ("exit_code=0", "stdout:")
+    assert Path(directory) == workspace
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="WinJob falls back to sh on Linux")
+async def test_winjob_unavailable_session(tmp_path: Path) -> None:
+    runner = WinJobBackend()
+    assert not runner.available
+    session = SandboxSession(tmp_path, runner=runner)
+    result = await session.run("echo fallback", timeout=5)
+    assert result.rstrip().splitlines() == ["exit_code=0", "stdout:", "fallback"]
+    assert session.cwd == tmp_path
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Requires a POSIX host shell")
+async def test_docker_unavailable_persistent_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    service, project, workspace = (tmp_path / name for name in ("service", "project", "session"))
+    nested = workspace / "nested"
+    service.mkdir()
+    project.mkdir()
+    nested.mkdir(parents=True)
+    monkeypatch.chdir(service)
+    probe = Mock(return_value=docker._PROBE_UNAVAILABLE)
+    monkeypatch.setattr(docker, "_probe_daemon_reason", probe)
+    runner = DockerRunner(workspace=project)
+    session = SandboxSession(workspace, runner=runner)
+    with bind_workspace_root(project), bind_sandbox_workspace(workspace), bind_sandbox_session(session):
+        await shell("cd nested")
+        assert session.cwd == nested
+        result = await shell("echo saved > result")
+    assert result.startswith("exit_code=0")
+    assert (nested / "result").read_text(encoding="utf-8").strip() == "saved"
+    assert not (project / "result").exists()
+    assert not (service / "result").exists()
+    probe.assert_called_once()
+
+
 async def test_firejail_unavailable_runs_in_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = tmp_path / "project"
     project.mkdir()
@@ -154,6 +202,31 @@ def test_sandbox_launch_rejects_invalid_project(tmp_path: Path, replace_with_fil
             project.touch()
         with pytest.raises(NotADirectoryError):
             sandbox_launch_workspace()
+
+
+@pytest.mark.parametrize("replace_with_file", [False, True])
+async def test_sandbox_launch_rejects_invalid_session(tmp_path: Path, replace_with_file: bool) -> None:
+    project, session = tmp_path / "project", tmp_path / "session"
+    project.mkdir()
+    session.mkdir()
+    with bind_workspace_root(project), bind_sandbox_workspace(session):
+        session.rmdir()
+        if replace_with_file:
+            session.touch()
+        with pytest.raises(NotADirectoryError):
+            sandbox_launch_workspace()
+        with pytest.raises(NotADirectoryError):
+            await PassthroughRunner().run("echo wrong > unexpected", timeout=5)
+    assert not list(project.iterdir())
+
+
+def test_valid_session_shadows_invalid_project(tmp_path: Path) -> None:
+    project, session = tmp_path / "project", tmp_path / "session"
+    project.mkdir()
+    session.mkdir()
+    with bind_workspace_root(project), bind_sandbox_workspace(session):
+        project.rmdir()
+        assert sandbox_launch_workspace() == session
 
 
 async def test_native_workspace_argv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
