@@ -175,7 +175,7 @@ async def _startup_maintenance(loop: AgentLoop) -> None:
     """维护三步（后台任务本体）：ledger prune → 陈旧收尾（+auto-resume 处置）→ run prune。
 
     顺序约束（A84）：收尾必须排在 prune_runs_once 之前——完整论证见
-    ``EngineContainer.close_stale_runs_once`` docstring 与 ``docs/frame/engine.md``，不在此复述。
+    ``EngineContainer.close_stale_runs_once`` docstring 与 ``docs/architecture/engine.md``，不在此复述。
     """
     await loop.engine.prune_ledger_once()  # 全新 run 启动清理一次；resume 不触发（那次 run 启动已清过）
     closed = await loop.engine.close_stale_runs_once()

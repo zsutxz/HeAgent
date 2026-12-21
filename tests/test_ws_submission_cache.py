@@ -159,7 +159,7 @@ async def test_expired_window_scans_once_per_reserve() -> None:
 
 
 def test_window_defaults_match_the_documented_numbers() -> None:
-    """60s / 256 是写进 `docs/framework.md` 的对外口径：常量与构造默认值必须同源。
+    """60s / 256 是写进 `docs/architecture/README.md` 的对外口径：常量与构造默认值必须同源。
 
     没有这条，改一个数字会让文档静默失真——窗口大小是客户端算「多久内可以安全重发」的依据。
     """

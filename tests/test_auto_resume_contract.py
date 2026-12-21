@@ -510,13 +510,13 @@ def test_auto_resume_modes_match_the_settings_literal() -> None:
 
 
 def test_documented_reject_reasons_match_the_code() -> None:
-    """跨产物：``docs/frame/agent.md`` 的拒绝面枚举必须与 ``REASON_*`` 常量逐项相等。
+    """跨产物：``docs/architecture/agent.md`` 的拒绝面枚举必须与 ``REASON_*`` 常量逐项相等。
 
     行号锚会漂、散文抄本会旧（三审镜头二 F8 注入反证：删文档枚举里一项时无用例转红）⇒
     把「文档枚举」变成可执行判据，真机 ``grep`` 读到的 ``reason=`` 才不会再和文档对不上。
     """
     root = Path(__file__).resolve().parents[1]
-    lines = (root / "docs/frame/agent.md").read_text(encoding="utf-8").splitlines()
+    lines = (root / "docs/architecture/agent.md").read_text(encoding="utf-8").splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith("**拒绝面（`reason` 枚举）**"))
     paragraph: list[str] = []
     for line in lines[start:]:

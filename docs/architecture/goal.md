@@ -1,9 +1,6 @@
 # Goal 驱动工作流（`/goal`）
 
-> 状态：实现细节参考，自 [`framework.md`](../framework.md) **4.13 / 4.13.1** 迁出（编号不变，
-> 其它文档里「4.13」的引用即指本页）。架构视角（项目定位 / 数据流 / 模块 DAG / 各模块职责与边界）见
-> [`framework.md`](../framework.md)，安全立场（canonical）见 [§4.18](../framework.md#418-安全口径canonical)，
-> 扩展页总索引见 [`frame/README.md`](README.md)。
+> [返回架构与模块索引](README.md#七模块索引)
 
 ## 4.13 Goal 驱动工作流 (`/goal`)
 
@@ -69,7 +66,7 @@ checkpoint 恢复（`restore_runner`，恢复顺序与显性失败语义见其 d
 每个步骤或 Story 都由新的 SubAgent/RunContext 执行。`WorkflowRunner` 负责顺序、输入、输出、checkpoint
 和恢复；它不决定 Epic/Story 的拆分方法。
 
-> 状态迁移与中断语义矩阵（S-3）留在 [`framework.md`](../framework.md#4132-状态迁移与中断语义矩阵s-3) 4.13.2——它同时是 `WorkflowEvent` 词表判据的锚点。
+> 状态迁移与中断语义矩阵（S-3）留在 [架构总纲](README.md#4132-状态迁移与中断语义矩阵s-3) 4.13.2——它同时是 `WorkflowEvent` 词表判据的锚点。
 
 **声明门控并行与写集围栏（AD-16..20）**。`max_parallel_stories > 1` 只是授权门的上限，
 不等于并发度：每次推进由 `WorkflowRunner._parallel_batch` 从声明（`parallel_group` / `write_set` /

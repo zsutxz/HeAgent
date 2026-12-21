@@ -1,8 +1,8 @@
 # HeAgent 项目架构与工作流程
 
-> 状态：当前实现参考。历史来源与迁移索引见 [iteration/cycles.md §3.3 架构沿革](iteration/cycles.md)。维护责任：对应模块的变更提交者。
+> 状态：当前实现参考。历史来源与迁移索引见 [iteration/cycles.md §3.3 架构沿革](../iteration/cycles.md)。维护责任：对应模块的变更提交者。
 
-> 相关文档：总览与快速开始见 [`README.md`](../README.md)，设计目标见 [`design/design.md`](design/design.md)，文档导航见 [`文档索引`](README.md)，部署边界见 [`deploy/README.md`](../deploy/README.md)，协作约定见 [`CLAUDE.md`](../CLAUDE.md)。本文为**代码实现层面的架构参考**，以当前 `src/` 实现为准。
+> 相关文档：总览与快速开始见 [`README.md`](../../README.md)，设计目标见 [`design/design.md`](../design/design.md)，文档导航见 [`文档索引`](../README.md)，部署边界见 [`deploy/README.md`](../../deploy/README.md)，协作约定见 [`CLAUDE.md`](../../CLAUDE.md)。本文为**代码实现层面的架构参考**，以当前 `src/` 实现为准。
 
 ## 目录
 
@@ -33,7 +33,7 @@
   - [4.18 安全口径（canonical）](#418-安全口径canonical)
 - [五、已知缺口](#五已知缺口)
 - [六、目录与调用链](#六目录与调用链)
-- [七、扩展页索引（`docs/frame/`）](#七扩展页索引docsframe)
+- [七、模块索引](#七模块索引)
 - [八、技术规范](#八技术规范)
   - [8.1 目标工作流质量收口](#81-目标工作流质量收口)
   - [8.2 Goal/Epic/Story 产物契约（已退役）](#82-goalepicstory-产物契约已退役)
@@ -145,7 +145,7 @@ AgentLoop.run(prompt)
 ## 四、核心模块（职责与边界）
 
 本节只回答**每个模块是什么、边界在哪、哪些约束违反即架构错误**。逐模块的实现事实已按同一编号迁到
-[`frame/`](frame/README.md)（编号不变，正文里「见 4.x」仍指对应扩展页）；安全立场统一见 §4.18，
+[模块索引](#七模块索引)（编号不变，正文里「见 4.x」仍指对应扩展页）；安全立场统一见 §4.18，
 模块的机制细节不再在此复述。
 
 ### 4.1 CLI 入口 (`cli/console.py`)
@@ -159,7 +159,7 @@ Click 命令组与启动编排在 `console.py`，装配（provider→engine→Ag
 新增/改名要同步白名单与本页指向的扩展页；monkeypatch 缝按调用方分模块（`_run_prompt` / `_run_single`
 在 `interactive`，`_build_loop` 在 `composition`），搬代码前先 grep 缝路径。
 
-细节（子模块职责表 / 缝位置 / 功能表）→ [`frame/cli.md`](frame/cli.md#41-cli-入口-cliconsolepy) 4.1。
+细节（子模块职责表 / 缝位置 / 功能表）→ [`cli.md`](cli.md#41-cli-入口-cliconsolepy) 4.1。
 
 ### 4.2 Agent 核心 (`agent/`)
 
@@ -172,7 +172,7 @@ Click 命令组与启动编排在 `console.py`，装配（provider→engine→Ag
 **约束**：新增 provider / tool **禁止**从 `agent/` 导入；系统提示词的注入顺序里**稳定块必须排在易变块之前**
 （自动前缀缓存按字节匹配，易变块前置会让稳定内容每次吃全价输入）。
 
-细节（状态与参数表 / 中间件 / 子 Agent / 注入顺序）→ [`frame/agent.md`](frame/agent.md#42-agent-核心-agent) 4.2。
+细节（状态与参数表 / 中间件 / 子 Agent / 注入顺序）→ [`agent.md`](agent.md#42-agent-核心-agent) 4.2。
 
 ### 4.3 Provider 层 (`providers/`)
 
@@ -187,20 +187,20 @@ Anthropic，以及四层容错包装：重试中间件（内层）→ 多密钥�
 `AUTH_FAILED` / `TRANSIENT`，`NON_TRANSIENT` 立即抛出（换 provider 不会让坏请求变好）；路由池是声明式
 配置（`ROUTING_POOLS`），改档位 / 角色 / 关键词只改配置。
 
-细节（各 provider / 容错三层 / 路由判据）→ [`frame/providers.md`](frame/providers.md#43-provider-层-providers) 4.3。
+细节（各 provider / 容错三层 / 路由判据）→ [`providers.md`](providers.md#43-provider-层-providers) 4.3。
 
 ### 4.4 Tool 系统 (`tools/`)
 
 `@tool` 装饰器从签名 + 类型提示 + docstring 生成 `ToolSchema` 并注册进 `ToolRegistry` 单例；
 `SafetyGuard`（工具名黑名单 + shell 命令模式）是执行链的最后一环，`ToolExecutor` 在它之前按 verdict 分发。
-`tools/sandbox/` 是子进程执行抽象（Passthrough / WinJob / Firejail / Docker 四档，见 [`guides/sandbox.md`](guides/sandbox.md)）；
+`tools/sandbox/` 是子进程执行抽象（Passthrough / WinJob / Firejail / Docker 四档，见 [`guides/sandbox.md`](../guides/sandbox.md)）；
 `tools/path_safety.py` 是文件工具围栏与凭证 deny 的**单一实现**；`call_summary` 是工具调用「作用对象」
 摘要的唯一来源；`edits` 提供行尾保真 / diff 回执 / 落盘前快照。
 
 **约束**：文件类工具的路径必须经 `path_safety`；`@tool` docstring 是**模型可见**的工具描述，保持英文；
 新增工具放 `tools/builtins/` 并在 `builtins/__init__.py` 注册。
 
-细节（内置工具清单 / 沙箱后端 / 路径围栏 / 编辑护栏）→ [`frame/tools.md`](frame/tools.md#44-tool-系统-tools) 4.4。
+细节（内置工具清单 / 沙箱后端 / 路径围栏 / 编辑护栏）→ [`tools.md`](tools.md#44-tool-系统-tools) 4.4。
 
 ### 4.5 上下文管理 (`context/`)
 
@@ -212,7 +212,7 @@ Token 计量（真实 tokenizer + 在线校准）；两条**互斥**的上下文
 **约束**：`compressor` 与 `reset` 二选一（构造期断言）；会话 id 走白名单 + Windows 保留设备名拒绝；
 摘要提示词单源（`STRUCTURED_SUMMARY_PROMPT`）。
 
-细节（分层语义 / 校准 / 并发写判据）→ [`frame/context.md`](frame/context.md#45-上下文管理-context) 4.5。
+细节（分层语义 / 校准 / 并发写判据）→ [`context.md`](context.md#45-上下文管理-context) 4.5。
 
 ### 4.6 记忆系统 (`memory/` + `skills/`)
 
@@ -224,7 +224,7 @@ Token 计量（真实 tokenizer + 在线校准）；两条**互斥**的上下文
 **约束**：`memory/` 运行期**不依赖** `engine/`（`EngineContainer` 仅 TYPE_CHECKING，实例由入口层注入）；
 dream = 无人监督 + 联网 + 改持久记忆，边界地位见 §4.18。
 
-细节（四库 / 技能库双根 / dream 调度与 misfire 口径）→ [`frame/memory.md`](frame/memory.md#46-记忆系统-memory) 4.6。
+细节（四库 / 技能库双根 / dream 调度与 misfire 口径）→ [`memory.md`](memory.md#46-记忆系统-memory) 4.6。
 
 ### 4.7 Cron 调度 (`cron/`)
 
@@ -289,7 +289,7 @@ HeAgentError (base)
 **约束**：业务方法禁止隐式 `get_settings()`（构造期回退与无 run 绑定的工具路径除外）；逐键默认值不与代码
 对抄——`config/__init__.py` 字段与 `.env.example` 是唯一事实面。
 
-细节（四层来源 / 快照语义 / 逐键默认值与说明）→ [`frame/config.md`](frame/config.md#410-配置管理-config-包) 4.10。
+细节（四层来源 / 快照语义 / 逐键默认值与说明）→ [`config.md`](config.md#410-配置管理-config-包) 4.10。
 
 ### 4.11 MCP 集成 (`tools/mcp/`)
 
@@ -300,7 +300,7 @@ façade，单 server 失败隔离。`mcp` 是可选 extra（`pip install "heagen
 **约束**：MCP 工具与内置工具同等不可信（执行前拦截 + 返回内容启发式围栏）；stdio 子进程在容器档经同一镜像
 容器拉起，后端不可用时**显性降级**并每次 WARNING。
 
-细节（模块分工 / stdio 沙箱）→ [`frame/tools.md`](frame/tools.md#411-mcp-集成-toolsmcp) 4.11。
+细节（模块分工 / stdio 沙箱）→ [`tools.md`](tools.md#411-mcp-集成-toolsmcp) 4.11。
 
 ### 4.12 运行时引擎 (`engine/`)
 
@@ -313,7 +313,7 @@ façade，单 server 失败隔离。`mcp` 是可选 extra（`pip install "heagen
 workflow 状态写入唯一经 `workflow_transition._TRANSITIONS`（两条 AST 判据钉住）；`engine/` 运行期只借
 `events.protocol` 的纯函数 `error_kind_for`，不反向依赖 events 模型。
 
-细节（模块表 / 持久化健壮性 / 日志卫生）→ [`frame/engine.md`](frame/engine.md#412-运行时引擎-engine) 4.12。
+细节（模块表 / 持久化健壮性 / 日志卫生）→ [`engine.md`](engine.md#412-运行时引擎-engine) 4.12。
 
 ### 4.13 Goal 驱动工作流 (`/goal`)
 
@@ -324,7 +324,7 @@ checkpoint 恢复与推进 use-case 在 `goal/application.py` + `goal/workflow_s
 「授权 + 每次重新推导」——批成员不持久化，写集围栏是纵深防御（post-hoc Git 审计 + 单向撤销闩），不是安全边界。
 目标状态唯一写入口是 `engine/workflow_transition.py` 的 `_TRANSITIONS`（见 §4.13.2）。
 
-细节（命令族 / 审批与决策记录 / 并行与写集围栏 / 产物分组）→ [`frame/goal.md`](frame/goal.md#413-goal-驱动工作流-goal) 4.13。
+细节（命令族 / 审批与决策记录 / 并行与写集围栏 / 产物分组）→ [`goal.md`](goal.md#413-goal-驱动工作流-goal) 4.13。
 
 ### 4.13.1 受控 GoalScript
 
@@ -335,7 +335,7 @@ checkpoint 恢复与推进 use-case 在 `goal/application.py` + `goal/workflow_s
 **⚠ 边界地位见 §4.18**：脚本在**宿主解释器**内执行，约束只是「形态 + 资源 + 请求面」，用于可信本地包的误用防控，
 不承载不可信输入；第三方 workflow 包必须先有 OS 级隔离。
 
-细节（加载期校验 / facade / 两阶段提交 / 有界执行）→ [`frame/goal.md`](frame/goal.md#4131-受控-goalscript) 4.13.1。
+细节（加载期校验 / facade / 两阶段提交 / 有界执行）→ [`goal.md`](goal.md#4131-受控-goalscript) 4.13.1。
 
 ### 4.13.2 状态迁移与中断语义矩阵（S-3）
 
@@ -382,7 +382,7 @@ AST 判据钉住：写点必须走 `transition()`，且唯一写点 `_transition
 并有 `manifest.json` / `manifest.lock` 两级内容完整性凭据（漂移即 fail-loud）。**如实声明**：这是
 defense-in-depth 层——Windows 无 `dir_fd`、组件之间仍有时间差，残余竞态窗口未消除，边界地位见 §4.18。
 
-细节（加固通道 / 凭据语义 / 残余面 / 判据）→ [`frame/tools.md`](frame/tools.md#414-技能资源读取-toctou-评估与安全打开加固) 4.14。
+细节（加固通道 / 凭据语义 / 残余面 / 判据）→ [`tools.md`](tools.md#414-技能资源读取-toctou-评估与安全打开加固) 4.14。
 
 ### 4.15 事件契约 (`events/`)
 
@@ -394,19 +394,21 @@ defense-in-depth 层——Windows 无 `dir_fd`、组件之间仍有时间差，�
 **约束**：改字段须 bump `SCHEMA_VERSION` 并同步黄金测试；`target` / `details` 携带工具原始输出，
 与工具返回**同等不可信**；rollout 属项目内部状态，不得改写到可提交路径。
 
-细节（11 字段表 / 逐 kind 发射点与 details 约定 / sink 与分发语义）→ [`frame/events.md`](frame/events.md#415-事件契约-events) 4.15。
+细节（11 字段表 / 逐 kind 发射点与 details 约定 / sink 与分发语义）→ [`events.md`](events.md#415-事件契约-events) 4.15。
 
 ### 4.16 HTTP 网页入口 (`network/http_*` + `cli/http.py` + `web/`)
 
-HTTP/SSE 入口的实现事实（协议、就绪门禁、限额与超时、状态 API 等）见 [frame/network.md](frame/network.md#416-http-网页入口-networkhttp_--clihttppy--web)。
+HTTP/SSE 入口的实现事实（协议、就绪门禁、限额与超时、状态 API 等）见 [network.md](network.md#416-http-网页入口-networkhttp_--clihttppy--web)。
 
 ### 4.16.1 WebSocket 入口
 
-WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、CLI 旁路、通知流）见 [frame/websocket.md](frame/websocket.md#4161-websocket-入口)。
+WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、CLI 旁路、通知流）见 [websocket.md](websocket.md#4161-websocket-入口)。
 
 ### 4.17 网页控制台 (`pub/workspace.py` + `pub/projects.py` + `config/catalog/` + `config/write.py` + `cli/http.py` + `cli/dialogs.py` + `web/`)
 
-网页控制台（工作区、项目注册表、配置写入通道、原生目录选择）见 [frame/network.md](frame/network.md#417-网页控制台-pubworkspacepy--pubprojectspy--configcatalog--configwritepy--clihttppy--clidialogspy--web)。
+网页控制台（工作区、项目注册表、配置写入通道、原生目录选择）见 [network.md](network.md#417-网页控制台-pubworkspacepy--pubprojectspy--configcatalog--configwritepy--clihttppy--clidialogspy--web)。
+
+<a id="418-安全口径canonical"></a>
 
 ### 4.18 安全口径（canonical）
 
@@ -469,12 +471,12 @@ WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、
 | HTTP 入口不接 MCP | 网页入口**不连接** `.mcp.json` 声明的 server（入口层隔离第三方代码的既有决策）：入口的边界地位见 §4.18，自动拉起第三方 stdio 子进程 / 连远端端点等于把触达面暴露给任何能连上端口的人 |
 | HTTP 会话/事件无持久化（A35 部分改判） | 网页入口的会话投影、运行记录与 SSE 事件缓冲都是**进程内状态**：进程退出即丢；事件缓冲按 `HTTP_EVENT_BUFFER_SIZE` 有界，越过窗口的重连只能得到 `resync_required` 并改拉 `/api/session` 快照。**读侧已补**：`EVENTS_ROLLOUT_ENABLED=true` 时旧 run 的 `GET /api/runs/<id>/events` 从项目声明区 `<项目>/.heagent/runs/<id>/rollout.jsonl` **一次性回放**（粗粒度：工具输出未落盘 ⇒ 标注、文本增量未落盘 ⇒ 以一条 `done` 交付完整答案；响应头 `x-heagent-replay: rollout`；进程内仍有记录时以内存为准），未开 rollout 或文件缺失仍 404；另有 `GET /api/runs/<id>`（只读详情：状态 + 终态答案，进程内无记录时读 `<项目>/.heagent/runs/<id>.json` 快照、再退 rollout，标 `live=false`）。写侧（在途 run 跨进程续跑、事件缓冲持久化）仍不做 |
 | 日志行的凭证脱敏（**启发式，非边界**） | `LoggingObserver` 打印前对 `target`/`details` 掩码：键值（`API_KEY=…`/`token: …`）、CLI 旗标、厂商前缀（`sk-`/`ghp_`/`AKIA`/`AIza`/JWT）、`Bearer`、URL userinfo，以及**凭证命名的键**（短值无形状可认）。**肯定漏网**：模式匹配非完备，`shell` target 仍不截断（审查需要原文），且 `logs/`、项目声明区 `<项目>/.heagent/runs/`（快照/rollout）按设计保存完整 prompt 与消息——边界地位与兜底要求见 §4.18；另遵守「不要把凭证写进命令或路径」 |
-| 控制台「回环来源」不等于安全（**裁定 F9**） | 写通道 / 项目登记 / 项目移除要求**回环来源**（`_loopback_error`），该闸门的边界地位见 §4.18（要素 3）；本行的缺口事实是跨站写入的实际防线只有 [frame/network.md](frame/network.md) 4.16 的 `Origin` / `Host` 校验（AD-6）。文档不得把回环门写成信任依据 |
+| 控制台「回环来源」不等于安全（**裁定 F9**） | 写通道 / 项目登记 / 项目移除要求**回环来源**（`_loopback_error`），该闸门的边界地位见 §4.18（要素 3）；本行的缺口事实是跨站写入的实际防线只有 [network.md](network.md) 4.16 的 `Origin` / `Host` 校验（AD-6）。文档不得把回环门写成信任依据 |
 | 控制台「只读」不是安全边界 | 面板上的「只读 / 只读原因」是**用户体验标记**（`classify()` 的划分），不是访问控制：白名单之外的键照样能被任何能改 `.env` 的进程改动（边界地位见 §4.18）。写通道的 fail-closed 校验同样只作用于这条通道 |
 | 配置改动无热生效（**有意**） | 写成功后只丢该项目运行时缓存 ⇒ **下一次 run** 才用新值，在途 run 继续用旧快照（响应 `applied=next_run`）。没有「立即生效」通道；要即时生效只能新起一次 run |
 | 用户层 `~/.heagent/setting.md` 永久只读 | 写入通道**只写项目 `.env`**（I4）；用户层那份（`heagent init` 生成 / 旧 `.env` 一次性迁移、对所有项目生效）只能手工编辑，网页改不到 |
 | 备份与审计仍在宿主文件系统上 | 两者都在项目状态根内、已进内部状态读拒集合（工具读不到、也无任何网页下载端点），但**没有加密**：备份是写入前的**原样配置**（可能含凭证），审计含键名与值的哈希。兜底要求见 §4.18（另需磁盘权限） |
-| 跨项目并发默认无全局上限（**D9 已裁定**） | 默认（`HTTP_MAX_TOTAL_INFLIGHT=0`）在途上限 = 项目数 × `HTTP_MAX_INFLIGHT_RUNS`（默认最多 32），**无全局软上限**；`HTTP_MAX_CONNECTIONS` 不随项目数放大 ⇒ 多项目并行时连接层可能先成为瓶颈（既有限制面的延续）。多项目并行是有意能力，见 [frame/network.md](frame/network.md) 4.17。可选设 `HTTP_MAX_TOTAL_INFLIGHT=N` 得到**服务级**总额（跨项目共享，超限 409 `total_inflight_limit`）；它**不改写**上面这条按项目语义，只是叠加一层 |
+| 跨项目并发默认无全局上限（**D9 已裁定**） | 默认（`HTTP_MAX_TOTAL_INFLIGHT=0`）在途上限 = 项目数 × `HTTP_MAX_INFLIGHT_RUNS`（默认最多 32），**无全局软上限**；`HTTP_MAX_CONNECTIONS` 不随项目数放大 ⇒ 多项目并行时连接层可能先成为瓶颈（既有限制面的延续）。多项目并行是有意能力，见 [network.md](network.md) 4.17。可选设 `HTTP_MAX_TOTAL_INFLIGHT=N` 得到**服务级**总额（跨项目共享，超限 409 `total_inflight_limit`）；它**不改写**上面这条按项目语义，只是叠加一层 |
 | 非回环运行姿态（**裁定：维持现状**） | 项目**重命名**、四个**会话**写操作与项目内**运行入口**当前**没有**回环门（登记 / 移除 / 配置写入有）。**裁定维持现状**理由：① 这是入口层既有设计姿态，暴露面未扩大；② 入口的边界地位见 §4.18；③ 添加回环门会破坏既有端点契约。冻结边界：不得把闸门表述为安全边界 |
 | 控制台 UI 无自动化回归 | `tests/fixtures/js/console_acceptance.mjs` 需要真实浏览器（CDP）与 `heagent[http]`，而 CI 侧没有任何浏览器（workflow 里没有 node / 浏览器步骤，依赖也不含 playwright/puppeteer；install 步骤只装 `.[dev,gui,http]`（lint job）与 `.[dev,http]`（test / coverage / benchmark / goal-smoke）） ⇒ 只能**手动**跑（清单见 `epics/epic-50-网页控制台周期/reviews.md`）。CI 里跑得动的是 node 探针（最小 DOM 替身）；DOM API 的 `click()` 会绕过命中测试，故「真浏览器」这一步不可省略。**裁定：保持手动**——冻结边界禁止为它给 dev 依赖加 playwright/puppeteer；「真实模型 → SSE → 流式渲染」这条链的前端侧由 node 探针覆盖、服务端由既有用例覆盖，本机无可用 provider 时不升级为门禁 |
 | `cli_console.py` 从未落地（脊柱 D7 的覆盖率口径作废） | 脊柱 §10 / D7 的口径以独立模块 `cli_console.py` 承载控制台逻辑并「默认不 omit」——该模块**不存在**，口径作废；控制台装配在 `cli/http.py`（**不在**覆盖率 omit 列表里，靠测试覆盖，实测 `cli/http.py` 计入总量）。若将来拆分，口径随模块走并在此更新。交互式 CLI 主体现位于 `cli/console.py` + `cli/interactive.py`（REPL 与斜杠命令族），与 `cli/goal/` 子包、`cli/display.py` 一并列入覆盖率 omit（`pyproject.toml`）；`cli/composition.py`（装配）、`cli/init.py`、`cli/http.py`、`cli/http_console.py`、`cli/dialogs.py` 仍计入总量（实测 `http.py` 83% / `http_console.py` 93% / `composition.py` 92%） |
@@ -491,32 +493,33 @@ WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、
 **目录即代码**：`src/heagent/` 的分层与文件职责以代码为准；包**布局**白名单钉 `cli` / `pub` /
 `config` / `engine` 四包（`tests/test_architecture_contracts.py`「布局即契约」判据，新增 / 搬移模块先改那张表），
 其余包无布局白名单、以代码为准。带一行注释的目录树快照住
-[`frame/layout.md`](frame/layout.md)——它只是阅读辅助，与 `src/` 不一致时一律以代码为准；「哪层能依赖哪层」看 §三。
+[`layout.md`](layout.md)——它只是阅读辅助，与 `src/` 不一致时一律以代码为准；「哪层能依赖哪层」看 §三。
 
 **调用链**是代码的推导结果，架构级数据流见 §二；单次 / 交互 / HTTP+WS / 控制台四条完整链路见
-[`frame/call-chains.md`](frame/call-chains.md)。
+[`call-chains.md`](call-chains.md)。
 
-## 七、扩展页索引（`docs/frame/`）
+<a id="七模块索引"></a>
 
-`4.x` 的机制细节按主题住在 `docs/frame/`，编号与本文件一致；本文件只留职责、边界与契约。
+## 七、模块索引
+
+先读第二节的数据流和第三节的模块依赖关系，再按下表查找实现细节。模块页沿用第四节的编号，页内的「判据」列出相关测试。涉及服务暴露范围与信任边界时，以[第 4.18 节](#418-安全口径canonical)为准。
 
 | 扩展页 | 覆盖小节 | 一句话 |
 | --- | --- | --- |
-| [frame/README.md](frame/README.md) | — | 索引与阅读顺序 |
-| [frame/layout.md](frame/layout.md) | 六 | `src/heagent/` 目录树速查（辅助，`src/` 为准） |
-| [frame/cli.md](frame/cli.md) | 4.1 | 子模块表、启动编排、测试缝 |
-| [frame/agent.md](frame/agent.md) | 4.2 | façade、状态与参数、注入顺序、子 Agent、自动续跑 |
-| [frame/providers.md](frame/providers.md) | 4.3 | 各 provider、容错四层、路由 |
-| [frame/tools.md](frame/tools.md) | 4.4 · 4.11 · 4.14 | 工具系统与沙箱后端、MCP、资源读取加固 |
-| [frame/context.md](frame/context.md) | 4.5 | 分层发现、计量、压缩与窗口重置、会话 |
-| [frame/memory.md](frame/memory.md) | 4.6 | 四库、技能库、dream |
-| [frame/config.md](frame/config.md) | 4.10 | 四层来源、运行快照、逐键默认值 |
-| [frame/engine.md](frame/engine.md) | 4.12 | 容器、策略链、持久化、日志卫生 |
-| [frame/goal.md](frame/goal.md) | 4.13 · 4.13.1 | 命令族、审批决策、并行写集、GoalScript |
-| [frame/events.md](frame/events.md) | 4.15 | 字段表、逐 kind 发射点、分发语义 |
-| [frame/network.md](frame/network.md) | 4.16 · 4.17 | HTTP/SSE 与网页控制台 |
-| [frame/websocket.md](frame/websocket.md) | 4.16.1 | WS 四端点、帧契约、三档、认证与 TLS、旁路与通知流 |
-| [frame/call-chains.md](frame/call-chains.md) | 七 | 完整调用链 |
+| [layout.md](layout.md) | 六 | `src/heagent/` 目录树速查（辅助，`src/` 为准） |
+| [cli.md](cli.md) | 4.1 | 子模块表、启动编排、测试缝 |
+| [agent.md](agent.md) | 4.2 | façade、状态与参数、注入顺序、子 Agent、自动续跑 |
+| [providers.md](providers.md) | 4.3 | 各 provider、容错四层、路由 |
+| [tools.md](tools.md) | 4.4 · 4.11 · 4.14 | 工具系统与沙箱后端、MCP、资源读取加固 |
+| [context.md](context.md) | 4.5 | 分层发现、计量、压缩与窗口重置、会话 |
+| [memory.md](memory.md) | 4.6 | 四库、技能库、dream |
+| [config.md](config.md) | 4.10 | 四层来源、运行快照、逐键默认值 |
+| [engine.md](engine.md) | 4.12 | 容器、策略链、持久化、日志卫生 |
+| [goal.md](goal.md) | 4.13 · 4.13.1 | 命令族、审批决策、并行写集、GoalScript |
+| [events.md](events.md) | 4.15 | 字段表、逐 kind 发射点、分发语义 |
+| [network.md](network.md) | 4.16 · 4.17 | HTTP/SSE 与网页控制台 |
+| [websocket.md](websocket.md) | 4.16.1 | WS 四端点、帧契约、三档、认证与 TLS、旁路与通知流 |
+| [call-chains.md](call-chains.md) | 七 | 完整调用链 |
 
 ## 八、技术规范
 

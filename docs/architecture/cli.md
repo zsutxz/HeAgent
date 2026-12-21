@@ -1,9 +1,6 @@
 # CLI 入口（`cli/` 包）
 
-> 状态：实现细节参考，自 [`framework.md`](../framework.md) **4.1** 迁出（编号不变，
-> 其它文档里「4.1」的引用即指本页）。架构视角（项目定位 / 数据流 / 模块 DAG / 各模块职责与边界）见
-> [`framework.md`](../framework.md)，安全立场（canonical）见 [§4.18](../framework.md#418-安全口径canonical)，
-> 扩展页总索引见 [`frame/README.md`](README.md)。
+> [返回架构与模块索引](README.md#七模块索引)
 
 ## 4.1 CLI 入口 (`cli/console.py`)
 
@@ -62,4 +59,4 @@
 | 重试中间件 | 通过 `make_retry_middleware()` 接入 AgentLoop |
 | Token 统计 | 每次回答后显示 `[tokens: N in + M out = T total]` |
 | 运行暂停/恢复/中断 | 交互模式运行期间按 Esc 暂停当前 run、Enter 恢复、双击 Esc 打断（取消当前 run、回到输入状态，见 `cli/terminal.py`） |
-| HTTP 入口 | `heagent http-server`（实现拆在 `cli/http.py` + `cli/http_config.py` + `cli/http_console.py` + `network/http_protocol.py` + `network/http_server/` + 包内 `web/`，协议、静态页与安全立场见 [frame/network.md](network.md) 4.16） |
+| HTTP 入口 | `heagent http-server`（实现拆在 `cli/http.py` + `cli/http_config.py` + `cli/http_console.py` + `network/http_protocol.py` + `network/http_server/` + 包内 `web/`，协议、静态页与安全立场见 [network.md](network.md) 4.16） |

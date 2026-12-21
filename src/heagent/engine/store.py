@@ -1,6 +1,6 @@
 """单次 loop run 的持久化快照（store）。
 
-本模块属于 ``engine/`` 运行时治理层（见 ``docs/frame/engine.md`` 4.12）。``RunStore`` 把一次 run
+本模块属于 ``engine/`` 运行时治理层。``RunStore`` 把一次 run
 的完整可恢复状态写到 ``<root>/.heagent/runs/<run_id>.json``：context / prompt / system /
 messages / results / final_answer / error，以及 run 事实三字段 commits / dirty_files / base_head
 （E85 R1，全带默认值 ⇒ 旧快照缺键仍可读；采集逻辑不在此处，见 ``engine/vcs_state.py``）。AgentLoop 在 ``run()`` 中经 ``start()`` 起始、
@@ -28,7 +28,7 @@ run」）同样随记录回收，但**必须持锁回收**：:func:`heagent.pub.
 :meth:`RunStore.close_stale_running` 据此不误收在跑的 run。
 
 > 注意：与 ``context/session.py``（``<data_root>/sessions/``，跨轮**对话历史**）用途不同——
-> RunStore 是**单次 run 的可恢复快照**（见 docs/frame/context.md 4.5 / docs/frame/engine.md 4.12）。
+> RunStore 是**单次 run 的可恢复快照**（见 docs/architecture/context.md 4.5 / docs/architecture/engine.md 4.12）。
 """
 
 from __future__ import annotations

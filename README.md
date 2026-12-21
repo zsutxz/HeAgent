@@ -170,7 +170,7 @@ API 与页面**同源**（`/api` 前缀，请求错误一律 `{"error":{"code","
 - 事件带从 1 开始的单调 `id`；断线重连带 `Last-Event-ID: N` 即可续读，越过缓存窗口会得到 `409 resync_required`（页面会自动拉会话快照重新同步，**不**伪造连续流）。
 - 断线**不会**取消运行；要停止必须显式 `DELETE`。空闲事件流每 15 秒一条心跳（SSE 注释帧）。
 
-> 安全口径（三层非边界 / OS 级沙箱兜底 / 本地与对外两种模式 / 端点可见性）见 [docs/framework.md](docs/framework.md) 的「安全口径（canonical）」（§4.18）；本文件不重复论证。
+> 安全口径（三层非边界 / OS 级沙箱兜底 / 本地与对外两种模式 / 端点可见性）见 [docs/architecture/README.md](docs/architecture/README.md) 的「安全口径（canonical）」（§4.18）；本文件不重复论证。
 
 - 页面不加载任何第三方脚本、带严格 CSP、提示词与 Agent 输出**按纯文本渲染**（不注入 HTML）。
 - 网络入口**不连接** `.mcp.json` 的 MCP server、**不安装** stdin 审批处理器（需要审批的工具按既有 fail-safe 语义阻断）。
@@ -236,7 +236,7 @@ heagent http-server --ws-host 0.0.0.0 --ws-port 9201
 #   客户端默认内置 ca.pem（ADR-004 形态 B）；SPKI-SHA256 pin 为备选（heagent tls fingerprint 查看；重签叶证书不改 pin）
 ```
 
-> 安全口径（三层非边界 / OS 级沙箱兜底 / 本地与对外两种模式 / 端点可见性）见 [docs/framework.md](docs/framework.md) 的「安全口径（canonical）」（§4.18）；本文件不重复论证。
+> 安全口径（三层非边界 / OS 级沙箱兜底 / 本地与对外两种模式 / 端点可见性）见 [docs/architecture/README.md](docs/architecture/README.md) 的「安全口径（canonical）」（§4.18）；本文件不重复论证。
 
 经 WS 提交 run 会真的跑 Agent（含 `shell`）⇒ 非回环入口（`lan` / `external`）能提交 run 时建议启用容器沙箱档（`--sandbox docker`），机制见 [`docs/guides/sandbox.md`](docs/guides/sandbox.md)。
 
@@ -253,7 +253,7 @@ heagent http-server --ws-host 0.0.0.0 --ws-port 9201
 - `/loop auto` 在授权范围内自主推进并处理审批门，仍须执行验收和门禁；它不注册 cron 任务。
 - 运行状态保存在 goal 目录的 `progress.md`，`docs/current` 指向当前 goal；规划与 story 状态保存在 goal 目录的 `tickets/`。
 
-历史规划与台账（`open-items.md` / `epic-overview.md` / `retrospective-all-cycles.md` ＋ 三代归档）位于 [`_bmad-output/`](_bmad-output/README.md)，不作为当前运行时配置；布局与守卫测试见 [framework.md §8.5](docs/framework.md#85-台账与规划产物布局)。
+历史规划与台账（`open-items.md` / `epic-overview.md` / `retrospective-all-cycles.md` ＋ 三代归档）位于 [`_bmad-output/`](_bmad-output/README.md)，不作为当前运行时配置；布局与守卫测试见 [架构总纲 §8.5](docs/architecture/README.md#85-台账与规划产物布局)。
 
 ## 配置与运行时数据
 
@@ -297,12 +297,12 @@ HOOKS_ENABLED=false
 
 HeAgent 能执行 shell、读写文件、调用外部 API，并把工具返回内容再次送入模型上下文。请始终假定不可信网页、文件、MCP server 和工具输出可能含 prompt injection。
 
-> 安全口径（三层非边界 / OS 级沙箱兜底 / 本地与对外两种模式 / 端点可见性）见 [docs/framework.md](docs/framework.md) 的「安全口径（canonical）」（§4.18）；本文件不重复论证。
+> 安全口径（三层非边界 / OS 级沙箱兜底 / 本地与对外两种模式 / 端点可见性）见 [docs/architecture/README.md](docs/architecture/README.md) 的「安全口径（canonical）」（§4.18）；本文件不重复论证。
 
 - `firejail` 仅适用于 Linux；不可用时回退到 `passthrough`。Windows `winjob` 仅做进程级约束，不隔离文件系统。
 - Hooks 以当前用户权限执行本地命令，默认关闭；启用前必须确认仓库可信。
 
-MCP 从 `.mcp.json` 加载，密钥应保存在环境变量中而非配置文件里。详细安全边界、工具链和已知缺口见 [架构参考](docs/framework.md) 与 [部署说明](deploy/README.md)。
+MCP 从 `.mcp.json` 加载，密钥应保存在环境变量中而非配置文件里。详细安全边界、工具链和已知缺口见 [架构参考](docs/architecture/README.md) 与 [部署说明](deploy/README.md)。
 
 ## Python API
 
@@ -347,7 +347,7 @@ mkdocs build --strict                  # CI 文档门；动 docs/ 后本地先�
 门禁红了怎么分诊（`VERDICT: environmental / REGRESSION / clean / inconclusive`、耗时基线、marker 口径）见 [testing.md](docs/development/testing.md)。
 
 - **启动位置**：`workspace_root` = 进程 cwd，**必须在仓库根启动**（从盘根启动会把整盘挂进容器沙箱）；Windows 推荐 `powershell scripts/start_heagent.ps1`，它把 cwd 钉在仓库根再启动。
-- **发版**：两处版本同步 bump（`src/heagent/__init__.py::__version__` 与 `pyproject.toml`）＋ `CHANGELOG.md` 归节，契约由 `tests/test_release_workflow_contract.py` 钉死；其余机制见 [framework.md §八](docs/framework.md#八技术规范)。
+- **发版**：两处版本同步 bump（`src/heagent/__init__.py::__version__` 与 `pyproject.toml`）＋ `CHANGELOG.md` 归节，契约由 `tests/test_release_workflow_contract.py` 钉死；其余机制见 [架构总纲 §八](docs/architecture/README.md#八技术规范)。
 
 ### 开发容器（devcontainer）
 
@@ -369,7 +369,7 @@ python scripts/quality_gate.py
 
 | 目标 | 文档 |
 | --- | --- |
-| 当前架构、数据流、工具与已知缺口 | [架构参考](docs/framework.md) |
+| 当前架构、数据流、工具与已知缺口 | [架构参考](docs/architecture/README.md) |
 | 门禁红了怎么分诊、耗时基线、marker 口径 | [测试与门禁判读](docs/development/testing.md) |
 | 沙箱后端、四档分级与会话目录 | [沙箱机制](docs/guides/sandbox.md) |
 | 文档职责、权威顺序与阅读路径 | [文档索引](docs/README.md) |

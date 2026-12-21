@@ -1,4 +1,4 @@
-"""注释与 docstring 口径守卫（规范见 ``docs/framework.md`` §8.4 第 5 条）。
+"""注释与 docstring 口径守卫（规范见 ``docs/architecture/README.md`` §8.4 第 5 条）。
 
 三条可执行口径：
 

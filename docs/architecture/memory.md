@@ -1,9 +1,6 @@
 # 记忆系统（`memory/` + `skills/`）
 
-> 状态：实现细节参考，自 [`framework.md`](../framework.md) **4.6** 迁出（编号不变，
-> 其它文档里「4.6」的引用即指本页）。架构视角（项目定位 / 数据流 / 模块 DAG / 各模块职责与边界）见
-> [`framework.md`](../framework.md)，安全立场（canonical）见 [§4.18](../framework.md#418-安全口径canonical)，
-> 扩展页总索引见 [`frame/README.md`](README.md)。
+> [返回架构与模块索引](README.md#七模块索引)
 
 ## 4.6 记忆系统 (`memory/`)
 

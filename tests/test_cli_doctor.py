@@ -615,8 +615,8 @@ _DOCTOR_COUNT_DOCS: tuple[tuple[str, bool, bool], ...] = (
     # (相对路径, 是否声明检查组数, 是否声明诊断码数)
     ("README.md", False, True),
     ("docs/guides/faq.md", True, True),
-    ("docs/frame/cli.md", True, True),
-    ("docs/frame/layout.md", True, True),
+    ("docs/architecture/cli.md", True, True),
+    ("docs/architecture/layout.md", True, True),
 )
 _GROUP_COUNT_RE = re.compile(r"(\d+)\s*组检查")
 _CODE_COUNT_RE = re.compile(r"(\d+)\s*个诊断码")
@@ -689,8 +689,8 @@ class TestDoctorDocsCountParity:
         stale_docs = {
             "README.md": "| `heagent doctor` | 只读配置诊断（30 个诊断码） |",
             "docs/guides/faq.md": "共 **30 个诊断码**（11 组检查）",
-            "docs/frame/cli.md": "| `doctor.py` | 11 组检查产出 30 个诊断码 |",
-            "docs/frame/layout.md": "doctor.py # 11 组检查 / 30 个诊断码",
+            "docs/architecture/cli.md": "| `doctor.py` | 11 组检查产出 30 个诊断码 |",
+            "docs/architecture/layout.md": "doctor.py # 11 组检查 / 30 个诊断码",
         }
         problems = _doctor_doc_count_problems(
             stale_docs, expected_groups=expected_groups, expected_codes=expected_codes

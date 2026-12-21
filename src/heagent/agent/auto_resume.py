@@ -1,6 +1,6 @@
 """主循环崩溃后的自动续跑：判定器 + 扫描器。
 
-分层口径（机制细节见 ``docs/frame/agent.md``）：
+分层口径（机制细节见 ``docs/architecture/agent.md``）：
 
 - **续跑资格只认 engine 的 sweep 产出**：``EngineContainer.close_stale_runs_once()`` 返回的
   ``run_id`` 清单是唯一来源。收尾当场已写 FAILED 并删心跳，事后重判「status==RUNNING /
@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 
 # ── 常数与档位 ──
 
-#: 本进程启动最多续跑几次。**安全护栏，刻意不设配置键**（``docs/frame/config.md`` 与
+#: 本进程启动最多续跑几次。**安全护栏，刻意不设配置键**（``docs/architecture/config.md`` 与
 #: ``config/__init__.py`` 均前向引用本名）：崩溃 run 的手工重放不该被无意放大成循环。
 AUTO_RESUME_MAX_PER_PROCESS = 1
 
@@ -61,7 +61,7 @@ AUTO_RESUME_LOCK_TIMEOUT = 5.0
 
 # ── 判定理由（``reason`` 的取值；带冒号的是「原因:主体」，主体供人工定位） ──
 #
-# 本组常量必须保持 ``REASON_`` 前缀，并与 ``docs/frame/agent.md`` 的拒绝面枚举逐项相等
+# 本组常量必须保持 ``REASON_`` 前缀，并与 ``docs/architecture/agent.md`` 的拒绝面枚举逐项相等
 # （``test_documented_reject_reasons_match_the_code`` 守卫）。
 
 REASON_OK = "ok"  # 三信号干净且无在途证据 ⇒ 进入续跑路径

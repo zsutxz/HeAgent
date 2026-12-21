@@ -1,9 +1,8 @@
 # 目录结构（`src/heagent/`）
 
-> 状态：阅读辅助快照，自 [`framework.md`](../framework.md)「目录结构」节拆出。
 > **`src/` 是唯一真源**：本页只是「哪个文件干什么」的速查表，与代码不一致时以代码为准；
-> 分层规则与依赖方向见 [`framework.md`](../framework.md#三模块依赖关系-dag) §三，布局契约（钉
-> `cli` / `pub` / `config` / `engine` 四包）见 `tests/test_architecture_contracts.py`，安全立场见 [§4.18](../framework.md#418-安全口径canonical)。
+> 分层规则与依赖方向见 [架构总纲](README.md#三模块依赖关系-dag) §三，布局契约（钉
+> `cli` / `pub` / `config` / `engine` 四包）见 `tests/test_architecture_contracts.py`，安全立场见 [§4.18](README.md#418-安全口径canonical)。
 
 ## 目录结构
 

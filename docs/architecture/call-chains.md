@@ -1,9 +1,6 @@
 # 完整调用链
 
-> 状态：实现细节参考，自 [`framework.md`](../framework.md) **七 ** 迁出（编号不变，
-> 其它文档里「七、完整调用链」的引用即指本页）。架构视角（项目定位 / 数据流 / 模块 DAG / 各模块职责与边界）见
-> [`framework.md`](../framework.md)，安全立场（canonical）见 [§4.18](../framework.md#418-安全口径canonical)，
-> 扩展页总索引见 [`frame/README.md`](README.md)。
+> [返回架构与模块索引](README.md#七模块索引)
 
 ## 七、完整调用链
 
@@ -188,7 +185,7 @@ heagent http-server（同一入口；console 由入口层装配后注入 HttpSer
 
 其余体验约束（会话列表只渲染最近 **10** 条 / 侧栏**一列** / 对话区**占满所在列**（R7）
  / 会话规模与展开控件置于面板最上面（R8） / 设置面板瘦身 / 网页侧读取结果收敛）
-见 [frame/network.md](network.md) 4.17 表格末三行与 4.17 的安全声明段——它们**不新增路由**，只改前端渲染与网页桥的收敛判据。
+见 [network.md](network.md) 4.17 表格末三行与 4.17 的安全声明段——它们**不新增路由**，只改前端渲染与网页桥的收敛判据。
 
 写通道（`config/write.apply_config_write`，**10 步 + 1 项生效语义**；任一步失败即拒绝且文件不变）：
 

@@ -1,6 +1,6 @@
 # `_bmad-output/` 导航
 
-本目录保存 HeAgent 使用 BMad Method 产生的规划、实现、评审和回顾产物。它记录开发过程，不取代当前代码事实；代码与规划冲突时，以 `src/` 与 [`docs/framework.md`](../docs/framework.md) 为准，**当前活动票树不在本目录**：Epic/Story 状态查 goal 树自带的 `docs/<goal-id>/tickets/`（指针 `docs/current`，布局见 [`docs/framework.md`](../docs/framework.md) §8.5）；本目录的 `Goal-2-v6/` 与 `Goal-3/` 是只读归档（[`sprint-status.yaml`](Goal-2-v6/sprint-status.yaml) 已归档，不再是状态权威）。
+本目录保存 HeAgent 使用 BMad Method 产生的规划、实现、评审和回顾产物。它记录开发过程，不取代当前代码事实；代码与规划冲突时，以 `src/` 与 [`docs/framework.md`](../docs/architecture/README.md) 为准，**当前活动票树不在本目录**：Epic/Story 状态查 goal 树自带的 `docs/<goal-id>/tickets/`（指针 `docs/current`，布局见 [`docs/framework.md`](../docs/architecture/README.md) §8.5）；本目录的 `Goal-2-v6/` 与 `Goal-3/` 是只读归档（[`sprint-status.yaml`](Goal-2-v6/sprint-status.yaml) 已归档，不再是状态权威）。
 
 ## 先看什么
 

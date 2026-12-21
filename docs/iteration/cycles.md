@@ -1,6 +1,6 @@
 # 迭代历程（怎么走到现在）
 
-> 状态：历史历程。维护责任：各周期变更提交者。迭代流程、经验教训与路线图见 [index.md](index.md)；当前行为以 [framework.md](../framework.md) 和源码为准。
+> 状态：历史历程。维护责任：各周期变更提交者。迭代流程、经验教训与路线图见 [index.md](index.md)；当前行为以 [架构总纲](../architecture/README.md) 和源码为准。
 
 ## 二、迭代历程（怎么走到现在）
 
@@ -100,7 +100,7 @@
 
 ### 2.9 engine/ 增量 · epic 外 P0-P5
 
-运行时治理层（`PolicyEngine` + `ToolExecutor` + `store/ledger/observability`）按 P 批演进，不挂 Epic 编号，进度记入 `framework.md` 4.12：
+运行时治理层（`PolicyEngine` + `ToolExecutor` + `store/ledger/observability`）按 P 批演进，不挂 Epic 编号，进度记入 `架构总纲` 4.12：
 
 | 批次 | 内容 |
 |------|------|
@@ -120,8 +120,8 @@
 | 2026-06-19~20 | P0 provider 技术债收尾 + MCP Client 集成周期（Epic 11-13） |
 | 2026-06-21 | `_bmad-output/` 按周期重组 + 去日期化 |
 | 2026-06-23 | engine P0 loop engine runtime 落地 |
-| 2026-06-25 | engine P1-P5 同日集中落地（多 agent 角色化 + checkpoint-resume + 结构化结果/树形聚合/resume 流式）+ 新增 `design/design.md`；`framework.md` 4.2 对齐 engine 集成 |
-| 2026-06-26 | bmad-method 6.8.0 → 6.9.0；`framework.md` 补 loop engine |
+| 2026-06-25 | engine P1-P5 同日集中落地（多 agent 角色化 + checkpoint-resume + 结构化结果/树形聚合/resume 流式）+ 新增 `design/design.md`；`架构总纲` 4.2 对齐 engine 集成 |
+| 2026-06-26 | bmad-method 6.8.0 → 6.9.0；`架构总纲` 补 loop engine |
 | 2026-06-29 | engine / agent 源码补详细中文注释；`loop.py` 968→797 行拆分（零回归）；新增 GitHub Actions 质量门禁 + pre-commit 钩子；epic-13 retrospective 完成 |
 | 2026-07-01 | 收敛工作区路径围栏为 `resolve_under_root` 单一算法；FR-3 收紧（MCP 运行时断连 ping-watch auto-unregister）；engine 健壮性四件套（ledger/store I/O 全套 async 化、缓存命中复核 policy、持久化原子写 + 损坏 JSON 容错、lease-active 命中跳过重复执行） |
 | 2026-07-08 | engine sandbox 接真实后端：`execute_in_sandbox` 经 `CommandRunner` 抽象（`tools/sandbox.py`）+ `RuntimeSlot` 注入，默认 Passthrough、可注入 `FirejailBackend`（仅 shell 子进程、Linux-only、非完美边界） |
@@ -187,7 +187,7 @@
 
 ## 3.3 架构沿革与参考来源
 
-> 状态：历史索引；整理日期 2026-09-27，2026-11-04 自 `docs/architecture-history.md` 整体并入本节。维护责任：架构变更提交者。当前行为以 [framework.md](../framework.md) 和源码为准。
+> 状态：历史索引；整理日期 2026-09-27，2026-11-04 自 `docs/architecture-history.md` 整体并入本节。维护责任：架构变更提交者。当前行为以 [架构总纲](../architecture/README.md) 和源码为准。
 
 ### 迁移记录
 
@@ -196,7 +196,7 @@
 | 2026-09 | persist、roles 从 engine 迁出 | `src/heagent/pub/persist.py`、`src/heagent/pub/roles.py`；共享底层能力 |
 | 2026-09-17 | 集中 frontmatter 解析 | `src/heagent/pub/frontmatter.py`、`tests/test_architecture_contracts.py` |
 | 2026-09-20 | workflow 资源模型和装载职责分离 | `engine/workflow_resource.py`、`goal/workflow_loader.py`，路径均相对于 `src/heagent/` |
-| 2026-11-04 | WS 本地强制认证开关 `WS_LOCAL_AUTH_ENABLED`（Epic 56 D5 修订：回环主 listener 可选强制 Bearer token，含旁路端点，默认关） | `src/heagent/network/ws_host.py`（`WsServerConfig.local_auth` + `requires_auth` 派生）、`src/heagent/cli/http.py`（组合根接线 + 公告/告警三态）；判据 `tests/network/test_ws_auth.py`、`tests/network/test_ws_e2e.py`、`tests/network/test_ws_server.py`；安全口径见 [framework.md](../framework.md) §4.18 |
+| 2026-11-04 | WS 本地强制认证开关 `WS_LOCAL_AUTH_ENABLED`（Epic 56 D5 修订：回环主 listener 可选强制 Bearer token，含旁路端点，默认关） | `src/heagent/network/ws_host.py`（`WsServerConfig.local_auth` + `requires_auth` 派生）、`src/heagent/cli/http.py`（组合根接线 + 公告/告警三态）；判据 `tests/network/test_ws_auth.py`、`tests/network/test_ws_e2e.py`、`tests/network/test_ws_server.py`；安全口径见 [架构总纲](../architecture/README.md) §4.18 |
 
 原始周期与验收证据见上文 §二 各周期与 [规划归档](../../_bmad-output/README.md)。本表是历史摘要，不是新一轮待办。
 
@@ -206,4 +206,4 @@
 
 ### path_safety 对 hermes 的借鉴
 
-`tools/path_safety.py` 的凭证 deny 与内部状态读 deny 借鉴自 hermes `file_safety.py`（2026-08-24），见 [当前工具架构](../framework.md)。
+`tools/path_safety.py` 的凭证 deny 与内部状态读 deny 借鉴自 hermes `file_safety.py`（2026-08-24），见 [当前工具架构](../architecture/README.md)。

@@ -1,9 +1,6 @@
 # 工具系统与 MCP（`tools/`）
 
-> 状态：实现细节参考，自 [`framework.md`](../framework.md) **4.4 / 4.11 / 4.14** 迁出（编号不变，
-> 其它文档里「4.4」的引用即指本页）。架构视角（项目定位 / 数据流 / 模块 DAG / 各模块职责与边界）见
-> [`framework.md`](../framework.md)，安全立场（canonical）见 [§4.18](../framework.md#418-安全口径canonical)，
-> 扩展页总索引见 [`frame/README.md`](README.md)。
+> [返回架构与模块索引](README.md#七模块索引)
 
 ## 4.4 Tool 系统 (`tools/`)
 
@@ -77,7 +74,7 @@ SafetyGuard
 ### call_summary.py — 工具调用「作用对象」摘要（纯展示辅助）
 
 `summarize_tool_call(name, arguments)` 把一次调用归纳为**单行**说明：读写哪个文件、
-执行哪条命令、抓哪个 URL、委派给哪个角色的子 Agent（如 `docs/framework.md`、
+执行哪条命令、抓哪个 URL、委派给哪个角色的子 Agent（如 `docs/architecture/README.md`、
 `src — *.py`、`0 9 * * * — 生成 AI 新闻摘要`、`coder — 实现登录模块`）。
 该摘要出现在四个展示面：CLI 提示行 `[calling <tool> → <target>]`
 （`cli.display._print_stream_event`，在执行**前**发出；整行由

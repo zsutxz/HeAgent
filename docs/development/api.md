@@ -3,7 +3,7 @@
 全部由 docstring 自动生成（`mkdocstrings` + `show_submodules`）：每个核心包一节，展开该包的
 公开子模块，渲染公开类 / 函数 / 方法的签名与说明。
 
-覆盖口径与 `framework.md` 的架构模块一致；入口层与静态投递面不在内——它们的可读性由 CLI 输出与
+覆盖口径与 `架构总纲` 的架构模块一致；入口层与静态投递面不在内——它们的可读性由 CLI 输出与
 测试覆盖（边界见 `tests/test_api_docstrings.py`）。
 
 判据：`tests/test_api_docs_pages.py` 钉住「每个核心包都有渲染指令 + nav 已登记 + 单页」；站点构建由

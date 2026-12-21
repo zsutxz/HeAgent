@@ -49,7 +49,7 @@ run 在两条入口必须同语义，故项目 run 会话取 HTTP 项目链口�
 **Consequences / 风险.**
 - 实现切口集中：`network/ws_protocol.py`（帧模型 + 契约测试随迁）、
   `network/ws_server.py::_submit_run` 按 project_id 路由项目链、`cli/http.py`/`ws_host.py`
-  装配点注入项目控制台、external 档启动 WARNING、`docs/framework.md` 远程面一节。
+  装配点注入项目控制台、external 档启动 WARNING、`docs/architecture/README.md` 远程面一节。
 - WS 协议新增三种帧 ⇒ 契约测试是硬要求；APK 客户端将按此契约开发，帧形状变更即破坏性变更。
 - 远程端不能写配置、注册项目、浏览会话历史——有意的最小面，不是缺陷；操作须回本机
   web 控制台 / CLI。

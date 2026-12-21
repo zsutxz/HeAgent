@@ -293,7 +293,7 @@ def test_dialog_backend_defaults_to_auto(
 
     原 A19（默认按需）在**入口层**回退为开；库层 ``HttpProjectConsole`` 的构造默认值仍是 ``none``
     （判据见 ``tests/network/test_http_console_dialogs.py::test_the_console_default_is_disabled_by_design``），
-    两层分界见 ``docs/frame/network.md`` 的「原生目录选择」段。显式 ``--dialog-backend none`` 仍能关掉——
+    两层分界见 ``docs/architecture/network.md`` 的「原生目录选择」段。显式 ``--dialog-backend none`` 仍能关掉——
     同一用例里钉住，防止「改默认」顺手把关闭路径删掉。
     """
     seen = _spy_picker_backends(monkeypatch)

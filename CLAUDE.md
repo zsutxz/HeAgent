@@ -3,11 +3,11 @@
 本文件是本仓库**唯一的代理指引**（Claude Code / Codex 等编码代理共用）：只放**去哪读**与**不可外包的纪律**；
 项目事实（架构、命令、代码规范、发版、台账布局）一律外链，不在此复述——否则同一事实会有第二份真相。
 
-> `AGENTS.md` 只剩一页指针，指向本文件（2026-12-04 合并裁定）。安全口径 canonical 见下方「安全声明」段（真源 `docs/framework.md` §4.18）。
+> `AGENTS.md` 只剩一页指针，指向本文件（2026-12-04 合并裁定）。安全口径 canonical 见下方「安全声明」段（真源 `docs/architecture/README.md` §4.18）。
 
 ## ⚠️ 安全声明
 
-> **派生副本，真源 = [`docs/framework.md`](docs/framework.md) 的「安全口径（canonical）」（§4.18）。** 要素条目与真源
+> **派生副本，真源 = [`docs/architecture/README.md`](docs/architecture/README.md) 的「安全口径（canonical）」（§4.18）。** 要素条目与真源
 > 一一对应、不增不删；两者不一致时以真源为准。本段不承载独立论证，不得在此扩写要素正文。
 
 HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP server**；工具返回内容直接进入模型上下文。
@@ -19,7 +19,7 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 5. **端点可见性**：HTTP listener 没有对外模式；终端旁路 `/api/cli/ws` 只挂回环（`local`）listener，`lan` / `external` 恒不注册；只读通知流 `/api/notifications/ws` 随 listener 注册，`lan` / `external` 上同样可见（`external` 在 token 之后、`lan` 上无认证）——但仅在 `CRON_PUSH_ENABLED=true` 建起中枢时注册，默认关 ⇒ 路由不存在（客户端拿裸 403）。
 6. **已知缺口与台账**：清单落 `_bmad-output/open-items.md`（「活动（未闭合）条目」节；闭合历史见 `_bmad-output/retrospective-all-cycles.md` §三），本节不复述。
 
-落点提示：端口 / provider / 认证 / TLS 键等机制细节见 `docs/frame/network.md` 4.16（HTTP 入口）与 `docs/frame/websocket.md`（4.16.1 WS 入口）；非回环入口（`lan` / `external`）能提交 run 时**强烈建议**启用容器沙箱档（`--sandbox docker`）。
+落点提示：端口 / provider / 认证 / TLS 键等机制细节见 `docs/architecture/network.md` 4.16（HTTP 入口）与 `docs/architecture/websocket.md`（4.16.1 WS 入口）；非回环入口（`lan` / `external`）能提交 run 时**强烈建议**启用容器沙箱档（`--sandbox docker`）。
 
 <!-- bmad:context -->
 <!-- Managed by bmad-project-context. 2026-12-04 合并后代理指引真源 = CLAUDE.md；
@@ -30,10 +30,10 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 | 想知道什么 | 权威落点 |
 | --- | --- |
 | 安装、Provider 配置、CLI / HTTP / WS 用法、常用命令、开发与门禁命令、发版 | [`README.md`](README.md) |
-| 架构权威：数据流、模块 DAG 与依赖规则、各模块职责与边界、安全口径、技术规范（单文件 1000 行上限、包边界契约、注释与 Windows 规范） | [`docs/framework.md`](docs/framework.md) |
-| 逐模块机制细节（子模块表、参数与默认值、逐 kind 发射点、调用链） | [`docs/frame/`](docs/frame/README.md)（编号同 framework 的 §4.x） |
-| 安全口径（canonical）：三层非边界 / OS 沙箱兜底 / `local` · `lan` · `external` 三档 / 端点可见性 / 已知缺口 | [`docs/framework.md` §4.18](docs/framework.md#418-安全口径canonical) |
-| 缺口台账与规划产物布局（goal 树、`_bmad-output/` 三代归档、台账守卫测试） | [`docs/framework.md` §8.5](docs/framework.md#85-台账与规划产物布局) |
+| 架构权威：数据流、模块 DAG 与依赖规则、各模块职责与边界、安全口径、技术规范（单文件 1000 行上限、包边界契约、注释与 Windows 规范） | [`docs/architecture/README.md`](docs/architecture/README.md) |
+| 逐模块机制细节（子模块表、参数与默认值、逐 kind 发射点、调用链） | [`docs/architecture/`](docs/architecture/README.md#七模块索引)（编号同架构总纲的 §4.x） |
+| 安全口径（canonical）：三层非边界 / OS 沙箱兜底 / `local` · `lan` · `external` 三档 / 端点可见性 / 已知缺口 | [`docs/architecture/README.md` §4.18](docs/architecture/README.md#418-安全口径canonical) |
+| 缺口台账与规划产物布局（goal 树、`_bmad-output/` 三代归档、台账守卫测试） | [`docs/architecture/README.md` §8.5](docs/architecture/README.md#85-台账与规划产物布局) |
 | 门禁红了怎么分诊（`verify_baseline` 的 VERDICT 判读、耗时基线、marker 口径） | [`docs/development/testing.md`](docs/development/testing.md) |
 | 沙箱后端、四档分级与会话目录 | [`docs/guides/sandbox.md`](docs/guides/sandbox.md) |
 | 文档职责、权威顺序与阅读路径 | [`docs/README.md`](docs/README.md) |
@@ -48,14 +48,14 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 
 ## 硬约束（违反即架构错误；判据 = `tests/test_architecture_contracts.py`）
 
-- 依赖方向固定 `pub → config → providers/tools/context → engine → agent → cli/gui/goal`，下层不得反向导入入口层；旁支档位（memory/skills 对 engine 仅 TYPE_CHECKING、events、cron、network/、web/）见 framework §三
+- 依赖方向固定 `pub → config → providers/tools/context → engine → agent → cli/gui/goal`，下层不得反向导入入口层；旁支档位（memory/skills 对 engine 仅 TYPE_CHECKING、events、cron、network/、web/）见 架构总纲 §三
 - 新增 provider / tool **禁止**从 `agent/` 导入
 - `network/` 不得导入运行栈（agent/engine/providers/tools/memory/skills/context/cron/events）与配置（config/pub.projects/pub.workspace）；`network/ws_server.py` 不得导入 `network/http_server.py`（同层传输模块互不依赖，共享契约住 `http_protocol.py`）
 - 跨模块数据用 Pydantic 模型（`pub/types.py`），**禁止**原始 dict
 - 工具执行链固定为 **`PolicyEngine.evaluate()` → `ToolExecutor` → `SafetyGuard.check()` → handler**
 - 改包间依赖必须同步 `FORBIDDEN_RUNTIME_IMPORTS` 并跑 `pytest tests/test_architecture_contracts.py -q`；新增/删除 `cli/*.py` 要同步 `test_cli_package_layout_is_pinned` 白名单
 - `heagent/cli/__init__.py` 永不放 import（`test_cli_package_shell_stays_thin`）；子模块延迟导入必须指向实模块
-- 单文件 ≤ 1000 行（framework §八「文件规模」行）
+- 单文件 ≤ 1000 行（架构总纲 §八「文件规模」行）
 
 ## 代理必须记住的三条操作口径
 
@@ -63,7 +63,7 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 - **门禁红了第一步**：`python scripts/verify_baseline.py <用例> -q` 判「环境产物 vs 回归」，判读见 `docs/development/testing.md`
 - **测试约定**：`StubProvider` 模拟、不调真实 API；provider 测试放 `tests/providers/`；异步由 `pytest-asyncio` 自动驱动
 
-## 扩展点（详解见 `docs/frame/providers.md` / `docs/frame/tools.md`）
+## 扩展点（详解见 `docs/architecture/providers.md` / `docs/architecture/tools.md`）
 
 - Provider 实现 `send` / `stream` / `get_metadata`
 - Tool 放 `tools/builtins/`：`@tool(read_only=...)`、路径经 `tools/path_safety` 校验、在 `builtins/__init__.py` 注册
@@ -77,9 +77,9 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 
 ## 块外手工区（refresh 不覆盖；纪律与运维指针放这里才能存活）
 
-- **工程纪律四条款**（fails loud at load / 常量≠配置 / 空 catch 具名 / 不解释的对称破缺暗示漏提取）：canonical 在 [`docs/framework.md`](docs/framework.md) §8.4，本文件只留指针。
+- **工程纪律四条款**（fails loud at load / 常量≠配置 / 空 catch 具名 / 不解释的对称破缺暗示漏提取）：canonical 在 [`docs/architecture/README.md`](docs/architecture/README.md) §8.4，本文件只留指针。
 - **文档站与发版**：`mkdocs build --strict` 是 CI 文档门（依赖在 `pyproject.toml` 的 `docs` extra：`pip install -e ".[docs]"`），动 `docs/` 后本地先跑；发版 = `src/heagent/__init__.py::__version__` 与 `pyproject.toml` 同步 bump（纯 semver）+ `CHANGELOG.md` 归节，判据 `tests/test_release_workflow_contract.py`。
-- **票树 = 新工作唯一入口**：对 bmad 说 build entry（如 62.1），独立 intent 走 bmad 立项；用法见上表「当前 goal 与票树」行；历史票树 `_bmad-output/Goal-3/tickets/`（Epic 70–73）、`Goal-2-v6/tickets/`（Epic 61–69）是只读归档；`_bmad/custom/config.user.toml` 的 `active_initiative` 是 gitignored 用户配置 ⇒ 换机器 / 新 clone 需重写；布局、读取范围与守卫测试见 framework §8.5。
+- **票树 = 新工作唯一入口**：对 bmad 说 build entry（如 62.1），独立 intent 走 bmad 立项；用法见上表「当前 goal 与票树」行；历史票树 `_bmad-output/Goal-3/tickets/`（Epic 70–73）、`Goal-2-v6/tickets/`（Epic 61–69）是只读归档；`_bmad/custom/config.user.toml` 的 `active_initiative` 是 gitignored 用户配置 ⇒ 换机器 / 新 clone 需重写；布局、读取范围与守卫测试见 架构总纲 §8.5。
 - **WS/TLS 排障工具链**：`heagent tls {init,issue,rotate-key,fingerprint,verify}`（唯一签发入口）→ `scripts/ws_tls_attest.py`（四段承兑，`--self-check` 可离线自证）→ `scripts/ws_manual_probe.py`（配 `tls_ws_stub.py`）→ `scripts/cleanup_orphan_containers.ps1`；细节见各脚本头注释。
 - **外网暴露（cpolar）**：`scripts/cpolar_tunnel.ps1`（起隧道并回读公网地址）→ `cpolar_selftest.ps1`（六项判据）→ `cpolar_publish.py --apply|--watch`（回填 App 的 `websocket_endpoint`）；默认 `tcp` 透传（客户端 CA / pin 照常适用），`-Protocol http` 在 cpolar 侧终结 TLS、pin 必然不匹配；公网地址唯一共享落点 `<数据根>/tmp/cpolar-address.txt`（数据根 = `~/.heagent/projects/<slug>/`，即 `WorkspacePaths.data_root`）；判据 `tests/test_cpolar_publish.py`，细节见脚本头注释。
 
@@ -108,19 +108,11 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 | 代码风格 / 严格类型 / 安全扫描 | `ruff check` + `ruff format --check` + `mypy src` + `bandit -r src/ -ll`（CI + pre-commit） |
 | 提交前呈报、中文 Conventional Commit 写法、长会话读回防串扰 | 无自动守卫 — 仅人工 / 协作纪律（Level 4） |
 
-## Agent skills
+## AI 编程助手协作规范
 
-### Issue tracker
-
-Repo-local BMAD ticket tree (`docs/current` → `docs/<goal-id>/tickets/`), plus `todo/todo.md` and `_bmad-output/open-items.md`. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Canonical five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context (`docs/GLOSSARY.md` + `docs/decisions/`). See `docs/agents/domain.md`.
+- [任务与票据管理](docs/development/agents/issue-tracker.md)涵盖 BMAD 票据、待办表和技术缺口台账。
+- [任务分类标签](docs/development/agents/triage-labels.md)说明任务评估与分工用语。
+- [项目术语与架构决策](docs/development/agents/domain.md)说明如何使用术语表和 ADR。
 
 ## 本机环境注意（非项目事实）
 

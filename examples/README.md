@@ -36,7 +36,7 @@ python -c "from heagent.skills.skill_store import SkillStore; print(SkillStore('
 ## 这里**没有**覆盖什么
 
 - HTTP / WS 入口的定制（那是 `network/` 的事，见 [`README.md`](../README.md) 的入口章节）。
-- `/goal` 声明式工作流的作者视角（见 [`docs/framework.md` §4.13](../docs/framework.md#413-goal-驱动工作流-goal)）。
+- `/goal` 声明式工作流的作者视角（见 [`docs/architecture/README.md` §4.13](../docs/architecture/README.md#413-goal-驱动工作流-goal)）。
 - MCP server 的接入（改 `.mcp.json` 即可，见 [`docs/guides/faq.md`](../docs/guides/faq.md)）。
 - 中间件 / 重试策略的组合（`Agent(middlewares=[my_middleware])`，本仓无现成示例）。
 
@@ -50,7 +50,7 @@ python -c "from heagent.skills.skill_store import SkillStore; print(SkillStore('
   `heagent.pub.types`（`ProviderResponse` / `TokenUsage` / `ToolCall`）、
   `heagent.engine.observability`（`EngineEvent`）、`heagent.pub.exceptions`（`ProviderError`）、
   `heagent.skills.skill_store`（`SkillStore`）。**这些是非稳定 API**：属于本仓内部结构，
-  重构时可能移动或改名，升级前请对照 `CHANGELOG.md` 与 `docs/framework.md`。
+  重构时可能移动或改名，升级前请对照 `CHANGELOG.md` 与 `docs/architecture/README.md`。
 
 ## 与本仓纪律的关系
 

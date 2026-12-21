@@ -44,23 +44,22 @@ plugins:
 
 nav:
   - 首页: README.md
-  - 架构: framework.md
-  - 机制细节分册:
-      - 索引: frame/README.md
-      - CLI 入口: frame/cli.md
-      - Agent 核心: frame/agent.md
-      - Provider 层: frame/providers.md
-      - 工具与 MCP: frame/tools.md
-      - 上下文管理: frame/context.md
-      - 记忆系统: frame/memory.md
-      - 配置管理: frame/config.md
-      - 运行时引擎: frame/engine.md
-      - Goal 工作流: frame/goal.md
-      - 事件契约: frame/events.md
-      - 网络入口与控制台: frame/network.md
-      - WebSocket 入口: frame/websocket.md
-      - 完整调用链: frame/call-chains.md
-      - 目录结构: frame/layout.md
+  - 系统架构:
+      - 总体架构与模块索引: architecture/README.md
+      - CLI 入口: architecture/cli.md
+      - Agent 核心: architecture/agent.md
+      - Provider 层: architecture/providers.md
+      - 工具与 MCP: architecture/tools.md
+      - 上下文管理: architecture/context.md
+      - 记忆系统: architecture/memory.md
+      - 配置管理: architecture/config.md
+      - 运行时引擎: architecture/engine.md
+      - Goal 工作流: architecture/goal.md
+      - 事件契约: architecture/events.md
+      - 网络入口与控制台: architecture/network.md
+      - WebSocket 入口: architecture/websocket.md
+      - 完整调用链: architecture/call-chains.md
+      - 目录结构: architecture/layout.md
   - 使用指南:
       - 常见问题: guides/faq.md
       - 错误索引: guides/errors.md
@@ -70,6 +69,10 @@ nav:
       - 项目概览: development/project.md
       - 测试与门禁: development/testing.md
       - API 参考: development/api.md
+      - AI 编程助手协作:
+          - 任务与票据管理: development/agents/issue-tracker.md
+          - 任务分类标签: development/agents/triage-labels.md
+          - 项目术语与架构决策: development/agents/domain.md
   - 产品设计: design/design.md
   - 迭代指南: iteration/index.md
   - 迭代历程: iteration/cycles.md
@@ -87,7 +90,7 @@ validation:
     # ③ `../` 跨目录链接：指向 `docs_dir` 之外（`../AGENTS.md`、`../src/...`、
     #    `../_bmad-output/...`）。Step 04 裁决：不改文档结构、不动 `../` 链接，只配 validation。
     not_found: ignore
-    # ④ 锚点口径差异：`docs/framework.md` 的页内 TOC 是**手写**锚点，按 GitHub 的 slug 规则拼
+    # ④ 锚点口径差异：`docs/architecture/README.md` 的页内 TOC 是**手写**锚点，按 GitHub 的 slug 规则拼
     #    （去 ASCII 与全角标点、空格转 `-`）；mkdocs 走 python-markdown 的 slug 算法，对中文标题
     #    + 反引号 + 括号的处理不同 ⇒ 绝大多数「no such anchor」属于渲染器口径差异。
     #    ⚠ 但这层 ignore 会**连带放过真漂移**：标题里补了后缀（如 `(\`config/\`)` → `(\`config/\` 包)`、

@@ -1,9 +1,6 @@
 # Agent 核心（`agent/`）
 
-> 状态：实现细节参考，自 [`framework.md`](../framework.md) **4.2** 迁出（编号不变，
-> 其它文档里「4.2」的引用即指本页）。架构视角（项目定位 / 数据流 / 模块 DAG / 各模块职责与边界）见
-> [`framework.md`](../framework.md)，安全立场（canonical）见 [§4.18](../framework.md#418-安全口径canonical)，
-> 扩展页总索引见 [`frame/README.md`](README.md)。
+> [返回架构与模块索引](README.md#七模块索引)
 
 ## 4.2 Agent 核心 (`agent/`)
 
@@ -30,7 +27,7 @@
 | `active_tool` | **在途**工具批次摘要（如 `file_read → src/a.py`，多调用带 `(+N)`），`activity_label` 拼接：批次执行期间非空、结束或取消即清空，run 开始（含 `resume`）即重置——状态栏 `🔧 …` 段据此显示「卡在哪个工具」 |
 | `tool_activity` | 本次 run 的**调用尝试**活动标签（每次调用一条，run 开始即重置，`resume` 同样重置）——执行前登记，被阻止/命中 ledger 缓存同样留痕；单次模式跑完由 `cli.display.show_tool_activity` 回显 |
 
-**执行权锁（同一 `run_id` 只能有一个执行者，2026-12-06 修审查 H1）**：每次执行（`run()` / `run_stream()` / `resume()` / `resume_stream()`，含后台自动续跑）都**非阻塞**取一把按 run 的锁 `<项目>/.heagent/runs/<run_id>.run.lock`（落点由 `RunStore.execution_lock_path` 给、持有期 = 整次执行），由循环体的 `finally` 在**终态落盘之后**释放；`resume()` / `resume_stream()` 的锁在 façade 层（`resume_runtime.locked_resume_state`）就取，**先持锁再读快照**，随后经 `_ResumeState.execution_lock_held` 通知 `init_or_resume` 不要二次取锁（同一进程再 open 同一个锁文件会自己挡住自己），释放点仍是整次 `run()` 结束后。它是「这条 run 现在有没有人在跑」在 **`resume` 面**的唯一盘面信号（陈旧收尾与自动续跑的**候选**判定仍按 mtime / 心跳 / 快照元数据，见下方「跨进程唯一执行者」与 `frame/engine.md` 的 `store.py` 行）：`updated_at` 只在轮边界刷新、`.alive` 心跳只覆盖工具在途，两者都答不了「另一进程正在跑同一个 `run_id` 吗」——而这正是人工 resume 撞在途 run 的形状（两个执行者各自 checkpoint、互相覆写同一份快照，不需要时序巧合）。两条口径**方向相反、故意的**：`resume()` 拿不到锁 ⇒ `AgentResumeError` **fail-closed**，且闸门在写任何盘上数据（含 `run_started` 后的首个检查点）**之前**（续跑的正当理由就是「这条 run 已经没人跑了」，拿不到锁正是反证）；全新 run 拿不到锁 ⇒ 一条 WARNING 后**照常跑**（`run_id` 本次新铸、没有第二个执行者能持有它，前台 run 绝不为一把 advisory 锁让路）。崩溃时 advisory 锁随进程退出自动释放 ⇒ 死 run 没有持有者，人工恢复照旧可做（用 `updated_at` 判活会把 6 小时内的手工崩溃恢复一并拒掉，故不取那条路）。自动续跑的善后（`auto_resume._record_failed_before_start`：补 `error` 前缀 + 摘标记）**持锁覆盖整段读改写**——不是「探一下就放」，那会在探测与写盘之间留一个窗口，让对方刚好在那个窗口取的 checkpoint 被旧快照整份覆写；别人持有就一个字都不写（那条快照归在途的 run，往上写 `error` 只会让一条正跑着的 RUNNING 快照看起来「失败过」），已在别处跑完（`COMPLETED`）的快照同样跳过。**标记写入同理**（`auto_resume._mark_auto_resume`，2026-12-08 审查 L5）：`load → 写 metadata → save` 整段持同一把执行权锁，拿不到就一个字都不写并返回 `False` —— 否则它与人工续跑者刚落的 init checkpoint 是同一份快照的两次读改写，后写的赢。同一条口径的对外表现：`resume()` 因执行权锁被拒时，自动续跑把该 run 记成 `cross_process_claimed`（并发现实，与占位锁被拒同族）而**不是** `resume_failed`（失败面）；`_mark_auto_resume` 拿不到锁走同一个 reason、同一条逐 run WARNING。判据 `tests/test_run_execution_lock.py`。
+**执行权锁（同一 `run_id` 只能有一个执行者，2026-12-06 修审查 H1）**：每次执行（`run()` / `run_stream()` / `resume()` / `resume_stream()`，含后台自动续跑）都**非阻塞**取一把按 run 的锁 `<项目>/.heagent/runs/<run_id>.run.lock`（落点由 `RunStore.execution_lock_path` 给、持有期 = 整次执行），由循环体的 `finally` 在**终态落盘之后**释放；`resume()` / `resume_stream()` 的锁在 façade 层（`resume_runtime.locked_resume_state`）就取，**先持锁再读快照**，随后经 `_ResumeState.execution_lock_held` 通知 `init_or_resume` 不要二次取锁（同一进程再 open 同一个锁文件会自己挡住自己），释放点仍是整次 `run()` 结束后。它是「这条 run 现在有没有人在跑」在 **`resume` 面**的唯一盘面信号（陈旧收尾与自动续跑的**候选**判定仍按 mtime / 心跳 / 快照元数据，见下方「跨进程唯一执行者」与 `engine.md` 的 `store.py` 行）：`updated_at` 只在轮边界刷新、`.alive` 心跳只覆盖工具在途，两者都答不了「另一进程正在跑同一个 `run_id` 吗」——而这正是人工 resume 撞在途 run 的形状（两个执行者各自 checkpoint、互相覆写同一份快照，不需要时序巧合）。两条口径**方向相反、故意的**：`resume()` 拿不到锁 ⇒ `AgentResumeError` **fail-closed**，且闸门在写任何盘上数据（含 `run_started` 后的首个检查点）**之前**（续跑的正当理由就是「这条 run 已经没人跑了」，拿不到锁正是反证）；全新 run 拿不到锁 ⇒ 一条 WARNING 后**照常跑**（`run_id` 本次新铸、没有第二个执行者能持有它，前台 run 绝不为一把 advisory 锁让路）。崩溃时 advisory 锁随进程退出自动释放 ⇒ 死 run 没有持有者，人工恢复照旧可做（用 `updated_at` 判活会把 6 小时内的手工崩溃恢复一并拒掉，故不取那条路）。自动续跑的善后（`auto_resume._record_failed_before_start`：补 `error` 前缀 + 摘标记）**持锁覆盖整段读改写**——不是「探一下就放」，那会在探测与写盘之间留一个窗口，让对方刚好在那个窗口取的 checkpoint 被旧快照整份覆写；别人持有就一个字都不写（那条快照归在途的 run，往上写 `error` 只会让一条正跑着的 RUNNING 快照看起来「失败过」），已在别处跑完（`COMPLETED`）的快照同样跳过。**标记写入同理**（`auto_resume._mark_auto_resume`，2026-12-08 审查 L5）：`load → 写 metadata → save` 整段持同一把执行权锁，拿不到就一个字都不写并返回 `False` —— 否则它与人工续跑者刚落的 init checkpoint 是同一份快照的两次读改写，后写的赢。同一条口径的对外表现：`resume()` 因执行权锁被拒时，自动续跑把该 run 记成 `cross_process_claimed`（并发现实，与占位锁被拒同族）而**不是** `resume_failed`（失败面）；`_mark_auto_resume` 拿不到锁走同一个 reason、同一条逐 run WARNING。判据 `tests/test_run_execution_lock.py`。
 
 **输出契约（E86 R2，`output_tag`，默认关）**：收尾前 `run_lifecycle.enforce_output_contract` 取最后一条 assistant
 文本里 `<tag>…</tag>` 的 JSON（纯函数住 `agent/output_contract.py`：取**最后**一段、剥 ```json 围栏、坏输入返 `None`
@@ -117,7 +114,7 @@ token 预算只保留**最近**若干条进 `state.messages`（`context/history_
 | `clone_loop_for_resume(loop)` | 续跑用 loop 克隆（`delegation_depth`/`subagent_announcer` 一并带过），不污染当前新 run 的 loop。**两处刻意不随迁**：`engine` 走**浅投影**（`approval_handler=None` ⇒ `APPROVAL_REQUIRED` 落既有阻断路径，后台续跑不抢终端 stdin、不替已崩溃的 run 拿前台用户的 `y`）；`session=None`（续跑**不拥有**会话文件：入口 `mask_session_id_on_resume` 已屏蔽续跑时的 `session_id`，本克隆不共享 `session` 是第二道）。`steering_callback`/`follow_up_callback` 同样不搬（后台拿不到用户输入） |
 | 常数 | `AUTO_RESUME_MAX_PER_PROCESS = 1`（每进程启动上限，**写死、不设配置键**：安全护栏而非运维旋钮；**只按「真开跑」的 `_RESUMED_RUN_IDS` 计数**，被 `cross_process_claimed` / 锁内 `already_resumed` 等挡下的占位不烧额度）、`AUTO_RESUME_METADATA_KEY = "auto_resume"`、`RESUMED_FROM_ITERATION_KEY = "resumed_from_iteration"`、`AUTO_RESUME_ERROR_PREFIX = "auto-resume attempted:"`、`AUTO_RESUME_LOCK_TIMEOUT = 5.0`（抢锁超时，秒） |
 
-**触发链（唯一入口）**：本进程首个新 run 启动时 `run_lifecycle.init_new_run` 先 `await close_stale_runs_once()` 拿收尾清单（必须先于 `prune_runs_once()`：prune 只按 mtime 判过期，先 prune 会让陈旧快照既拿不到 FAILED 也进不了清单；顺序机制见 `docs/frame/engine.md` 的「全新 run 启动时的三段维护顺序」）。候选集**恒等于** sweep 返回值，不二次扫盘——收尾当场已写 FAILED 并删心跳，事后重判必假。
+**触发链（唯一入口）**：本进程首个新 run 启动时 `run_lifecycle.init_new_run` 先 `await close_stale_runs_once()` 拿收尾清单（必须先于 `prune_runs_once()`：prune 只按 mtime 判过期，先 prune 会让陈旧快照既拿不到 FAILED 也进不了清单；顺序机制见 `docs/architecture/engine.md` 的「全新 run 启动时的三段维护顺序」）。候选集**恒等于** sweep 返回值，不二次扫盘——收尾当场已写 FAILED 并删心跳，事后重判必假。
 `report` 档当场 `_schedule_auto_resume(...)` **后台投递**（不 await、恒不抛，异常只记一条 warning，不影响本 run 的 `run_started`）；`resume` 档只挂起，投递点见下面「投递点与 workspace 闸门」。
 
 **`resume` 档三处可见性**（任一自动续跑都可事后从盘上/日志对账）：① `run_started.details.trigger="auto"`（与既有 `resume: true` **并存**，`run_resumed` 未挪用）；② `RunContext.metadata["resumed_from_iteration"]`（最近轮边界）；③ 一条 `WARNING [heagent.agent.auto_resume] run_auto_resume …`，三条落点：判定器降级（`reason=judge_error`）、续跑公告（带 `resumed_from_iteration` 与生效 `mode`）、续跑失败（`reason=resume_failed`）。
@@ -179,7 +176,7 @@ workspace 闸门 = 一把按 workspace 推导的锁 `auto_resume.workspace_lock_
 
 **只读重算入口**：`heagent runs auto-resume [--runs-dir <dir>] [--limit N] [--json]` 直接读 `<runs-dir>/<run_id>.json`、用 `judge_closed_auto_resume` 对**已收尾**快照重跑判据，产出与 `report` 档同形的清单（`run_id` + 重放起点 + `reason`）。`report` 档那条清单只在本进程「首个新 run 启动」的一刻求值一次、轮转或漏盯即拿不回，本命令是它的可重复出口。
 **零写盘 / 零执行 / 零事件、不构造 `AgentLoop`/`EngineContainer`/`AutoResumeScanner`、不走日志系统**（诊断一律 stderr）；同一目录连跑两次输出逐字相同、快照的 `sha256` 与 `mtime` 前后不变；退出码 `0` = 正常产出（含 0 候选）、`2` = 参数或 runs 目录不可用。
-`not_closed` 与 `already_resumed` 两个 `reason` 只由这条路径（与上面的锁内二次确认）产出。实现 `cli/runs_cmd.py`，子模块表见 `docs/frame/cli.md`。
+`not_closed` 与 `already_resumed` 两个 `reason` 只由这条路径（与上面的锁内二次确认）产出。实现 `cli/runs_cmd.py`，子模块表见 `docs/architecture/cli.md`。
 
 **退出 drain**：后台续跑任务由容器级集合 `run_lifecycle._AUTO_RESUME_TASKS` 持有、随进程存活；不 drain，进程正常退出会把任务硬杀在 `resume()` 中途，留下两种盘面之一——标记已写但 `resume()` 没进（快照仍 `FAILED`），或已进 `run()`（快照停在 `RUNNING`）。下一进程**不会**重放同一 run：`store.close_stale_running` 只收 `RUNNING` 快照、`FAILED` 的不进 sweep 清单，进了清单的那一形态也被盘上 `auto_resume`/`resumed_from_iteration` 判成 `already_resumed`。
 唯一真源 = `run_lifecycle.drain_auto_resume_tasks(timeout=5.0)`：逐个 `cancel()` → `asyncio.wait(…, timeout)` → 返回未完成数（>0 记一条 WARNING，不静默），集合为空立即返回 0（幂等）。**三个入口**各自 await 它（都在关停链的 `finally` 里：listen 关停任一步抛错也不许把 drain 跳过）：

@@ -81,7 +81,7 @@ function Get-StoredAuthtoken {
 }
 
 function Get-DefaultTarget {
-    # 与 docs/frame/network.md 的口径一致：隧道目标 = WS listener 的真实绑定地址；
+    # 与 docs/architecture/network.md 的口径一致：隧道目标 = WS listener 的真实绑定地址；
     # 绑 0.0.0.0/:: 时回落到 127.0.0.1，否则直接用 WS_HOST
     $envFile = Join-Path (Split-Path -Parent $PSScriptRoot) '.env'
     $wsHost = ''

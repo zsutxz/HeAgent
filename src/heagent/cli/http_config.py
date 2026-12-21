@@ -238,7 +238,7 @@ def _warn_remote_without_sandbox(config: WsServerConfig, sandbox_backend: str | 
 
     **提示不是闸门**：``external``（非回环 + token）与 ``lan``（非回环 + 无认证）都意味着对端能提交
     run，而 ``docker`` 以外的后端（``passthrough`` / 降级后的 ``auto``）会让这些 run 直接跑在宿主
-    进程里。这层的真实边界是 OS 级容器（``docs/framework.md`` §4.18 的三层非边界），所以只喊不改
+    进程里。这层的真实边界是 OS 级容器（``docs/architecture/README.md`` §4.18 的三层非边界），所以只喊不改
     行为：拒绝启动会把「内网临时开放」变成不可用，而风险等级并没有到那一步。
 
     ``lan`` 单独一条的理由：它没有 token 这一层，同网段任何设备都能驱使代理，只覆盖 ``external``

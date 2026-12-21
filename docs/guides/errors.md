@@ -37,7 +37,7 @@ Error: <原消息，逐字保留>
 
 **码的现状**：传输层（`HttpErrorCode`）与框架层（`pub/exceptions.py::code`）都是封闭码集合；
 CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义分组与权威口径见
-[网络入口 4.16](../frame/network.md)。
+[网络入口 4.16](../architecture/network.md)。
 
 ## 一、传输层稳定错误码
 
@@ -94,7 +94,7 @@ CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义�
 | `code` | HTTP | 描述 | 原因 | 方案 |
 | --- | --- | --- | --- | --- |
 | `rate_limited` | 429 | 连接或订阅超额 | `HTTP_MAX_CONNECTIONS` / `HTTP_MAX_SUBSCRIBERS` / `WS_MAX_CONNECTIONS` 已满 | 关掉闲置页面或客户端；按实际并发调大对应上限 |
-| `timeout` | 无固定状态 | **WS 项目通道的提交上界**：适配器调控制台超过构造期 `submit_timeout`（默认 30s） | 提交链含配置求解与文件锁，卡住时不能无界占住连接；超时**结果未知**——run 可能已经建起来，客户端却没拿到 `run_id` | 唯一发送点是 `cli/ws_project_adapter._bounded`（提交与前置探测各一处，2026-11-26；2026-11-27 A77 起只认**该适配器自己**的上界——控制台内部自抛的 `TimeoutError` 原样上抛、按 `server_error` 处理，不会伪装成本码）；收到即按「可能已提交」处理：可重试，同项目若已被占用会先回 `run_conflict`；HTTP 侧的 `HTTP_IDLE_TIMEOUT` / `HTTP_TOOL_INFLIGHT_TIMEOUT` / `HTTP_REQUEST_TIMEOUT` 仍**不**用这个码（见 [frame/network.md](../frame/network.md) 4.16） |
+| `timeout` | 无固定状态 | **WS 项目通道的提交上界**：适配器调控制台超过构造期 `submit_timeout`（默认 30s） | 提交链含配置求解与文件锁，卡住时不能无界占住连接；超时**结果未知**——run 可能已经建起来，客户端却没拿到 `run_id` | 唯一发送点是 `cli/ws_project_adapter._bounded`（提交与前置探测各一处，2026-11-26；2026-11-27 A77 起只认**该适配器自己**的上界——控制台内部自抛的 `TimeoutError` 原样上抛、按 `server_error` 处理，不会伪装成本码）；收到即按「可能已提交」处理：可重试，同项目若已被占用会先回 `run_conflict`；HTTP 侧的 `HTTP_IDLE_TIMEOUT` / `HTTP_TOOL_INFLIGHT_TIMEOUT` / `HTTP_REQUEST_TIMEOUT` 仍**不**用这个码（见 [architecture/network.md](../architecture/network.md) 4.16） |
 
 ### 边界类
 
@@ -262,7 +262,7 @@ CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义�
 - 服务端**不提供**「跳过校验」开关：服务端不参与客户端的信任决策。
 
 为什么「`heagent tls issue` 重签后 pin 不变、`rotate-key` 才变」，以及 SAN / 有效期为什么与 pin 无关：
-原理、代码落点与实测对照见 `frame/network.md` 的「TLS 与 pin（信任锚分层）」小节。
+原理、代码落点与实测对照见 `architecture/network.md` 的「TLS 与 pin（信任锚分层）」小节。
 
 ## 关键词跳转表
 

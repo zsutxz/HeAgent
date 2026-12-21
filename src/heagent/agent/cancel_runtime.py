@@ -2,7 +2,7 @@
 
 与 :mod:`heagent.agent.resume_runtime` 对称：那个模块把**续跑**的读侧（快照 → 运行状态）收在一处，
 本模块只放**取消**的写侧（用户取消意图 → 快照 ``metadata["cancelled"]``）。判据引用见
-``docs/frame/agent.md`` 4.2 的「取消面」段。
+``docs/architecture/agent.md`` 4.2 的「取消面」段。
 
 为什么需要一次显式写盘（A81，2026-12-08 用户裁定）：取消路径**不进**
 ``run_lifecycle.on_run_failed``（``CancelledError`` 是 ``BaseException``），``finally`` 里的

@@ -1,7 +1,6 @@
 # WebSocket 入口
 
-> 状态：当前实现参考，4.16.1 节由 [framework.md](../framework.md) 经 [network.md](network.md) 迁出分册（编号不变）。
-> HTTP 入口（4.16）与网页控制台（4.17）仍在 [network.md](network.md)。
+> HTTP 入口与网页控制台见[网络入口](network.md)。
 
 ## 4.16.1 WebSocket 入口
 

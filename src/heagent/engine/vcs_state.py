@@ -1,6 +1,6 @@
 """run 收尾时的 VCS 事实采集（vcs_state）。
 
-本模块属于 ``engine/`` 运行时治理层（见 ``docs/frame/engine.md`` 4.12）：用**一次性只读**的 git
+本模块属于 ``engine/`` 运行时治理层：用**一次性只读**的 git
 子命令，回答「这次 run 改了什么、提交了什么」，结果由 ``agent/run_persist.py`` 在收尾时写进
 ``RunSnapshot`` 的 run 事实三字段（``commits`` / ``dirty_files`` / ``base_head``，见 ``engine/store.py``）。
 
