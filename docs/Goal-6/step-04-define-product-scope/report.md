@@ -2,7 +2,7 @@
 
 ## 产品范围
 
-消除账本与一次性任务重复执行，验证容器启动和双根持久化，统一 Cron 行为，恢复历史性能比较并分离手动测试与发布意图。 [PRD](../prd-audit-remediation/prd-audit-remediation.md) 逐项定义验收、假设、非目标和待定决策。来源为 [全项目审查报告](../../audit-2026-12-16.md)。
+消除账本与一次性任务重复执行，验证容器启动和双根持久化，统一 Cron 行为，恢复历史性能比较并分离手动测试与发布意图。 [PRD](../prd-audit-remediation/prd-audit-remediation.md) 逐项定义验收、假设、非目标和待定决策。来源为 [全项目审查报告](../../audit/audit-2026-12-16.md)。
 
 ## 有序 Epic 提案
 

@@ -5,7 +5,7 @@ parent: brief
 slug: epic-88-audit-remediation
 title: E88 · 2026-12-16 全项目审查整改与回归验证
 covers: ["R13", "R14", "R15", "R16", "R17", "R18", "R19", "R20", "R21", "R22"]
-sources: ["docs/Goal-6/architecture-audit-remediation/architecture-audit-remediation.md", "docs/Goal-6/prd-audit-remediation/prd-audit-remediation.md", "docs/audit-2026-12-16.md"]
+sources: ["docs/Goal-6/architecture-audit-remediation/architecture-audit-remediation.md", "docs/Goal-6/prd-audit-remediation/prd-audit-remediation.md", "docs/audit/audit-2026-12-16.md"]
 after: []
 risk: high
 refined: true
@@ -20,7 +20,7 @@ status: done
 
 ## Outcome
 
-[审查报告](../../../audit-2026-12-16.md) 的 4 项 P1、4 项 P2、2 项 P3 均有对应的回归证据。逐项判据见 [增量 PRD](../../prd-audit-remediation/prd-audit-remediation.md)。
+[审查报告](../../../audit/audit-2026-12-16.md) 的 4 项 P1、4 项 P2、2 项 P3 均有对应的回归证据。逐项判据见 [增量 PRD](../../prd-audit-remediation/prd-audit-remediation.md)。
 
 ## Boundaries
 
