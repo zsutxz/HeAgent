@@ -18,7 +18,6 @@
 | 部署 | [部署说明](../deploy/README.md) | 部署变更提交者同步环境前提并在 4 种部署姿态里核对监听身份 |
 | 产品设计 | [design.md](design.md) | 产品需求变更提交者同步目标与非目标 |
 | 使用问答 | [faq.md](faq.md) | 常见问题提交者补充问答与命令；机制细节归 frame/，架构与边界归 framework.md |
-| 客户端接入 | [TheRepublic · AI 服务调用失败](client-ai-server-error.md) | 运行事件、详情字段或客户端恢复策略变化时同步 |
 | 错误索引 | [errors.md](errors.md) | 新增/改名错误码与常见报错时同步四张表；码的权威口径仍归 [frame/network.md](frame/network.md) 4.16 |
 | 性能调优 | [performance.md](performance.md) | 基准/阈值/常用开关变更时同步方法、瓶颈与推荐值 |
 | 迁移与历史 | [迭代历程](iteration/cycles.md)（§3.3 架构沿革与参考来源） | 实施者在修改边界前核验兼容性与迁移测试；架构变更提交者追加事实和来源 |
