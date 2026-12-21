@@ -267,6 +267,8 @@
 - 88.13 单票复核通过，补禁止临时 chdir 的回归断言后 231 通过、2 跳过，Ruff 和静态契约通过。
 - 2026-12-21 用户原话 `auto`，仅授权 G6 既定范围的内部审批和验收通过后的放行。cd150c98 核对 E88 仍需真实设备联调，未代替人工验收。
 
+- 2026-12-21 用户原话 `auto`，基于 f75c99d9 续跑，仅授权 G6 内部审批及验收通过后的放行。已核实失效目录错误对工具调用方可见。E88 回顾仍有未闭合项，等待真实联调，未进入 Step 08。
+
 ## 默认裁决账本
 
 | 编号 | 事项 | 默认值 | 替代方案与影响面 |
@@ -378,7 +380,7 @@ python docs/Goal-6/scripts/check_tickets.py
 - 票树实测：counts {total: 44, done: 42, dropped: 1, review: 1} / problems 空 / longest_remaining_chain ['88.13']，ready_to_start 为空。
 - 必读：tickets/epic-88-audit-remediation/ 下的 tickets/E88-S13-project-cwd-plan.md、epic-88-audit-remediation.md、epic-88-audit-remediation-retrospective.md 和 epic-88-audit-remediation-review.md。
 - 未关闭的门：Windows cmd 与 WinJob、真实 Docker 与 Firejail、真实子代理跨项目 Shell、重启后 Android 新旧会话逐轮核对项目、目录、工具输出和回答依据，保留错误历史及更正。
-- 本轮结论：cd150c98 已完成 E88 三审，有条件通过。本机 Linux 缺少 docker、firejail、adb 和 Docker 套接字。显式会话优先符合 E88 决策。复核时另需确认失效目录错误是否在工具层可见。88.13 保持 built，未放行。
+- 本轮结论：f75c99d9 上重跑 E88 集成报告的五文件回归，246 通过、8 跳过。Linux 临时目录中用 ToolExecutor 直通调用内置 shell，正常项目写入成功，绑定后删除目录或换成普通文件均返回 `is_error=True` 和 `Tool error: <目标路径>`，未区分原因。仅正常项目产生标记文件。当前缺少 docker、Docker 套接字、firejail、adb 和 Windows 环境，88.13 保持 built。
 - 宿主上下文水位：低（本轮收口 0 条，无压缩，完整门禁 0 轮，续跑前重读交接块）。
 
 ## 开放问题
