@@ -3,7 +3,7 @@
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
 - 状态：**in-progress**（E88 追加修复）
-- 当前步骤：88.13 服务端实现完成，待复核与外部验收。保留此前的[系统集成验收记录](step-08-system-integration-test/system-integration-test.md)，该记录未覆盖本次追加项。
+- 当前步骤：88.13 已完成 Step 07 三审，等待外部验收，暂不进入 Step 08。保留此前的[系统集成验收记录](step-08-system-integration-test/system-integration-test.md)，该记录未覆盖本次追加项。
 
 ## E89 增量
 
@@ -265,6 +265,8 @@
 - 2026-12-21 88.13 修复前 3 项失败，直通修复后 3 项通过。首轮回归 7 个替身拒绝 cwd，218 通过，2 跳过。auto 模式自动放行（05b 补充，entries db27b1bcb3c71da336c84e3cdcc1983679eaf9ea，扩展写集以兼容进程替身并保留会话契约，验收条件不变）。
 - 2026-12-21 88.13 子任务误用上游 uv 渲染器，按 loop 预渲染角色恢复。首轮静态检查缺编码、仓内 TMPDIR 触发隔离守卫，显式 UTF-8 并恢复默认 pytest 临时目录后通过。宿主执行计划命令 231 通过、2 跳过，沙箱与委派 132 通过、4 跳过，会话、历史、记忆和冒烟 176 通过。反证 4 红，恢复 9 绿。静态契约、快照、Ruff、mypy 均过。
 - 88.13 单票复核通过，补禁止临时 chdir 的回归断言后 231 通过、2 跳过，Ruff 和静态契约通过。
+- 2026-12-21 用户原话 `auto`，仅授权 G6 既定范围的内部审批和验收通过后的放行。cd150c98 核对 E88 仍需真实设备联调，未代替人工验收。
+
 ## 默认裁决账本
 
 | 编号 | 事项 | 默认值 | 替代方案与影响面 |
@@ -372,12 +374,12 @@ python docs/Goal-6/scripts/check_tickets.py
 
 ## 交接块（下一轮入口）
 
-- 下一条：none（等待 E88 外部证据后转 Step 08）
-- 票树实测：counts {'total': 44, 'done': 42, 'dropped': 1, 'review': 1} / problems 空 / longest_remaining_chain ['88.13']
-- 必读：tickets/epic-88-audit-remediation/ 下的 tickets/E88-S13-project-cwd-plan.md、epic-88-audit-remediation.md 和 epic-88-audit-remediation-retrospective.md。
-- 未关闭的门：Windows/真实 Docker、Firejail、Android 端到端联调
-- 本轮结论：E88 Step 07 有条件通过。S13 代码问题已闭环，外部证据缺口未计为通过。
-- 宿主上下文水位：低（本轮至多一条，无压缩，完整门禁不足两轮，续跑先读交接块）。
+- 下一条：none（88.13 补齐外部证据并复核 E88 未闭合计数后转 Step 08）
+- 票树实测：counts {total: 44, done: 42, dropped: 1, review: 1} / problems 空 / longest_remaining_chain ['88.13']，ready_to_start 为空。
+- 必读：tickets/epic-88-audit-remediation/ 下的 tickets/E88-S13-project-cwd-plan.md、epic-88-audit-remediation.md、epic-88-audit-remediation-retrospective.md 和 epic-88-audit-remediation-review.md。
+- 未关闭的门：Windows cmd 与 WinJob、真实 Docker 与 Firejail、真实子代理跨项目 Shell、重启后 Android 新旧会话逐轮核对项目、目录、工具输出和回答依据，保留错误历史及更正。
+- 本轮结论：cd150c98 已完成 E88 三审，有条件通过。本机 Linux 缺少 docker、firejail、adb 和 Docker 套接字。显式会话优先符合 E88 决策。复核时另需确认失效目录错误是否在工具层可见。88.13 保持 built，未放行。
+- 宿主上下文水位：低（本轮收口 0 条，无压缩，完整门禁 0 轮，续跑前重读交接块）。
 
 ## 开放问题
 
