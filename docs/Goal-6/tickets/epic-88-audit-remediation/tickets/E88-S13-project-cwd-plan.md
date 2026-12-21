@@ -37,3 +37,5 @@ status: built
 - Linux 实测直通、降级、会话。Docker 与 Firejail 检查启动参数，未运行真实后端。Windows、WinJob 和 Android 新旧会话验收尚无设备证据，保留原验收条件。
 
 - 单票独立复核 R1 未见高优先级代码问题。P2 测试缺口已在并发测试第 50 行拦截运行期间的 `os.chdir`，重跑 231 通过、2 跳过。R2 注入反证成立。外部验收待补。
+
+- Step 07 复核后补强：`_run_subprocess_shell()` 也使用会话优先目录，Docker 不可用时 SandboxSession 改用宿主 POSIX 包装，WinJob 仅在 Windows 选择 cmd 包装。会话目录失效时显式拒绝。组合回归最终 246 passed、8 skipped，Ruff、mypy、静态契约和契约快照通过。

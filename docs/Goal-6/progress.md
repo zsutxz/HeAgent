@@ -372,11 +372,11 @@ python docs/Goal-6/scripts/check_tickets.py
 
 ## 交接块（下一轮入口）
 
-- 下一条：none（先转 Step 07 E88 增量复核）
+- 下一条：none（等待 E88 外部证据后转 Step 08）
 - 票树实测：counts {'total': 44, 'done': 42, 'dropped': 1, 'review': 1} / problems 空 / longest_remaining_chain ['88.13']
 - 必读：tickets/epic-88-audit-remediation/ 下的 tickets/E88-S13-project-cwd-plan.md、epic-88-audit-remediation.md 和 epic-88-audit-remediation-retrospective.md。
-- 未关闭的门：Windows、Android 证据待核
-- 本轮结论：88.13 built，独立审查已通过。
+- 未关闭的门：Windows/真实 Docker、Firejail、Android 端到端联调
+- 本轮结论：E88 Step 07 有条件通过。S13 代码问题已闭环，外部证据缺口未计为通过。
 - 宿主上下文水位：低（本轮至多一条，无压缩，完整门禁不足两轮，续跑先读交接块）。
 
 ## 开放问题
