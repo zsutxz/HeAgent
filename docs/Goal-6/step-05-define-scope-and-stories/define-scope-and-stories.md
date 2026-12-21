@@ -77,3 +77,11 @@ Decision: 2026-12-21 executor.py 无会话时直接调用 handler，原生 Docke
 ## Story 拆分
 
 E88-S13 编号连续、标题匹配、目标单一。88.13 为 bug、high，hitl=false，after=[]，无前置冲突，covers 为 R11。project-cwd 组仅此一条，写集见 entries.toml。pytest 新增并发测试及 sandbox、docker、ws_project_adapter 回归为判据。票树未报告缺陷或依赖冲突。
+
+## Epic 细化
+
+R31 → E88 R11。无专用会话仍返回空会话绑定，保持 executor 契约。原生后端依次选会话、显式运行项目、原配置。
+
+## Story 拆分
+
+88.13 仍为唯一在做项，无前置和未决事项。project-cwd 组增加 path_safety.py 及 test_sandbox.py、test_coverage_sandbox.py 两处进程替身，保留原验证并补跑 test_engine_p0。

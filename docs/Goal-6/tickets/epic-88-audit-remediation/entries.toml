@@ -188,4 +188,4 @@ risk = "high"
 hitl = false
 refine = false
 parallel_group = "project-cwd"
-write_set = ["src/heagent/tools/sandbox/process.py", "src/heagent/engine/executor.py", "src/heagent/tools/sandbox/firejail.py", "src/heagent/tools/sandbox/docker.py", "src/heagent/tools/sandbox/winjob.py", "src/heagent/tools/sandbox/session.py", "tests/test_shell_project_workspace.py"]
+write_set = ["src/heagent/tools/sandbox/process.py", "src/heagent/tools/path_safety.py", "tests/test_sandbox.py", "tests/test_coverage_sandbox.py", "src/heagent/tools/sandbox/firejail.py", "src/heagent/tools/sandbox/docker.py", "src/heagent/tools/sandbox/winjob.py", "src/heagent/tools/sandbox/session.py", "tests/test_shell_project_workspace.py"]

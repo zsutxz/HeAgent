@@ -262,6 +262,7 @@
 
 - 2026-12-21 用户原文 `auto`。G6 仅追加 88.13，沿用已放行的前置步骤，02B 本增量 skipped。授权目标内审批与本地收口提交，不含部署。规划首轮超迭代，按已核实事实重试通过。auto 模式自动放行（05b，brief、epics、E88、entries、Step 05 合并 SHA256 前缀 e7ce404bfcbb6ad5，按默认值执行）。status/next/find 核对 44 条，唯 88.13 就绪，无 drift、unknown 或依赖冲突。
 
+- 2026-12-21 88.13 修复前 3 项失败，直通修复后 3 项通过。首轮回归 7 个替身拒绝 cwd，218 通过，2 跳过。auto 模式自动放行（05b 补充，entries db27b1bcb3c71da336c84e3cdcc1983679eaf9ea，扩展写集以兼容进程替身并保留会话契约，验收条件不变）。
 ## 默认裁决账本
 
 | 编号 | 事项 | 默认值 | 替代方案与影响面 |
@@ -369,9 +370,12 @@ python docs/Goal-6/scripts/check_tickets.py
 
 ## 交接块（下一轮入口）
 
-- 下一条：[88.13 · Shell 工作目录跟随当前运行的目标项目](tickets/epic-88-audit-remediation/tickets/bug-e88-s13.md)（P0）。
-- 票树共 44 条，42 done、1 dropped、1 ready-for-dev。E89 保持 done。
-- 待验证：[实施计划](tickets/epic-88-audit-remediation/tickets/E88-S13-project-cwd-plan.md)中的并发隔离、目录失效、各执行路径和 Android 新旧会话回归。
+- 下一条：88.13 E88-S13（epic-88-audit-remediation）
+- 票树实测：counts {'total': 44, 'done': 42, 'dropped': 1, 'backlog': 1} / problems 空 / longest_remaining_chain ['88.13']
+- 必读：tickets/epic-88-audit-remediation/ 下的 tickets/E88-S13-project-cwd-plan.md、epic-88-audit-remediation.md 和 epic-88-audit-remediation-retrospective.md。
+- 未关闭的门：无
+- 本轮结论：568b3593 已提交规划，先核对计划再改码。
+- 宿主上下文水位：低（本轮至多一条，无压缩，完整门禁不足两轮，续跑先读交接块）。
 
 ## 开放问题
 
