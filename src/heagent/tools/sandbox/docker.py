@@ -40,12 +40,13 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from heagent.pub.persist import is_link_or_junction
-from heagent.tools.sandbox.contracts import SandboxTier, get_sandbox_workspace
+from heagent.tools.sandbox.contracts import SandboxTier
 from heagent.tools.sandbox.process import (
     _REAP_WAIT_TIMEOUT,
     _TIMEOUT_RESULT,
     PassthroughRunner,
     _format_result,
+    sandbox_launch_workspace,
 )
 
 if TYPE_CHECKING:
@@ -680,9 +681,9 @@ class DockerRunner:
             self._digest_checked = True
 
         name = f"heagent-{uuid.uuid4().hex[:12]}"
-        # 挂载兜底：FR-1 会话目录优先，缺省回落 resolver 传入的 workspace_root
+        # 挂载兜底：会话目录优先，其次运行项目，最后回落 resolver 传入的 workspace_root
         # ——不给「无挂载、写入随 --rm 蒸发还报成功」的静默形态（firejail --private 同型语义）。
-        workspace = get_sandbox_workspace() or self._workspace
+        workspace = sandbox_launch_workspace() or self._workspace
         argv = build_run_argv(
             docker_path=self._docker_path,
             image=self._image,

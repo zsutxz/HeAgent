@@ -13,7 +13,7 @@ import shutil
 from typing import TYPE_CHECKING
 
 from heagent.tools.sandbox.contracts import SandboxTier, get_sandbox_profile, get_sandbox_workspace
-from heagent.tools.sandbox.process import PassthroughRunner, _run_subprocess_exec
+from heagent.tools.sandbox.process import PassthroughRunner, _run_subprocess_exec, sandbox_launch_workspace
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -130,9 +130,10 @@ class FirejailBackend:
             return await PassthroughRunner().run(command, timeout=timeout)
 
         profile = get_sandbox_profile()
-        # FR-1：per-run 沙箱会话目录（经 executor bind）优先作为 --private 根；
-        # 未 bind（None）时 _build_argv 回退构造期 self._workspace_root，行为与现状一致。
-        workspace = get_sandbox_workspace()
+        workspace = sandbox_launch_workspace()
+        if workspace is not None and get_sandbox_workspace() is None:
+            # --private 将运行项目映射为沙箱内的家目录。
+            command = 'cd "$HOME" || exit 1\n' + command
         argv = self._build_argv(
             command,
             profile,

@@ -1,8 +1,8 @@
 ---
 title: "E88-S13 · Shell 工作目录跟随当前运行的目标项目"
 ticket: 13
-baseline_revision: "a1716737e571c122071a6a4276c9a0ce41542b61"
-status: ready-for-dev
+baseline_revision: "568b3593a6e33dd15e79ef7a9e12d3a76a1bc4d1"
+status: built
 ---
 
 ## Tasks & Acceptance
@@ -27,3 +27,13 @@ status: ready-for-dev
 - `src/heagent/agent/loop.py` 与 `src/heagent/tools/path_safety.py` 提供运行级工作区绑定。
 - `src/heagent/tools/sandbox/process.py` 的 `PassthroughRunner` 和 `_run_subprocess_shell()` 为已复现路径。
 - `tests/test_shell_project_workspace.py` 新增并发隔离和目录失效回归。
+
+## Implementation Notes
+
+- `process.py` 启动 Shell 时传入当前 `workspace_root()`。Docker、WinJob、Firejail 在后端启动时优先读显式会话目录，其次读运行项目，最后沿用独立调用的后端配置。没有把项目根注册为可删除的会话目录。Firejail 的私有家目录和 Docker 的 `/workspace` 各自映射。
+- 委派链 `agent/loop.py:678` → `agent/delegation.py:69` → `agent/sub.py:285,300` 传递 context_dir，子循环在 `loop.py:654` 绑定。单项及并行委派有回归，未用线上模型执行。审计中是错误历史被复用，未见会话合并证据。纠正时先核对运行项目，再重查目录、标记、提交，保留旧回答并追加更正。
+- `PYTHONPATH=src`。上方 Verification 原命令 231 通过、2 个 Windows 专项跳过。`python -m pytest -q tests/test_coverage_sandbox.py tests/test_engine_p0.py tests/test_agent_delegation.py tests/test_subagent_tools.py` 132 通过、4 跳过。`python -m pytest -q tests/test_http_session_continuity.py tests/test_auto_resume_workspace.py tests/test_workspace_paths.py tests/test_session_history_window.py tests/test_memory.py tests/test_agent_loop.py tests/test_goal_workflow_smoke.py` 176 通过。
+- 原始直通用例 3 项先红后绿。隔离 Python 进程将 `process.workspace_root` 替换为 `Path.cwd`，新文件 4 失败、5 通过，复原后 9 通过。静态契约、契约快照、Ruff lint/format、mypy 通过。
+- Linux 实测直通、降级、会话。Docker 与 Firejail 检查启动参数，未运行真实后端。Windows、WinJob 和 Android 新旧会话验收尚无设备证据，保留原验收条件。
+
+- 单票独立复核 R1 未见高优先级代码问题。P2 测试缺口已在并发测试第 50 行拦截运行期间的 `os.chdir`，重跑 231 通过、2 跳过。R2 注入反证成立。外部验收待补。

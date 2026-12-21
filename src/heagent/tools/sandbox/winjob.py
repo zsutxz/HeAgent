@@ -18,13 +18,14 @@ import subprocess  # nosec B404
 import sys
 from typing import TYPE_CHECKING
 
-from heagent.tools.sandbox.contracts import SandboxTier, get_sandbox_workspace
+from heagent.tools.sandbox.contracts import SandboxTier
 from heagent.tools.sandbox.process import (
     _REAP_WAIT_TIMEOUT,
     _TIMEOUT_RESULT,
     PassthroughRunner,
     _env_allowlist,
     _format_result,
+    sandbox_launch_workspace,
     scrub_sensitive_env,
 )
 
@@ -205,7 +206,7 @@ class WinJobBackend:
                 logger.error("SetInformationJobObject failed (err=%d)", err)
 
             # ── 启动子进程 ──
-            proc = await asyncio.to_thread(_winjob_spawn, command, get_sandbox_workspace())
+            proc = await asyncio.to_thread(_winjob_spawn, command, sandbox_launch_workspace())
 
             # 加入 Job Object（返回值必须检查：失败 = KILL_ON_JOB_CLOSE 对这棵进程树无效
             # 且限额不生效——显性留痕后走既有超时回收路径，不让失败静默）

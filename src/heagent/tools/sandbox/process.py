@@ -21,11 +21,13 @@ import sys
 from contextlib import contextmanager, suppress
 from typing import TYPE_CHECKING
 
+from heagent.tools.path_safety import runtime_workspace_root, workspace_root
 from heagent.tools.runtime import RuntimeSlot
-from heagent.tools.sandbox.contracts import CommandRunner, SandboxTier
+from heagent.tools.sandbox.contracts import CommandRunner, SandboxTier, get_sandbox_workspace
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from pathlib import Path
 
 
 logger = logging.getLogger(__name__)
@@ -276,9 +278,20 @@ async def _supervise_subprocess(proc: asyncio.subprocess.Process, *, timeout: in
         _close_process_transport(proc)
 
 
+def sandbox_launch_workspace() -> Path | None:
+    """优先使用独立会话目录，其次使用运行项目，返回 None 时沿用后端配置。"""
+    session = get_sandbox_workspace()
+    if session is not None:
+        return session
+    project = runtime_workspace_root()
+    if project is not None and not project.is_dir():
+        raise NotADirectoryError(str(project))
+    return project
+
+
 async def _run_subprocess_shell(command: str, *, timeout: int) -> str:
     _validate_timeout(timeout)
-    proc = await asyncio.create_subprocess_shell(command, **_spawn_kwargs())  # type: ignore[arg-type]
+    proc = await asyncio.create_subprocess_shell(command, cwd=workspace_root(), **_spawn_kwargs())  # type: ignore[arg-type]
     return await _supervise_subprocess(proc, timeout=timeout)
 
 

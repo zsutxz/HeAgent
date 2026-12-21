@@ -59,9 +59,14 @@ def reset_workspace_root() -> None:
     _workspace_override = None
 
 
+def runtime_workspace_root() -> Path | None:
+    """仅返回运行时绑定的项目目录，未绑定时返回 None。"""
+    return _workspace_runtime.get()
+
+
 def workspace_root() -> Path:
     """返回解析后的工作区根（覆盖值或 cwd）。"""
-    runtime_root = _workspace_runtime.get()
+    runtime_root = runtime_workspace_root()
     if runtime_root is not None:
         return runtime_root
     if _workspace_override is not None:

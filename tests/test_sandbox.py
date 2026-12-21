@@ -108,7 +108,7 @@ class TestPassthroughRunner:
     async def test_timeout_zero_raises_before_spawn(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """D3：``timeout<=0`` 在 spawn 前抛 ``ValueError``（消息含传入值），不拉起子进程。"""
 
-        async def fake_shell(command: str, stdout=None, stderr=None, env=None):
+        async def fake_shell(command: str, stdout=None, stderr=None, env=None, cwd=None):
             raise AssertionError("timeout<=0 不应 spawn 子进程")
 
         monkeypatch.setattr(asyncio, "create_subprocess_shell", fake_shell)
@@ -119,7 +119,7 @@ class TestPassthroughRunner:
     async def test_timeout_negative_raises_before_spawn(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """D3：负 timeout 同样在 spawn 前抛 ``ValueError``（消息含传入值）。"""
 
-        async def fake_shell(command: str, stdout=None, stderr=None, env=None):
+        async def fake_shell(command: str, stdout=None, stderr=None, env=None, cwd=None):
             raise AssertionError("负 timeout 不应 spawn 子进程")
 
         monkeypatch.setattr(asyncio, "create_subprocess_shell", fake_shell)
@@ -141,7 +141,7 @@ class TestPassthroughRunner:
         故须在类型层（``not isinstance(int)``）拦下。
         """
 
-        async def fake_shell(command: str, stdout=None, stderr=None, env=None):
+        async def fake_shell(command: str, stdout=None, stderr=None, env=None, cwd=None):
             raise AssertionError(f"非正整数 timeout 不应 spawn 子进程（got {bad_timeout!r}）")
 
         monkeypatch.setattr(asyncio, "create_subprocess_shell", fake_shell)
@@ -175,7 +175,7 @@ class TestPassthroughRunner:
 
         proc = _FakeProc()
 
-        async def fake_create(command: str, stdout=None, stderr=None, env=None) -> _FakeProc:
+        async def fake_create(command: str, stdout=None, stderr=None, env=None, cwd=None) -> _FakeProc:
             return proc
 
         monkeypatch.setattr(asyncio, "create_subprocess_shell", fake_create)
@@ -218,7 +218,7 @@ class TestPassthroughRunner:
 
         proc = _FakeProc()
 
-        async def fake_create(command: str, stdout=None, stderr=None, env=None) -> _FakeProc:
+        async def fake_create(command: str, stdout=None, stderr=None, env=None, cwd=None) -> _FakeProc:
             return proc
 
         monkeypatch.setattr(asyncio, "create_subprocess_shell", fake_create)
@@ -261,7 +261,7 @@ class TestPassthroughRunner:
 
         proc = _FakeProc()
 
-        async def fake_create(command: str, stdout=None, stderr=None, env=None) -> _FakeProc:
+        async def fake_create(command: str, stdout=None, stderr=None, env=None, cwd=None) -> _FakeProc:
             return proc
 
         monkeypatch.setattr(asyncio, "create_subprocess_shell", fake_create)
@@ -301,7 +301,7 @@ class TestPassthroughRunner:
 
         proc = _FakeProc()
 
-        async def fake_create(command: str, stdout=None, stderr=None, env=None) -> _FakeProc:
+        async def fake_create(command: str, stdout=None, stderr=None, env=None, cwd=None) -> _FakeProc:
             return proc
 
         monkeypatch.setattr(asyncio, "create_subprocess_shell", fake_create)
@@ -351,7 +351,7 @@ class TestPassthroughRunner:
 
         proc = _FakeProc()
 
-        async def fake_create(command: str, stdout=None, stderr=None, env=None) -> _FakeProc:
+        async def fake_create(command: str, stdout=None, stderr=None, env=None, cwd=None) -> _FakeProc:
             return proc
 
         monkeypatch.setattr(asyncio, "create_subprocess_shell", fake_create)
@@ -836,7 +836,7 @@ class TestFirejailAvailability:
             async def communicate(self):
                 return (b"hello", b"")
 
-        async def fake_shell(command: str, stdout=None, stderr=None, env=None):
+        async def fake_shell(command: str, stdout=None, stderr=None, env=None, cwd=None):
             return _FakeProc()
 
         monkeypatch.setattr(asyncio, "create_subprocess_shell", fake_shell)
@@ -1084,7 +1084,7 @@ class TestFirejailSessionWorkspace:
             async def communicate(self):
                 return (b"pw_out", b"")
 
-        async def fake_shell(command: str, stdout=None, stderr=None, env=None):
+        async def fake_shell(command: str, stdout=None, stderr=None, env=None, cwd=None):
             return _FakeProc()
 
         monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)

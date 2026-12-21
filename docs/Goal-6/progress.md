@@ -3,7 +3,7 @@
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
 - 状态：**in-progress**（E88 追加修复）
-- 当前步骤：88.13 已就绪，待开发。保留此前的[系统集成验收记录](step-08-system-integration-test/system-integration-test.md)，该记录未覆盖本次追加项。
+- 当前步骤：88.13 服务端实现完成，待复核与外部验收。保留此前的[系统集成验收记录](step-08-system-integration-test/system-integration-test.md)，该记录未覆盖本次追加项。
 
 ## E89 增量
 
@@ -263,6 +263,8 @@
 - 2026-12-21 用户原文 `auto`。G6 仅追加 88.13，沿用已放行的前置步骤，02B 本增量 skipped。授权目标内审批与本地收口提交，不含部署。规划首轮超迭代，按已核实事实重试通过。auto 模式自动放行（05b，brief、epics、E88、entries、Step 05 合并 SHA256 前缀 e7ce404bfcbb6ad5，按默认值执行）。status/next/find 核对 44 条，唯 88.13 就绪，无 drift、unknown 或依赖冲突。
 
 - 2026-12-21 88.13 修复前 3 项失败，直通修复后 3 项通过。首轮回归 7 个替身拒绝 cwd，218 通过，2 跳过。auto 模式自动放行（05b 补充，entries db27b1bcb3c71da336c84e3cdcc1983679eaf9ea，扩展写集以兼容进程替身并保留会话契约，验收条件不变）。
+- 2026-12-21 88.13 子任务误用上游 uv 渲染器，按 loop 预渲染角色恢复。首轮静态检查缺编码、仓内 TMPDIR 触发隔离守卫，显式 UTF-8 并恢复默认 pytest 临时目录后通过。宿主执行计划命令 231 通过、2 跳过，沙箱与委派 132 通过、4 跳过，会话、历史、记忆和冒烟 176 通过。反证 4 红，恢复 9 绿。静态契约、快照、Ruff、mypy 均过。
+- 88.13 单票复核通过，补禁止临时 chdir 的回归断言后 231 通过、2 跳过，Ruff 和静态契约通过。
 ## 默认裁决账本
 
 | 编号 | 事项 | 默认值 | 替代方案与影响面 |
@@ -370,11 +372,11 @@ python docs/Goal-6/scripts/check_tickets.py
 
 ## 交接块（下一轮入口）
 
-- 下一条：88.13 E88-S13（epic-88-audit-remediation）
-- 票树实测：counts {'total': 44, 'done': 42, 'dropped': 1, 'backlog': 1} / problems 空 / longest_remaining_chain ['88.13']
+- 下一条：88.13 E88-S13（epic-88-audit-remediation，在做）
+- 票树实测：counts {'total': 44, 'done': 42, 'dropped': 1, 'in-progress': 1} / problems 空 / longest_remaining_chain ['88.13']
 - 必读：tickets/epic-88-audit-remediation/ 下的 tickets/E88-S13-project-cwd-plan.md、epic-88-audit-remediation.md 和 epic-88-audit-remediation-retrospective.md。
 - 未关闭的门：无
-- 本轮结论：568b3593 已提交规划，先核对计划再改码。
+- 本轮结论：替身补充和会话兼容已复核。
 - 宿主上下文水位：低（本轮至多一条，无压缩，完整门禁不足两轮，续跑先读交接块）。
 
 ## 开放问题

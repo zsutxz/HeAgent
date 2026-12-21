@@ -94,7 +94,7 @@ class TestRunSubprocessShellCancelled:
 
         proc = _FakeProc()
 
-        async def fake_shell(command: str, stdout=None, stderr=None, env=None) -> _FakeProc:
+        async def fake_shell(command: str, stdout=None, stderr=None, env=None, cwd=None) -> _FakeProc:
             return proc
 
         monkeypatch = pytest.MonkeyPatch()
@@ -134,7 +134,7 @@ class TestRunSubprocessShellCancelled:
 
         proc = _FakeProc()
 
-        async def fake_shell(command: str, stdout=None, stderr=None, env=None) -> _FakeProc:
+        async def fake_shell(command: str, stdout=None, stderr=None, env=None, cwd=None) -> _FakeProc:
             return proc
 
         monkeypatch.setattr(asyncio, "create_subprocess_shell", fake_shell)
@@ -171,7 +171,7 @@ class TestRunSubprocessShellCancelled:
 
         proc = _FakeProc()
 
-        async def fake_shell(command: str, stdout=None, stderr=None, env=None) -> _FakeProc:
+        async def fake_shell(command: str, stdout=None, stderr=None, env=None, cwd=None) -> _FakeProc:
             return proc
 
         monkeypatch = pytest.MonkeyPatch()
@@ -351,7 +351,7 @@ class TestFirejailBackendFallback:
             async def communicate(self):
                 return (b"passthrough_out", b"")
 
-        async def fake_shell(command: str, stdout=None, stderr=None, env=None):
+        async def fake_shell(command: str, stdout=None, stderr=None, env=None, cwd=None):
             nonlocal shell_called
             shell_called = True
             return _FakeProc()
@@ -391,7 +391,7 @@ class TestFirejailBackendFallback:
             async def wait(self) -> int:
                 return -1
 
-        async def fake_shell(command: str, stdout=None, stderr=None, env=None):
+        async def fake_shell(command: str, stdout=None, stderr=None, env=None, cwd=None):
             return _FakeProc()
 
         monkeypatch.setattr(asyncio, "create_subprocess_shell", fake_shell)
@@ -584,7 +584,7 @@ class TestWinJobBackend:
             async def communicate(self):
                 return (b"winjob_fallback", b"")
 
-        async def fake_shell(command: str, stdout=None, stderr=None, env=None):
+        async def fake_shell(command: str, stdout=None, stderr=None, env=None, cwd=None):
             nonlocal shell_called
             shell_called = True
             return _FakeProc()
@@ -667,7 +667,7 @@ class TestWinJobBackend:
 
         monkeypatch.setattr(asyncio, "to_thread", fake_to_thread)
 
-        async def fake_shell(command, stdout=None, stderr=None, env=None):
+        async def fake_shell(command, stdout=None, stderr=None, env=None, cwd=None):
             nonlocal shell_called
             shell_called = True
             raise AssertionError("不应走 PassthroughRunner")
