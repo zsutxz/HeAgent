@@ -1,5 +1,5 @@
 ---
-review_loop_iteration: 0
+review_loop_iteration: 1
 ---
 # E89 规则加载收口复核
 
@@ -48,8 +48,23 @@ review_loop_iteration: 0
 
 ## 落改清单
 
-追加 entry E89-S09 接 F01、F05、F06，E89-S10 接 F03 和关闭来源补测，E89-S11 接 F07、F08、F11、F12 与读取一致性，E89-S12 接 F02、F04、F09、F10、F13。均待解决。原有工具异常与上下文日志不属于本次 /rules 输出，未修改。
+追加 entry E89-S09 接 F01、F05、F06，E89-S10 接 F03 和关闭来源补测，E89-S11 接 F07、F08、F11、F12 与读取一致性，E89-S12 接 F02、F04、F09、F10、F13。第一轮待解决，复核后均已落改，详见下表。原有工具异常与上下文日志不属于本次 /rules 输出，未修改。
+
+## 评审发现复核（20714952..2b7c4a4c）
+
+S01–12 均 built。原表保留第一轮发现。第二轮按提交核对如下，宿主验证已完成。
+
+- R1 对账 S09 的 F01、F05、F06。`loader.py:298–334` 计入待匹配规则，`rules_budget.py:37` 计分隔符，`rules_merge.py:21` 同源按路径重新竞争，空正文遮蔽但不计费。
+- R2 对账 S10 的 F03。`rules_command.py:110–133` 核原名，`test_context_rules_controls.py:31–100` 比对落盘字节。S11 的 F07、F08、F11、F12 见 `rules_match.py:140–157`、`rules_discovery.py:51–106,162–177`、`rules_merge.py:24–35` 和 `docs/frame/context.md:43–57`。读取时核文件身份，字符串和本机路径分开处理。
+- R3 对账 S12 的 F02、F04、F09、F10、F13。`system_prompt.py:71–89,198–269` 重建项目块，`loader.py:122–129` 复用候选。`test_context_rules_lifecycle.py:64–261` 检查恢复、清窗、取消、重试和路径只消费一次。旧快照缺区间且示例完整仿照生成结构时仍有歧义。
+
+| 命令 | 结果 |
+|---|---|
+| `python -m pytest -q tests/test_context_rules*.py tests/test_context_loader.py tests/test_agent_loop.py tests/test_slash_help.py tests/test_architecture_contracts.py tests/test_config_catalog.py tests/test_runtime_config.py::test_build_system_prompt_honors_snapshot tests/test_config.py::test_every_settings_field_is_documented_in_env_example` | Linux 339 通过，279.96 秒 |
+| `python -m pytest -q -o pythonpath= tests/test_context_rules_budget.py -k pending` | PYTHONPATH 指向隔离副本，去掉 loader.py:298 的待匹配判断后 3 失败 4 通过，复原 7 通过 |
+| `python -m ruff check $(git diff --name-only 20714952 2b7c4a4c -- src tests \| grep '\.py$')` | 通过 |
+| `python -m mypy src/heagent` | 257 文件通过 |
 
 ## 结论
 
-三路审读完成，镜头三共 13 项候选，其中 3 项高。尚未通过验收，不进入 Step 08。
+R1 复核 3 项、R2 复核 5 项、R3 原 13 项均通过。去重后 3 高、7 中、3 低，已由 S09–12 处理，未闭合 0。R1、R2 子会话另报测试结果，超出只读分工，表中只采宿主重跑结果。Windows 未实跑。
