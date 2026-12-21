@@ -74,6 +74,7 @@ nav:
           - 任务分类标签: development/agents/triage-labels.md
           - 项目术语与架构决策: development/agents/domain.md
   - 产品设计: design/design.md
+  - 产品路线图: design/roadmap.md
   - 迭代指南: iteration/index.md
   - 迭代历程: iteration/cycles.md
 

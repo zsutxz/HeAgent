@@ -13,7 +13,7 @@
 | 使用与排障 | [常见问题](guides/faq.md) · [错误索引](guides/errors.md) · [性能调优](guides/performance.md) · [沙箱机制](guides/sandbox.md) |
 | 开发与测试 | [项目概览](development/project.md) · [测试与门禁](development/testing.md) · [API 参考](development/api.md) |
 | AI 编程助手协作 | [任务与票据管理](development/agents/issue-tracker.md) · [任务分类标签](development/agents/triage-labels.md) · [项目术语与架构决策](development/agents/domain.md) |
-| 了解产品目标 | [产品设计](design/design.md) |
+| 了解产品目标 | [产品设计](design/design.md) · [产品路线图](design/roadmap.md) |
 | 了解系统实现 | [总体架构](architecture/README.md) · [术语表](GLOSSARY.md) |
 
 ## 当前事实
