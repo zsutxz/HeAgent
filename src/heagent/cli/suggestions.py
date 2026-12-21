@@ -46,7 +46,7 @@ class ErrorScenario(BaseModel):
 
     Attributes:
         key: 场景标识（稳定，用于 ``suggest_commands(scenario=...)`` 显式指定）。
-        label: 中文场景名（与 ``docs/errors.md`` 的「建议命令」表一一对应）。
+        label: 中文场景名（与 ``docs/guides/errors.md`` 的「建议命令」表一一对应）。
         keywords: 短语级关键词；按边界感知正则匹配（``port`` 不命中 ``support``）。
         suggestions: 该场景的命令建议，长度 ≥ :data:`MIN_SUGGESTIONS`。
     """

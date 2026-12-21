@@ -2,7 +2,7 @@
 
 > 状态：当前实现参考。历史来源与迁移索引见 [iteration/cycles.md §3.3 架构沿革](iteration/cycles.md)。维护责任：对应模块的变更提交者。
 
-> 相关文档：总览与快速开始见 [`README.md`](../README.md)，设计目标见 [`design.md`](design.md)，文档导航见 [`文档索引`](README.md)，部署边界见 [`deploy/README.md`](../deploy/README.md)，协作约定见 [`CLAUDE.md`](../CLAUDE.md)。本文为**代码实现层面的架构参考**，以当前 `src/` 实现为准。
+> 相关文档：总览与快速开始见 [`README.md`](../README.md)，设计目标见 [`design/design.md`](design/design.md)，文档导航见 [`文档索引`](README.md)，部署边界见 [`deploy/README.md`](../deploy/README.md)，协作约定见 [`CLAUDE.md`](../CLAUDE.md)。本文为**代码实现层面的架构参考**，以当前 `src/` 实现为准。
 
 ## 目录
 
@@ -193,7 +193,7 @@ Anthropic，以及四层容错包装：重试中间件（内层）→ 多密钥�
 
 `@tool` 装饰器从签名 + 类型提示 + docstring 生成 `ToolSchema` 并注册进 `ToolRegistry` 单例；
 `SafetyGuard`（工具名黑名单 + shell 命令模式）是执行链的最后一环，`ToolExecutor` 在它之前按 verdict 分发。
-`tools/sandbox/` 是子进程执行抽象（Passthrough / WinJob / Firejail / Docker 四档，见 [`sandbox.md`](sandbox.md)）；
+`tools/sandbox/` 是子进程执行抽象（Passthrough / WinJob / Firejail / Docker 四档，见 [`guides/sandbox.md`](guides/sandbox.md)）；
 `tools/path_safety.py` 是文件工具围栏与凭证 deny 的**单一实现**；`call_summary` 是工具调用「作用对象」
 摘要的唯一来源；`edits` 提供行尾保真 / diff 回执 / 落盘前快照。
 
@@ -461,7 +461,7 @@ WebSocket 入口（四端点、帧契约、三档监听模式、认证与 TLS、
 | Web 工具注入围栏 | `web_fetch` / `web_search` 返回路径已接 `guard_content`（命中内置注入签名即加 warning 标记透传，不阻断），与 MCP `bridge_result` 同语义；标记仅 observable defense-in-depth（边界地位见 §4.18），dreamer 的兜底要求见 4.6 dream.py |
 | 交互式审批非安全边界 | 审批闭环把「要不要执行」交给用户，边界地位见 §4.18（见 4.12 approval.py） |
 | 文件安全与凭证防护非边界 | path_safety 凭证 deny / scrub_sensitive_env 均为 defense-in-depth 启发式层，边界地位见 §4.18 |
-| 沙箱会话目录非安全边界 | `sandbox_session_workspace`（FR-1）只提供 per-run 目录约定：WinJob 仅把目录作为子进程 cwd（**零文件系统/网络隔离**），Firejail `--private` 亦无完整隔离——边界地位见 §4.18（机制见 `docs/sandbox.md`） |
+| 沙箱会话目录非安全边界 | `sandbox_session_workspace`（FR-1）只提供 per-run 目录约定：WinJob 仅把目录作为子进程 cwd（**零文件系统/网络隔离**），Firejail `--private` 亦无完整隔离——边界地位见 §4.18（机制见 `docs/guides/sandbox.md`） |
 | 沙箱后端分级 | `SandboxTier`（FR-2）container 档首个实现后端 `DockerRunner` 已落地（仅 shell 路径、默认链路未启用）；审批降级（`can_relax_approval`）已接入 `PolicyEngine`，仅当「真进沙箱 + 容器档 + 后端可用」时放松、弱后端一律维持原审批要求——分级的边界地位见 §4.18 |
 | 沙箱 env 豁免非安全边界 | `sandbox_env_allowlist`（FR-3）仅豁免 `scrub_sensitive_env` 剥离，边界地位见 §4.18 |
 | SandboxSession 非安全边界 | SandboxSession（FR-4）会话 cwd 保持仅「cd 前缀 + 尾捕获」约定，WinJob 无 FS 隔离、Firejail 无完整隔离——边界地位见 §4.18；crash 孤儿目录 GC/保留策略已交付（E40-D1；housekeeping.prune_sandbox_dirs + sandbox_dir_retention_days） |

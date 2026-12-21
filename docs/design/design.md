@@ -1,6 +1,6 @@
 # HeAgent 设计说明
 
-> 这份文档解释 HeAgent 想解决什么问题、刻意不解决什么问题，以及做设计取舍时遵循的原则。代码级实现细节见 [framework.md](framework.md)。
+> 这份文档解释 HeAgent 想解决什么问题、刻意不解决什么问题，以及做设计取舍时遵循的原则。代码级实现细节见 [framework.md](../framework.md)。
 
 ## 定位
 

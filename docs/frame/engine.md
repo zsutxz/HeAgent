@@ -17,7 +17,7 @@
 | `tasks.py` | 后台任务进度注册表（四态 + 百分比单调 + TTL/条数淘汰；生产者侧 `TaskScope`，查询侧经入口层注入 `GET /api/tasks`） |
 | `hooks.py` | `HookConfig`/`HookManager` — 用户可配置事件钩子（PreToolUse/PostToolUse/SessionStart/SessionEnd）；PostToolUse 的**非空 stdout 进对话上下文**（以工具结果附注形态追加，单条 ≤2000 / 单次调用累计 ≤4000 字符，超限显式截断标记；注入点在 ledger 记账之后 ⇒ 幂等缓存只存原始工具输出） |
 | `policy.py` | `PolicyEngine` — 准入 allowlist/blocklist、MCP 门控、工作区路径围栏、审批/沙箱裁决 |
-| `executor.py` | `ToolExecutor` — 按 verdict 分发；内部串行 `SafetyGuard.check()`；sandbox 路径默认 Passthrough，可注入后端；FR-1 会话目录经 `bind_sandbox_workspace` 送达；FR-2 后端强度档位经 `_runner_tier()` 查询并随 emit 事件 `sandbox_tier` 可观测（机制见 `docs/sandbox.md`；拆分见 §4.4 的 `tools/sandbox/` 说明） |
+| `executor.py` | `ToolExecutor` — 按 verdict 分发；内部串行 `SafetyGuard.check()`；sandbox 路径默认 Passthrough，可注入后端；FR-1 会话目录经 `bind_sandbox_workspace` 送达；FR-2 后端强度档位经 `_runner_tier()` 查询并随 emit 事件 `sandbox_tier` 可观测（机制见 `docs/guides/sandbox.md`；拆分见 §4.4 的 `tools/sandbox/` 说明） |
 | `store.py` | `RunStore` — 项目声明区 `<项目>/.heagent/runs/` 运行快照（async I/O + 原子写），`build_run_tree()` 按 `parent_run_id` 聚合；`prune(retention_days=)` 按 mtime 轻量回收过期快照 + 配套 `.lock` + `<run_id>/` 产物目录（不 load Pydantic；盘上名字不合 `RUN_ID_PATTERN` 的条目一律 debug 跳过、不猜路径），显式删除面 `delete(run_id)` 与回收入口都先过同一 pattern（不合形状即 `ValueError`、盘面不动——A88），由 `prune_runs_once()` 在全新 run 启动时触发一次；`execution_lock_path(run_id)` 给**执行权锁** `<run_id>.run.lock` 的落点（agent 侧持有，标记「谁正在执行这条 run」）。回收一律经 `persist.retire_lock` **先非阻塞拿锁再删**：拿到（= 确实没人在跑）才动记录 / 产物目录 / 锁本体，拿不到就整条留下等下一轮——持锁删锁会让「持有者锁旧 inode + 下一个执行者建新文件」同时成立，互斥在最糟的时刻失效；记录已不在、只剩一把过期执行权锁时由 `prune` 的**无主执行权锁**那遍按同一把锁回收（`.json.lock` 那类无主短锁另有一遍，不进执行权锁）；`rmtree` 中途失败留下的无主产物目录由**目录自身驱动**的一遍回收（记录驱动的候选在记录删掉之后再也看不到它）；`ledger.prune` 同一口径（持锁回收记录 + 配套锁），并补一遍 `reap_dangling_locks` 收拾「记录已没、锁还在」的残余。`heartbeat(run_id)` 写 `<run_id>.alive`（工具在途续租顺带调用，40s 一次），`close_stale_running()` 以「快照 `updated_at` 超 `RUN_STALE_IDLE_HOURS` **且** 心跳不新鲜」为收尾判据，且 load→判定→save 全程持**执行权锁**（非阻塞，拿不到即跳过：锁被占就是「有人在跑它」，比两条时间信号更强） |
 | `ledger.py` | `ExecutionLedger` — `<data_root>/ledger/` 幂等与租约（async I/O），防 window_reset 重发 + 防并发/重入；`heartbeat()` 由在途续租原语 `renew_lease_while_active`（本模块单源；`agent/tool_execution._renew_ledger_lease` 是其工具在途缝包装）与 `LedgerAudit`（audit-only 记账，`ToolExecutor.execute(audit=...)` 的可选审计面，幂等去重禁用）调用，使「过期 RUNNING = 孤儿」成为 prune 的可靠判据 |
 | `observability.py` | `EventBus`/`EngineEvent`/`LoggingObserver` — 运行时事件发布；`LoggingObserver` 经 `safe_logging.safe_log` 落日志（日志故障不改写调用方），并对 `target`/`details` 做启发式脱敏（`redact_secrets`/`redact_mapping`）；`EventBus.emit` 的观察者兜底同样走 `safe_log` |
@@ -53,7 +53,7 @@
   FAILED 的快照）：收尾当场就写 FAILED 并删心跳，事后无法再从盘上重判「本次扫到了谁」——需要按 id 决定后续处置的
   调用方（自动续跑）只能在此拿。短路（同进程二次调用 / `run_stale_idle_hours <= 0`）与故障分支一律返回 `[]`，
   单条快照的写 FAILED / 回填时钟 / 删心跳 / 逐条 WARNING 与汇总 INFO 文案**未变**。
-- **Sandbox 后端**：`execute_in_sandbox()` 默认 Passthrough 透传；`FirejailBackend` 仅隔离 shell 子进程、非完美边界（机制见 `docs/sandbox.md`）
+- **Sandbox 后端**：`execute_in_sandbox()` 默认 Passthrough 透传；`FirejailBackend` 仅隔离 shell 子进程、非完美边界（机制见 `docs/guides/sandbox.md`）
 - **安全边界**：SafetyGuard / PolicyEngine / sandbox 三层的边界地位见 §4.18。
 - **陈旧 run 收尾只看两条信号**：快照 `updated_at`（轮边界刷新）+ 工具在途心跳（`<run_id>.alive`）。
   因此「单轮 provider 调用」或「用户 `pause()` 暂停」超过 `RUN_STALE_IDLE_HOURS`（默认 6h）时，

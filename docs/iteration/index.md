@@ -2,13 +2,13 @@
 
 > 状态：历史历程与迭代方法。维护责任：各周期变更提交者。架构迁移索引见 [cycles.md](cycles.md) §3.3；历史测试数和状态不作为当前质量基线。
 
-> 本目录回答两件事：**项目是怎么一步步迭代到现在的**（历程，见 [cycles.md](cycles.md)），以及**怎么继续迭代**（流程，本文）。架构看 [`framework.md`](../framework.md)，愿景看 [`design.md`](../design.md)，本文只讲「迭代」这一维度。
+> 本目录回答两件事：**项目是怎么一步步迭代到现在的**（历程，见 [cycles.md](cycles.md)），以及**怎么继续迭代**（流程，本文）。架构看 [`framework.md`](../framework.md)，愿景看 [`design/design.md`](../design/design.md)，本文只讲「迭代」这一维度。
 
 ## 这份文档的位置
 
 | 文档 | 视角 | 回答 |
 |------|------|------|
-| `design.md` | 产品 | 为什么要做、目标与非目标 |
+| `design/design.md` | 产品 | 为什么要做、目标与非目标 |
 | `framework.md` | 架构 | 现在的实现怎么工作 |
 | **`iteration/`**（本目录） | 工程 | 怎么迭代过来的（`cycles.md`）、怎么继续迭代（`index.md`） |
 
@@ -180,7 +180,7 @@ brief  →  prd  →  architecture  →  epics  →  stories  →  quick-dev  �
 **下一步（候选，非承诺）**：
 
 - ✅→⏳ **生产化**（2026-11-23 更新）：PyPI 已发 `0.10.0`；`0.11.0` 已归节（Epic 72/73 的破坏性变更按 0.x「minor 即破坏性变更」口径走 minor）；2026-11-24 起对外版本号重编为 `0.2.0`（历史节保留），下一次发布打 `v0.2.0` tag。`ci.yml` 内 release job 已具备 build / twine check / OIDC 发布 / 多架构推送；仍缺 Docker Hub 镜像。
-- 🔮 **可选增强**：多模态（vision）、Web API 服务端（均与 `design.md` 当前非目标冲突，需重新评估）；Hooks 增强（`UserPromptSubmit`/`Stop`/`SubagentStop` 事件、参数模板引擎）。
+- 🔮 **可选增强**：多模态（vision）、Web API 服务端（均与 `design/design.md` 当前非目标冲突，需重新评估）；Hooks 增强（`UserPromptSubmit`/`Stop`/`SubagentStop` 事件、参数模板引擎）。
 
 ---
 
@@ -192,7 +192,7 @@ Epic 43-44 的实现已完成，Epic 45.3 补齐了无网络两-story 冒烟、c
 
 - 架构权威：[`framework.md`](../framework.md)（engine 模块见 4.12、已知缺口第五章）
 - 当前工作流：[`framework.md` §4.13](../framework.md#413-goal-驱动工作流-goal)（`he-goal` 技能包的 `workflow.md` 为 `/goal` 的可执行契约；`/loop` 契约在系统 `loop` 技能包）
-- 产品愿景：[`design.md`](../design.md)
+- 产品愿景：[`design/design.md`](../design/design.md)
 - **全周期回顾**：[`_bmad-output/retrospective-all-cycles.md`](../../_bmad-output/retrospective-all-cycles.md)
 - 迭代原始产物：`_bmad-output/epics/epic-01-10-主线规划周期/`、`_bmad-output/epics/epic-11-18-MCP集成周期/`（原 mcp-client/ + mcp-v2-upgrade/ + mcp-client-v2/，2026-08-18 合并）、`_bmad-output/epics/epic-S1-S4-沙箱硬化周期/`、`_bmad-output/epics/epic-19-20-健壮性硬化周期/`、`_bmad-output/epics/epic-21-24-质量工程周期/`、`_bmad-output/epics/epic-25-28-GUI界面周期/`、`_bmad-output/epics/epic-29-35-交互扩展周期/`、`_bmad-output/epics/epic-36-39-文件安全防护周期/`、`_bmad-output/epics/epic-40-沙箱会话化周期/`、`_bmad-output/epics/epic-41-目标驱动开发周期/`、`_bmad-output/epics/epic-42-BMad技能包运行时周期/`、`_bmad-output/epics/epic-43-46-目标级工作流周期/`、`_bmad-output/epics/epic-47-声明式BMad敏捷工作流周期/`、`_bmad-output/epics/epic-48-TCP网络接口周期/`、`_bmad-output/epics/epic-49-HTTP网页访问周期/`、`_bmad-output/epics/epic-50-网页控制台周期/`（原 `_bmad-output/patches/` 已于 2026-09-15 解散，补丁 spec 已按归属 epic 归位）
 - **sprint 状态（v6 历史权威）**：[`_bmad-output/Goal-2-v6/sprint-status.yaml`](../../_bmad-output/Goal-2-v6/sprint-status.yaml)（已归档、只读；覆盖 v6 全部周期与 Epic。v7 起状态真源是 goal 树自带的 `docs/<goal-id>/tickets/` 票树，指针 `docs/current`）

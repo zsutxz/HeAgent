@@ -22,7 +22,7 @@ theme:
   locale: zh
 
 # API 参考由 docstring 自动生成（`mkdocstrings` 的 python handler + `show_submodules`）：
-# 单页 `docs/api.md` 里每个核心包只有一条 `::: heagent.<包>` 指令，正文在源码 docstring 里 ⇒ API 文档与代码
+# 单页 `docs/development/api.md` 里每个核心包只有一条 `::: heagent.<包>` 指令，正文在源码 docstring 里 ⇒ API 文档与代码
 # 不存在「两份事实」。mkdocstrings 是**构建期工具**，声明在 `pyproject.toml` 的 `docs` extra
 # （与 mkdocs 同档）：`pip install -e ".[docs]"`，缺它时 `scripts/build_docs.py` 给安装提示。
 plugins:
@@ -61,15 +61,18 @@ nav:
       - WebSocket 入口: frame/websocket.md
       - 完整调用链: frame/call-chains.md
       - 目录结构: frame/layout.md
-  - 设计理念: design.md
+  - 使用指南:
+      - 常见问题: guides/faq.md
+      - 错误索引: guides/errors.md
+      - 性能调优: guides/performance.md
+      - 沙箱机制: guides/sandbox.md
+  - 开发参考:
+      - 项目概览: development/project.md
+      - 测试与门禁: development/testing.md
+      - API 参考: development/api.md
+  - 产品设计: design/design.md
   - 迭代指南: iteration/index.md
   - 迭代历程: iteration/cycles.md
-  - 测试与门禁: testing.md
-  - 常见问题: faq.md
-  - 错误索引: errors.md
-  - 性能调优: performance.md
-  - 沙箱机制: sandbox.md
-  - API 参考: api.md
 
 # `--strict` 下 warning 即 error。下面四条 ignore 都是**必需项**而非放水——它们是同一件事的
 # 四个面：`docs/` 是**仓库内**文档（按仓库相对路径写作），消费者是仓库读者与 CI 断言

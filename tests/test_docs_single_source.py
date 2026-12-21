@@ -20,12 +20,16 @@ _ALLOWED = {
 
 
 def test_tool_chain_full_form_is_single_sourced() -> None:
-    # 只扫架构文档面（CLAUDE.md + docs 顶层 + frame/ 分册）；票树（docs/<goal>/）是需求
+    # 只扫架构文档面（CLAUDE.md + docs 顶层及各专题目录）；票树（docs/<goal>/）是需求
     # 上下文与只读归档，引用固定事实合法，不在守卫面内。
     doc_files = (
         REPO / "CLAUDE.md",
         *sorted((REPO / "docs").glob("*.md")),
-        *sorted((REPO / "docs" / "frame").glob("*.md")),
+        *(
+            page
+            for group in ("frame", "guides", "development", "design")
+            for page in (REPO / "docs" / group).glob("*.md")
+        ),
     )
     hits = {
         p.relative_to(REPO).as_posix(): text.count(_CHAIN)

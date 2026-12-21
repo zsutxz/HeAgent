@@ -44,7 +44,7 @@ jobs:
       - name: Install mkdocs
         # mkdocs 与 mkdocstrings 是构建期工具、声明在 `pyproject.toml` 的 `docs` extra；不必安装
         # 包本体——版本号由 `scripts/build_docs.py` 用 AST 直接读 `src/heagent/__init__.py`。
-        # API 参考页需要 mkdocstrings 的 python handler（`docs/api.md` 只是 `:::` 壳）。
+        # API 参考页需要 mkdocstrings 的 python handler（`docs/development/api.md` 只是 `:::` 壳）。
         run: pip install mkdocs "mkdocstrings[python]"
 
       - name: Build docs (strict + version injected)

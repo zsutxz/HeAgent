@@ -912,7 +912,7 @@ def run_checks(settings: Settings, report: ConfigReport, *, registered_tools: se
                     code="doctor.check_crashed",
                     severity=Severity.WARNING,
                     message=f"Check {name!r} crashed: {type(exc).__name__}: {exc}",
-                    fix="re-run with LOG_LEVEL=DEBUG and report it if it persists (docs/errors.md)",
+                    fix="re-run with LOG_LEVEL=DEBUG and report it if it persists (docs/guides/errors.md)",
                 )
             )
     order = {Severity.ERROR: 0, Severity.WARNING: 1, Severity.INFO: 2}
@@ -947,7 +947,7 @@ def doctor_cmd(as_json: bool) -> None:
                 code="doctor.settings_unreadable",
                 severity=Severity.ERROR,
                 message=f"Configuration could not be solved: {type(exc).__name__}: {exc}",
-                fix="fix the reported file first, then re-run; see docs/errors.md section 3 (CLI 与启动期错误)",
+                fix="fix the reported file first, then re-run; see docs/guides/errors.md section 3 (CLI 与启动期错误)",
             )
         ]
     else:

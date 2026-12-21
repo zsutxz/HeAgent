@@ -64,7 +64,7 @@ bandit -r src/ -ll
 - **刷新规则（2026-11-13 补入）**：换机器、换 Python 大版本、或任一次实测与本表偏差 **>30%** 时重测并更新本表（参考：同一 HEAD 上已观察到全门 316 s / 302 s / 243 s 三值，量级一致、数字会漂）。
 - 容器内跑必须 `export PATH=<venv>/bin:$PATH`，否则 `quality_gate.py` 在 ruff 门直接失败（`ruff: not found`）。
   用 `SANDBOX_DOCKER_IMAGE=heagent-sandbox:3.11-gates` 时**不需要**前置：镜像已把 `pytest` / `ruff` / `mypy`
-  装进镜像 PATH（`docs/sandbox.md` §3.2），容器内直接 `pytest` / `ruff check` / `mypy src` 即可
+  装进镜像 PATH（`docs/guides/sandbox.md` §3.2），容器内直接 `pytest` / `ruff check` / `mypy src` 即可
   （2026-12-09 实测，见 §六 末条）。venv 前置只适用于基础镜像或未切镜像的场景。
 - **门数以代码为准（2026-11-13 补入）**：本地门数量与内容以 `scripts/quality_gate.py` 的 `COMMANDS` 元组为准（当前 8 门，首条是「第 0 门：静态契约预检」、第 0.5 门是「契约快照」；零依赖门必须排在首位，判据 `tests/test_ci_gate_parity.py::test_dependency_free_precheck_runs_first`）。文档与 `CLAUDE.md` 里「六门 / 七门 / 八门」之类的列举只是导读，**不在那里维护门数**。
 
@@ -116,7 +116,7 @@ python scripts/verify_baseline.py tests/test_cli_http_lifecycle.py -q
 ## 五、用例分层（L0–L3，2026-11-11 起）
 
 > 目的：让「改一轮代码该跑哪一层」有统一口径，而不是每次凭感觉决定跑全量还是只跑一个文件。
-> 各层耗时取自 `docs/testing.md` 上文的实测基线。
+> 各层耗时取自 `docs/development/testing.md` 上文的实测基线。
 
 ### L0 契约守卫（秒级，改任何代码都先跑）
 

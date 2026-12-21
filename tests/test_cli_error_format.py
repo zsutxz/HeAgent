@@ -4,7 +4,7 @@
 
 1. `with_hints` 的**形状**固定（首行原文 / `Try:` 列表 / `Docs:` 行），新增失败分支只要走它就不会漂移；
 2. 每个接入点都真的带上了选项与文档链接（不是只有 helper 正确而调用点漏用）；
-3. 代码里用的锚点在 `docs/errors.md` 里**真实存在**（防止文档改标题后留下死锚）。
+3. 代码里用的锚点在 `docs/guides/errors.md` 里**真实存在**（防止文档改标题后留下死锚）。
 """
 
 from __future__ import annotations

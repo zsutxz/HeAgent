@@ -16,7 +16,7 @@ HeAgent 的用户可见错误分三层，**先认形态再查表**：
 Error: <原消息，逐字保留>
   Try:
     - <可执行动作，一条一行>
-  Docs: docs/errors.md#三cli-与启动期错误
+  Docs: docs/guides/errors.md#三cli-与启动期错误
   Try these commands:
     - <可直接粘贴执行的命令>  # <这条命令用来做什么>
 ```
@@ -37,7 +37,7 @@ Error: <原消息，逐字保留>
 
 **码的现状**：传输层（`HttpErrorCode`）与框架层（`pub/exceptions.py::code`）都是封闭码集合；
 CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义分组与权威口径见
-[网络入口 4.16](frame/network.md)。
+[网络入口 4.16](../frame/network.md)。
 
 ## 一、传输层稳定错误码
 
@@ -94,15 +94,15 @@ CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义�
 | `code` | HTTP | 描述 | 原因 | 方案 |
 | --- | --- | --- | --- | --- |
 | `rate_limited` | 429 | 连接或订阅超额 | `HTTP_MAX_CONNECTIONS` / `HTTP_MAX_SUBSCRIBERS` / `WS_MAX_CONNECTIONS` 已满 | 关掉闲置页面或客户端；按实际并发调大对应上限 |
-| `timeout` | 无固定状态 | **WS 项目通道的提交上界**：适配器调控制台超过构造期 `submit_timeout`（默认 30s） | 提交链含配置求解与文件锁，卡住时不能无界占住连接；超时**结果未知**——run 可能已经建起来，客户端却没拿到 `run_id` | 唯一发送点是 `cli/ws_project_adapter._bounded`（提交与前置探测各一处，2026-11-26；2026-11-27 A77 起只认**该适配器自己**的上界——控制台内部自抛的 `TimeoutError` 原样上抛、按 `server_error` 处理，不会伪装成本码）；收到即按「可能已提交」处理：可重试，同项目若已被占用会先回 `run_conflict`；HTTP 侧的 `HTTP_IDLE_TIMEOUT` / `HTTP_TOOL_INFLIGHT_TIMEOUT` / `HTTP_REQUEST_TIMEOUT` 仍**不**用这个码（见 [frame/network.md](frame/network.md) 4.16） |
+| `timeout` | 无固定状态 | **WS 项目通道的提交上界**：适配器调控制台超过构造期 `submit_timeout`（默认 30s） | 提交链含配置求解与文件锁，卡住时不能无界占住连接；超时**结果未知**——run 可能已经建起来，客户端却没拿到 `run_id` | 唯一发送点是 `cli/ws_project_adapter._bounded`（提交与前置探测各一处，2026-11-26；2026-11-27 A77 起只认**该适配器自己**的上界——控制台内部自抛的 `TimeoutError` 原样上抛、按 `server_error` 处理，不会伪装成本码）；收到即按「可能已提交」处理：可重试，同项目若已被占用会先回 `run_conflict`；HTTP 侧的 `HTTP_IDLE_TIMEOUT` / `HTTP_TOOL_INFLIGHT_TIMEOUT` / `HTTP_REQUEST_TIMEOUT` 仍**不**用这个码（见 [frame/network.md](../frame/network.md) 4.16） |
 
 ### 边界类
 
 | `code` | HTTP | 描述 | 原因 | 方案 |
 | --- | --- | --- | --- | --- |
 | `origin_forbidden` | 403 | 请求的 `Origin` 未通过校验 | 跨源页面直接调用本地接口（CSRF 纵深防御） | 从同源页面访问；脚本调用请不带浏览器 `Origin` |
-| `not_found` | 404 | 路径不存在 | 端点拼错，或该能力在当前 listener 上未注册 | 对照 [README「HTTP 网页入口」](../README.md) 的端点表；WS listener 上没有任何 HTTP 路由 |
-| `method_not_allowed` | 405 | 路径存在但方法不对 | 用 GET 调了只接受 POST 的端点 | 换方法；[README](../README.md) 端点表的「方法与路径」列即契约 |
+| `not_found` | 404 | 路径不存在 | 端点拼错，或该能力在当前 listener 上未注册 | 对照 [README「HTTP 网页入口」](../../README.md) 的端点表；WS listener 上没有任何 HTTP 路由 |
+| `method_not_allowed` | 405 | 路径存在但方法不对 | 用 GET 调了只接受 POST 的端点 | 换方法；[README](../../README.md) 端点表的「方法与路径」列即契约 |
 
 ### 服务类
 
@@ -149,7 +149,7 @@ CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义�
 | `E_PROVIDER_RATE_LIMIT` | `ProviderRateLimitError` | Provider 限流（429 或响应体命中 rate 关键词） | 等限流窗口重置；密钥轮换 / 显式回退链会自动重试，也可 /provider 手工切 |
 | `E_PROVIDER_TIMEOUT` | `ProviderTimeoutError` | Provider 调用超时（408 / 504 或消息命中超时关键词） | 重试该调用；持续超时查网络与中转站健康度，必要时 /provider 换一家 |
 | `E_PROVIDER_RESPONSE_FORMAT` | `ProviderResponseFormatError` | Provider 返回体形状不符合预期（如 choices 为空） | 确认上游是否兼容中转站（响应契约漂移）；换官方端点或换 provider |
-| `E_TOOL` | `ToolError` | 工具执行失败（分类层，具体原因看子类） | 读工具返回正文（is_error=true）；路径类错误见 docs/faq.md 故障排查 |
+| `E_TOOL` | `ToolError` | 工具执行失败（分类层，具体原因看子类） | 读工具返回正文（is_error=true）；路径类错误见 docs/guides/faq.md 故障排查 |
 | `E_TOOL_ARGUMENT` | `ToolArgumentError` | 工具参数不合法（缺必填参数或参数形状不对） | 按工具 Schema 补参数；文件类工具的路径须过 path_safety（工作区相对路径） |
 | `E_TOOL_EXECUTION` | `ToolExecutionError` | 工具开始执行后失败（调用超时、server 断连等） | 读工具返回正文；MCP 工具查 server 连接状态与 call_timeout 配置 |
 | `E_TOOL_UNKNOWN` | `UnknownToolError` | 调用了未注册或未启用的工具名 | 核对工具名；确认该工具已注册且未被 ALLOWED_TOOLS / BLOCKED_TOOLS 过滤 |

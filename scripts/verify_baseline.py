@@ -5,7 +5,7 @@
     python scripts/verify_baseline.py tests/test_cli_http_lifecycle.py -q
     python scripts/verify_baseline.py tests/network -q -x
 
-为什么需要它（`docs/testing.md` 二）：本仓可能被多个会话并发编辑，`git stash` 会动工作区、影响别人；
+为什么需要它（`docs/development/testing.md` 二）：本仓可能被多个会话并发编辑，`git stash` 会动工作区、影响别人；
 `git worktree add --detach` 只读 HEAD、用完即删，是唯一不打扰并发编辑的取证方式。此前三个周期都把
 「`test_cli_http_lifecycle` 三条端口探针红」当环境噪声——事后查明是**判据缺陷**（`bind` 撞 TIME_WAIT），
 说明「凭记忆归因」不可靠，必须每次真的复跑。

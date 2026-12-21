@@ -170,7 +170,7 @@ def _report_provider_config_error(message: str) -> None:
         message,
         options=(
             "check the provider entry this message names in .env or ~/.heagent/setting.md",
-            "entry names are deepseek / claude / openai / kimi / ollama (see docs/faq.md)",
+            "entry names are deepseek / claude / openai / kimi / ollama (see docs/guides/faq.md)",
         ),
         anchor=ANCHOR_CLI_ERRORS,
     )

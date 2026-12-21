@@ -1,6 +1,6 @@
 """框架错误码注册表守卫（台账 A71：「只增不复用」）。
 
-既有断言只钉「唯一 + ``E_*`` 形态 + ``docs/errors.md`` 逐条一致」——因此
+既有断言只钉「唯一 + ``E_*`` 形态 + ``docs/guides/errors.md`` 逐条一致」——因此
 **改名**（``E_FOO`` → ``E_BAR``）与**把码挪给另一个类**都能静默通过，客户端拿旧码
 去匹配就失效了。这里补机器锚点：``tests/fixtures/contract_baselines/error_codes.json``
 冻结「码 → 类名」，基线里的每个码必须仍存在且仍归属同一个类；删除或改归属即红并点名该码。
@@ -92,7 +92,7 @@ def test_frozen_codes_still_map_to_the_same_class() -> None:
     issues = registry_drift(_codes_view(_baseline()), _codes_view(_snapshot("error_codes")))
     assert not issues, (
         "A71 violated: 框架错误码只增不复用——基线里的码不得删除或改归属"
-        "（如确实要改，先确认客户端与 docs/errors.md 已迁移，再 `--write` 重生基线）\n"
+        "（如确实要改，先确认客户端与 docs/guides/errors.md 已迁移，再 `--write` 重生基线）\n"
         + "\n".join(f"  - {issue}" for issue in issues)
     )
 

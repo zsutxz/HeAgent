@@ -1,7 +1,7 @@
 # 沙箱机制导读
 
 > **定位**：导读，不是权威。运行行为以 `src/` 为准；架构权威在
-> [`framework.md`](framework.md)（DockerRunner 段、已知缺口）；配置表在 [`frame/config.md`](frame/config.md)（`sandbox_*` 键）。
+> [`framework.md`](../framework.md)（DockerRunner 段、已知缺口）；配置表在 [`frame/config.md`](../frame/config.md)（`sandbox_*` 键）。
 > 本文补三件 `framework.md` 未成篇的内容：**端到端调用链**、**四档后端的行为差异**、
 > **`container` 档（2026-10-21）相对旧形态的变化**。
 >
@@ -13,7 +13,7 @@
 - 默认后端 = `PassthroughRunner`：直接 `create_subprocess`，**零隔离**。
 - 要真隔离必须换后端：`firejail`（本机 namespace，Linux/macOS）或 `docker`（每命令一次性容器）。
 - **所有后端都只覆盖 `shell` 路径**——文件工具、HTTP 工具、MCP 子进程都不在其中。
-- 安全口径（三层非边界 / OS 级沙箱兜底 / 本地与对外两种模式 / 端点可见性）见同目录 [`framework.md`](framework.md) 的「安全口径（canonical）」（§4.18）；本文件不重复论证。
+- 安全口径（三层非边界 / OS 级沙箱兜底 / 本地与对外两种模式 / 端点可见性）见同目录 [`framework.md`](../framework.md) 的「安全口径（canonical）」（§4.18）；本文件不重复论证。
 
 ## 1. 端到端调用链
 
@@ -226,7 +226,7 @@ MCP stdio 不放松）；② 后端 `tier.can_relax_approval` 为真；③ 后�
 
 **为什么不做共享容器（理由）**
 
-1. **它会拆掉一次性口径本身**：`docs/sandbox.md` 与 `tests/test_sandbox_gates_image.py`、会话目录（§4）都以
+1. **它会拆掉一次性口径本身**：`docs/guides/sandbox.md` 与 `tests/test_sandbox_gates_image.py`、会话目录（§4）都以
    「命令之间无残留状态」为不变量；共享容器让命令 B 看见命令 A 的半写入（`/tmp`、`site-packages`、进程内存），
    「复现一次失败」这件事从「跑同一条命令」变成「先复现前 N 条命令的历史」。
 2. **与只读元数据挂载的前提冲突**：E84 的 8 项 `:ro` 覆盖是**每次 `docker run`** 建立的（`build_run_argv` 的
@@ -342,7 +342,7 @@ MCP stdio 不放松）；② 后端 `tier.can_relax_approval` 为真；③ 后�
 
 ## 9. 配置键
 
-不在此重复。见 [`frame/config.md`](frame/config.md) 配置表：`sandbox_backend` / `sandbox_mode` /
+不在此重复。见 [`frame/config.md`](../frame/config.md) 配置表：`sandbox_backend` / `sandbox_mode` /
 `sandbox_network` / `sandbox_enforce` / `sandbox_firejail_path` / `sandbox_docker_image` /
 `sandbox_docker_digest` / `sandbox_session_workspace` / `sandbox_session_keep` /
 `sandbox_dir_retention_days` / `sandbox_memory_limit_mb` / `sandbox_cpu_seconds` /

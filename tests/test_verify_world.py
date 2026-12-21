@@ -3,7 +3,7 @@
 判据只认**子进程退出码 + 稳定输出行**——`ledger` 的语义就是「一条命令说清这次 run 有没有留痕」，
 所以测试也走同一条命令行面（不 import 脚本内部函数，避免「函数对、CLI 错」的假绿）。
 
-三档互斥（`docs/testing.md` §二 与 `scripts/verify_baseline.py` 的 VERDICT 词汇同形，新增 `LEAK`）：
+三档互斥（`docs/development/testing.md` §二 与 `scripts/verify_baseline.py` 的 VERDICT 词汇同形，新增 `LEAK`）：
 
 - ``0 CLEAN``：声明的路径全都不存在；
 - ``1 LEAK``：至少一条还在，且**逐条点名**；

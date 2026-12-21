@@ -614,7 +614,7 @@ _DOCTOR_SRC = _REPO_ROOT / "src" / "heagent" / "cli" / "doctor.py"
 _DOCTOR_COUNT_DOCS: tuple[tuple[str, bool, bool], ...] = (
     # (相对路径, 是否声明检查组数, 是否声明诊断码数)
     ("README.md", False, True),
-    ("docs/faq.md", True, True),
+    ("docs/guides/faq.md", True, True),
     ("docs/frame/cli.md", True, True),
     ("docs/frame/layout.md", True, True),
 )
@@ -688,7 +688,7 @@ class TestDoctorDocsCountParity:
         expected_groups, expected_codes = _extract_doctor_source_counts(_DOCTOR_SRC.read_text(encoding="utf-8"))
         stale_docs = {
             "README.md": "| `heagent doctor` | 只读配置诊断（30 个诊断码） |",
-            "docs/faq.md": "共 **30 个诊断码**（11 组检查）",
+            "docs/guides/faq.md": "共 **30 个诊断码**（11 组检查）",
             "docs/frame/cli.md": "| `doctor.py` | 11 组检查产出 30 个诊断码 |",
             "docs/frame/layout.md": "doctor.py # 11 组检查 / 30 个诊断码",
         }

@@ -352,15 +352,15 @@ def test_git_metadata_mounts_spec_for_drive_letter_workspace(  # 判据26h：盘
 
 
 def test_docs_list_every_whitelisted_metadata_path():  # 判据26i：文档 ↔ 代码白名单
-    """`docs/sandbox.md` 必须逐项列出白名单 8 项——代码加第 9 项时文档静默漂移就没有牙了。
+    """`docs/guides/sandbox.md` 必须逐项列出白名单 8 项——代码加第 9 项时文档静默漂移就没有牙了。
 
     比对**叶名**（`config.worktree` / `gitdir` / `commondir` …）而非整条 pattern：成文用的是
     `.git/worktrees/*/{config.worktree,gitdir,commondir}` 这类归并写法，逐字比 pattern 会误判。
     """
-    docs = (Path(__file__).resolve().parents[1] / "docs" / "sandbox.md").read_text(encoding="utf-8")
+    docs = (Path(__file__).resolve().parents[1] / "docs" / "guides" / "sandbox.md").read_text(encoding="utf-8")
     leaves = {item.rsplit("/", 1)[-1] for item in _GIT_METADATA_WHITELIST}
     missing = sorted(leaf for leaf in leaves if leaf not in docs)
-    assert missing == [], f"docs/sandbox.md 缺这些白名单项的成文：{missing}"
+    assert missing == [], f"docs/guides/sandbox.md 缺这些白名单项的成文：{missing}"
     assert ".git/worktrees/*/" in docs, "worktrees/* 的展开形态必须成文"
 
 

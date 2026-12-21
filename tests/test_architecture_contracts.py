@@ -863,7 +863,7 @@ def test_documented_slash_commands_exist_in_registry() -> None:
             # 只认反引号包裹的 `/name`——路径（.heagent/commands）不是斜杠命令。
             documented.update(re.findall(r"`/([a-z][a-z0-9-]*)`", line))
     faq_section = (
-        (SRC.parents[1] / "docs" / "faq.md")
+        (SRC.parents[1] / "docs" / "guides" / "faq.md")
         .read_text(encoding="utf-8")
         .split("### 交互模式有哪些斜杠命令？", 1)[1]
         .split("\n### ", 1)[0]
@@ -1021,7 +1021,7 @@ def test_live_files_hold_no_reference_to_the_removed_tcp_entry() -> None:
     targets += [root / name for name in ("README.md", "AGENTS.md", "CLAUDE.md", ".env.example")]
     # 显式列举而非 `docs/*.md`：`docs/news.md` 是**生成物**（且被 gitignore），新闻正文里出现
     # `tcp` 完全正常，把它扫进来只会产生假红；`docs/iteration/` 是历史历程，按「历史不动」豁免。
-    targets += [root / "docs" / name for name in ("README.md", "framework.md", "design.md")]
+    targets += [root / "docs" / name for name in ("README.md", "framework.md", "design/design.md")]
     offenders: dict[str, list[str]] = {}
     for path in targets:
         if not path.exists():

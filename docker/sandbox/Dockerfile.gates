@@ -17,7 +17,7 @@
 #
 # 构建（只能在宿主：容器内既无 docker CLI 也无 socket；用仓库根作构建上下文，脚本已封装）：
 #   powershell -ExecutionPolicy Bypass -File scripts\build_sandbox_gates.ps1
-# 切换（`.env`，改完重启 heagent 进程；同一镜像也用于 MCP stdio 容器，见 docs/sandbox.md §3.2）：
+# 切换（`.env`，改完重启 heagent 进程；同一镜像也用于 MCP stdio 容器，见 docs/guides/sandbox.md §3.2）：
 #   SANDBOX_DOCKER_IMAGE=heagent-sandbox:3.11-gates
 #   若设了 SANDBOX_DOCKER_DIGEST，必须清空——digest 钉的是旧镜像的 repo digest。
 ARG BASE=heagent-sandbox:3.11

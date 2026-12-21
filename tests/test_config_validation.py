@@ -274,7 +274,7 @@ class TestRendering:
         err = capsys.readouterr().err
         assert "No API key configured" in err
         assert "Try:" in err
-        assert "Docs: docs/errors.md#" in err
+        assert "Docs: docs/guides/errors.md#" in err
         assert "DEEPSEEK_API_KEY" in err
 
     def test_ensure_startup_config_silent_when_ok(self, capsys: pytest.CaptureFixture[str]) -> None:
@@ -309,7 +309,7 @@ class TestRendering:
         assert "configuration could not be loaded" in err
         assert "MAX_ITERATIONS must be >= 1" in err
         assert "Try:" in err
-        assert "Docs: docs/errors.md#" in err
+        assert "Docs: docs/guides/errors.md#" in err
 
 
 class TestPerformanceAndPurity:

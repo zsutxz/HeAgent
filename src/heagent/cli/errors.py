@@ -24,8 +24,8 @@ from heagent.cli.suggestions import MIN_SUGGESTIONS, CommandSuggestion, suggest_
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-#: 错误索引文档（仓库相对路径）。锚点按 GitHub 的 slug 规则拼，与 `docs/errors.md` 的标题一一对应。
-ERRORS_DOC = "docs/errors.md"
+#: 错误索引文档（仓库相对路径）。锚点按 GitHub 的 slug 规则拼，与 `docs/guides/errors.md` 的标题一一对应。
+ERRORS_DOC = "docs/guides/errors.md"
 
 #: 「CLI 与启动期错误」那一节的锚点。集中成常量，测试才能一次性校验它没随文档标题漂移。
 ANCHOR_CLI_ERRORS = "三cli-与启动期错误"
@@ -96,7 +96,7 @@ def with_hints(
     Args:
         message: 原始错误消息（原样放在块首，可含 ``[]`` 前缀形态或换行）。
         options: 可执行动作，每条一句话，**至少一条**——空列表会产出只有标题没有条目的畸形块。
-        anchor: ``docs/errors.md`` 的标题锚点（不带 ``#``）；为空时只链到文档首页。
+        anchor: ``docs/guides/errors.md`` 的标题锚点（不带 ``#``）；为空时只链到文档首页。
         commands: 命令建议；``None``（默认）时输出与三段块完全一致，不追加任何段落。
 
     Returns:
@@ -130,7 +130,7 @@ def with_command_hints(
     Args:
         message: 原始错误消息；原样置于块首，同时作为场景推断的输入。
         options: 可执行动作（至少一条）。
-        anchor: ``docs/errors.md`` 的标题锚点。
+        anchor: ``docs/guides/errors.md`` 的标题锚点。
         scenario: 显式场景 key；为空时按 ``message`` 的关键词推断，推断不出走兜底建议。
 
     Returns:

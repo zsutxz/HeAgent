@@ -34,8 +34,8 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 | 逐模块机制细节（子模块表、参数与默认值、逐 kind 发射点、调用链） | [`docs/frame/`](docs/frame/README.md)（编号同 framework 的 §4.x） |
 | 安全口径（canonical）：三层非边界 / OS 沙箱兜底 / `local` · `lan` · `external` 三档 / 端点可见性 / 已知缺口 | [`docs/framework.md` §4.18](docs/framework.md#418-安全口径canonical) |
 | 缺口台账与规划产物布局（goal 树、`_bmad-output/` 三代归档、台账守卫测试） | [`docs/framework.md` §8.5](docs/framework.md#85-台账与规划产物布局) |
-| 门禁红了怎么分诊（`verify_baseline` 的 VERDICT 判读、耗时基线、marker 口径） | [`docs/testing.md`](docs/testing.md) |
-| 沙箱后端、四档分级与会话目录 | [`docs/sandbox.md`](docs/sandbox.md) |
+| 门禁红了怎么分诊（`verify_baseline` 的 VERDICT 判读、耗时基线、marker 口径） | [`docs/development/testing.md`](docs/development/testing.md) |
+| 沙箱后端、四档分级与会话目录 | [`docs/guides/sandbox.md`](docs/guides/sandbox.md) |
 | 文档职责、权威顺序与阅读路径 | [`docs/README.md`](docs/README.md) |
 | 当前 goal 与票树 | 指针 `docs/current` → `docs/<goal-id>/tickets/`：`tickets.py {status,next,mark} <goal\|epic 目录>`（**子命令在前**、目录按位置参数传，省略 `--project-root`；不带目录时按 `_bmad/custom/config.user.toml` 的 `active_initiative` 定位），`mark` 是状态唯一合法写路径 |
 
@@ -60,7 +60,7 @@ HeAgent 执行 `shell` / 读写文件 / 调外部 API，并可连接**外部 MCP
 ## 代理必须记住的三条操作口径
 
 - **在仓库根启动**：`workspace_root` = 进程 cwd（从盘根启动会把整盘挂进容器沙箱）；Windows 用 `powershell scripts/start_heagent.ps1`
-- **门禁红了第一步**：`python scripts/verify_baseline.py <用例> -q` 判「环境产物 vs 回归」，判读见 `docs/testing.md`
+- **门禁红了第一步**：`python scripts/verify_baseline.py <用例> -q` 判「环境产物 vs 回归」，判读见 `docs/development/testing.md`
 - **测试约定**：`StubProvider` 模拟、不调真实 API；provider 测试放 `tests/providers/`；异步由 `pytest-asyncio` 自动驱动
 
 ## 扩展点（详解见 `docs/frame/providers.md` / `docs/frame/tools.md`）

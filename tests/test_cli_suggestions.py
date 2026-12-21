@@ -7,7 +7,7 @@
    `interactive._build_slash_registry()` 的注册表、`--flag` 是该 click 命令真有的参数——用反射而不
    硬编码清单，命令表变了测试自动跟上；
 3. 关键词匹配有边界（`port` 不命中 `support` / `export`），未命中走兜底且兜底也 ≥2 条；
-4. `docs/errors.md` 真的写了这一节，每个场景 label 都能在文档里找到，既有锚点没漂。
+4. `docs/guides/errors.md` 真的写了这一节，每个场景 label 都能在文档里找到，既有锚点没漂。
 """
 
 from __future__ import annotations
@@ -33,9 +33,9 @@ from heagent.cli.suggestions import (
 if TYPE_CHECKING:
     import click
 
-_DOC_PATH = Path(__file__).resolve().parents[1] / "docs/errors.md"
+_DOC_PATH = Path(__file__).resolve().parents[1] / "docs/guides/errors.md"
 
-#: 每个场景一条真实错误文本（取自 `docs/errors.md` 第三节与 `http.py` / `wiring.py` 的既有文案）。
+#: 每个场景一条真实错误文本（取自 `docs/guides/errors.md` 第三节与 `http.py` / `wiring.py` 的既有文案）。
 _SAMPLES: dict[str, str] = {
     "credentials": "Error: No API key configured. Set DEEPSEEK_API_KEY, ANTHROPIC_API_KEY",
     "ws_token": "WS server configuration is invalid: auth-enforcing WS listeners require WS_AUTH_TOKEN",

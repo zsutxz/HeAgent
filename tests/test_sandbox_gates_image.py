@@ -34,7 +34,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 GATES_DOCKERFILE = REPO_ROOT / "docker" / "sandbox" / "Dockerfile.gates"
 BUILD_SCRIPT = REPO_ROOT / "scripts" / "build_sandbox_gates.ps1"
 DOCKER_MODULE = REPO_ROOT / "src" / "heagent" / "tools" / "sandbox" / "docker.py"
-SANDBOX_DOC = REPO_ROOT / "docs" / "sandbox.md"
+SANDBOX_DOC = REPO_ROOT / "docs" / "guides" / "sandbox.md"
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
 
 
@@ -215,7 +215,7 @@ def test_windows_powershell_scripts_carry_a_utf8_bom() -> None:
 
 
 def test_docs_index_the_new_criterion_file() -> None:
-    """`docs/sandbox.md` §8 的判据目录必须收录本文件——那张表是判据位置的唯一索引。"""
+    """`docs/guides/sandbox.md` §8 的判据目录必须收录本文件——那张表是判据位置的唯一索引。"""
     index = _section(_read(SANDBOX_DOC), "## 8. ")
     assert "tests/test_sandbox_gates_image.py" in index, (
         "§8 判据位置表漏登 tests/test_sandbox_gates_image.py（新判据必须有索引行）"

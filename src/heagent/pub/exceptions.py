@@ -38,7 +38,7 @@ HeAgentError`` 覆盖全部框架异常。
 **错误码**：每个类带 ``code: ClassVar[str]``（形态 ``E_<分类>_<具体>``），实例经
 ``exc.code`` 读到同一个值。码一经发布不改名、不复用（只增）；非框架异常由
 :func:`error_code_of` 统一兜底为 ``E_UNKNOWN`` 而不抛。:func:`error_catalog` 给出
-「码 → 类名 / 描述 / 建议」的程序化清单，``docs/errors.md`` 的码表由测试与本清单
+「码 → 类名 / 描述 / 建议」的程序化清单，``docs/guides/errors.md`` 的码表由测试与本清单
 **逐条**比对（不手抄第二份）。
 
 **兼容约定**：
@@ -171,7 +171,7 @@ class ToolError(HeAgentError):
 
     code: ClassVar[str] = "E_TOOL"
     description: ClassVar[str] = "工具执行失败（分类层，具体原因看子类）"
-    suggestion: ClassVar[str] = "读工具返回正文（is_error=true）；路径类错误见 docs/faq.md 故障排查"
+    suggestion: ClassVar[str] = "读工具返回正文（is_error=true）；路径类错误见 docs/guides/faq.md 故障排查"
 
 
 class ToolArgumentError(ToolError, ValueError):

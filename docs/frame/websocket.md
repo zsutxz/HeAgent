@@ -117,7 +117,7 @@ grep -aE 'ws event=(command_rejected|frame_rejected)' logs/heagent-*.log | tail 
   对会校主机名的客户端就是失联前兆；`curl`、`openssl s_client -verify_hostname` 等标准校验路径同理。
   该告警只喊不停。
 - 三个客户端本地错误码（`pin_mismatch` / `cert_expired` / `cert_unreadable`）服务端**不产生**，
-  定义与 UI 要点见 `docs/errors.md` 第四节。
+  定义与 UI 要点见 `docs/guides/errors.md` 第四节。
 
 **三个常见误区**
 

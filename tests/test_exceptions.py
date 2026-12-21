@@ -6,7 +6,7 @@
   「分类」祖先（根与分类自身除外）——分类层是 ``except`` 一整类的唯一依据。
 - **覆盖**：provider / tool / engine / agent 四类各 ≥3 个专用异常；新增类必须有真实 ``raise``
   点（源码文本判据），不允许为凑数加死类。
-- **错误码**：code 唯一、形态 ``E_*``；``error_catalog()`` 与 ``docs/errors.md`` 的码表逐条一致
+- **错误码**：code 唯一、形态 ``E_*``；``error_catalog()`` 与 ``docs/guides/errors.md`` 的码表逐条一致
   （文档不手抄第二份事实）。
 """
 
@@ -33,7 +33,7 @@ from heagent.pub.exceptions import (
 )
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "heagent"
-DOCS = Path(__file__).resolve().parents[1] / "docs" / "errors.md"
+DOCS = Path(__file__).resolve().parents[1] / "docs" / "guides" / "errors.md"
 
 #: 分类层（直接挂在根下的第二级基类）。
 CATEGORIES = (ProviderError, ToolError, EngineError, AgentError, SessionError, ConfigurationError)
@@ -170,7 +170,7 @@ class TestErrorCodes:
         assert error_code_of(exc_mod.ProviderAuthError("401")) == "E_PROVIDER_AUTH"
 
     def test_docs_code_table_matches_the_catalog(self) -> None:
-        """``docs/errors.md`` 的码表与 ``error_catalog()`` 逐条一致（行序与内容都不许漂）。"""
+        """``docs/guides/errors.md`` 的码表与 ``error_catalog()`` 逐条一致（行序与内容都不许漂）。"""
         rows = _parse_docs_code_table()
         catalog = error_catalog()
         assert len(rows) == len(catalog), f"文档码表 {len(rows)} 行，catalog {len(catalog)} 行"
@@ -190,7 +190,7 @@ def _sources() -> str:
 
 
 def _parse_docs_code_table() -> list[tuple[str, str, str, str]]:
-    """解析 ``docs/errors.md`` 第二节的码表为 ``(code, class, description, suggestion)``。"""
+    """解析 ``docs/guides/errors.md`` 第二节的码表为 ``(code, class, description, suggestion)``。"""
     text = DOCS.read_text(encoding="utf-8")
     section = text.split("## 二、框架异常", 1)[1].split("## 三、CLI 与启动期错误", 1)[0]
     rows: list[tuple[str, str, str, str]] = []
@@ -210,5 +210,5 @@ def _parse_docs_code_table() -> list[tuple[str, str, str, str]]:
         if len(cells) != 4 or set(cells[0]) <= {"-", " "}:
             continue
         rows.append((cells[0].strip("`"), cells[1].strip("`"), cells[2], cells[3]))
-    assert rows, "未从 docs/errors.md 解析出错码表"
+    assert rows, "未从 docs/guides/errors.md 解析出错码表"
     return rows

@@ -283,7 +283,7 @@ async def test_real_git_metadata_mounts_are_read_only(tmp_path: Path):
     ``git commit`` 必然以 ``nothing to commit`` 非零退出 ⇒ 实现正确时也必红。
 
     容器内 git 一律带 ``-c safe.directory=/workspace``——挂载后容器 uid 与宿主属主不匹配
-    （``docs/sandbox.md`` §6），不带它三段都会被 ownership 检查挡在 git 之前，判据就退化成
+    （``docs/guides/sandbox.md`` §6），不带它三段都会被 ownership 检查挡在 git 之前，判据就退化成
     「git 根本没跑起来」。
 
     宿主前提（缺则显性 skip，不计入判据）：① 宿主有 `git`（造基线仓库）；② 宿主属主与容器
@@ -335,7 +335,7 @@ async def test_real_git_metadata_mounts_are_read_only(tmp_path: Path):
 
     assert "dubious ownership" not in result.lower(), (
         "git blocked by ownership, not mounts（若是 Permission denied，先查宿主属主与容器 uid 是否对齐，"
-        f"见 docs/sandbox.md §6）: {result[:300]}"
+        f"见 docs/guides/sandbox.md §6）: {result[:300]}"
     )
     problems = _git_metadata_probe_problems(result)
     assert problems == [], f"AD-84-2 只读面未达成 {problems}\n--- container output ---\n{result[:1500]}"

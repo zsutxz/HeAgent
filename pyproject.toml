@@ -63,7 +63,7 @@ dev = [
 ]
 # 文档站构建（CI 的 `mkdocs build --strict` 文档门）用的构建期工具，**不进** `dev` 组：
 # 库用法与测试都不需要它们。沙箱门禁镜像经 `requirements.lock` 一并装进镜像 ⇒ 容器内也能跑文档门
-# （`docs/sandbox.md` §3.2）。
+# （`docs/guides/sandbox.md` §3.2）。
 docs = [
     "mkdocs>=1.6,<2",
     "mkdocstrings[python]>=1.0,<2",

@@ -358,7 +358,7 @@ def cert_covers(host: str, port: str, exe: str) -> bool | None:
 
 
 def report_san(address: str) -> None:
-    """只提示：客户端只认 SPKI pin、不校主机名（`docs/errors.md` 第四节）⇒ SAN 不覆盖也能连。"""
+    """只提示：客户端只认 SPKI pin、不校主机名（`docs/guides/errors.md` 第四节）⇒ SAN 不覆盖也能连。"""
     host, _, port = address.partition(":")
     exe = shutil.which("openssl")
     if not exe:

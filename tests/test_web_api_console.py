@@ -339,7 +339,7 @@ class TestApiConsoleProbe:
         bad = run_panels_probe("api-get", tmp_path)["bad"]
 
         assert bad["output"].startswith("HTTP 400 (")
-        assert bad["status"] == "bad_request: path is required", "错误信封的 code 原样展示（便于查 docs/errors.md）"
+        assert bad["status"] == "bad_request: path is required", "保留原始错误码，见 docs/guides/errors.md"
         assert bad["state"] == "failed"
 
     def test_local_guards_send_nothing(self, tmp_path: Path) -> None:

@@ -62,7 +62,7 @@ def test_error_block_is_unchanged_when_debug_mode_is_off() -> None:
     """默认（关闭）时错误块逐字不变——三段块形状是既有契约。"""
     rendered = with_hints("boom", options=["do this"])
     assert TRACEBACK_HEADER not in rendered
-    assert rendered == "boom\n  Try:\n    - do this\n  Docs: docs/errors.md"
+    assert rendered == "boom\n  Try:\n    - do this\n  Docs: docs/guides/errors.md"
 
 
 def test_error_block_carries_traceback_when_debug_mode_is_on(settings_isolated: pytest.MonkeyPatch) -> None:
@@ -73,7 +73,7 @@ def test_error_block_carries_traceback_when_debug_mode_is_on(settings_isolated: 
         raise ValueError("boom-debug")
     except ValueError:
         rendered = with_hints("boom", options=["do this"])
-    assert "  Try:\n    - do this\n  Docs: docs/errors.md\n" in rendered
+    assert "  Try:\n    - do this\n  Docs: docs/guides/errors.md\n" in rendered
     assert rendered.rstrip().splitlines()[0] == "boom"
     tail = rendered[rendered.index(TRACEBACK_HEADER) :]
     assert "ValueError: boom-debug" in tail

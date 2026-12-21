@@ -246,7 +246,7 @@ WS_AUTH_TOKEN: <随机长串，建议 openssl rand -hex 32 生成>
   没有 token 这一道门，同网段任何设备都能驱使代理（仍是单用户语义：能提交 run 就能让 Agent 执行
   `shell`），只能靠网络侧兜底（不映射公网、不在不可信网络长期监听）。
 - 经 HTTP 或 WS 提交的 run 会真的执行 Agent（含 `shell` 工具）⇒ **容器沙箱档（`--sandbox docker`）
-  强烈建议**（`.env` 里 `SANDBOX_BACKEND=docker`）；它仍不是绝对边界，见 `docs/sandbox.md`。
+  强烈建议**（`.env` 里 `SANDBOX_BACKEND=docker`）；它仍不是绝对边界，见 `docs/guides/sandbox.md`。
 - 浏览器 WebSocket API 无法自定义请求头 ⇒ 对外模式面向 IDE 插件 / 桌面客户端；浏览器侧仍用 HTTP 控制台。
 
 ## 生产前检查项
