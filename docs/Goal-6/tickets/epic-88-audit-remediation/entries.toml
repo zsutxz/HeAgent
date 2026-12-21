@@ -189,3 +189,18 @@ hitl = false
 refine = false
 parallel_group = "project-cwd"
 write_set = ["src/heagent/tools/sandbox/process.py", "src/heagent/tools/path_safety.py", "tests/test_sandbox.py", "tests/test_coverage_sandbox.py", "src/heagent/tools/sandbox/firejail.py", "src/heagent/tools/sandbox/docker.py", "src/heagent/tools/sandbox/winjob.py", "src/heagent/tools/sandbox/session.py", "tests/test_shell_project_workspace.py"]
+
+[[entry]]
+id = 14
+code = "E88-S14"
+type = "story"
+title = "E88-S14 · 单独向客户端报告 AI 服务调用失败"
+description = "客户端通过错误码识别上游模型服务失败，保留现有运行终态和非上游错误行为。"
+verify = "python -m pytest -q tests/test_http_agent_api.py tests/network/test_ws_e2e.py tests/network/test_http_run_service.py tests/network/test_run_detail_endpoint.py tests/network/test_ws_event_contract.py tests/network/test_ws_protocol.py"
+covers = ["R12"]
+after = []
+risk = "medium"
+hitl = false
+refine = false
+parallel_group = "ai-server-error"
+write_set = ["src/heagent/network/http_protocol.py", "src/heagent/network/http_server/service.py", "tests/test_http_agent_api.py", "tests/network/test_ws_e2e.py", "docs/frame/network.md"]

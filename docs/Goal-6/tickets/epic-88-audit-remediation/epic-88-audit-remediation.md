@@ -4,7 +4,7 @@ code: E88
 parent: brief
 slug: epic-88-audit-remediation
 title: E88 · 2026-12-16 全项目审查整改与回归验证
-covers: ["R13", "R14", "R15", "R16", "R17", "R18", "R19", "R20", "R21", "R22", "R31"]
+covers: ["R13", "R14", "R15", "R16", "R17", "R18", "R19", "R20", "R21", "R22", "R31", "R32"]
 sources: ["docs/Goal-6/architecture-audit-remediation/architecture-audit-remediation.md", "docs/Goal-6/prd-audit-remediation/prd-audit-remediation.md", "docs/audit/audit-2026-12-16.md", "docs/audit/audit-2026-12-20-fromclient-heagent-project-cwd.md"]
 after: []
 risk: high
@@ -50,6 +50,7 @@ status: in-progress
 - R10（父 R22，P3-02）镜像版本可追溯。指定 VERSION 构建后，检查 OCI 版本标签与输入一致。
 
 - R11（父 R31，P0）[88.13](tickets/E88-S13-project-cwd-plan.md) 修复 Shell 工作目录未跟随目标项目的问题。
+- R12（父 R32）[88.14](tickets/E88-S14-ai-server-error-plan.md) 单独向客户端报告 AI 服务调用失败。
 
 ## Notes
 

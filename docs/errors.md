@@ -80,6 +80,8 @@ CLI/启动期仍是自由文本，按下面的原文片段检索。码的语义�
 
 ### 运行类
 
+运行已受理后，上游模型调用失败通过运行事件或详情的 `error_code=ai_server_error` 表达。该字段与下表的 HTTP 错误信封分开处理，见[客户端接入指南](client-ai-server-error.md)。
+
 | `code` | HTTP | 描述 | 原因 | 方案 |
 | --- | --- | --- | --- | --- |
 | `run_conflict` | 409 | 已有在途运行，或服务正在关闭 | `HTTP_MAX_INFLIGHT_RUNS` 已满（默认每项目 1）；关停中提交运行同样回这个码（`message` 为 `server is shutting down`） | 等当前运行结束（不排队）；需要并发就调大 `HTTP_MAX_INFLIGHT_RUNS` |

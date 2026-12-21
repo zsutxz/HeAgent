@@ -23,7 +23,7 @@ import httpx
 from heagent.cli.http_console import HttpAgentHandler, HttpProjectConsole
 from heagent.config import get_settings, reset_settings
 from heagent.context.session import SessionStore
-from heagent.pub.exceptions import HeAgentError
+from heagent.pub.exceptions import HeAgentError, ProviderError, ProviderTimeoutError
 from heagent.pub.workspace import WorkspacePaths
 from heagent.network.http_server import HttpRunService, HttpServer, HttpServerConfig
 from heagent.providers.base import ProviderMetadata
@@ -389,6 +389,7 @@ async def test_provider_error_is_sanitized_and_server_keeps_serving() -> None:
 
     assert [event for _id, event, _data in failed][-1] == "error"
     assert failed[-1][2]["message"] == "upstream provider failed"
+    assert "error_code" not in failed[-1][2]
     assert "Traceback" not in json.dumps(failed)
     assert [event for _id, event, _data in recovered][-1] == "done"
     assert recovered[-1][2]["text"] == "recovered"
@@ -553,3 +554,22 @@ async def test_read_content_is_hidden_from_the_web_but_still_persisted_on_disk()
     assert any(sentinel in (message.content or "") for message in stored if message.role == Role.TOOL), (
         "会话文件必须逐字保留工具结果：网页侧收敛**不落盘**（CLI / 回放仍能读到）"
     )
+
+
+@pytest.mark.parametrize("failure", [ProviderError, ProviderTimeoutError])
+async def test_ai_server_error_is_identifiable_in_stream_and_detail(failure: type[ProviderError]) -> None:
+    provider = _ScriptedProvider([failure("server_busy private-upstream-data"), _answer("ok")])
+    async with _served(provider) as (base_url, _service), httpx.AsyncClient(timeout=10.0) as client:
+        created = await client.post(f"{base_url}/api/runs", json={"prompt": "first"})
+        url = f"{base_url}/api/runs/{created.json()['run_id']}"
+        events = _parse_sse((await client.get(f"{url}/events")).text)
+        detail = (await client.get(url)).json()
+        recovered = await _run_prompt(client, base_url, "again")
+
+    assert [kind for _, kind, _ in events].count("error") == 1
+    _, kind, payload = events[-1]
+    assert kind == "error" and detail["status"] == "failed"
+    assert payload["error_code"] == detail["error_code"] == "ai_server_error"
+    assert payload["message"] == detail["error"] == "AI 服务调用失败，请稍后重试。"
+    assert "private-upstream-data" not in json.dumps([events, detail])
+    assert recovered[-1][1] == "done" and "error_code" not in recovered[-1][2]

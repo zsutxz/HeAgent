@@ -14,6 +14,7 @@ from heagent.network.http_protocol import HttpErrorCode, RunOutcome, RunStatus
 from heagent.network.http_server import HttpRunService, HttpServerConfig
 from heagent.network.ws_host import WsServer, WsServerConfig
 from heagent.network.ws_protocol import WS_MAX_COMMAND_CHARS
+from heagent.pub.exceptions import ProviderError
 
 websockets = pytest.importorskip("websockets")
 
@@ -917,3 +918,27 @@ async def _next_error_frame(ws: Any) -> Any:
         frame = json.loads(await ws.recv())
         if frame.get("type") == "error":
             return frame
+
+
+@pytest.mark.asyncio
+async def test_ws_ai_server_error_after_partial_output() -> None:
+    class FailingExecutor(_Executor):
+        async def __call__(self, prompt: str, publisher: Any) -> RunOutcome:
+            publisher.text("partial")
+            raise ProviderError("private-upstream-data")
+
+    server, service, task = await _start(FailingExecutor())
+    try:
+        record = await service.start_run("answer")
+        uri = f"ws://127.0.0.1:{server.port}/api/runs/{record.run_id}/ws"
+        async with websockets.connect(uri) as ws:
+            async with asyncio.timeout(5):
+                while True:
+                    frame = json.loads(await ws.recv())
+                    assert frame["type"] == "event"
+                    if frame["event"]["kind"] == "error":
+                        break
+        assert frame["event"]["error_code"] == "ai_server_error"
+        assert "private-upstream-data" not in json.dumps(frame)
+    finally:
+        await _stop(server, task)

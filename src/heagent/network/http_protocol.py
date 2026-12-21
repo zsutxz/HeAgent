@@ -293,6 +293,7 @@ class RunDetailResponse(BaseModel):
     status: RunStatus
     answer: str = ""
     error: str = ""
+    error_code: Literal["ai_server_error"] | None = Field(default=None, exclude_if=lambda value: value is None)
     live: bool = True
 
 
@@ -313,6 +314,7 @@ class RunEventPayload(BaseModel):
     tool_output: str = ""
     tool_error: bool = False
     message: str = ""
+    error_code: Literal["ai_server_error"] | None = Field(default=None, exclude_if=lambda value: value is None)
     model: str | None = None
     usage: HttpUsage | None = None
 

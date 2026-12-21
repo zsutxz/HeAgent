@@ -32,6 +32,7 @@ from heagent.network.http_protocol import (
 )
 from heagent.network.ws_protocol import WS_RUNS_FRAME_MAX_ENTRIES, WsRunEntry, WsRunsFrame
 from heagent.network.ws_submission_cache import SubmissionCache, SubmissionKey
+from heagent.pub.exceptions import ProviderError
 from heagent.pub.safe_logging import safe_log
 
 from .records import RunEventPublisher, _RunRecord
@@ -157,6 +158,7 @@ class HttpRunService:
             status=record.status,
             answer=clip_text(answer) if record.status is RunStatus.COMPLETED else "",
             error=clip_text(error),
+            error_code=record.events[-1].error_code if record.events else None,
             live=True,
         )
 
@@ -466,8 +468,13 @@ class HttpRunService:
         except Exception as exc:
             safe_log(logger, logging.ERROR, "http event=run_failed run_id=%s", record.run_id, exc_info=True)
             if record.claim_terminal(RunStatus.FAILED):
-                record.error_message = _client_error_message(exc)
-                record.append(RunEventKind.ERROR, message=record.error_message)
+                upstream = isinstance(exc, ProviderError)
+                record.error_message = "AI 服务调用失败，请稍后重试。" if upstream else _client_error_message(exc)
+                record.append(
+                    RunEventKind.ERROR,
+                    message=record.error_message,
+                    error_code="ai_server_error" if upstream else None,
+                )
                 record.close_subscribers()
         else:
             reason = record.consume_deadline_reason()

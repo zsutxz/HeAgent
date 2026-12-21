@@ -94,3 +94,17 @@ argv（无 shell、无用户输入）+ 300s 超时 kill」，但它**不是**「
 ### 工作区状态路径
 
 `WorkspacePaths` 从构造时解析的项目根派生运行状态路径；HTTP 装配与 CLI loop 优先使用已注入 engine 的根，不在每次请求时重读 cwd。GUI 保留 `context_dir=None` 的既有语义。路径围栏仍是 defense-in-depth 层（边界地位见 §4.18）。
+
+## AI 服务调用失败（E88-S14）
+
+上游重试与回退后仍有 `ProviderError` 或其子类传出时，运行状态为 `failed`。客户端可按 `error_code` 单独展示提示，无需解析文案。
+
+| 接口 | 识别方式 | 提示字段 |
+| --- | --- | --- |
+| SSE `error` 事件 | `data` 的 JSON 中 `error_code` 为 `ai_server_error` | `message` |
+| WebSocket 运行事件 | `type=event`，`event.kind=error`，`event.error_code=ai_server_error` | `event.message` |
+| `GET /api/runs/{run_id}` 进程内详情 | `error_code=ai_server_error` | `error` |
+
+提示为「AI 服务调用失败，请稍后重试。」该码包含上游认证、限流、超时和响应异常，不能据此判断服务宕机或自动重试。运行自身超时仍为 `timed_out`。其他事件省略该字段。旧版本及从磁盘恢复的记录可能没有错误码，客户端应保留原有错误展示逻辑。
+
+客户端改动、报文示例及联调验收见 [TheRepublic 客户端接入指南](../client-ai-server-error.md)。
