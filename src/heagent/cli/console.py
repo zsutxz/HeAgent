@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 import sys
+from copy import copy
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -28,10 +29,10 @@ from heagent.context.session import validate_session_id
 from heagent.events.sink import read_rollout, render_event
 from heagent.providers.router import active_model
 from heagent.providers.switchable import SwitchableProvider
-from heagent.pub.exceptions import ToolError
-from heagent.pub.log_config import make_formatter
+from heagent.pub.exceptions import HeAgentError, ToolError
+from heagent.pub.log_config import TEXT_DATE_FORMAT, TEXT_FORMAT, make_formatter
 from heagent.pub.roles import load_agent_roles
-from heagent.pub.safe_logging import install_logging_fault_guard
+from heagent.pub.safe_logging import install_logging_fault_guard, redact_secrets
 from heagent.tools.mcp import MCPClientManager, StdioSandboxSpec, load_mcp_config
 
 if TYPE_CHECKING:
@@ -39,6 +40,26 @@ if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager
 
 logger = logging.getLogger(__name__)
+
+
+class _ConsoleTextFormatter(logging.Formatter):
+    """终端只显示异常摘要，文件处理器仍可读取同一条记录的完整调用栈。"""
+
+    def format(self, record: logging.LogRecord) -> str:
+        if not record.exc_info:
+            return super().format(record)
+        exc = record.exc_info[1]
+        # Formatter 会缓存 exc_text，不能改动共享记录，也不能复用其他处理器缓存的栈。
+        brief = copy(record)
+        brief.exc_info = None
+        brief.exc_text = None
+        line = super().format(brief)
+        if exc is None:
+            return line
+        summary = type(exc).__name__
+        if isinstance(exc, HeAgentError) and exc.message.strip():
+            summary += f" — {redact_secrets(exc.message.strip().splitlines()[0])[:240]}"
+        return f"{line} ({summary})"
 
 
 def _setup_logging() -> None:
@@ -66,7 +87,10 @@ def _setup_logging() -> None:
 
     _console_handler = logging.StreamHandler(sys.stderr)
     _console_handler.setLevel(_console_level)
-    _console_handler.setFormatter(_formatter)
+    if _settings.log_format == "text" and not _settings.debug_mode:
+        _console_handler.setFormatter(_ConsoleTextFormatter(TEXT_FORMAT, datefmt=TEXT_DATE_FORMAT))
+    else:
+        _console_handler.setFormatter(_formatter)
     _file_handler = logging.FileHandler(str(_log_file), encoding="utf-8")
     _file_handler.setLevel(_file_level)
     _file_handler.setFormatter(_formatter)

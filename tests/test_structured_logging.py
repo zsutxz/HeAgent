@@ -179,3 +179,50 @@ def test_cli_setup_logging_defaults_to_text(tmp_path, monkeypatch: pytest.Monkey
     finally:
         monkeypatch.delenv("LOG_DIR", raising=False)
         reset_settings()
+
+
+@pytest.mark.parametrize("debug", [False, True])
+def test_run_failure_traceback_stays_in_file_unless_debug(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, root_logging_restored, capsys, debug: bool
+) -> None:
+    from heagent.cli.console import _setup_logging
+    from heagent.pub.exceptions import ProviderError
+
+    monkeypatch.setenv("LOG_DIR", str(tmp_path))
+    monkeypatch.setenv("LOG_FORMAT", "text")
+    monkeypatch.setenv("DEBUG_MODE", str(debug))
+    reset_settings()
+    try:
+        _setup_logging()
+        capsys.readouterr()
+        try:
+            raise ProviderError("Responses API 流异常结束 code=server_busy\nsecond line")
+        except ProviderError:
+            logging.getLogger("heagent.network.http_server").exception("http event=run_failed run_id=r1")
+        console = capsys.readouterr().err
+        written = next(tmp_path.glob("heagent-*.log")).read_text(encoding="utf-8")
+        assert "Traceback (most recent call last):" in written and "second line" in written
+        assert "run_id=r1" in console and "server_busy" in console
+        assert ("Traceback (most recent call last):" in console) is debug
+        if not debug:
+            assert len(console.splitlines()) == 1
+            assert "second line" not in console
+    finally:
+        reset_settings()
+
+
+def test_console_summary_ignores_cached_traceback_and_redacts_secrets() -> None:
+    from heagent.cli.console import _ConsoleTextFormatter
+    from heagent.pub.exceptions import ProviderError
+
+    record = _record()
+    try:
+        raise ProviderError("server_busy Authorization: Bearer sampletoken123456789")
+    except ProviderError:
+        record.exc_info = sys.exc_info()
+    full = make_formatter("text").format(record)
+    assert record.exc_text and "Traceback" in full
+    summary = _ConsoleTextFormatter().format(record)
+    assert "server_busy" in summary and "sampletoken123456789" not in summary
+    assert "Traceback" not in summary
+    assert make_formatter("text").format(record) == full
