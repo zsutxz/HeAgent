@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
 - 状态 `in-progress`
-- 当前步骤 Step 06 首批 90.1、90.5
+- 当前步骤 90.2 E90-S02、90.3 E90-S03、90.4 E90-S04、90.5 E90-S05
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -78,11 +78,13 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 - E90-S01 计划命令 53 通过。旧版反证移除、删除和替换三例失败，当前版均通过。首次格式检查一处换行已修复。全量首次超时，重跑 pytest 6890 通过、73 跳过、31 未选、1 预期失败。Ruff 检查、格式、mypy src、Bandit -ll 通过。独立 R1、R2 审查通过。
 
+- E90-S02 计划命令分别通过 2 和 47 项。临时游标置零触发首帧重复，复原两例通过。修正两个类型导入，Ruff、格式、mypy、Bandit 通过。全量 6892 通过、73 跳过、31 未选、1 预期失败。R1 和 R2 独立审查通过。
+
 ## 交接块（下一轮入口）
 
-- 下一条：90.1 E90-S01、90.5 E90-S05（e90-project-runtime）。先完成门禁和计划。
-- 票树实测：counts {"total": 9, "planned": 9} / problems 空 / longest_remaining_chain ["90.1", "90.2"]
-- 必读：brief.md、client-checklist.md、PRD、架构、Step 05 报告及四份 Epic 清单。
-- 未关闭的门：90.1、90.5 的计划与实测，尚无回顾。
-- 本轮结论：规划已提交 2e0ece80。旧空索引锁已备份，既有 session.py 和路线图修改未入提交。先写 tickets/e90-project-runtime/tickets/ 下两份计划。
-- 宿主上下文水位：低（本轮未收口实现票，未跑全量门禁，重读本块后继续）。
+- 下一条：90.2 E90-S02、90.3 E90-S03、90.4 E90-S04、90.5 E90-S05，按 next 与 Epic 收口优先级调度。
+- 票树实测：counts {"total": 9, "review": 1, "planned": 8} / problems 空 / longest_remaining_chain ['90.1', '90.2']
+- 必读：tickets/e90-project-runtime/tickets/E90-S01-project-binding-plan.md、tickets/e90-project-runtime/e90-project-runtime.md、同目录 entries.toml、架构与简报。待三审后读回顾。
+- 未关闭的门：后续条目验证、Epic 三审、系统验收。客户端仅校对清单。
+- 本轮结论：E90-S01 已通过审查并提交 a7dbfff6，留在 built。保留既有工作树变更。
+- 宿主上下文水位：低（按本轮全量门禁次数记录，先读本块再继续）。
