@@ -219,3 +219,18 @@ hitl = false
 refine = false
 parallel_group = "terminal"
 write_set = ["src/heagent/network/http_server/records.py", "tests/network/test_http_run_service.py", "tests/network/test_ws_e2e.py", "tests/network/test_ws_server.py"]
+
+[[entry]]
+id = 16
+code = "E88-S16"
+type = "story"
+title = "E88-S16 · 在登记订阅时固定重放窗口"
+description = "SSE 和 WS 按登记时的快照重放，后续事件只走实时队列，首次消费延迟也保持连续有序，保留溢出恢复。"
+verify = "python -m pytest -q tests/network tests/test_http_agent_api.py"
+covers = ["R12"]
+after = ["88.15"]
+risk = "high"
+hitl = false
+refine = false
+parallel_group = "terminal"
+write_set = ["src/heagent/network/http_server/records.py", "src/heagent/network/http_server/service.py", "src/heagent/network/http_server/endpoints_run.py", "src/heagent/network/http_protocol.py", "src/heagent/network/ws_server.py", "tests/network/test_http_run_service.py", "tests/network/test_ws_server.py", "tests/network/test_ws_e2e.py", "tests/test_http_agent_api.py"]

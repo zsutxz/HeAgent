@@ -1,5 +1,5 @@
 ---
-review_loop_iteration: 3
+review_loop_iteration: 4
 status: in-progress
 ---
 # E88 收口审查
@@ -55,9 +55,13 @@ R2：`http_protocol.py:296,317` 可选错误码与 `docs/architecture/network.md
 
 上述发现中，代码级高优先级项均已落改并重跑。剩余事项属于真实平台或客户端联调证据缺口，不能在本地伪造关闭。
 
+复审 e834f141：R2、R3 共同命中 F03 High。`service.py:537` 和 `ws_server.py:85` 在首次发送才取快照，窗口 1 登记前已有 seq 1，登记后失败只收到 2。F04 Medium，登记后产生的 seq 1 由快照发送后仍占队列，随后终态触发误摘除。宿主已复现 SSE 两种顺序。
+
 ## 落改清单
 
-- F01、F02 与终态唯一性证据待解决，追加 entry E88-S15。低优先级清单缺项在 05b 补齐，既有 R32 不变。
+- F03、F04 待解决，追加 entry E88-S16。
+
+- F01、F02 已由 e834f141 解决。records.py:87–89、185–188、220–241 预留结束位置、隔离迟到发布。835 通过，旧代码 5 红、复原 5 绿，WS 核验关闭码与唯一终态。低优先级清单缺项在 05b 补齐，既有 R32 不变。
 
 - `process.py` 的 Shell cwd 与统一工作区选择，已落改并通过 246 项回归。
 - Docker、Firejail、WinJob 的运行项目选择，已落改并通过参数及降级回归。
@@ -67,6 +71,6 @@ R2：`http_protocol.py:296,317` 可选错误码与 `docs/architecture/network.md
 
 ## 结论
 
-增量三审发现 1 High、1 Medium、1 Low。S15 核验前不放行。
+S15 已核验，F03、F04 和 S13 外部验收未闭合。
 
-镜头一通过，镜头二通过，镜头三为有条件通过。E88 本地代码收口通过，S13 的外部平台和 Android 证据仍未闭合。当前不进入最终放行，先保留 E88 为 in-progress。
+S13 历史结论为镜头一通过，镜头二通过，镜头三为有条件通过。E88 本地代码收口通过，S13 的外部平台和 Android 证据仍未闭合。当前不进入最终放行，先保留 E88 为 in-progress。
