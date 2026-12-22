@@ -1,14 +1,18 @@
 ---
-review_loop_iteration: 2
-status: completed
+review_loop_iteration: 3
+status: in-progress
 ---
 # E88 收口审查
 
 ## 范围
 
-本轮覆盖 E88-S01～S13，重点审查增量提交 `a0df5c55` 及其后对 S13 的 P1 修复。判据来自 E88 Requirements、R31、各票 Verification 与客户端审计报告。实跑命令包括 `python -m pytest -q tests/test_shell_project_workspace.py tests/test_sandbox.py tests/test_sandbox_docker.py tests/test_ws_project_adapter.py tests/test_winjob_backend.py`，结果 246 passed、8 skipped，`ruff check src tests scripts examples`、`ruff format --check src tests scripts examples`、`mypy src`、`python scripts/static_contract_check.py` 均通过。Linux 环境未提供 Docker、Firejail、ADB，Windows 专项按平台跳过。
+2026-12-22 在 `4a116166` 复核 S01–S14。S01–S13 沿用下列三审，增量审查 db240d86 与 4a116166，依据 R12 / R32。
+
+前轮覆盖 E88-S01～S13，重点审查增量提交 `a0df5c55` 及其后对 S13 的 P1 修复。判据来自 E88 Requirements、R31、各票 Verification 与客户端审计报告。实跑命令包括 `python -m pytest -q tests/test_shell_project_workspace.py tests/test_sandbox.py tests/test_sandbox_docker.py tests/test_ws_project_adapter.py tests/test_winjob_backend.py`，结果 246 passed、8 skipped，`ruff check src tests scripts examples`、`ruff format --check src tests scripts examples`、`mypy src`、`python scripts/static_contract_check.py` 均通过。Linux 环境未提供 Docker、Firejail、ADB，Windows 专项按平台跳过。
 
 ## 镜头一 · 规格对账
+
+R1：`service.py:161` 依赖最后一条事件，迟到文本影响详情，与 R3 共同命中。Low：范围和验收清单漏 R32，回 05b 同步。
 
 - S01–S12 保留原收口证据，票树均已完成，原四项外部证据仍由 A92 台账管理。
 - S13 已实现运行项目优先级、Shell 子进程 `cwd`、无效项目显式失败、会话目录优先、Firejail/Docker/WinJob 选择路径和降级回归。
@@ -19,6 +23,8 @@ status: completed
 结论为本地规格对账通过。真实 Windows/WinJob、Docker/Firejail 和 Android 新旧会话仍缺证据，不能把这些场景写成已通过。
 
 ## 镜头二 · 不变量与守卫反脆弱
+
+R2：`http_protocol.py:296,317` 可选错误码与 `docs/architecture/network.md:97–105` 一致。WS 首个错误前的 partial 已守住，终态后无额外事件待验证。
 
 | 注入或边界 | 结果 | 去向 |
 |---|---|---|
@@ -33,6 +39,8 @@ status: completed
 会话、项目和后端默认目录的优先顺序已固定为会话目录、运行项目、后端构造配置。`os.chdir()` 未被实现调用。未发现凭据、日志或路径围栏回归。
 
 ## 镜头三 · 三镜头对抗
+
+增量 R3：High F01，`records.py:195–210` 关闭时挤掉最早事件。宿主复现实验中 SSE 和 WS 容量 1 仅剩结束信号，容量 2 丢失文本。Medium F02，`records.py:106` 允许终态后发布，末事件由 error 变为 text，详情读取值为 None。
 
 1. 原生后端真实挂载未在本机运行，只有参数和 Mock 证据，标记为外部证据缺口。
 2. Windows `cmd` 与 WinJob 原生行为未在 Windows 执行，标记为外部证据缺口。
@@ -49,6 +57,8 @@ status: completed
 
 ## 落改清单
 
+- F01、F02 与终态唯一性证据待解决，追加 entry E88-S15。低优先级清单缺项在 05b 补齐，既有 R32 不变。
+
 - `process.py` 的 Shell cwd 与统一工作区选择，已落改并通过 246 项回归。
 - Docker、Firejail、WinJob 的运行项目选择，已落改并通过参数及降级回归。
 - 持久会话的 Docker/WinJob 降级包装，已落改并通过组合回归。
@@ -56,5 +66,7 @@ status: completed
 - 外部平台及 Android 验收，出 Goal 的真实联调与证据缺口，记录在 integration report，不冒充通过。
 
 ## 结论
+
+增量三审发现 1 High、1 Medium、1 Low。S15 核验前不放行。
 
 镜头一通过，镜头二通过，镜头三为有条件通过。E88 本地代码收口通过，S13 的外部平台和 Android 证据仍未闭合。当前不进入最终放行，先保留 E88 为 in-progress。

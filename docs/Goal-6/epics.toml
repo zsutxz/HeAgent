@@ -1,6 +1,6 @@
 # 外部参考借鉴：sandcastle 采纳项落地（P1–P7）—— epic 表序即构建顺序（E84–E87）
 # 人读编号三处一致：code / title 前缀 / epic 文件 frontmatter 的 code
-# covers 引用 brief.md 信封 Requirements（E84–E87 对应 R1–R12，E88 对应 R13–R22、R31，E89 对应 R23–R30）
+# covers 引用 brief.md 信封 Requirements（E84–E87 对应 R1–R12，E88 对应 R13–R22、R31、R32，E89 对应 R23–R30）
 
 [[epic]]
 id = 84

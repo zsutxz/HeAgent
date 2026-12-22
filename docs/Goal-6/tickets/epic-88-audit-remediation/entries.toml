@@ -204,3 +204,18 @@ hitl = false
 refine = false
 parallel_group = "ai-server-error"
 write_set = ["src/heagent/network/http_protocol.py", "src/heagent/network/http_server/service.py", "tests/test_http_agent_api.py", "tests/network/test_ws_e2e.py", "docs/frame/network.md"]
+
+[[entry]]
+id = 15
+code = "E88-S15"
+type = "story"
+title = "E88-S15 · 保证运行终态可靠交付"
+description = "SSE 和 WS 队列恰满时保留窗口内事件并按序结束，终态后迟到发布不改变详情，真正溢出仍走背压恢复。"
+verify = "python -m pytest -q tests/network tests/test_http_agent_api.py"
+covers = ["R12"]
+after = ["88.14"]
+risk = "high"
+hitl = false
+refine = false
+parallel_group = "terminal"
+write_set = ["src/heagent/network/http_server/records.py", "tests/network/test_http_run_service.py", "tests/network/test_ws_e2e.py", "tests/network/test_ws_server.py"]
