@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
 - 状态 `in-progress`
-- 当前步骤 Step 06 · 91.1
+- 当前步骤 Step 07 · E91
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -96,11 +96,13 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 - E90 Step 07 收口命令在 git add 创建 .git/index.lock 时退出 128，暂存区为空。按 loop 总则 10 保留现场并停止，未启动后续条目。
 
+- 91.1 首次子会话无法读取技能库，重派时提供完整契约。按计划复核六项操作、四项自测与 E93 哈希，定向去除全局限额码判红、原文通过，独立 R1、R2 通过。未做 Android 联调。
+
 ## 交接块（下一轮入口）
 
-- 下一条：先恢复 E90 Step 07 本地提交。next 候选 91.1 E91-S01（e91-mobile-projects）、92.1 E92-S01（e92-project-runs）。
-- 票树实测：counts {"total": 9, "review": 5, "planned": 4} / problems 空 / longest_remaining_chain ["90.1", "90.2"]
-- 必读：tickets/e90-project-runtime/ 下的 e90-project-runtime.md、entries.toml 和 tickets/ 内全部五份计划。另读 E90-project-runtime-review.md、E90-project-runtime-retrospective.md 和 step-07-epic-closeout/epic-closeout.md。
-- 未关闭的门：E90 收口提交。先核对锁及 HEAD，仅暂存进度、E90 文件与两份报告、Step 07 汇总、http_console.py、sandbox/session.py 和 test_g7_run_routing.py、test_http_console_project_run.py、test_shell_project_workspace.py。
-- 本轮结论：HEAD bd4d17b3，E90 复审四项已改，定向 192、全量 6933 通过，尚未提交收口。客户端仅列清单。
-- 宿主上下文水位：中（本轮 2 条、4 轮全量、无压缩，先重读本块）。
+- 下一条：91.1 E91-S01（e91-mobile-projects），另候选 92.1 E92-S01（e92-project-runs）。
+- 票树实测：counts {"total":9,"review":5,"planned":4} / problems 空 / longest_remaining_chain ["90.1","90.2"]
+- 必读：tickets/e91-mobile-projects/tickets/story-e91-s01-plan.md（待建）、tickets/e91-mobile-projects/e91-mobile-projects.md、tickets/e90-project-runtime/E90-project-runtime-retrospective.md、client-checklist.md。
+- 未关闭的门：无。
+- 本轮结论：E90 已提交 1dd70a15，定向 192 通过，客户端只交清单。
+- 宿主上下文水位：低（0 条、0 轮全量、无压缩，先重读交接块）。
