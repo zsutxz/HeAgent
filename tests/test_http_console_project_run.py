@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import threading
 import uuid
 from pathlib import Path
 from typing import Any
@@ -344,4 +345,100 @@ async def test_invalid_target_cannot_be_admitted(tmp_path: Path, monkeypatch: py
         assert record is not None and record.status == RunStatus.COMPLETED
         assert record.project_id == harness.b_id
     finally:
+        await harness.release()
+
+
+@pytest.mark.parametrize("stage", ["cold", "building", "cached", "resolved"])
+async def test_redirected_registered_root_never_runs_in_another_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    harness = _Harness(tmp_path)
+    console = harness.console
+    original = tmp_path / "original-a"
+    sessions_a = _data_root(harness.project_a) / "sessions"
+    sessions_b = _data_root(harness.project_b) / "sessions"
+
+    def redirect() -> None:
+        harness.project_a.rename(original)
+        harness.project_a.symlink_to(harness.project_b, target_is_directory=True)
+
+    resolve = console._resolve_session  # noqa: SLF001
+
+    factory = console._handler_factory  # noqa: SLF001
+
+    def redirect_during_build(paths: WorkspacePaths, sessions: Any) -> HttpAgentHandler:
+        assert factory is not None
+        handler = factory(paths, sessions)
+        redirect()
+        return handler
+
+    def redirect_after_resolution(runtime: Any, requested: str | None) -> str:
+        sid = resolve(runtime, requested)
+        redirect()
+        return sid
+
+    try:
+        if stage == "cached":
+            await console.list_sessions(harness.a_id)
+        with monkeypatch.context() as patch:
+            if stage == "building":
+                patch.setattr(console, "_handler_factory", redirect_during_build)
+            elif stage == "resolved":
+                patch.setattr(console, "_resolve_session", redirect_after_resolution)
+            else:
+                redirect()
+            with pytest.raises(ConsoleOperationError) as caught:
+                await console.start_project_run(harness.a_id, ProjectRunRequest(prompt="hello"))
+        assert caught.value.code == HttpErrorCode.PROJECT_UNAVAILABLE
+        assert harness.service.list_runs().runs == []
+        assert harness.provider.markers == []
+        assert not list(sessions_b.glob("*.json"))
+        if stage != "resolved":
+            assert not list(sessions_a.glob("*.json"))
+        harness.project_a.unlink()
+        original.rename(harness.project_a)
+        response = await harness.start(harness.a_id)
+        await _assert_landing_points(harness, harness.a_id, response.session_id)
+    finally:
+        await harness.release()
+
+
+@pytest.mark.parametrize("explicit", [True, False])
+async def test_session_deleted_during_resolution_stays_deleted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, explicit: bool
+) -> None:
+    harness = _Harness(tmp_path)
+    console = harness.console
+    sid = uuid.uuid4().hex
+    runtime = await console._runtime_for(harness.a_id)  # noqa: SLF001
+    runtime.sessions.create(sid)
+    resolved = asyncio.Event()
+    resume = threading.Event()
+    loop = asyncio.get_running_loop()
+    resolve = console._resolve_session  # noqa: SLF001
+
+    def pause_after_selection(target: Any, requested: str | None) -> str:
+        selected = resolve(target, requested)
+        if selected == sid:
+            loop.call_soon_threadsafe(resolved.set)
+            assert resume.wait(15)
+        return selected
+
+    monkeypatch.setattr(console, "_resolve_session", pause_after_selection)
+    request = ProjectRunRequest(prompt="hello", session_id=sid if explicit else None)
+    pending = asyncio.create_task(console.start_project_run(harness.a_id, request))
+    try:
+        await asyncio.wait_for(resolved.wait(), 5)
+        await asyncio.wait_for(console.delete_session(harness.a_id, sid), 5)
+        other = await asyncio.wait_for(harness.start(harness.b_id), 5)
+        resume.set()
+        with pytest.raises(ConsoleOperationError) as caught:
+            await pending
+        assert caught.value.code == HttpErrorCode.UNKNOWN_SESSION
+        assert not runtime.sessions.path_for(sid).exists()
+        assert [run.run_id for run in harness.service.list_runs().runs] == [other.run_id]
+        assert len(harness.provider.markers) == 1
+    finally:
+        resume.set()
+        await asyncio.gather(pending, return_exceptions=True)
         await harness.release()

@@ -204,6 +204,40 @@ async def test_unbound_docker_session_keeps_container_cwd(tmp_path: Path, monkey
     assert run.await_args.args[0].startswith('cd "/usr"')
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Requires a POSIX host shell")
+@pytest.mark.parametrize("available", [True, False])
+async def test_firejail_persistent_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, available: bool) -> None:
+    service, project, workspace, home = (tmp_path / name for name in ("service", "project", "session", "private home"))
+    service.mkdir()
+    project.mkdir()
+    for root in (workspace, home):
+        (root / "nested").mkdir(parents=True)
+    monkeypatch.chdir(service)
+    monkeypatch.setenv("HOME", str(home))
+    executable = str(tmp_path / "firejail")
+    with monkeypatch.context() as patch:
+        patch.setattr(firejail.shutil, "which", lambda _: executable if available else None)
+        runner = FirejailBackend(workspace_root=str(project))
+    assert runner.available is available
+    execute = firejail._run_subprocess_exec
+
+    async def run_private_shell(argv: list[str], *, timeout: int) -> str:
+        # 分开模拟挂载前后的目录，确保误用宿主路径时能从落盘位置发现。
+        assert argv[:3] == [executable, f"--private={workspace}", "--"]
+        return await execute(argv[3:], timeout=timeout)
+
+    monkeypatch.setattr(firejail, "_run_subprocess_exec", run_private_shell)
+    session = SandboxSession(workspace, runner=runner)
+    expected = home if available else workspace
+    with bind_workspace_root(project), bind_sandbox_workspace(workspace), bind_sandbox_session(session):
+        assert (await shell("echo first > start && cd nested")).startswith("exit_code=0")
+        assert session.cwd == expected / "nested"
+        assert (await shell("cat ../start > result")).startswith("exit_code=0")
+    assert list(tmp_path.rglob("start")) == [expected / "start"]
+    assert list(tmp_path.rglob("result")) == [expected / "nested" / "result"]
+    assert (expected / "nested" / "result").read_text(encoding="utf-8").strip() == "first"
+
+
 async def test_firejail_fallback_rejects_home_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     workspace = tmp_path / "session"
     (workspace / "nested").mkdir(parents=True)

@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
 - 状态 `in-progress`
-- 当前步骤 Step 06 · 90.5 待实现
+- 当前步骤 Step 06 · 91.1
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -16,7 +16,7 @@
 | 04 | [架构设计](step-04-design-architecture/design-architecture.md) | approved |
 | 05 | [切分与细化](step-05-define-scope-and-stories/define-scope-and-stories.md) | approved |
 | 06 | 逐项实现 | in-progress |
-| 07 | 评审 | pending |
+| 07 | 评审 | in-progress |
 | 08 | 集成验收 | pending |
 
 ## 决策日志
@@ -52,6 +52,10 @@
 2026-12-22 用户原文「auto」，G7 auto 模式自动放行（门 05b，客户端只交清单，服务端和 CLI 实测，按下列顺序拼接 SHA-256 `c6813ede71cf2c724ceeca403c687e4a0a42fe93d7513786a8bbfa0671b7f3ca`）。`tickets/e90-project-runtime/entries.toml`、`tickets/e91-mobile-projects/entries.toml`、`tickets/e92-project-runs/entries.toml`、`tickets/e93-mobile-run-recovery/entries.toml`、`step-05-define-scope-and-stories/define-scope-and-stories.md`、`client-checklist.md`。
 
 2026-12-22 用户原文「auto」。G7 内部审批、检查点、验收后放行与本地提交获授权，不含外部动作。核实 d233f24c 已提交 90.3，另含 session.py 和路线图，未改写历史。索引锁已解除。
+
+2026-12-22 E90 Step 07 复审确认 F1–F4 全部修复，定向 192、全量 6933 通过。按 tickets.py 的容器状态登记 Epic 收口，计划保留 built。
+
+2026-12-22 用户原文「auto」。沿用 G7 内部审批、检查点、验收后放行与本地提交授权，不含外部操作。复核 bd4d17b3，备份无持有者的空锁，重跑 E90 定向 192 项、Ruff 和 mypy 通过。
 
 ## 默认裁决账本
 
@@ -90,11 +94,13 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 - 90.5 初测 7 项，全量 6923。清空快照三例判红。首审发现用户级同名误排除，改按来源索引记录，复测 9 通过，Ruff 检查与格式、mypy、Bandit 通过，全量 6925 通过、73 跳过、31 未选、1 预期失败。独立复审 R1、R2 通过。
 
+- E90 Step 07 收口命令在 git add 创建 .git/index.lock 时退出 128，暂存区为空。按 loop 总则 10 保留现场并停止，未启动后续条目。
+
 ## 交接块（下一轮入口）
 
-- 下一条：90.5 E90-S05（e90-project-runtime）
-- 票树实测：counts {"total": 9, "review": 4, "planned": 5} / problems 空 / longest_remaining_chain ["90.1", "90.2"]
-- 必读：tickets/e90-project-runtime/ 下的 e90-project-runtime.md、entries.toml 和 tickets/story-e90-s05-plan.md（待建）。尚无回顾。
-- 未关闭的门：无
-- 本轮结论：HEAD 23ded072，90.4 已提交，三项反证命中。客户端仅列清单。
-- 宿主上下文水位：低（本轮 1 条、1 轮全量、无压缩，先重读本块）。
+- 下一条：先恢复 E90 Step 07 本地提交。next 候选 91.1 E91-S01（e91-mobile-projects）、92.1 E92-S01（e92-project-runs）。
+- 票树实测：counts {"total": 9, "review": 5, "planned": 4} / problems 空 / longest_remaining_chain ["90.1", "90.2"]
+- 必读：tickets/e90-project-runtime/ 下的 e90-project-runtime.md、entries.toml 和 tickets/ 内全部五份计划。另读 E90-project-runtime-review.md、E90-project-runtime-retrospective.md 和 step-07-epic-closeout/epic-closeout.md。
+- 未关闭的门：E90 收口提交。先核对锁及 HEAD，仅暂存进度、E90 文件与两份报告、Step 07 汇总、http_console.py、sandbox/session.py 和 test_g7_run_routing.py、test_http_console_project_run.py、test_shell_project_workspace.py。
+- 本轮结论：HEAD bd4d17b3，E90 复审四项已改，定向 192、全量 6933 通过，尚未提交收口。客户端仅列清单。
+- 宿主上下文水位：中（本轮 2 条、4 轮全量、无压缩，先重读本块）。

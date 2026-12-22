@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING
 from heagent.pub.persist import is_link_or_junction
 from heagent.tools.runtime import RuntimeSlot
 from heagent.tools.sandbox.docker import CONTAINER_WORKDIR, DockerRunner
+from heagent.tools.sandbox.firejail import FirejailBackend
+from heagent.tools.sandbox.process import sandbox_launch_workspace
 
 # 标记行最少两段（标记 + 值）。
 _MARKER_MIN_FIELDS = 2
@@ -130,7 +132,17 @@ class SandboxSession:
             return f'cd /d "{self.cwd}" && {command} & call echo {_MARKER} %^ERRORLEVEL% & cd'
         # POSIX sh：cd 后分组执行（分组不建子 shell，命令内 cd 影响 $PWD）；先捕获 rc、
         # printf 上报 cwd，再 exit 复原真实退出码。
-        return f'cd "{self.cwd}" && {{ {command}; }}; __rc=$?; printf "\n{_MARKER}\n%s\n" "$PWD"; exit "$__rc"'
+        cwd = str(self.cwd)
+        # Firejail 将绑定的工作区挂载到私有 HOME。后续沿用 shell 上报的 $PWD。
+        runner = self.runner
+        if (
+            isinstance(runner, FirejailBackend)
+            and runner.available
+            and self.cwd == self.workspace
+            and sandbox_launch_workspace() is not None
+        ):
+            cwd = "$HOME"
+        return f'cd "{cwd}" && {{ {command}; }}; __rc=$?; printf "\n{_MARKER}\n%s\n" "$PWD"; exit "$__rc"'
 
     @staticmethod
     def _extract_cwd(output: str) -> Path | None:

@@ -554,6 +554,8 @@ class HttpProjectConsole:
         runtime = await self._runtime_for(project_id)
         sid = _guarded_session_id(session_id)
         key = (project_id, sid)
+        if key in self._deleting_sessions:
+            raise ConsoleOperationError(HttpErrorCode.SESSION_BUSY, "session is being deleted")
         self._deleting_sessions.add(key)
         try:
             if self._runs is not None and self._runs.has_inflight_run(project_id=project_id, session_id=sid):
@@ -576,11 +578,12 @@ class HttpProjectConsole:
         # 构建运行时和解析会话都可能让出执行权。受理前复核，不能把已解析的会话转给新目标。
         if project_id in self._removing_projects:
             raise ConsoleOperationError(HttpErrorCode.PROJECT_BUSY, "project is being removed")
-        entry = self._require_available_entry(project_id)
-        if Path(entry.path) != runtime.root or runtime.root.resolve() != runtime.paths.root:
-            raise ConsoleOperationError(HttpErrorCode.PROJECT_UNAVAILABLE, "project workspace changed")
+        self._require_available_root(project_id, runtime)
         if (project_id, session_id) in self._deleting_sessions:
             raise ConsoleOperationError(HttpErrorCode.SESSION_BUSY, "session is being deleted")
+        # 删除可能已完成并撤掉标记。复核选中的文件，直到 start_run 同步建档前不让出执行权。
+        if not runtime.sessions.path_for(session_id).is_file():
+            raise ConsoleOperationError(HttpErrorCode.UNKNOWN_SESSION, f"no session {session_id!r}")
         executor = functools.partial(runtime.executor, session_id=session_id)
         try:
             record = await self._runs.start_run(
@@ -598,7 +601,7 @@ class HttpProjectConsole:
 
     async def check_project(self, project_id: str) -> None:
         """WS 提交前置探测：校验项目在表且目录可用，不构建运行时也不求解配置。"""
-        self._require_available_entry(project_id)
+        self._require_available_root(project_id)
 
     # ── 配置可见性 ──
 
@@ -689,28 +692,37 @@ class HttpProjectConsole:
             raise ConsoleOperationError(HttpErrorCode.UNKNOWN_PROJECT, f"no project {project_id!r}")
         return entry
 
-    def _require_available_entry(self, project_id: str) -> ProjectEntry:
-        """校验项目存在且目录可用（不含运行时构建）。"""
+    def _require_available_root(self, project_id: str, runtime: _ProjectRuntime | None = None) -> Path:
+        """登记时已规范化路径，不能跟随后来替换的符号链接切换项目。"""
         entry = self._project_entry(project_id)
         if not entry.available:
             raise ConsoleOperationError(HttpErrorCode.PROJECT_UNAVAILABLE, f"project {project_id!r} is unavailable")
-        return entry
+        root = Path(entry.path)
+        try:
+            current = root.resolve(strict=True)
+        except (OSError, RuntimeError) as exc:
+            raise ConsoleOperationError(HttpErrorCode.PROJECT_UNAVAILABLE, "project workspace unavailable") from exc
+        if current != root or (runtime is not None and (runtime.root != root or runtime.paths.root != root)):
+            raise ConsoleOperationError(HttpErrorCode.PROJECT_UNAVAILABLE, "project workspace changed")
+        return root
 
     async def _runtime_for(self, project_id: str) -> _ProjectRuntime:
         """解析并缓存项目运行时；首次构建经线程池卸载，避免阻塞事件循环。"""
-        entry = self._require_available_entry(project_id)
         runtime = self._runtimes.get(project_id)
-        if runtime is None or runtime.root != Path(entry.path):
+        root = self._require_available_root(project_id, runtime)
+        if runtime is None:
 
             def _build() -> _ProjectRuntime:
-                root = Path(entry.path)
                 paths = WorkspacePaths.from_root(root)
+                if paths.root != root:
+                    raise ConsoleOperationError(HttpErrorCode.PROJECT_UNAVAILABLE, "project workspace changed")
                 sessions = SessionStore(str(paths.sessions))
                 executor = self._handler_factory(paths, sessions) if self._handler_factory is not None else None
                 return _ProjectRuntime(root=root, paths=paths, sessions=sessions, executor=executor)
 
             # 并发首建可能重复一次（后者覆盖前者），构建幂等故不加锁。
             runtime = await asyncio.to_thread(_build)
+            self._require_available_root(project_id, runtime)
             self._runtimes[project_id] = runtime
         return runtime
 

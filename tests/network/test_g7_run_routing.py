@@ -132,6 +132,12 @@ async def test_late_a_stays_in_its_session_after_b_finishes(live: tuple[_LiveSta
             assert await _check_result(stack, sub, follow, a, "answer:follow-A") == session_a
         assert provider.history["follow-A"] == [answer_a]
 
+        follow_b = await _submit(client, b, "follow-B")
+        assert follow_b not in {run_a, run_b, follow}
+        async with websockets.connect(stack.uri(f"/api/runs/{follow_b}/ws")) as sub:
+            assert await _check_result(stack, sub, follow_b, b, "answer:follow-B") == session_b
+        assert provider.history["follow-B"] == ["answer:task-B"]
+
 
 async def test_reconnect_replays_gap_then_follows_original_run(live: tuple[_LiveStack, _SlowA, str, str]) -> None:
     stack, provider, a, _ = live
