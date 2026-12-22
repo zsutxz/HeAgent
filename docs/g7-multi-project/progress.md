@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
 - 状态 `in-progress`
-- 当前步骤 Step 07 · E92 收口
+- 当前步骤 Step 07 · 92.2 entry 收口通过，E92 三审进行中
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -15,11 +15,20 @@
 | 03 | [需求定稿](step-03-analyze-requirements/analyze-requirements.md) | approved |
 | 04 | [架构设计](step-04-design-architecture/design-architecture.md) | approved |
 | 05 | [切分与细化](step-05-define-scope-and-stories/define-scope-and-stories.md) | approved |
-| 06 | 逐项实现 | completed |
-| 07 | 评审 | in-progress |
+| 06 | 逐项实现 | in-progress |
+| 07 | 评审 | pending |
 | 08 | 集成验收 | pending |
 
 ## 决策日志
+2026-12-22 `auto` 模式自动放行（92.2 entry 收口）：版本为当前工作树修复，范围为 92.2 计划、源码与测试。只读审查 PASS，新增读后替换反证通过，联合回归 102 通过、全量 6973 通过。真实 Windows 验证仍无证据，作为已披露的平台限制保留。
+2026-12-22 用户原文「loop auto」。授权限于 G7 既定范围内验收通过后的内部审批、检查点和放行。复验仍失败，未放行。
+2026-12-22 用户原文「auto」。授权仅限 G7 既定范围内验收通过后的内部审批、检查点与最终放行，不含外部动作。入口核对确认 92.2 仍有显性失败，未放行。
+2026-12-22 用户原文「auto」。仅授权 G7 范围内验收通过后的内部审批、检查点、本地提交与最终放行。恢复 92.2 夹具核验，不含外部动作。
+2026-12-22 本轮用户原文「auto」，仅授权 G7 既定范围内验收通过后的内部审批、检查点和最终放行。先复验 92.2，未放行。
+2026-12-22 本轮用户原文「auto」，仅授权 G7 既定范围内验收通过后的内部审批、检查点与最终放行。本次复验失败，未放行。
+2026-12-22 用户原文「auto」，恢复 92.2 状态目录验证，授权仅限 G7 既定范围内验收通过后的内部审批和最终放行。
+2026-12-22 再次收到「auto」，限 G7 既定目标，内部审批及最终放行均须先验收，恢复 92.2。
+2026-12-22 用户原文「auto」授权 G7 既定范围内的内部审批、检查点及验收通过后的最终放行，保留外部操作与人工验证限制。
 
 2026-12-21 由用户指令「loop 实现路线图的goal7」启动。仓库仅有归档版建档脚本，沿用其原始需求输入，按当前 loop 契约调整编号、步骤表和票树入口。已核对原文与首轮报告，Q1 用户原文「a」，选择 A。同项目运行名额已满时拒绝新请求，提示未受理并保留可编辑草稿，不排队、不新增运行。
 
@@ -60,6 +69,8 @@
 2026-12-22 E91 三审 3ce973bb，四项修复，计划复验通过，四次反证判红，未闭合 0。
 
 2026-12-22 用户原文「auto」。续跑 G7，授权内部审批、检查点、验收后放行和本地提交，外部操作除外。
+
+2026-12-22 E92 三审基线 6efdc301。92.2 提交前未完成全量及修复后复审。全量失败，撤回草稿通过结论，按显性失败停。
 
 ## 默认裁决账本
 
@@ -107,11 +118,31 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 - 92.1 恢复后计划 23 通过，摘要边界变异 1 失败复原 3 通过。Ruff、格式、mypy src、Bandit -ll 通过，全量 6944 通过、73 跳过、31 未选、1 预期失败。独立 R1 和 R2 通过。
 - 92.2 计划补齐并实现 `runs show`，29 项定向测试、全树 Ruff、mypy、Bandit 和 diff check 通过。R1 通过，R2 发现的检查读取竞态已用 O_NOFOLLOW + fstat 修复并复验。
 
+- E92 修复后定向 48 通过，静态通过。全量退出 1，263 通过、1 失败、13557 错误、31 未选、2 预期失败。详见 step-06-implement-story/92.2/notes.md。
+
+- 92.2 默认临时目录复测控制台用例通过，全量 6968 通过、1 失败、73 跳过、31 未选、1 预期失败。架构守卫命中 runs_cmd.py:188，按总则 10 保持 blocked。
+
+- 92.2 宿主复验旧版 4 红、当前 4 绿。CLI 与架构联合检查 100 通过、1 失败，状态目录替换未触发。依总则 10 保持 blocked。
+
+- 92.2 两次委派均未交付。首次误调用 uv，第二次自动安全审查拦截。夹具已有未验收修改，未获新测试结论。依总则 10 停止。
+
+- 92.2 宿主入口联合复验退出 1，100 通过、1 失败。False-state_dir 已执行替换，随后打开 swap.json 报 Errno 6。按总则 10 保持 blocked，详见 step-06-implement-story/92.2/notes.md。
+
+- 92.2 入口复验 host-entry-kFsmMV，CLI 与架构联合 pytest 退出 1，100 通过、1 失败。False-state_dir 在 tests/cli/test_runs_cmd.py:629 再现 Errno 6。依总则 10 保持 blocked，未放行。
+
+- 92.2 调整夹具后联合 pytest 退出 1，99 通过、2 失败。两个 state_dir 分支打开叶文件后移动 runs 返回 Errno 13。依总则 10 停止，未放行。
+
+- 92.2 入口复验 entry-check-a7VsUa，联合 pytest 退出 1，99 通过、2 失败。四组独立对照中，仅持有目录描述符可移动 runs，持有叶文件时移动失败。依总则 10 维持 blocked。
+
+- 92.2 `/loop next` 入口复验 `next-2BMSFS`，CLI 与架构联合 pytest 退出 1，99 通过、2 失败，31.55 秒。两个 state_dir 分支均因移动 runs 被拒绝而中止，未执行拒显断言。依总则 10 维持 blocked。
+
+- 92.2 修复前在工作区复现两个 Errno 13。改为先移动未打开的快照，按新路径真实打开，再将空状态目录替换成符号链接。原文件、打开的描述符和链接解析后的文件身份一致，单链接与拒显断言通过。工作区联合回归 101 通过，默认临时目录路径替换 12 通过。Ruff 检查与格式、mypy src、Bandit -ll 通过。全量首次超时，重跑 6973 通过、73 跳过、31 未选、1 预期失败、1 警告。证据见 `.heagent/tmp/g7-multi-project/92.2/fix-QsKU0D/`。
+
 ## 交接块（下一轮入口）
 
-- 下一条：92.2 E92-S02（e92-project-runs）
-- 票树实测：counts {"total":9,"review":7,"planned":2} / problems 空 / longest_remaining_chain ["90.1","90.2"]
-- 必读：tickets/e92-project-runs/tickets/story-e92-s01-plan.md、同级 epic 文件及 E91 回顾
-- 未关闭的门：无
-- 本轮结论：HEAD 06f36859。复用未截断快照迭代器。
-- 宿主上下文水位：低，1 条、1 轮全量，无压缩。下一轮开工先重读交接块再动手。
+- 下一条：Step 07 E92（e92-project-runs）三审收口
+- 票树实测：counts {"total":9,"review":8,"planned":1} / problems 空 / longest_remaining_chain ["90.1","90.2"]
+- 必读：tickets/e92-project-runs/e92-project-runs.md · tickets/e92-project-runs/tickets/story-e92-s01-plan.md · tickets/e92-project-runs/tickets/story-e92-s02-id-plan.md · tickets/e91-mobile-projects/E91-mobile-projects-retrospective.md
+- 未关闭的门：E92 三镜头审查、R2 注入反证、收口回顾与收口提交
+- 本轮结论：92.2 entry 级收口审查 PASS，读后替换反证已补齐。下一步按 Step 07 对 E92 的两条 entry 做三镜头收口。
+- 宿主上下文水位：中（本会话收口 0 条、全量门禁 2 轮、无压缩）。下一轮开工先重读交接块。

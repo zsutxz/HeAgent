@@ -21,9 +21,7 @@ baseline_revision: 06f368596896597a33dd52f85589e7615b7fe354
 
 ## Verification
 
-在仓库根目录使用 `.heagent/tmp/g7-multi-project/92.2` 作为临时目录运行 `python -m pytest -q tests/cli/test_runs_cmd.py`。
-
-示例在 A 项目根目录依次执行。
+在 A 项目根目录执行以下命令。示例 ID 来自测试夹具。
 
 ```sh
 heagent runs recent
@@ -33,42 +31,64 @@ heagent runs show A-4
 heagent runs show B-7
 ```
 
-## Implementation Notes
+- AC06　新进程只列 A-6 至 A-2。A-1 仍可按完整 ID 查到项目、多行回答、两条提交和 2 个未提交变更文件。B-7 即使被复制到 A 目录仍与不存在的 ID 同样返回 1，标准输出为空。
+- AC07　A-3 显示已存失败原因、无提交和 0 个变更文件。A-4 保留回答，提交和变更数均为未知。缺乏可靠终态时结果为未知。损坏、文件名不符和归属缺失的记录不影响其他结果。
+- 只读核验覆盖目录项、快照 SHA-256 和修改时间。进程内对提交运行、AgentLoop 和模型路由入口计数，调用增量均为 0。新进程核验输出与文件指纹，计数探针仅覆盖进程内调用。
 
-实现 `heagent runs show RUN_ID`，复用当前项目快照迭代器，展示项目、结果、失败原因、提交和变更摘要。读取快照时在支持的平台使用 `O_NOFOLLOW` 加文件描述符和 `fstat`，避免检查后路径被替换成链接。定向 29 项测试、Ruff、格式检查和 diff 检查通过。R1 通过。R2 发现的检查读取竞态已落改，复验 29 项通过。等价路径兼容性保留为低风险说明，当前生产快照写入规范绝对路径。
+仓库根目录复跑，测试数据由 pytest 在临时目录创建。
+
+```sh
+export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD/src"
+python -m pytest -q -p no:cacheprovider tests/cli/test_runs_cmd.py tests/test_architecture_contracts.py
+python -m ruff check --no-cache src tests scripts examples
+python -m ruff format --check --no-cache src/heagent/cli/runs_cmd.py tests/cli/test_runs_cmd.py
+python -m mypy --cache-dir=/dev/null src
+python -m bandit -q -r src -ll
+```
+
+实现子会话报告 Linux 下 CLI 52 项、架构契约 49 项通过，包括原先失败的 `test_os_open_is_whitelisted_to_safe_open_and_lock_files`。Ruff、格式、mypy 和 Bandit 通过。宿主联合复验 100 通过、1 失败（False-state_dir 未触发替换），以宿主记录为准。未跑全仓 pytest，无真实 Windows 证据。独立复审和验收由宿主处理，旧评审结论已撤回。
+
+### 夹具修复复验
+
+92.2 修复前在工作区复现两个 Errno 13。改为先移动未打开的快照，按新路径真实打开，再将空状态目录替换成符号链接。原文件、打开的描述符和链接解析后的文件身份一致，单链接与拒显断言通过。工作区联合回归 101 通过，默认临时目录路径替换 12 通过。Ruff 检查与格式、mypy src、Bandit -ll 通过。全量首次超时，重跑 6973 通过、73 跳过、31 未选、1 预期失败、1 警告。随后补充读后替换反证，路径替换专项 12 项通过，CLI 与架构联合回归 102 项通过。证据见 `.heagent/tmp/g7-multi-project/92.2/fix-QsKU0D/`。全量命令 `PYTHONPATH="$PWD/src" PYTHONDONTWRITEBYTECODE=1 python -m pytest -q -p no:cacheprovider --tb=short`。
+
+### 行为反证
+
+在仓库根目录运行。临时目录承载测试项目，旧版 CLI 仅在第一个 Python 进程内加载。两次均使用当前测试，不切换工作树。第一条 pytest 预期失败，第二条预期通过。
+
+```sh
+export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD/src"
+export TMPDIR="$(mktemp -d)"
+python - <<'PY'
+import importlib, subprocess, pytest
+module = importlib.import_module('heagent.cli.runs_cmd')
+revision = '6efdc3011c0bad968b0cf3e6db6fda041e7a7215'
+old = subprocess.check_output(['git', 'show', revision + ':src/heagent/cli/runs_cmd.py'])
+exec(compile(old, '<old runs_cmd>', 'exec'), vars(module))
+raise SystemExit(pytest.main(['-p', 'no:cacheprovider', '-q', '--tb=short',
+                              'tests/cli/test_runs_cmd.py', '-k', 'transient_replacement']))
+PY
+python -m pytest -q -p no:cacheprovider tests/cli/test_runs_cmd.py -k transient_replacement
+```
+
+替换文件声明同一项目、同一 ID，目标与回答写入“替换内容”。Linux 下在打开后恢复原路径，旧版无 `O_NOFOLLOW` 的 `Path.read_bytes` 分支用 `io.open` 模拟同一替换。旧版 4 项均在输出中实际出现“替换内容”。修复后 4 项均通过，列表为空，详情未找到。此实验验证替换拒显，跨项目归属过滤另由 B-7 用例验证。
+
+## Implementation Notes
 
 ### Code Map
 
-- `src/heagent/cli/runs_cmd.py` 增加 `show` 命令和抗替换读取路径。
-- `tests/cli/test_runs_cmd.py` 覆盖详情、隔离、残缺、损坏和只读行为。
+- `src/heagent/cli/runs_cmd.py` 的 `recent` 与 `show` 共用 `_project_snapshots()`。仅列表按 `started_at` 倒序和完整 ID 升序截取五条。详情只展示 `RunSnapshot` 已存字段。
+- `tests/cli/test_runs_cmd.py` 覆盖重启、隔离、残缺快照、只读计数、文件与父目录替换、读后替换及无 `O_NOFOLLOW` 回退。
 
 ### Design Notes
 
-详情查询只从当前项目快照全集按完整 ID 匹配，不拼接用户输入路径。缺失字段显示未知，单条损坏记录跳过。`O_NOFOLLOW` 不可用的平台保留现有链接检查回退路径。
+按完整 ID 匹配，要求显式 `workspace_root`、`run_id` 与项目根和文件名相符。仅从已完成或失败的快照读取对应结果。文件变更信息限于已存 `dirty_files`，不扫描工作树。
+
+`read_bytes_under_root` 不向调用者暴露描述符。为核对实际打开的文件，复用 `tools.path_safety.resolve_under_root` 和内部 `_open_walked`、`_open_resolved`。打开前 `lstat` 与 `fstat` 比对，读前读后检查普通文件、单链接、路径身份和父目录链接。内部接口变更时须同步核对调用方。
 
 ### Plan Change Log
 
 - 2026-12-22 R2 发现检查与读取竞态，采用文件描述符 `O_NOFOLLOW` 与 `fstat` 收窄读取窗口。
-
-### Review Conclusion
-
-R1 通过。R2 的 M1 已落改并复验，未发现阻断项。E2 作为证据边界记录，未扩大实现范围。
-
-## Verification
-
-宿主在仓库根目录执行。
-
-```sh
-python -m pytest -q -p no:cacheprovider --basetemp=.heagent/tmp/g7-multi-project/92.2/pytest tests/cli/test_runs_cmd.py
-python -m ruff check src/heagent/cli/runs_cmd.py tests/cli/test_runs_cmd.py
-python -m ruff format --check src/heagent/cli/runs_cmd.py tests/cli/test_runs_cmd.py
-python -m ruff check src tests scripts examples
-python -m mypy src
-python -m bandit -q -r src -ll
-```
-
-结果：29 passed，Ruff、格式、mypy、Bandit 和 diff check 通过。单条损坏、跨项目、缺失字段、提交与模型调用增量和目录指纹回归均通过。
-
-### 原计划评审结论
-
-92.1 已提供未截断的项目快照迭代器，现有快照字段满足本票，无需修改存储或启动运行。
+- 本轮保留现场的身份核验、ID 过滤、时间偏移和目录异常处理。移除 CLI 直接调用 `os.open`，补上读后复核与临时替换反证。未改架构守卫或冻结段。
+- 92.2 恢复：`False-state_dir` 移动 `runs` 后通过原 `dir_fd` 打开叶文件报 `Errno 6`。两种打开路径下，`state_dir` 用例均在真实打开叶文件后、交还 fd 前替换目录，保留原 inode、符号链接与拒显断言。交还前替换或 `fstat` 异常时关闭 fd 并重新抛出。其余分支仍在打开前替换。本次仅静态核对，验证由宿主执行。
+- 2026-12-22 entry 收口补强：新增 `test_history_rejects_replacement_after_read`，在 `read()` 返回后替换快照路径，验证读后 `_same_snapshot()` 失败时不展示替换内容。专项 12 项、CLI 与架构联合 102 项通过。

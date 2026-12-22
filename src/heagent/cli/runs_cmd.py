@@ -28,6 +28,7 @@ from __future__ import annotations
 import heapq
 import json
 import os
+import re
 import stat
 from datetime import datetime
 from pathlib import Path
@@ -175,17 +176,74 @@ def runs_cmd() -> None:
     """Inspect persisted run snapshots (read-only)."""
 
 
+def _valid_run_id(run_id: str) -> bool:
+    from heagent.engine.context import RUN_ID_PATTERN
+
+    return re.fullmatch(RUN_ID_PATTERN, run_id) is not None
+
+
+def _snapshot_opener(name: str, flags: int) -> int:
+    # 字节接口不暴露 fd。复用同一安全打开内核，让调用方在读取前核对 fd 身份。
+    from heagent.tools import path_safety
+
+    path = Path(name)
+    root = path.parents[2]  # <workspace>/.heagent/runs/<id>.json
+    try:
+        resolved = path_safety.resolve_under_root(name, root)
+    except RuntimeError as exc:  # Python 3.11 遇到循环链接
+        raise ValueError("snapshot path cannot be resolved") from exc
+    if resolved != path:
+        raise ValueError("snapshot path changed")
+    flags |= getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
+    nofollow = getattr(os, "O_NOFOLLOW", None)
+    if nofollow is not None:
+        flags |= nofollow
+        if path_safety._WALK_SUPPORTED:
+            return path_safety._open_walked(root, path.relative_to(root).parts, flags, nofollow=nofollow)
+    return path_safety._open_resolved(resolved, flags, nofollow=nofollow)
+
+
+def _single_file(info: os.stat_result) -> bool:
+    return stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+
+
+def _same_snapshot(path: Path, opened: os.stat_result) -> bool:
+    from heagent.pub.persist import is_link_or_junction
+
+    if any(is_link_or_junction(entry) for entry in (path.parent.parent, path.parent, path)):
+        return False
+    current = path.lstat()
+    return _single_file(current) and os.path.samestat(current, opened)
+
+
+def _read_project_snapshot(path: Path) -> RunSnapshot | None:
+    """即使平台没有 O_NOFOLLOW，也只从核验过的同一文件描述符读取。"""
+    from heagent.engine.store import RunSnapshot
+    from heagent.pub.persist import is_link_or_junction
+
+    before = path.lstat()
+    if not _single_file(before) or is_link_or_junction(path):
+        return None
+    with open(path, "rb", opener=_snapshot_opener) as stream:
+        opened = os.fstat(stream.fileno())
+        if not _single_file(opened) or not os.path.samestat(before, opened) or not _same_snapshot(path, opened):
+            return None
+        data = stream.read()
+        if not _same_snapshot(path, opened):
+            return None
+    return RunSnapshot.model_validate_json(data)
+
+
 def _project_snapshots() -> Iterator[RunSnapshot]:
     """逐份读取本项目快照。保持全集，供按完整 ID 查找时复用。"""
-    from heagent.engine.store import RunSnapshot
     from heagent.pub.persist import is_link_or_junction
     from heagent.pub.workspace import WorkspacePaths
 
     workspace = WorkspacePaths.from_root(Path.cwd())
     base = workspace.runs
-    if is_link_or_junction(workspace.state_dir) or is_link_or_junction(base):
-        return
     try:
+        if is_link_or_junction(workspace.state_dir) or is_link_or_junction(base):
+            return
         paths = list(base.iterdir())
     except FileNotFoundError:
         return
@@ -194,29 +252,14 @@ def _project_snapshots() -> Iterator[RunSnapshot]:
         raise SystemExit(EXIT_UNUSABLE) from exc
 
     for path in paths:
-        if path.suffix != ".json":
+        if path.suffix != ".json" or not _valid_run_id(path.stem):
             continue
         try:
-            info = path.lstat()
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or is_link_or_junction(path):
-                continue
-            nofollow = getattr(os, "O_NOFOLLOW", 0)
-            if nofollow:
-                descriptor = os.open(path, os.O_RDONLY | nofollow)
-                try:
-                    opened = os.fstat(descriptor)
-                    if not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1:
-                        continue
-                    with os.fdopen(descriptor, "rb") as stream:
-                        descriptor = -1
-                        snapshot = RunSnapshot.model_validate_json(stream.read())
-                finally:
-                    if descriptor != -1:
-                        os.close(descriptor)
-            else:
-                snapshot = RunSnapshot.model_validate_json(path.read_bytes())
+            snapshot = _read_project_snapshot(path)
         except (OSError, ValueError):
             # 校验错误可能包含其他项目的原文，不能将异常内容打印到终端。
+            continue
+        if snapshot is None:
             continue
         context = snapshot.context
         # 旧档可缺可选字段，但不能用 RunContext 的 cwd / 随机 ID 默认值推断归属。
@@ -272,7 +315,9 @@ def runs_show_cmd(run_id: str) -> None:
     """Show a current-workspace snapshot by full run ID (read-only)."""
     from heagent.engine.context import RunStatus
 
-    snapshot = next((item for item in _project_snapshots() if item.context.run_id == run_id), None)
+    snapshot = None
+    if _valid_run_id(run_id):
+        snapshot = next((item for item in _project_snapshots() if item.context.run_id == run_id), None)
     if snapshot is None:
         raise click.ClickException("当前项目未找到该运行记录。")
 

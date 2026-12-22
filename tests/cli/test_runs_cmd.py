@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import logging
 import os
@@ -321,6 +322,11 @@ def test_each_snapshot_is_stated_exactly_once(tmp_path: Path, monkeypatch: pytes
 # ── runs recent（E92-S01）──
 
 
+def _history_fingerprint(base: Path) -> tuple[set[Path], dict[str, tuple[str, int]]]:
+    # 文件内容与时间之外，空目录等目录项也不能增删。
+    return {path.relative_to(base) for path in base.rglob("*")}, _fingerprint(base)
+
+
 def _history_snapshot(root: Path, run_id: str, day: int) -> RunSnapshot:
     context = RunContext(
         run_id=run_id,
@@ -352,7 +358,7 @@ async def test_recent_after_restart_lists_five_local_runs_read_only(tmp_path: Pa
             path = await store.save(_history_snapshot(root, f"{root.name}-{day}", day))
             os.utime(path, (100 - day, 100 - day))  # 故意让文件时间与开始时间反向
 
-    before = _fingerprint(tmp_path)
+    before = _history_fingerprint(tmp_path)
     assert _runs_after_restart(a, "recent").splitlines() == [
         "2026-12-06T08:00:00  目标 6  completed  A-6",
         "2026-12-05T08:00:00  目标 5  failed  A-5",
@@ -360,7 +366,7 @@ async def test_recent_after_restart_lists_five_local_runs_read_only(tmp_path: Pa
         "2026-12-03T08:00:00  目标 3  failed  A-3",
         "2026-12-02T08:00:00  目标 2  completed  A-2",
     ]
-    assert _fingerprint(tmp_path) == before
+    assert _history_fingerprint(tmp_path) == before
 
 
 @pytest.mark.parametrize("existing_dir", [False, True])
@@ -369,11 +375,12 @@ def test_recent_empty_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, e
     base = WorkspacePaths.from_root(tmp_path).runs
     if existing_dir:
         base.mkdir(parents=True)
+    before = _history_fingerprint(tmp_path)
     result = CliRunner().invoke(runs_cmd, ["recent"])
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "当前项目暂无运行记录。"
     assert base.exists() == existing_dir
-    assert not _fingerprint(tmp_path)
+    assert _history_fingerprint(tmp_path) == before
 
 
 def test_recent_filters_before_limit_and_breaks_ties_by_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -466,7 +473,7 @@ def test_show_after_restart_reads_sixth_run_and_isolates_projects(
     (base / "broken.json").write_bytes(b"{")
     _seed(base, _history_snapshot(a, "wrong", 8)).rename(base / "different.json")
     monkeypatch.chdir(a)
-    before = _fingerprint(tmp_path)
+    before = _history_fingerprint(tmp_path)
     runner = CliRunner()
     assert "A-1" not in runner.invoke(runs_cmd, ["recent"]).output
     detail = _runs_after_restart(a, "show", "A-1")
@@ -480,15 +487,20 @@ def test_show_after_restart_reads_sixth_run_and_isolates_projects(
         *oldest.commits,
         "未提交变更文件数：2",
     ]
+    with pytest.raises(subprocess.CalledProcessError) as missing:
+        _runs_after_restart(a, "show", "B-7")
+    assert missing.value.returncode == 1
+    assert missing.value.stdout == ""
+    assert missing.value.stderr == "Error: 当前项目未找到该运行记录。\n"
     for run_id in ("missing", "B-7", "A-", "../B/.heagent/runs/B-7", "broken", "wrong", "different"):
         result = runner.invoke(runs_cmd, ["show", run_id])
         assert result.exit_code == 1
         assert result.output == "Error: 当前项目未找到该运行记录。\n"
     assert runner.invoke(runs_cmd, ["show", "A-1"]).output == detail
-    assert _fingerprint(tmp_path) == before
+    assert _history_fingerprint(tmp_path) == before
 
 
-def test_show_failed_and_partial_snapshots_without_execution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_recent_and_show_without_execution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import Mock
 
     from heagent.agent.loop import AgentLoop
@@ -508,7 +520,7 @@ def test_show_failed_and_partial_snapshots_without_execution(tmp_path: Path, mon
     (base / "A-4.json").write_text(
         legacy.model_dump_json(include={"context", "prompt", "final_answer"}), encoding="utf-8"
     )
-    before = _fingerprint(tmp_path)
+    before = _history_fingerprint(tmp_path)
     submit, model = Mock(), Mock()
     monkeypatch.setattr(HttpRunService, "start_run", submit)
     monkeypatch.setattr(AgentLoop, "run", submit)
@@ -517,16 +529,24 @@ def test_show_failed_and_partial_snapshots_without_execution(tmp_path: Path, mon
         monkeypatch.setattr(provider, "send", model)
         monkeypatch.setattr(provider, "stream", model)
     runner = CliRunner()
+    recent = runner.invoke(runs_cmd, ["recent"])
+    assert recent.exit_code == 0, recent.output
+    assert [line.split()[-1] for line in recent.output.splitlines()] == ["A-4", "A-3"]
+    submit.assert_not_called()
+    model.assert_not_called()
+    assert _history_fingerprint(tmp_path) == before
     failure = runner.invoke(runs_cmd, ["show", "A-3"])
     assert failure.exit_code == 0
     assert failure.output.splitlines()[-3:] == ["失败原因：读取超时", "提交：无", "未提交变更文件数：0"]
     partial = runner.invoke(runs_cmd, ["show", "A-4"])
     assert partial.exit_code == 0
     assert partial.output.splitlines()[-3:] == ["最终回答：保留旧回答", "提交：未知", "未提交变更文件数：未知"]
+    assert _runs_after_restart(tmp_path, "show", "A-3") == failure.output
+    assert _runs_after_restart(tmp_path, "show", "A-4") == partial.output
     assert runner.invoke(runs_cmd, ["show", "B-7"]).exit_code == 1
     submit.assert_not_called()
     model.assert_not_called()
-    assert _fingerprint(tmp_path) == before
+    assert _history_fingerprint(tmp_path) == before
 
 
 @pytest.mark.parametrize(
@@ -560,3 +580,246 @@ def test_show_never_infers_terminal_result(
         "提交：未知",
         "未提交变更文件数：未知",
     ]
+
+
+@pytest.mark.parametrize("replacement", ["regular", "snapshot", "runs", "state_dir"])
+@pytest.mark.parametrize("fallback", [False, True])
+def test_history_rechecks_paths_before_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str, fallback: bool
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    workspace = WorkspacePaths.from_root(tmp_path)
+    path = _seed(workspace.runs, _history_snapshot(tmp_path, "swap", 1))
+    other = _seed(tmp_path / "outside", _history_snapshot(tmp_path, "swap", 2))
+    if fallback:
+        monkeypatch.delattr(os, "O_NOFOLLOW", raising=False)
+    real_open = os.open
+    replaced = False
+    original = path.stat()
+    opened: os.stat_result | None = None
+
+    def swap_on_open(name: str, flags: int, *args: Any, **kwargs: Any) -> int:
+        nonlocal opened, replaced
+        if pathlib.Path(name).name != path.name:
+            return real_open(name, flags, *args, **kwargs)
+        for flag in ("O_BINARY", "O_NONBLOCK", "O_NOFOLLOW"):
+            assert flags & getattr(os, flag, 0) == getattr(os, flag, 0)
+        moved = tmp_path / "moved"
+        try:
+            if replacement == "state_dir":
+                # 9p 不允许移动含打开文件的目录，移动后旧 dir_fd 也可能失效。
+                # 先移动，再从新位置打开原文件，交还 fd 前才替换状态目录。
+                runs = moved / workspace.runs.name
+                runs.mkdir(parents=True)
+                relocated = path.rename(runs / path.name)
+                fd = real_open(relocated, flags)
+                try:
+                    opened = os.fstat(fd)
+                    workspace.runs.rmdir()
+                    workspace.state_dir.rmdir()
+                    workspace.state_dir.symlink_to(moved, target_is_directory=True)
+                except BaseException:
+                    os.close(fd)
+                    raise
+                replaced = True
+                return fd
+            if replacement == "regular":
+                other.replace(path)
+            else:
+                target = path if replacement == "snapshot" else workspace.runs
+                target.rename(moved)
+                target.symlink_to(moved, target_is_directory=target != path)
+        except OSError as exc:
+            # 避免读取器按单条快照错误吞掉夹具失败。
+            pytest.fail(f"替换 {replacement} 失败：{exc}")
+        replaced = True
+        return real_open(name, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", swap_on_open)
+    result = CliRunner().invoke(runs_cmd, ["recent"])
+    assert result.exception is None, (result.exit_code, result.exception, result.output)
+    assert replaced
+    if replacement == "state_dir":
+        assert workspace.state_dir.is_symlink()
+        assert opened is not None and os.path.samestat(original, opened)
+        assert os.path.samestat(path.stat(), opened) and opened.st_nlink == 1
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == "当前项目暂无运行记录。"
+
+
+def test_history_rejects_replacement_after_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """读取完成后路径被替换时，读后身份复核仍拒绝快照。"""
+    root = tmp_path / "A"
+    path = _seed(WorkspacePaths.from_root(root).runs, _history_snapshot(root, "swap", 1))
+    foreign = _history_snapshot(root, "swap", 2)
+    foreign.prompt = foreign.final_answer = "读取后替换内容"
+    replacement = _seed(tmp_path / "replacement", foreign)
+    monkeypatch.chdir(root)
+    real_open = open
+    swapped = False
+
+    class ReadThenSwap:
+        def __init__(self, stream: Any) -> None:
+            self.stream = stream
+
+        def __enter__(self) -> ReadThenSwap:
+            self.stream.__enter__()
+            return self
+
+        def __exit__(self, *args: Any) -> Any:
+            return self.stream.__exit__(*args)
+
+        def read(self, *args: Any, **kwargs: Any) -> bytes:
+            nonlocal swapped
+            data = self.stream.read(*args, **kwargs)
+            if not swapped:
+                replacement.replace(path)
+                swapped = True
+            return data
+
+        def fileno(self) -> int:
+            return self.stream.fileno()
+
+    def open_after_read(name: Any, *args: Any, **kwargs: Any) -> Any:
+        stream = real_open(name, *args, **kwargs)
+        if pathlib.Path(name) == path:
+            return ReadThenSwap(stream)
+        return stream
+
+    monkeypatch.setattr("builtins.open", open_after_read)
+    result = CliRunner().invoke(runs_cmd, ["recent"])
+
+    assert result.exception is None
+    assert swapped
+    assert result.exit_code == 0
+    assert result.output.strip() == "当前项目暂无运行记录。"
+    assert "读取后替换内容" not in result.output
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+@pytest.mark.parametrize("args", [["recent"], ["show", "swap"]])
+def test_history_rejects_transient_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str], fallback: bool
+) -> None:
+    """打开时换入声明属于 A 的另一份快照，返回 fd 前恢复原文件。"""
+    root = tmp_path / "A"
+    path = _seed(WorkspacePaths.from_root(root).runs, _history_snapshot(root, "swap", 1))
+    foreign = _history_snapshot(root, "swap", 2)
+    foreign.prompt = foreign.final_answer = "替换内容"
+    other = _seed(tmp_path / "B", foreign)
+    monkeypatch.chdir(root)
+    if fallback:
+        monkeypatch.delattr(os, "O_NOFOLLOW", raising=False)
+    real_open = os.open
+    original = tmp_path / "original"
+
+    def transient_open(name: str, flags: int, *args: Any, **kwargs: Any) -> int:
+        if pathlib.Path(name).name != path.name:
+            return real_open(name, flags, *args, **kwargs)
+        if os.name == "nt":  # Windows 不允许重命名仍打开的文件，模拟返回替换文件的 fd。
+            return real_open(other, flags)
+        path.rename(original)
+        other.rename(path)
+        try:
+            return real_open(name, flags, *args, **kwargs)
+        finally:
+            path.rename(other)
+            original.rename(path)
+
+    # 旧版在无 O_NOFOLLOW 时走 Path.read_bytes，经 io.open 做同一替换。
+    real_io_open = io.open
+
+    def transient_io_open(name: Any, *args: Any, **kwargs: Any) -> Any:
+        return real_io_open(other if name == path else name, *args, **kwargs)
+
+    monkeypatch.setattr(io, "open", transient_io_open)
+    monkeypatch.setattr(os, "open", transient_open)
+    result = CliRunner().invoke(runs_cmd, args)
+    assert "替换内容" not in result.output
+    if args == ["recent"]:
+        assert result.exit_code == 0
+        assert result.output.strip() == "当前项目暂无运行记录。"
+    else:
+        assert result.exit_code == 1
+        assert result.output == "Error: 当前项目未找到该运行记录。\n"
+
+
+def test_history_without_nofollow_reads_regular_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delattr(os, "O_NOFOLLOW", raising=False)
+    _seed(WorkspacePaths.from_root(tmp_path).runs, _history_snapshot(tmp_path, "local", 1))
+    result = CliRunner().invoke(runs_cmd, ["show", "local"])
+    assert result.exit_code == 0, result.output
+    assert "运行 ID：local" in result.output
+
+
+@pytest.mark.parametrize("run_id", ["", "bad\n", "bad\x1b[31m", "bad\tname", "bad\x00", "a" * 129])
+def test_history_rejects_invalid_ids(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run_id: str) -> None:
+    monkeypatch.chdir(tmp_path)
+    base = WorkspacePaths.from_root(tmp_path).runs
+    payload = _history_snapshot(tmp_path, "valid", 1).model_dump(mode="json")
+    payload["context"]["run_id"] = run_id
+    base.mkdir(parents=True)
+    filename = run_id if os.name != "nt" and "\x00" not in run_id else "invalid"
+    (base / f"{filename}.json").write_text(json.dumps(payload), encoding="utf-8")
+    runner = CliRunner()
+    recent = runner.invoke(runs_cmd, ["recent"])
+    assert recent.exit_code == 0
+    assert recent.output.strip() == "当前项目暂无运行记录。"
+    detail = runner.invoke(runs_cmd, ["show", run_id])
+    assert detail.exit_code == 1
+    assert detail.output == "Error: 当前项目未找到该运行记录。\n"
+
+
+@pytest.mark.parametrize("args", [["recent"], ["show", "local"]])
+def test_history_directory_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str]) -> None:
+    monkeypatch.chdir(tmp_path)
+    base = WorkspacePaths.from_root(tmp_path).runs
+    _seed(base, _history_snapshot(tmp_path, "local", 1))
+    real_iterdir = pathlib.Path.iterdir
+
+    def denied(path: Path) -> Any:
+        if path == base:
+            raise PermissionError("private path")
+        return real_iterdir(path)
+
+    monkeypatch.setattr(pathlib.Path, "iterdir", denied)
+    result = CliRunner().invoke(runs_cmd, args)
+    assert result.exit_code == EXIT_UNUSABLE
+    assert result.output == "[runs] runs directory is unreadable\n"
+
+
+def test_recent_sorts_by_instant_across_offsets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    base = WorkspacePaths.from_root(tmp_path).runs
+    for run_id, started in (
+        ("z", "2026-12-02T08:00:00+08:00"),
+        ("latest", "2026-12-01T20:01:00-04:00"),
+        ("a", "2026-12-02T00:00:00Z"),
+    ):
+        snapshot = _history_snapshot(tmp_path, run_id, 1)
+        snapshot.context.started_at = started
+        _seed(base, snapshot)
+    result = CliRunner().invoke(runs_cmd, ["recent"])
+    assert result.exit_code == 0, result.output
+    assert [line.split()[-1] for line in result.output.splitlines()] == ["latest", "a", "z"]
+
+
+def test_history_explicit_null_fields(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    base = WorkspacePaths.from_root(tmp_path).runs
+    base.mkdir(parents=True)
+    for field in ("run_id", "workspace_root", "started_at", "status"):
+        invalid = _history_snapshot(tmp_path, field, 3).model_dump(mode="json")
+        invalid["context"][field] = None
+        (base / f"{field}.json").write_text(json.dumps(invalid), encoding="utf-8")
+    partial = _history_snapshot(tmp_path, "partial", 2).model_dump(mode="json")
+    partial.update(final_answer=None, base_head=None, dirty_files=None)
+    (base / "partial.json").write_text(json.dumps(partial), encoding="utf-8")
+    runner = CliRunner()
+    recent = runner.invoke(runs_cmd, ["recent"])
+    assert recent.exit_code == 0, recent.output
+    assert recent.output.splitlines() == ["2026-12-02T08:00:00  目标 2  completed  partial"]
+    detail = runner.invoke(runs_cmd, ["show", "partial"])
+    assert detail.exit_code == 0, detail.output
+    assert detail.output.splitlines()[-3:] == ["最终回答：未知", "提交：未知", "未提交变更文件数：未知"]
