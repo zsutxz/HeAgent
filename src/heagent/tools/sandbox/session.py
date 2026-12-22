@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING
 from heagent.pub.persist import is_link_or_junction
 from heagent.tools.runtime import RuntimeSlot
 from heagent.tools.sandbox.docker import CONTAINER_WORKDIR, DockerRunner
-from heagent.tools.sandbox.winjob import WinJobBackend
 
 # 标记行最少两段（标记 + 值）。
 _MARKER_MIN_FIELDS = 2
@@ -220,7 +219,8 @@ class SandboxSession:
             if rc is not None:
                 result = self._rewrite_exit_code(result, rc)
             return self._strip_marker(result)
-        cmd_shell = sys.platform == "win32" and isinstance(runner, WinJobBackend)
+        # Available Docker runners returned above. Local Windows runners and fallbacks use cmd.
+        cmd_shell = sys.platform == "win32"
         result = await runner.run(self._wrap(command, cmd_shell=cmd_shell), timeout=timeout)
         new_cwd = self._extract_cwd(result)
         if new_cwd is not None:

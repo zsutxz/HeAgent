@@ -64,6 +64,14 @@ def runtime_workspace_root() -> Path | None:
     return _workspace_runtime.get()
 
 
+def validated_runtime_workspace_root() -> Path | None:
+    """执行前复核已绑定项目。只有未绑定时才允许后端沿用默认目录。"""
+    project = runtime_workspace_root()
+    if project is not None and not project.is_dir():
+        raise NotADirectoryError(str(project))
+    return project
+
+
 def workspace_root() -> Path:
     """返回解析后的工作区根（覆盖值或 cwd）。"""
     runtime_root = runtime_workspace_root()

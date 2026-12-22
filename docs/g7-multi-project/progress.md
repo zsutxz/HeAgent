@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
-- 状态 `in-progress`
-- 当前步骤 90.2 E90-S02、90.3 E90-S03、90.4 E90-S04、90.5 E90-S05
+- 状态 `blocked`
+- 当前步骤 Step 06 · 90.3 审查通过，待恢复本地提交
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -15,7 +15,7 @@
 | 03 | [需求定稿](step-03-analyze-requirements/analyze-requirements.md) | approved |
 | 04 | [架构设计](step-04-design-architecture/design-architecture.md) | approved |
 | 05 | [切分与细化](step-05-define-scope-and-stories/define-scope-and-stories.md) | approved |
-| 06 | 逐项实现 | in-progress |
+| 06 | 逐项实现 | blocked |
 | 07 | 评审 | pending |
 | 08 | 集成验收 | pending |
 
@@ -80,11 +80,15 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 - E90-S02 计划命令分别通过 2 和 47 项。临时游标置零触发首帧重复，复原两例通过。修正两个类型导入，Ruff、格式、mypy、Bandit 通过。全量 6892 通过、73 跳过、31 未选、1 预期失败。R1 和 R2 独立审查通过。
 
+- E90-S03 计划命令 38 通过。首次反证过滤器未命中，改为旧 process 模块后捕获删除和替换两例错误启动，复原通过。首审补 Docker 和 Firejail 映射及 12 例替身测试，复审更新记录。Ruff、格式、mypy 和 Bandit 通过，全量 6915 通过、73 跳过、31 未选、1 预期失败。真实后端、Windows 及完整模型委派待验证。
+
+- 90.3 收口脚本 entry.py 退出 1。git add 因 .git/index.lock 已存在退出 128，未提交，暂存区为空。遵循 loop 总则 10 停止。保留 built，恢复时先验明锁占用、核对范围和证据，按显式路径提交，不重复追加审查结论。
+
 ## 交接块（下一轮入口）
 
-- 下一条：90.2 E90-S02、90.3 E90-S03、90.4 E90-S04、90.5 E90-S05，按 next 与 Epic 收口优先级调度。
-- 票树实测：counts {"total": 9, "review": 1, "planned": 8} / problems 空 / longest_remaining_chain ['90.1', '90.2']
-- 必读：tickets/e90-project-runtime/tickets/E90-S01-project-binding-plan.md、tickets/e90-project-runtime/e90-project-runtime.md、同目录 entries.toml、架构与简报。待三审后读回顾。
-- 未关闭的门：后续条目验证、Epic 三审、系统验收。客户端仅校对清单。
-- 本轮结论：E90-S01 已通过审查并提交 a7dbfff6，留在 built。保留既有工作树变更。
-- 宿主上下文水位：低（按本轮全量门禁次数记录，先读本块再继续）。
+- 下一条：先完成 90.3 E90-S03（e90-project-runtime）本地提交，再处理 next 候选 90.4, 90.5。
+- 票树实测：counts {"total": 9, "review": 3, "planned": 6} / problems 空 / longest_remaining_chain ["90.1", "90.2"]
+- 必读：tickets/e90-project-runtime/tickets/E90-S03-execution-root-plan.md、tickets/e90-project-runtime/e90-project-runtime.md、entries.toml。尚无回顾。
+- 未关闭的门：90.3 提交失败。保留 session.py 和路线图既有修改。待提交为 shell.py、path_safety.py、process.py、test_shell_project_workspace.py、90.3 计划和本进度。
+- 本轮结论：HEAD ae5bddbf。90.3 复审后 38 通过、全量 6915 通过。真实沙箱与 Windows 未验证。客户端仅清单。
+- 宿主上下文水位：中（两条已提交，四轮完整回归，建议另开会话先重读本块）。

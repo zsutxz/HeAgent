@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -9,9 +10,11 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from heagent.pub.roles import RoleSpec
 from heagent.tools.builtins.file import file_read, file_write
 from heagent.tools.builtins.git import git_log
 from heagent.tools.builtins.shell import shell
+from heagent.tools.builtins.subagent import SubTaskOutcome, bind_subagent_tools, task_delegate
 from heagent.tools.path_safety import bind_workspace_root
 from heagent.tools.sandbox import (
     DockerRunner,
@@ -103,10 +106,9 @@ async def test_passthrough_session_with_invalid_project(tmp_path: Path, monkeypa
     monkeypatch.chdir(tmp_path)
     with bind_workspace_root(project), bind_sandbox_workspace(workspace):
         project.rmdir()
-        result = await PassthroughRunner().run(_PWD, timeout=5)
-    status, label, directory = result.splitlines()
-    assert (status, label) == ("exit_code=0", "stdout:")
-    assert Path(directory) == workspace
+        with pytest.raises(NotADirectoryError):
+            await PassthroughRunner().run("echo wrong > unexpected", timeout=5)
+    assert not list(tmp_path.rglob("unexpected"))
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="WinJob falls back to sh on Linux")
@@ -134,12 +136,88 @@ async def test_docker_unavailable_persistent_session(tmp_path: Path, monkeypatch
     with bind_workspace_root(project), bind_sandbox_workspace(workspace), bind_sandbox_session(session):
         await shell("cd nested")
         assert session.cwd == nested
+        session._docker_cwd = "/workspace/missing"
         result = await shell("echo saved > result")
     assert result.startswith("exit_code=0")
     assert (nested / "result").read_text(encoding="utf-8").strip() == "saved"
     assert not (project / "result").exists()
     assert not (service / "result").exists()
     probe.assert_called_once()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX HOME and symlinks")
+@pytest.mark.parametrize("backend", ["docker", "firejail"])
+@pytest.mark.parametrize("invalid", ["deleted", "file", "symlink", "outside", "parent"])
+async def test_native_session_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str, invalid: str) -> None:
+    project, workspace, home = (tmp_path / name for name in ("project", "session", "home"))
+    for root in (project, workspace, home):
+        root.mkdir()
+    nested = workspace / "nested"
+    nested.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    if backend == "docker":
+        runner = DockerRunner(workspace=project)
+        monkeypatch.setattr(runner, "is_available", AsyncMock(return_value=True))
+        mount = "/workspace"
+    else:
+        monkeypatch.setattr(firejail.shutil, "which", lambda _: str(tmp_path / "firejail"))
+        runner = FirejailBackend(workspace_root=str(project))
+        assert runner.available
+        mount = str(home)
+    run = AsyncMock(return_value=f"exit_code=0\nHEAGENT_CWD\n{mount}/nested")
+    monkeypatch.setattr(runner, "run", run)
+    session = SandboxSession(workspace, runner=runner)
+    with bind_workspace_root(project), bind_sandbox_workspace(workspace), bind_sandbox_session(session):
+        await shell("cd nested")
+        if invalid == "outside":
+            outside = "/workspace-other" if backend == "docker" else str(project)
+            run.return_value = f"exit_code=0\nHEAGENT_CWD\n{outside}"
+        elif invalid == "parent":
+            run.return_value = f"exit_code=0\nHEAGENT_CWD\n{mount}/../project"
+        assert await shell("pwd") == "exit_code=0"
+        assert run.await_args.args[0].startswith(f'cd "{mount}/nested"')
+        run.reset_mock()
+        if invalid in {"deleted", "file", "symlink"}:
+            # 宿主 HOME 和项目中存在同名目录也不能掩盖会话目录失效。
+            (home / "nested").mkdir()
+            (project / "nested").mkdir()
+            nested.rmdir()
+            if invalid == "file":
+                nested.touch()
+            elif invalid == "symlink":
+                nested.symlink_to(project, target_is_directory=True)
+        error = NotADirectoryError if invalid in {"deleted", "file"} else ValueError
+        with pytest.raises(error):
+            await shell("echo wrong > unexpected")
+        run.assert_not_awaited()
+
+
+async def test_unbound_docker_session_keeps_container_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = DockerRunner(workspace=tmp_path)
+    monkeypatch.setattr(runner, "is_available", AsyncMock(return_value=True))
+    run = AsyncMock(return_value="exit_code=0")
+    monkeypatch.setattr(runner, "run", run)
+    session = SandboxSession(tmp_path, runner=runner)
+    session._docker_cwd = "/usr"
+    with bind_sandbox_session(session):
+        assert await shell("pwd") == "exit_code=0"
+    assert run.await_args.args[0].startswith('cd "/usr"')
+
+
+async def test_firejail_fallback_rejects_home_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    workspace = tmp_path / "session"
+    (workspace / "nested").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    runner = FirejailBackend(firejail_path=str(tmp_path / "missing-firejail"))
+    assert not runner.available
+    session = SandboxSession(workspace, runner=runner)
+    session.cwd = tmp_path / "nested"
+    session.cwd.mkdir()
+    run = AsyncMock()
+    monkeypatch.setattr(runner, "run", run)
+    with bind_workspace_root(workspace), bind_sandbox_session(session), pytest.raises(ValueError):
+        await shell("echo wrong > unexpected")
+    run.assert_not_awaited()
 
 
 async def test_firejail_unavailable_runs_in_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -156,27 +234,133 @@ async def test_firejail_unavailable_runs_in_project(tmp_path: Path, monkeypatch:
     assert Path.cwd() == tmp_path
 
 
-async def test_persistent_session_isolated_across_projects(tmp_path: Path) -> None:
+async def test_persistent_session_cannot_switch_project(tmp_path: Path) -> None:
     a, b, workspace = (tmp_path / name for name in ("A", "B", "session"))
     for root in (a, b, workspace):
         root.mkdir()
-        (root / "marker").write_text(root.name + "\n", encoding="utf-8")
     nested = workspace / "nested"
     nested.mkdir()
     session = SandboxSession(workspace, runner=PassthroughRunner())
     with bind_sandbox_session(session), bind_sandbox_workspace(workspace):
         with bind_workspace_root(a):
-            assert (await shell(f"{_READ} marker")).rstrip().splitlines() == ["exit_code=0", "stdout:", "session"]
             await shell("cd nested")
             assert session.cwd == nested
-        with bind_workspace_root(b):
+        with bind_workspace_root(b), pytest.raises(ValueError, match="different project"):
+            await shell("echo wrong > unexpected")
+        with bind_workspace_root(a):
             await shell("echo saved > result")
             assert (nested / "result").read_text(encoding="utf-8").strip() == "saved"
-            await session.close(keep=False)
+        assert not list(tmp_path.rglob("unexpected"))
+        await session.close(keep=False)
     assert not workspace.exists()
+
+
+@pytest.mark.parametrize("invalid_cwd", ["missing", "outside"])
+async def test_persistent_session_rejects_invalid_cwd(tmp_path: Path, invalid_cwd: str) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    runner = Mock(spec=PassthroughRunner)
+    session = SandboxSession(project, runner=runner)
+    session.cwd = project / "missing" if invalid_cwd == "missing" else tmp_path
+    error = NotADirectoryError if invalid_cwd == "missing" else ValueError
+    with bind_workspace_root(project), bind_sandbox_session(session), pytest.raises(error):
+        await shell("echo wrong > unexpected")
+    runner.run.assert_not_called()
+
+
+async def test_invalid_project_rejected_before_session_dispatch(tmp_path: Path) -> None:
+    project, copy = tmp_path / "project", tmp_path / "copy"
+    project.mkdir()
+    copy.mkdir()
+    runner = Mock(spec=PassthroughRunner)
+    session = SandboxSession(copy, runner=runner)
+    with bind_workspace_root(project), bind_sandbox_workspace(copy), bind_sandbox_session(session):
+        project.rmdir()
+        with pytest.raises(NotADirectoryError):
+            await shell("echo wrong > unexpected")
+    runner.run.assert_not_called()
+
+
+async def _delegated_shell(command: str) -> str:
+    # 通过委派工具的回调边界启动子任务，不给子任务重新传入项目路径。
+    async def delegate(task: str, role: RoleSpec | None, system: str | None) -> SubTaskOutcome:
+        output = await asyncio.create_task(shell(task))
+        return SubTaskOutcome(status="ok", task=task, output=output)
+
+    with bind_subagent_tools(delegate):
+        return SubTaskOutcome.model_validate_json(await task_delegate(command)).output
+
+
+@pytest.mark.parametrize("route", ["shell", "persistent", "delegate", "sandbox"])
+@pytest.mark.parametrize("replace_with_file", [False, True], ids=["deleted", "file"])
+async def test_execution_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str, replace_with_file: bool
+) -> None:
+    service = tmp_path / "service"
+    service.mkdir()
+    monkeypatch.chdir(service)
+    a, b = tmp_path / "A", tmp_path / "B"
+    targets: dict[Path, Path] = {}
+    sessions: dict[Path, SandboxSession] = {}
     for root in (a, b):
-        assert list(root.iterdir()) == [root / "marker"]
-        assert (root / "marker").read_text(encoding="utf-8") == root.name + "\n"
+        root.mkdir()
+        targets[root] = root
+        if route in {"persistent", "sandbox"}:
+            copy = tmp_path / f"copy-{root.name}"
+            copy.mkdir()
+            targets[root] = copy
+            if route == "persistent":
+                sessions[root] = SandboxSession(copy, runner=PassthroughRunner())
+                targets[root] = copy / "nested"
+                targets[root].mkdir()
+
+    runner = PassthroughRunner()
+    jail = FirejailBackend(firejail_path=str(tmp_path / "missing-firejail"), workspace_root=str(service))
+    assert not jail.available
+
+    async def dispatch(root: Path, command: str) -> str:
+        if route == "delegate":
+            return await _delegated_shell(command)
+        if route == "sandbox":
+            # 后端降级路径真实写盘，原生启动参数另由 test_native_workspace_argv 核对。
+            with bind_sandbox_workspace(targets[root]):
+                return await jail.run(command, timeout=5)
+        if route == "persistent":
+            session = sessions[root]
+            with bind_sandbox_workspace(session.workspace), bind_sandbox_session(session):
+                if session.cwd == session.workspace:
+                    await shell("cd nested")
+                assert session.cwd == targets[root]
+                return await shell(command)
+        return await shell(command)
+
+    async def execute(root: Path, command: str) -> str:
+        with bind_workspace_root(root), bind_command_runner(runner):
+            return await dispatch(root, command)
+
+    await asyncio.gather(execute(a, "echo A > result"), execute(b, "echo B > result"))
+    for root, target in targets.items():
+        assert (target / "result").read_text(encoding="utf-8").strip() == root.name
+        if root != target:
+            assert not list(root.iterdir())
+    with bind_workspace_root(a), bind_command_runner(runner):
+        shutil.rmtree(a)
+        if replace_with_file:
+            a.touch()
+        with monkeypatch.context() as patch:
+            spawn = AsyncMock(side_effect=AssertionError("失效项目不得启动命令"))
+            patch.setattr(asyncio, "create_subprocess_shell", spawn)
+            with pytest.raises(NotADirectoryError):
+                await dispatch(a, "echo wrong > unexpected")
+            spawn.assert_not_awaited()
+    assert a.is_file() if replace_with_file else not a.exists()
+    if targets[a] != a:
+        assert (targets[a] / "result").read_text(encoding="utf-8").strip() == "A"
+    assert not list(tmp_path.rglob("unexpected"))
+    assert (await execute(b, "echo available > result")).startswith("exit_code=0")
+    assert (targets[b] / "result").read_text(encoding="utf-8").strip() == "available"
+    assert Path.cwd() == service
+    assert not list(service.iterdir())
 
 
 def test_sandbox_launch_workspace_priority(tmp_path: Path) -> None:
@@ -220,13 +404,14 @@ async def test_sandbox_launch_rejects_invalid_session(tmp_path: Path, replace_wi
     assert not list(project.iterdir())
 
 
-def test_valid_session_shadows_invalid_project(tmp_path: Path) -> None:
+def test_valid_session_cannot_shadow_invalid_project(tmp_path: Path) -> None:
     project, session = tmp_path / "project", tmp_path / "session"
     project.mkdir()
     session.mkdir()
     with bind_workspace_root(project), bind_sandbox_workspace(session):
         project.rmdir()
-        assert sandbox_launch_workspace() == session
+        with pytest.raises(NotADirectoryError):
+            sandbox_launch_workspace()
 
 
 async def test_native_workspace_argv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -259,4 +444,12 @@ async def test_native_workspace_argv(tmp_path: Path, monkeypatch: pytest.MonkeyP
         await check(project, 'cd "$HOME" || exit 1\npwd')
         with bind_sandbox_workspace(session):
             await check(session, "pwd")
+            project.rmdir()
+            execute.reset_mock()
+            spawn.reset_mock()
+            for backend in (jail, container):
+                with pytest.raises(NotADirectoryError):
+                    await backend.run("echo wrong > unexpected", timeout=5)
+            execute.assert_not_called()
+            spawn.assert_not_called()
     await check(tmp_path, "pwd")
