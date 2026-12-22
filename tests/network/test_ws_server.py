@@ -616,6 +616,47 @@ def test_build_server_config_no_longer_carries_ws_knob() -> None:
     assert not hasattr(config, "ws_max_connections")
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("capacity", [1, 2])
+@pytest.mark.parametrize("has_history", [True, False])
+async def test_ws_replay_is_fixed_at_registration(capacity: int, has_history: bool) -> None:
+    from heagent.network.http_protocol import RunEventKind, RunStatus
+    from heagent.network.ws_server import _send_event_stream
+
+    record = _RunRecord("run-1", "prompt", buffer_size=capacity)
+    queue = asyncio.Queue(maxsize=record.subscriber_queue_size)
+
+    def finish() -> None:
+        if capacity == 2:
+            record.append(RunEventKind.TEXT, text="next")
+        assert record.claim_terminal(RunStatus.COMPLETED)
+        record.append(RunEventKind.DONE)
+        record.close_subscribers()
+
+    class Socket(_RecordingWebSocket):
+        async def send_text(self, data: str) -> None:
+            await super().send_text(data)
+            if not has_history and len(self.sent) == 1:
+                assert queue.empty()
+                finish()
+
+    socket = Socket()
+    if has_history:
+        record.append(RunEventKind.TEXT, text="first")
+    assert record.try_add_ws_subscriber(queue, limit=1)
+    if has_history:
+        finish()
+    else:
+        record.append(RunEventKind.TEXT, text="first")
+    async with asyncio.timeout(5):
+        await _send_event_stream(socket, record, queue, cursor=None)
+    events = [json.loads(frame)["event"] for frame in socket.sent]
+    assert [event["seq"] for event in events] == list(range(1, capacity + 2))
+    assert [event["text"] for event in events[:-1]] == ["first", "next"][:capacity]
+    assert events[-1]["kind"] == RunEventKind.DONE
+    assert queue.empty()
+
+
 # ---- WS 慢消费者判据 ----
 
 

@@ -865,6 +865,33 @@ class TestSubscriberBackpressure:
         assert [event.seq for event in record.events] == list(range(2, 10))
 
     @pytest.mark.parametrize("capacity", [1, 2])
+    @pytest.mark.parametrize("has_history", [True, False])
+    async def test_sse_replay_is_fixed_at_registration(self, capacity: int, has_history: bool) -> None:
+        service = HttpRunService(_config(event_buffer_size=capacity), _executor())
+        record = _RunRecord("run-1", "prompt", buffer_size=capacity)
+        queue = asyncio.Queue(maxsize=record.subscriber_queue_size)
+        if has_history:
+            record.append(RunEventKind.TEXT, text="first")
+        assert record.try_add_subscriber(queue, 1)
+        stream = service.stream_events(record, queue=queue)
+        events = []
+        async with asyncio.timeout(5):
+            if not has_history:
+                record.append(RunEventKind.TEXT, text="first")
+                events.append(await anext(stream))
+                assert queue.empty()
+            if capacity == 2:
+                record.append(RunEventKind.TEXT, text="next")
+            assert record.claim_terminal(RunStatus.COMPLETED)
+            record.append(RunEventKind.DONE)
+            record.close_subscribers()
+            events.extend([event async for event in stream])
+        assert [event.seq for event in events] == list(range(1, capacity + 2))
+        assert [event.text for event in events[:-1]] == ["first", "next"][:capacity]
+        assert events[-1].kind == RunEventKind.DONE
+        assert queue.empty()
+
+    @pytest.mark.parametrize("capacity", [1, 2])
     async def test_sse_full_window_ends_after_error_and_ignores_late_callbacks(self, capacity: int) -> None:
         ready = asyncio.Event()
         release = asyncio.Event()

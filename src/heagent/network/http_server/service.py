@@ -533,9 +533,7 @@ class HttpRunService:
     ) -> AsyncIterator[RunEventPayload | None]:
         """SSE 事件源：先重放缓冲再跟随实时事件，终态后结束（``queue`` 须由调用方预先登记）。"""
         try:
-            # 在同一同步段内捕获快照与终态，确保终态事件先于流结束。
-            snapshot = tuple(record.events)
-            is_terminal = record.is_terminal
+            snapshot, is_terminal = record.take_replay(queue)
             async for payload in replay_then_follow(
                 snapshot,
                 cursor=last_event_id,

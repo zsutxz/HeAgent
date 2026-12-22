@@ -13,6 +13,7 @@ import asyncio
 import time
 from collections import deque
 from typing import TYPE_CHECKING, Any
+from weakref import WeakKeyDictionary
 
 from heagent.network.http_protocol import (
     TERMINAL_RUN_STATUSES,
@@ -27,6 +28,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 __all__ = ["RunEventPublisher"]
+
+_ReplaySnapshot = tuple[tuple[RunEventPayload, ...], bool]
 
 
 class _RunRecord:
@@ -84,6 +87,8 @@ class _RunRecord:
         self.events: deque[RunEventPayload] = deque(maxlen=buffer_size)
         self.subscribers: set[asyncio.Queue[RunEventPayload | None]] = set()
         self.ws_subscribers: set[asyncio.Queue[RunEventPayload | None]] = set()
+        # 未开始消费就断开的订阅随队列释放快照。
+        self._pending_replays: WeakKeyDictionary[_RunRecord._SubscriberQueue, _ReplaySnapshot] = WeakKeyDictionary()
         # 两个端点都以 subscriber_queue_size 建队。额外一格只放结束标记，事件仍受原窗口限制。
         self._event_limit = buffer_size
         self.subscriber_queue_size = buffer_size + 1
@@ -155,8 +160,14 @@ class _RunRecord:
     def _try_add_subscriber(self, subscribers: set[_SubscriberQueue], queue: _SubscriberQueue, limit: int) -> bool:
         if len(subscribers) >= limit:
             return False
+        # 登记与快照之间无 await，之后的事件只进入实时队列。
+        self._pending_replays[queue] = (tuple(self.events), self.is_terminal)
         subscribers.add(queue)
         return True
+
+    def take_replay(self, queue: _SubscriberQueue) -> _ReplaySnapshot:
+        """首次消费时取走登记快照，即使期间已发生终态或溢出。"""
+        return self._pending_replays.pop(queue)
 
     def _drop_lagging_subscriber(self, subscribers: set[_SubscriberQueue], queue: _SubscriberQueue) -> None:
         """再追加一条事件将越过窗口，结束该订阅，让客户端按游标续传。
