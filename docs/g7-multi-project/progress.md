@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
 - 状态 `in-progress`
-- 当前步骤 Step 06 · 90.4、90.5 待实现
+- 当前步骤 Step 06 · 90.5 待实现
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -88,11 +88,13 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 - 90.4 仅补回归。计划命令 82 通过，优先级、提前建档、自动重发三项变异均判红，复原 82 通过。R1 通过，R2 已补齐两项证据。根目录 Ruff 包含外部技能与历史报告，按 CI 的 src tests scripts examples 重跑检查和格式通过，mypy src、Bandit -ll 通过。全量 6916 通过、73 跳过、31 未选、1 预期失败。
 
+- 90.5 初测 7 项，全量 6923。清空快照三例判红。首审发现用户级同名误排除，改按来源索引记录，复测 9 通过，Ruff 检查与格式、mypy、Bandit 通过，全量 6925 通过、73 跳过、31 未选、1 预期失败。独立复审 R1、R2 通过。
+
 ## 交接块（下一轮入口）
 
-- 下一条：90.4 E90-S04、90.5 E90-S05（e90-project-runtime）
-- 票树实测：counts {"total": 9, "review": 3, "planned": 6} / problems 空 / longest_remaining_chain ["90.1", "90.2"]
-- 必读：tickets/e90-project-runtime/ 下的 e90-project-runtime.md、entries.toml 和 tickets/story-e90-s04-plan.md、tickets/story-e90-s05-plan.md（待建）。尚无回顾。
+- 下一条：90.5 E90-S05（e90-project-runtime）
+- 票树实测：counts {"total": 9, "review": 4, "planned": 5} / problems 空 / longest_remaining_chain ["90.1", "90.2"]
+- 必读：tickets/e90-project-runtime/ 下的 e90-project-runtime.md、entries.toml 和 tickets/story-e90-s05-plan.md（待建）。尚无回顾。
 - 未关闭的门：无
-- 本轮结论：HEAD d233f24c，90.3 已提交。客户端仅列清单。
-- 宿主上下文水位：低（本轮 0 条、0 轮全量、无压缩，先重读本块）。
+- 本轮结论：HEAD 23ded072，90.4 已提交，三项反证命中。客户端仅列清单。
+- 宿主上下文水位：低（本轮 1 条、1 轮全量、无压缩，先重读本块）。

@@ -19,6 +19,12 @@ if TYPE_CHECKING:
     from heagent.cli.slash import SlashRegistry
     from heagent.context.loader import RuleReport
 
+_FILE_STATUS = {
+    "complete": "完整",
+    "truncated": "截断",
+    "over_budget": "已省略，字节预算不足",
+}
+
 _STATUS = {
     "state_error": "设置不可用，已跳过",
     "invalid_paths": "条件无效",
@@ -80,9 +86,11 @@ class RulesCommand:
         if report.state == "disabled":
             click.echo("上下文已禁用（CONTEXT_FILES_ENABLED）。", err=True)
             return
+        for label, status in report.project_files:
+            click.echo(f"项目文件 {label!r}  {_FILE_STATUS[status]} [{status}]", err=True)
         if not report.system_enabled:
             click.echo("系统规则已禁用（CONTEXT_RULES_SYSTEM_ENABLED）。", err=True)
-        if not report.rows:
+        if not report.rows and not report.project_files:
             click.echo("未发现规则。", err=True)
         for source, path, reason in report.rows:
             # 文件名可能含换行或终端控制字符，展示时转义，避免伪造下一条诊断。

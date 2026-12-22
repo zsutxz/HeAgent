@@ -52,6 +52,7 @@ _MIN_PARTIAL_BYTES = 1024
 
 # 用户级上下文文件（相对 home）。
 _USER_CONTEXT_REL = ".heagent/AGENTS.md"
+_USER_CONTEXT_LABEL = f"~/{_USER_CONTEXT_REL}"
 
 # 省略说明行里最多列举的文件数（其余折叠为计数，避免说明行本身失控）。
 _OMISSION_LABEL_LIMIT = 10
@@ -66,12 +67,14 @@ class RuleReport(BaseModel):
     bytes_used: int = 0
     limit: int = 0
     rows: tuple[tuple[str, str, str], ...] = ()
+    # 分层项目文件不参与规则启停、遮蔽或判重。
+    project_files: tuple[tuple[str, str], ...] = ()
 
 
 class ContextFile(BaseModel):
     """一份被纳入的上下文文件。"""
 
-    # 段落标题与去重键：相对最外层目录的 POSIX 路径（用户级固定为 ``~/.heagent/AGENTS.md``）。
+    # 段落标题：相对最外层目录的 POSIX 路径（用户级固定为 ``~/.heagent/AGENTS.md``）。
     label: str
     # 文件绝对路径（仅用于诊断，不进提示词）。
     path: str
@@ -91,6 +94,7 @@ class ContextBundle(BaseModel):
     # 最终渲染串的 UTF-8 字节数（含规则、分隔符和省略说明行）。
     bytes_used: int = 0
     rule_budget: RuleBudget = Field(default_factory=RuleBudget)
+    _project_files: tuple[tuple[str, str], ...] = PrivateAttr(default=())
     _candidates: tuple[RuleCandidate, ...] = PrivateAttr(default=())
     _disabled: frozenset[RuleKey] | None = PrivateAttr(default_factory=frozenset)
 
@@ -278,10 +282,12 @@ def collect_context_files(
         user_text = _read_text(user_path)
         if user_text is not None:
             # 标题固定为 ``~`` 形式：不把开发机 home 绝对路径泄进提示词。
-            labels.append(f"~/{_USER_CONTEXT_REL}")
+            labels.append(_USER_CONTEXT_LABEL)
             paths.append(str(user_path))
             contents.append(user_text)
 
+    # 项目内的字面目录 ~ 可能产生与用户文件相同的标题，按扫描位置区分来源。
+    project_start = len(labels)
     for directory in dirs:
         for rel in _CONTEXT_FILES:
             text = _read_text(directory / rel)
@@ -293,7 +299,7 @@ def collect_context_files(
 
     sections = [_header(label) + content for label, content in zip(labels, contents, strict=True)]
     kept: dict[int, str] = {}
-    omitted: list[str] = []
+    omitted_indices: list[int] = []
     # 触发路径后仅重选规则，首轮就必须为可复用的分层上下文计入全部渲染开销。
     strict_budget = bool(merged.rules) or any(item.reason == "frontmatter" for item in merged.skipped)
     remaining = limit
@@ -303,11 +309,13 @@ def collect_context_files(
         fitted = _fit_section(sections[index], remaining - separator)
         # 超长相对路径可能截在标题中。此时无法剥离完整标题，重新渲染会重复计入标题。
         if fitted is None or (strict_budget and not fitted.startswith(_header(labels[index]))):
-            omitted.append(labels[index])
+            omitted_indices.append(index)
             continue
         kept[index] = fitted
         remaining -= separator + len(fitted.encode("utf-8"))
-    omitted.reverse()
+    omitted_indices.reverse()
+    omitted = [labels[index] for index in omitted_indices]
+    kept_indices = sorted(kept)
 
     files = [
         ContextFile(
@@ -316,13 +324,18 @@ def collect_context_files(
             content=_body(kept[index], labels[index]),
             truncated=kept[index] != sections[index],
         )
-        for index in sorted(kept)
+        for index in kept_indices
     ]
     bundle = ContextBundle(
         files=files,
         omitted=omitted,
         omitted_note=_omission_note(omitted, limit) if omitted else "",
     )
+    bundle._project_files = tuple(
+        (item.label, "truncated" if item.truncated else "complete")
+        for index, item in zip(kept_indices, files, strict=True)
+        if index >= project_start
+    ) + tuple((labels[index], "over_budget") for index in omitted_indices if index >= project_start)
     truncated_labels = [item.label for item in files if item.truncated]
     if omitted or truncated_labels:
         logger.warning(
@@ -389,6 +402,7 @@ def render_context(bundle: ContextBundle, report: RuleReport | None) -> str | No
         budget = bundle.rule_budget
         report.bytes_used = bundle.bytes_used
         report.limit = budget.limit
+        report.project_files = bundle._project_files
         report.rows = tuple(
             (item.source, item.relative_path, item.reason or "loaded") for item in (*budget.loaded, *budget.skipped)
         )
