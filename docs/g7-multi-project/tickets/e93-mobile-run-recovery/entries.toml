@@ -1,0 +1,14 @@
+[[entry]]
+type = "story"
+id = 1
+code = "E93-S01"
+title = "E93-S01 · 核对手机断线恢复清单"
+description = "列出恢复位置、确认前断线、续订去重、过期缺口和终态处理。"
+verify = "核对四项操作、游标参数、去重依据和禁止自动重发的要求，包含 AC08 至 AC11 的自测说明。"
+covers = ["R16", "R17", "R18"]
+after = []
+hitl = false
+risk = "low"
+parallel_group = "client-docs-93"
+write_set = ["docs/g7-multi-project/client-checklist.md"]
+notes = ["按 Epic 依赖顺序维护同一份清单，只负责 E93 小节，无需客户端工程。"]

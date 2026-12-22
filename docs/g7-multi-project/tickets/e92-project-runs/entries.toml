@@ -1,0 +1,27 @@
+[[entry]]
+type = "story"
+id = 1
+code = "E92-S01"
+title = "E92-S01 · 查看当前项目最近五次运行"
+description = "heagent runs recent 只读输出运行时间、目标摘要、状态和运行 ID，按时间倒序取最近五条，空列表有明确提示。"
+verify = "在 A 保存六次运行，B 保存一次，重启后核对 A 只列最近五条、顺序和字段正确。空项目显示提示，查询前后文件集和快照内容一致。"
+covers = ["R14"]
+after = []
+hitl = false
+risk = "medium"
+parallel_group = "recent"
+write_set = ["src/heagent/cli/runs_cmd.py", "tests/cli/test_runs_cmd.py"]
+
+[[entry]]
+type = "story"
+id = 2
+code = "E92-S02"
+title = "E92-S02 · 按运行 ID 回看项目内详情"
+description = "只读查看项目、回答或失败原因、提交与文件变更。缺失字段明确为未知，其他项目记录不可见。"
+verify = "按 ID 查询 A 第六近的一条、失败和残缺快照，再查询 B 的 ID。核对已有内容、未知字段和跨项目不可见，单条损坏不影响其他记录，提交与模型调用增量为零。"
+covers = ["R15"]
+after = ["92.1"]
+hitl = false
+risk = "high"
+parallel_group = "detail"
+write_set = ["src/heagent/cli/runs_cmd.py", "tests/cli/test_runs_cmd.py"]

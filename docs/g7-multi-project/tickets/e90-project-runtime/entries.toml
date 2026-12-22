@@ -1,0 +1,69 @@
+[[entry]]
+type = "story"
+id = 1
+code = "E90-S01"
+title = "E90-S01 · 固定项目、会话与运行归属"
+description = "运行记录绑定提交时的项目、会话和规则工作区，保留默认会话。"
+verify = "向 A、B 和默认工作区分别提交，按运行 ID 核对项目、会话、目录和规则标记。失效 ID 不产生运行。"
+covers = ["R04", "R06", "R08"]
+after = []
+hitl = false
+risk = "high"
+parallel_group = "base"
+write_set = ["src/heagent/cli/ws_project_adapter.py", "src/heagent/cli/http_console.py", "tests/test_http_console_project_run.py", "tests/test_ws_project_adapter.py"]
+
+[[entry]]
+type = "story"
+id = 2
+code = "E90-S02"
+title = "E90-S02 · 核对迟到事件归属"
+description = "单运行订阅按运行 ID 返回原任务事件，切换不取消 A。"
+verify = "先启动慢任务 A，再启动 B，反序完成后检查各订阅只收到本运行的结果，回到 A 可继续原会话。断线后查询原运行并按游标续订，核对续传不重复、不新增运行或模型调用。"
+covers = ["R05", "R06"]
+after = ["90.1"]
+hitl = false
+risk = "high"
+parallel_group = "runtime"
+write_set = ["src/heagent/network/ws_protocol.py", "src/heagent/network/ws_commands.py", "tests/network/test_g7_run_routing.py"]
+
+[[entry]]
+type = "story"
+id = 3
+code = "E90-S03"
+title = "E90-S03 · 拒绝失效项目并隔离执行目录"
+description = "普通 Shell、持久会话、委派与沙箱分别遵从绑定项目，存活的隔离副本不能掩盖失效项目。"
+verify = "四种路径在 A、B 写同名文件并核对内容。绑定后分别删除根目录、替换为文件，断言命令未执行、启动目录无写入、B 仍可用。"
+covers = ["R04", "R07", "R08"]
+after = ["90.1"]
+hitl = false
+risk = "high"
+parallel_group = "runtime"
+write_set = ["src/heagent/tools/path_safety.py", "src/heagent/tools/sandbox/process.py", "src/heagent/tools/builtins/shell.py", "tests/test_shell_project_workspace.py"]
+
+[[entry]]
+type = "story"
+id = 4
+code = "E90-S04"
+title = "E90-S04 · 核对项目与全局容量拒绝"
+description = "项目满额时仅拒绝该项目的新请求，全局满额返回对应错误，拒绝不建运行。"
+verify = "用不同请求键测项目满、全局满、同时满。核对项目优先、拒绝新增零条、全局有空时 B 获运行 ID，释放后仅手动重发才新增。"
+covers = ["R11", "R12", "R13"]
+after = ["90.1"]
+hitl = false
+risk = "high"
+parallel_group = "runtime"
+write_set = ["src/heagent/network/http_server/service.py", "src/heagent/network/ws_submission_cache.py", "tests/network/test_http_run_service.py"]
+
+[[entry]]
+type = "story"
+id = 5
+code = "E90-S05"
+title = "E90-S05 · 记录项目规则加载快照"
+description = "/rules 按本次预算结果展示项目相对路径和状态，不读取正文。"
+verify = "比较 AGENTS.md 与 CLAUDE.md 同在时的实际选择，覆盖完整、截断、预算省略。改文件后禁止扫描再查询，结果不变且无正文。丢弃请求不得泄露旧结果。"
+covers = ["R09", "R10"]
+after = []
+hitl = false
+risk = "medium"
+parallel_group = "base"
+write_set = ["src/heagent/context/loader.py", "src/heagent/agent/system_prompt.py", "src/heagent/cli/rules_command.py", "tests/test_context_rules.py", "tests/test_g7_rules_snapshot.py"]

@@ -1,0 +1,14 @@
+[[entry]]
+type = "story"
+id = 1
+code = "E91-S01"
+title = "E91-S01 · 核对手机项目切换与收发清单"
+description = "列出项目选择、有效性、会话归属、回执、迟到回复和容量拒绝处理。"
+verify = "核对六项操作、两类容量错误、重选与草稿行为，包含 AC01、AC02、AC03、AC05 的自测说明。"
+covers = ["R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08", "R11", "R12", "R13"]
+after = []
+hitl = false
+risk = "low"
+parallel_group = "client-docs-91"
+write_set = ["docs/g7-multi-project/client-checklist.md"]
+notes = ["按 Epic 依赖顺序维护同一份清单，只负责 E91 小节，无需客户端工程。"]

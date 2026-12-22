@@ -1,0 +1,35 @@
+[[epic]]
+id = 90
+slug = "e90-project-runtime"
+code = "E90"
+title = "E90 · 项目执行隔离与诊断"
+description = "服务端固定项目归属，CLI 展示实际加载结果。"
+covers = ["R04", "R05", "R06", "R07", "R08", "R09", "R10", "R11", "R12", "R13"]
+after = []
+
+[[epic]]
+id = 91
+slug = "e91-mobile-projects"
+code = "E91"
+title = "E91 · 手机项目切换与收发清单"
+description = "列出项目选择、有效性、会话归属、回执、迟到回复和容量拒绝处理。"
+covers = ["R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08", "R11", "R12", "R13"]
+after = [{ epic = 90, needs = "项目归属、执行隔离和受理反馈契约" }]
+
+[[epic]]
+id = 92
+slug = "e92-project-runs"
+code = "E92"
+title = "E92 · 终端任务历史与详情"
+description = "在当前项目查看最近运行和指定记录。"
+covers = ["R14", "R15"]
+after = [{ epic = 90, needs = "项目归属" }]
+
+[[epic]]
+id = 93
+slug = "e93-mobile-run-recovery"
+code = "E93"
+title = "E93 · 手机断线恢复清单"
+description = "列出恢复位置、确认前断线、续订去重、过期缺口和终态处理。"
+covers = ["R16", "R17", "R18"]
+after = [{ epic = 91, needs = "原会话和回执映射" }, { epic = 92, needs = "运行详情与未知字段语义" }]
