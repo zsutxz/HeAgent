@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
 - 状态 `in-progress`
-- 当前步骤 Step 07 · E91
+- 当前步骤 Step 06 · 92.2
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -59,6 +59,8 @@
 
 2026-12-22 E91 三审 3ce973bb，四项修复，计划复验通过，四次反证判红，未闭合 0。
 
+2026-12-22 用户原文「auto」。续跑 G7，授权内部审批、检查点、验收后放行和本地提交，外部操作除外。
+
 ## 默认裁决账本
 
 Assumption: A1｜协议关联｜按默认值执行，单连接只等待一个命令回执｜替代为扩展双端帧格式，需重审 ADR-003。
@@ -100,11 +102,15 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 - 91.1 首次子会话无法读取技能库，重派时提供完整契约。按计划复核六项操作、四项自测与 E93 哈希，定向去除全局限额码判红、原文通过，独立 R1、R2 通过。未做 Android 联调。
 
+- 92.1 运行 `python3 -m ruff check src/heagent/cli/runs_cmd.py tests/cli/test_runs_cmd.py --output-format concise` 退出 1，PLR2004。计划验证 21 通过。未执行全量、反证和收口审查。按总则 10 置 blocked。
+
+- 92.1 恢复后计划 23 通过，摘要边界变异 1 失败复原 3 通过。Ruff、格式、mypy src、Bandit -ll 通过，全量 6944 通过、73 跳过、31 未选、1 预期失败。独立 R1 和 R2 通过。
+
 ## 交接块（下一轮入口）
 
-- 下一条：92.1 E92-S01（e92-project-runs），先完成 E91 Step 07。
-- 票树实测：counts {"total":9,"review":6,"planned":3} / problems 空 / longest_remaining_chain ["90.1","90.2"]
-- 必读：tickets/e91-mobile-projects/tickets/story-e91-s01-plan.md、tickets/e91-mobile-projects/e91-mobile-projects.md、client-checklist.md、E91 回顾（待建）。
-- 未关闭的门：E91 三审。
-- 本轮结论：91.1 已提交 3ce973bb，清单自测通过，未实测客户端。
-- 宿主上下文水位：低（1 条、0 轮全量、无压缩，先重读交接块）。
+- 下一条：ready_to_start 为空，先恢复 92.1 E92-S01（e92-project-runs）。
+- 票树实测：counts {"total":9,"review":6,"in-progress":1,"planned":2} / problems 空 / longest_remaining_chain ["90.1","90.2"]
+- 必读：tickets/e92-project-runs/tickets/story-e92-s01-plan.md、tickets/e92-project-runs/e92-project-runs.md、tickets/e91-mobile-projects/E91-mobile-projects-retrospective.md。
+- 未关闭的门：92.1 Ruff PLR2004，src/heagent/cli/runs_cmd.py:227。下一轮将摘要长度 80 提取成命名常量，截断点用上限减一，重跑验证及审查。
+- 本轮结论：HEAD 9396ef95。92.1 的源码、测试和计划未提交。计划命令 21 通过，尚未放行。
+- 宿主上下文水位：低（0 条、0 轮全量、无压缩，先重读交接块）。

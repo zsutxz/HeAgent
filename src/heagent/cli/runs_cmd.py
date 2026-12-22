@@ -1,4 +1,6 @@
-"""``heagent runs auto-resume``：盘上已收尾快照的可续清单只读重算（E81-S04 / A83②）。
+"""``heagent runs recent`` 只读当前项目最近五次运行，缺少快照目录时按空项目处理。
+
+``heagent runs auto-resume``：盘上已收尾快照的可续清单只读重算（E81-S04 / A83②）。
 
 为什么需要独立入口：``AutoResumeScanner.scan_once`` 的入参只能来自 engine sweep 的返回清单
 （AD-80-1），而 sweep 收尾当场就把快照改写成 FAILED —— 那个清单只在本进程「首个新 run 启动」的
@@ -14,7 +16,7 @@
 退出码（与 ``heagent audit`` / ``heagent cron`` 同一约定）：
 
 - ``0``：正常产出报告（含 0 候选）；
-- ``2``：参数或 runs 目录不可用（目录不存在 / 无法列目录）。
+- ``2``：参数或 runs 目录不可用（无法列目录，或 auto-resume 的目录不存在）。
 
 分层：入口层（``heagent/cli/``）。``heagent.engine.store`` 与 ``heagent.agent.auto_resume`` 都在
 **函数内**延迟导入 —— 只读命令不该让每次 ``heagent`` 启动都把运行栈拉进入口层。
@@ -22,7 +24,10 @@
 
 from __future__ import annotations
 
+import heapq
 import json
+import stat
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -31,6 +36,8 @@ import click
 from heagent.pub.types import ResumeCandidate
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from heagent.engine.store import RunSnapshot
 
 #: 退出码（见模块 docstring）。
@@ -39,6 +46,9 @@ EXIT_UNUSABLE = 2
 
 #: 默认扫描条数上限；按 mtime 新→旧取，避免老快照把新故障挤出视野。
 DEFAULT_LIMIT = 50
+
+#: recent 目标摘要的字符上限，包含末尾省略号。
+_GOAL_SUMMARY_LIMIT = 80
 
 #: 人读输出里「可续」那一栏的文案（``reason`` 在可续时为 ``ok``，读出来不像结论）。
 RESUMABLE_LABEL = "resumable"
@@ -161,6 +171,77 @@ def _render_json(row: _Row) -> dict[str, Any]:
 @click.group("runs")
 def runs_cmd() -> None:
     """Inspect persisted run snapshots (read-only)."""
+
+
+def _project_snapshots() -> Iterator[RunSnapshot]:
+    """逐份读取本项目快照。保持全集，供按完整 ID 查找时复用。"""
+    from heagent.engine.store import RunSnapshot
+    from heagent.pub.persist import is_link_or_junction
+    from heagent.pub.workspace import WorkspacePaths
+
+    workspace = WorkspacePaths.from_root(Path.cwd())
+    base = workspace.runs
+    if is_link_or_junction(workspace.state_dir) or is_link_or_junction(base):
+        return
+    try:
+        paths = list(base.iterdir())
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        click.echo("[runs] runs directory is unreadable", err=True)
+        raise SystemExit(EXIT_UNUSABLE) from exc
+
+    for path in paths:
+        if path.suffix != ".json":
+            continue
+        try:
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or is_link_or_junction(path):
+                continue
+            snapshot = RunSnapshot.model_validate_json(path.read_bytes())
+        except (OSError, ValueError):
+            # 校验错误可能包含其他项目的原文，不能将异常内容打印到终端。
+            continue
+        context = snapshot.context
+        # 旧档可缺可选字段，但不能用 RunContext 的 cwd / 随机 ID 默认值推断归属。
+        if not {"workspace_root", "run_id"} <= context.model_fields_set:
+            continue
+        if Path(context.workspace_root) == workspace.root and context.run_id == path.stem:
+            yield snapshot
+
+
+def _recent_entries() -> Iterator[tuple[float, str, RunSnapshot]]:
+    """按开始时间倒序，同一时刻按 ID 升序。"""
+    for snapshot in _project_snapshots():
+        context = snapshot.context
+        if not {"started_at", "status"} <= context.model_fields_set or not context.started_at.isprintable():
+            continue
+        try:
+            # RunContext 写本地时间。带偏移的快照也按实际时刻比较。
+            started = datetime.fromisoformat(context.started_at).timestamp()
+        except (OSError, OverflowError, ValueError):
+            continue
+        yield -started, context.run_id, snapshot
+
+
+def _goal_summary(prompt: str) -> str:
+    """压缩换行和空白，移除终端控制字符。"""
+    text = "".join(char for char in " ".join(prompt.split()) if char.isprintable())
+    if len(text) > _GOAL_SUMMARY_LIMIT:
+        return text[: _GOAL_SUMMARY_LIMIT - 1] + "…"
+    return text or "(无目标)"
+
+
+@runs_cmd.command("recent")
+def runs_recent_cmd() -> None:
+    """Show the five latest runs in the current workspace (read-only)."""
+    recent = heapq.nsmallest(5, _recent_entries())
+    if not recent:
+        click.echo("当前项目暂无运行记录。")
+        return
+    for _, run_id, snapshot in recent:
+        context = snapshot.context
+        click.echo(f"{context.started_at}  {_goal_summary(snapshot.prompt)}  {context.status}  {run_id}")
 
 
 @runs_cmd.command("auto-resume")

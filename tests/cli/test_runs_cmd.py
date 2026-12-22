@@ -20,6 +20,8 @@ import json
 import logging
 import os
 import pathlib
+import subprocess
+import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -39,8 +41,9 @@ from heagent.agent.auto_resume import (
 from heagent.cli.runs_cmd import EXIT_UNUSABLE, runs_cmd
 from heagent.engine import RunStatus
 from heagent.engine.context import RunContext
-from heagent.engine.store import RunSnapshot
+from heagent.engine.store import RunSnapshot, RunStore
 from heagent.pub.types import Message, Role, ToolCall
+from heagent.pub.workspace import WorkspacePaths
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -59,7 +62,7 @@ def _snapshot(
     metadata: dict[str, Any] | None = None,
     messages: list[Message] | None = None,
 ) -> RunSnapshot:
-    """造一份与 ``RunStore.save`` 同形的快照（本文件不构造 engine / store）。"""
+    """造一份与 ``RunStore.save`` 同形的快照（无需构造 engine）。"""
     context = RunContext(run_id=run_id, status=status, iteration=iteration, metadata=metadata or {})
     return RunSnapshot(context=context, prompt="hi", messages=list(messages or []))
 
@@ -313,3 +316,125 @@ def test_each_snapshot_is_stated_exactly_once(tmp_path: Path, monkeypatch: pytes
     assert result.exit_code == 0, result.output
     assert counts[str(first)] == 1
     assert counts[str(second)] == 1
+
+
+# ── runs recent（E92-S01）──
+
+
+def _history_snapshot(root: Path, run_id: str, day: int) -> RunSnapshot:
+    context = RunContext(
+        run_id=run_id,
+        workspace_root=str(root.resolve()),
+        started_at=f"2026-12-{day:02d}T08:00:00",
+        status=RunStatus.COMPLETED if day % 2 == 0 else RunStatus.FAILED,
+    )
+    return RunSnapshot(context=context, prompt=f"目标\n  {day}")
+
+
+async def test_recent_after_restart_lists_five_local_runs_read_only(tmp_path: Path) -> None:
+    a, b = tmp_path / "A", tmp_path / "B"
+    for root, days in ((a, range(6, 0, -1)), (b, range(7, 8))):
+        store = RunStore(base_dir=str(WorkspacePaths.from_root(root).runs))
+        for day in days:
+            path = await store.save(_history_snapshot(root, f"{root.name}-{day}", day))
+            os.utime(path, (100 - day, 100 - day))  # 故意让文件时间与开始时间反向
+
+    before = _fingerprint(tmp_path)
+    src = pathlib.Path(__file__).resolve().parents[2] / "src"
+    result = subprocess.run(
+        [sys.executable, "-B", "-m", "heagent", "runs", "recent"],
+        cwd=a,
+        env={**os.environ, "PYTHONPATH": str(src), "PYTHONIOENCODING": "utf-8"},
+        capture_output=True,
+        encoding="utf-8",
+        timeout=30,
+        check=True,
+    )
+    assert result.stdout.splitlines() == [
+        "2026-12-06T08:00:00  目标 6  completed  A-6",
+        "2026-12-05T08:00:00  目标 5  failed  A-5",
+        "2026-12-04T08:00:00  目标 4  completed  A-4",
+        "2026-12-03T08:00:00  目标 3  failed  A-3",
+        "2026-12-02T08:00:00  目标 2  completed  A-2",
+    ]
+    assert _fingerprint(tmp_path) == before
+
+
+@pytest.mark.parametrize("existing_dir", [False, True])
+def test_recent_empty_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing_dir: bool) -> None:
+    monkeypatch.chdir(tmp_path)
+    base = WorkspacePaths.from_root(tmp_path).runs
+    if existing_dir:
+        base.mkdir(parents=True)
+    result = CliRunner().invoke(runs_cmd, ["recent"])
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == "当前项目暂无运行记录。"
+    assert base.exists() == existing_dir
+    assert not _fingerprint(tmp_path)
+
+
+def test_recent_filters_before_limit_and_breaks_ties_by_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    base = WorkspacePaths.from_root(tmp_path).runs
+    for run_id in ("z", "b", "a", "c", "e", "d"):
+        _seed(base, _history_snapshot(tmp_path, run_id, 1))
+    _seed(base, _history_snapshot(tmp_path / "other", "foreign", 9))
+    _seed(base, _history_snapshot(tmp_path, "wrong", 9)).rename(base / "different.json")
+    (base / "broken.json").write_bytes(b"\xff")
+    for field in ("workspace_root", "started_at", "status", "run_id"):
+        snapshot = _history_snapshot(tmp_path, field, 9)
+        (base / f"{field}.json").write_text(snapshot.model_dump_json(exclude={"context": {field}}), encoding="utf-8")
+    invalid = _history_snapshot(tmp_path, "invalid", 9)
+    invalid.context.started_at = "invalid"
+    _seed(base, invalid)
+
+    result = CliRunner().invoke(runs_cmd, ["recent"])
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines() == [f"2026-12-01T08:00:00  目标 1  failed  {key}" for key in "abcde"]
+
+
+@pytest.mark.parametrize("link", ["state_dir", "runs", "snapshot", "hardlink"])
+def test_recent_ignores_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, link: str) -> None:
+    root = tmp_path / "A"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    local = WorkspacePaths.from_root(root)
+    outside = WorkspacePaths.from_root(tmp_path / "B")
+    # 目标文件声明属于 A，确保仅靠归属过滤无法通过此用例。
+    source = _seed(outside.runs, _history_snapshot(root, "linked", 1))
+    try:
+        if link == "state_dir":
+            local.state_dir.symlink_to(outside.state_dir, target_is_directory=True)
+        elif link == "runs":
+            local.state_dir.mkdir()
+            local.runs.symlink_to(outside.runs, target_is_directory=True)
+        else:
+            local.runs.mkdir(parents=True)
+            target = local.runs / source.name
+            if link == "hardlink":
+                target.hardlink_to(source)
+            else:
+                target.symlink_to(source)
+    except (NotImplementedError, PermissionError):
+        pytest.skip("当前环境不支持创建链接")
+    result = CliRunner().invoke(runs_cmd, ["recent"])
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == "当前项目暂无运行记录。"
+
+
+@pytest.mark.parametrize(
+    ("suffix", "expected"),
+    [("项" * 77, "项" * 77), ("项" * 78, "项" * 76 + "…"), ("项" * 100 + "省略内容", "项" * 76 + "…")],
+)
+def test_recent_legacy_snapshot_has_bounded_single_line_goal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, suffix: str, expected: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    base = WorkspacePaths.from_root(tmp_path).runs
+    base.mkdir(parents=True)
+    snapshot = _history_snapshot(tmp_path, "legacy", 1)
+    snapshot.prompt = "处理\n\t" + suffix
+    (base / "legacy.json").write_text(snapshot.model_dump_json(include={"context", "prompt"}), encoding="utf-8")
+    result = CliRunner().invoke(runs_cmd, ["recent"])
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines() == [f"2026-12-01T08:00:00  处理 {expected}  failed  legacy"]
