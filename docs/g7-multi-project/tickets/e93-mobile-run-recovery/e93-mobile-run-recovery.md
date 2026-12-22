@@ -1,5 +1,6 @@
 ---
 type: epic
+status: done
 code: E93
 parent: brief
 slug: e93-mobile-run-recovery

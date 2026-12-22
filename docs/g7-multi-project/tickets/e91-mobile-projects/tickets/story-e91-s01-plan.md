@@ -1,7 +1,7 @@
 ---
 title: "E91-S01 · 核对手机项目切换与收发清单"
 ticket: 1
-status: built
+status: done
 baseline_revision: 1dd70a15be9a5e2f686bc72ac8e38d971347c7b9
 ---
 

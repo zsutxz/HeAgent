@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
-- 状态 `in-progress`
-- 当前步骤 Step 08 · 系统集成待验收
+- 状态 `done`
+- 当前步骤 Step 08 · 已放行
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -17,9 +17,10 @@
 | 05 | [切分与细化](step-05-define-scope-and-stories/define-scope-and-stories.md) | approved |
 | 06 | 逐项实现 | completed |
 | 07 | 评审 | E90–E93 已收口 |
-| 08 | 集成验收 | pending |
+| 08 | [集成验收](step-08-system-integration-test/system-integration-test.md) | done |
 
 ## 决策日志
+2026-12-22 用户原文「auto」。`auto` 模式自动放行（Step 08 最终放行，G7 E90–E93，基线 cce32cb5，step-08-system-integration-test/system-integration-test.md SHA-256 6bee2f7b4b110cf3ebf70b003b333dc180dac383cac9926c9f4595da341fcd9e）。账本 2 条按默认值放行，逐条 mark done。
 2026-12-22 E93 三审快照 719882af，2、6、30 项逐条处置，复核未闭合 0。网络 71 通过，四次变异均被识别。
 2026-12-22 再次收到「auto」，限 G7 内部验收、检查点与最终放行，不含外部操作。93.1 无单独 checkpoint。
 2026-12-22 用户原文「auto」，恢复 93.1。仅授权 G7 既定范围内验收通过后的内部审批、检查点、本地提交和最终放行，不含外部操作。
@@ -147,11 +148,13 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 - 93.1 已提交 719882af。计划五项实测通过，首次辅助 grep 未启用扩展表达式误报 0，改用 AWK 实测四操作及四行自测各唯一。首次只读审查早于 built，已在 built 快照复核。
 
+- Step 08 复跑跨项目 4、运行时 225、CLI 与架构 128、网络接口 71 项通过。E91 历史写集按 E93 开工前提交验证，当前清单六项及四项操作均通过。全量 7000 通过、73 跳过、31 未选、1 预期失败、1 警告。Ruff、格式、mypy、Bandit 和 MkDocs 严格构建通过。手机仅验清单，Windows 未实测。详见[系统集成报告](step-08-system-integration-test/system-integration-test.md)。
+
 ## 交接块（下一轮入口）
 
-- 下一条：none（E93 三审后转 Step 08）
-- 票树实测：counts {"total":9,"review":9} / problems 空 / longest_remaining_chain ["90.1","90.2"]
-- 必读：tickets/e93-mobile-run-recovery/tickets/story-e93-s01-plan.md · tickets/e93-mobile-run-recovery/e93-mobile-run-recovery.md · tickets/e93-mobile-run-recovery/E93-mobile-run-recovery-retrospective.md
-- 未关闭的门：系统集成与放行
-- 本轮结论：719882af 完成 93.1，三审复核清单。
-- 宿主上下文水位：低（收口 1 条、全量 0 轮、无压缩）。先核对票树。
+- 下一条：none（Step 08 已完成）
+- 票树实测：counts {"total":9,"done":9} / problems 空 / longest_remaining_chain []
+- 必读：step-08-system-integration-test/system-integration-test.md · tickets/e93-mobile-run-recovery/e93-mobile-run-recovery.md · tickets/e93-mobile-run-recovery/E93-mobile-run-recovery-retrospective.md
+- 未关闭的门：无
+- 本轮结论：G7 已放行，四个 Epic 与九条计划均为 done。Step 08 报告及状态回填保留在工作树。
+- 宿主上下文水位：低（收口 1 条，全量 1 轮，无压缩）。查阅集成报告。

@@ -1,7 +1,7 @@
 ---
 title: "E90-S01 · 固定项目、会话与运行归属"
 ticket: 1
-status: built
+status: done
 baseline_revision: 2e0ece80801b507bd95022baf2219004115ba063
 ---
 

@@ -1,7 +1,7 @@
 ---
 title: "E90-S03 · 拒绝失效项目并隔离执行目录"
 ticket: 3
-status: built
+status: done
 baseline_revision: ae5bddbf345f7a38e60724e506a470005be868ee
 ---
 

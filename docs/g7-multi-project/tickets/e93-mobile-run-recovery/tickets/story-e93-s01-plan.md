@@ -1,7 +1,7 @@
 ---
 title: "E93-S01 · 核对手机断线恢复清单"
 ticket: 1
-status: built
+status: done
 baseline_revision: edecdce48e7eee681aedfac2adfd4e1d2e925dba
 risk: low
 route: oneshot

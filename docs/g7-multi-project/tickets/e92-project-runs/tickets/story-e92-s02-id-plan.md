@@ -1,7 +1,7 @@
 ---
 title: "E92-S02 · 按运行 ID 回看项目内详情"
 ticket: 2
-status: built
+status: done
 baseline_revision: 06f368596896597a33dd52f85589e7615b7fe354
 ---
 

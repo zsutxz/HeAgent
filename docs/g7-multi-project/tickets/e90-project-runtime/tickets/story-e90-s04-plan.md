@@ -1,7 +1,7 @@
 ---
 title: "E90-S04 · 核对项目与全局容量拒绝"
 ticket: 4
-status: built
+status: done
 baseline_revision: d233f24c1c06cbdcba8029628c5c7c863e6cc535
 ---
 

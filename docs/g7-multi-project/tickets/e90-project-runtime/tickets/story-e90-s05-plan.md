@@ -1,7 +1,7 @@
 ---
 title: "E90-S05 · 记录项目规则加载快照"
 ticket: 5
-status: built
+status: done
 baseline_revision: 23ded072c7a8c15010753b75d12f1be76844ddac
 ---
 

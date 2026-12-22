@@ -1,7 +1,7 @@
 ---
 title: "E92-S01 · 查看当前项目最近五次运行"
 ticket: 1
-status: built
+status: done
 baseline_revision: 9396ef95636d776e499c46c03c47fd35c838270f
 ---
 

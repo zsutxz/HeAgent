@@ -1,7 +1,7 @@
 ---
 title: "E90-S02 · 核对迟到事件归属"
 ticket: 2
-status: built
+status: done
 baseline_revision: a7dbfff6ba84dfcc093f07a7cc3e385029e66c0d
 ---
 
