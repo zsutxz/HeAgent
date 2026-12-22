@@ -20,7 +20,9 @@ baseline_revision: 9396ef95636d776e499c46c03c47fd35c838270f
 </frozen-after-approval>
 
 ## Verification
-本轮下列命令 23 通过。临时把 > 改为 >= 后 80 字符用例失败，复原后 3 通过。全量 6944 通过，静态检查通过。
+本次复审回修未跑门禁，待宿主验证。以下为回修前的记录。
+
+下列命令 23 通过。临时把 > 改为 >= 后 80 字符用例失败，复原后 3 通过。全量 6944 通过，静态检查通过。
 
 宿主在仓库根目录执行。
 
@@ -38,11 +40,14 @@ TMPDIR="$PWD/.heagent/tmp/g7-multi-project/92.1" PYTHONDONTWRITEBYTECODE=1 pytho
 
 ### Design Notes
 
-用 `RunSnapshot` 校验磁盘数据，要求显式记录 `context.workspace_root` 和与文件名一致的 `run_id`。列表采用 `context.started_at`，目标取 `prompt` 单行摘要。详情不在本票实现。
+列表与 92.2 详情共用只读展示投影 `_HistorySnapshot` 和 `_HistoryContext`。要求 `context.workspace_root` 显式匹配当前项目，完整 `run_id` 与快照文件名一致。列表按原始开始时间、`prompt` 单行摘要、状态和完整 ID 展示。状态缺失、为 null 或无法识别时显示“未知”，仍参与排序并占用名额。
+
+`context.started_at` 必须包含日期和时刻，跳过缺失、仅日期或无法解析的记录。无偏移时间沿用 `RunContext` 的系统本地时间语义，带偏移或 `Z` 的时间按其偏移换算。按实际时刻倒序，同刻按完整 ID 升序取前五条，保留原始时间文本。无可列记录时提示“当前项目暂无运行记录。”
 
 ### Plan Change Log
 
 - 初始 draft，按宿主 Step 06 契约直接执行，不渲染。验证、审查、进度与提交由宿主负责。
+- 复审回修保留五条同刻排序断言，单测缺状态入榜、显式空状态、仅日期过滤和本地时间与带偏移时间混排。
 
 ### 实现评审结论
 

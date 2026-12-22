@@ -21,11 +21,20 @@ baseline_revision: 06f368596896597a33dd52f85589e7615b7fe354
 
 ## Verification
 
-在 A 项目根目录执行以下命令。示例 ID 来自测试夹具。
+以下两套命令各自在对应夹具的 A 项目根目录执行。两套数据相互独立，不能沿用另一套中的同名快照。
+
+第一套对应 `test_show_after_restart_reads_sixth_run_and_isolates_projects`。A 有 A-1 至 A-6，另放入 B-7 的副本、坏档及文件名不符的快照。`recent` 应成功并依次列出 A-6、A-5、A-4、A-3、A-2。
 
 ```sh
 heagent runs recent
 heagent runs show A-1
+heagent runs show B-7
+```
+
+第二套对应 `test_recent_and_show_without_execution`。A 只有 A-3、A-4 两条本地记录，B 实际保存 B-7，A 也放入它的副本。`recent` 应成功并依次列出 A-4、A-3。两套中查询 B-7 均应返回 1。
+
+```sh
+heagent runs recent
 heagent runs show A-3
 heagent runs show A-4
 heagent runs show B-7
@@ -77,7 +86,7 @@ python -m pytest -q -p no:cacheprovider tests/cli/test_runs_cmd.py -k transient_
 
 ### Code Map
 
-- `src/heagent/cli/runs_cmd.py` 的 `recent` 与 `show` 共用 `_project_snapshots()`。仅列表按 `started_at` 倒序和完整 ID 升序截取五条。详情只展示 `RunSnapshot` 已存字段。
+- `src/heagent/cli/runs_cmd.py` 的 `recent` 与 `show` 共用 `_project_snapshots()`。仅列表按 `started_at` 倒序和完整 ID 升序截取五条。历史视图只解析归属与展示字段，保留旧快照中的已知内容。
 - `tests/cli/test_runs_cmd.py` 覆盖重启、隔离、残缺快照、只读计数、文件与父目录替换、读后替换及无 `O_NOFOLLOW` 回退。
 
 ### Design Notes
@@ -92,3 +101,14 @@ python -m pytest -q -p no:cacheprovider tests/cli/test_runs_cmd.py -k transient_
 - 本轮保留现场的身份核验、ID 过滤、时间偏移和目录异常处理。移除 CLI 直接调用 `os.open`，补上读后复核与临时替换反证。未改架构守卫或冻结段。
 - 92.2 恢复：`False-state_dir` 移动 `runs` 后通过原 `dir_fd` 打开叶文件报 `Errno 6`。两种打开路径下，`state_dir` 用例均在真实打开叶文件后、交还 fd 前替换目录，保留原 inode、符号链接与拒显断言。交还前替换或 `fstat` 异常时关闭 fd 并重新抛出。其余分支仍在打开前替换。本次仅静态核对，验证由宿主执行。
 - 2026-12-22 entry 收口补强：新增 `test_history_rejects_replacement_after_read`，在 `read()` 返回后替换快照路径，验证读后 `_same_snapshot()` 失败时不展示替换内容。专项 12 项、CLI 与架构联合 102 项通过。
+
+### 92.2 回修说明
+
+- 详情按目录项的 `stem` 预筛，再核对路径、项目和完整 ID。旧消息、工具结果或缺失的 `prompt` 不影响已知回答和失败原因。缺失目标在列表中显示未知。
+- 仅当 `commits` 显式为空列表，且非空的 `context.metadata.vcs_base_head` 与 `base_head` 相同时显示无提交。缺少证据时显示未知。`dirty_files` 只接受非负整数，布尔值、浮点数和数字字符串均显示未知。
+- 新增 `test_show_empty_commits`、`test_show_dirty_files`、`test_history_legacy_fields`、`test_show_prefilters_stem`。`test_history_rejects_replacement_after_read` 在替换前关闭被包装的流，覆盖列表、详情及去掉 `O_NOFOLLOW` 的回退路径。
+- 上文验证结果均为既有记录。本次只编辑文件，复验、审查和提交由宿主执行。
+
+### 收口复核
+
+单条复审 R1、R2 通过。E92 复核按运行起点和收尾基线一致性判断零提交。修正后的联合测试 128 通过，全量 7000 通过，静态检查通过。最终口径见 [E92 评审](../E92-project-runs-review.md)。

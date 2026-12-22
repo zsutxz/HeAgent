@@ -41,3 +41,7 @@ python -m pytest -q -p no:cacheprovider tests/cli/test_runs_cmd.py tests/test_ar
 在 `.heagent/tmp/g7-multi-project/92.2/entry-check-a7VsUa/` 运行 `python check.py`。四组分别创建独立目录和普通文件，尝试将 `.heagent/runs` 移到 `moved/runs`。未打开任何文件、仅持有目录描述符均成功。仅打开叶文件、同时打开叶文件和目录均返回 Errno 13。结果见 `check.log`，仅代表本工作区文件系统。
 
 沿用前述 TMPDIR、PYTHONPATH 和 PYTHONDONTWRITEBYTECODE 运行 `python -m pytest -q -p no:cacheprovider tests/cli/test_runs_cmd.py tests/test_architecture_contracts.py`，退出 1，99 通过、2 失败，30.71 秒。`joint.log` 中两个 state_dir 分支均在 tests/cli/test_runs_cmd.py:619 报相同错误，尚未到达拒显断言。下轮评估在打开前准备目录布局，避免移动含已打开文件的目录，仍须验证同一文件身份、链接替换与拒显行为。
+
+## 最终复验
+
+先前夹具错误已解决。e20bf25e 单条复审通过，后续三审修正后的联合测试 128 通过，全量 7000 通过，见 auto-e20bf25e/joint.log、full.log。

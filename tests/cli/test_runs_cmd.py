@@ -391,7 +391,7 @@ def test_recent_filters_before_limit_and_breaks_ties_by_id(tmp_path: Path, monke
     _seed(base, _history_snapshot(tmp_path / "other", "foreign", 9))
     _seed(base, _history_snapshot(tmp_path, "wrong", 9)).rename(base / "different.json")
     (base / "broken.json").write_bytes(b"\xff")
-    for field in ("workspace_root", "started_at", "status", "run_id"):
+    for field in ("workspace_root", "started_at", "run_id"):
         snapshot = _history_snapshot(tmp_path, field, 9)
         (base / f"{field}.json").write_text(snapshot.model_dump_json(exclude={"context": {field}}), encoding="utf-8")
     invalid = _history_snapshot(tmp_path, "invalid", 9)
@@ -401,6 +401,33 @@ def test_recent_filters_before_limit_and_breaks_ties_by_id(tmp_path: Path, monke
     result = CliRunner().invoke(runs_cmd, ["recent"])
     assert result.exit_code == 0, result.output
     assert result.output.splitlines() == [f"2026-12-01T08:00:00  目标 1  failed  {key}" for key in "abcde"]
+
+
+def test_recent_missing_status_still_counts_toward_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    base = WorkspacePaths.from_root(tmp_path).runs
+    for day in range(1, 6):
+        _seed(base, _history_snapshot(tmp_path, f"run-{day}", day))
+    snapshot = _history_snapshot(tmp_path, "run-6", 6)
+    (base / "run-6.json").write_text(snapshot.model_dump_json(exclude={"context": {"status"}}), encoding="utf-8")
+    before = _history_fingerprint(tmp_path)
+    result = CliRunner().invoke(runs_cmd, ["recent"])
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert lines[0] == "2026-12-06T08:00:00  目标 6  未知  run-6"
+    assert [line.split()[-1] for line in lines] == ["run-6", "run-5", "run-4", "run-3", "run-2"]
+    assert _history_fingerprint(tmp_path) == before
+
+
+def test_recent_skips_date_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    base = WorkspacePaths.from_root(tmp_path).runs
+    snapshot = _history_snapshot(tmp_path, "date-only", 6)
+    snapshot.context.started_at = "2026-12-06"
+    _seed(base, snapshot)
+    result = CliRunner().invoke(runs_cmd, ["recent"])
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == "当前项目暂无运行记录。"
 
 
 @pytest.mark.parametrize("link", ["state_dir", "runs", "snapshot", "hardlink"])
@@ -475,7 +502,9 @@ def test_show_after_restart_reads_sixth_run_and_isolates_projects(
     monkeypatch.chdir(a)
     before = _history_fingerprint(tmp_path)
     runner = CliRunner()
-    assert "A-1" not in runner.invoke(runs_cmd, ["recent"]).output
+    recent = runner.invoke(runs_cmd, ["recent"])
+    assert recent.exit_code == 0, recent.output
+    assert [line.split()[-1] for line in recent.output.splitlines()] == ["A-6", "A-5", "A-4", "A-3", "A-2"]
     detail = _runs_after_restart(a, "show", "A-1")
     assert detail.splitlines() == [
         f"项目：{a.resolve()}",
@@ -508,14 +537,21 @@ def test_recent_and_show_without_execution(tmp_path: Path, monkeypatch: pytest.M
     from heagent.providers.router import RoutingProvider
     from heagent.providers.switchable import SwitchableProvider
 
-    monkeypatch.chdir(tmp_path)
-    base = WorkspacePaths.from_root(tmp_path).runs
-    failed = _history_snapshot(tmp_path, "A-3", 3)
+    a, b = tmp_path / "A", tmp_path / "B"
+    base = WorkspacePaths.from_root(a).runs
+    foreign = _history_snapshot(b, "B-7", 7)
+    foreign.error = "仅 B 可见"
+    _seed(WorkspacePaths.from_root(b).runs, foreign)
+    _seed(base, foreign)
+    monkeypatch.chdir(a)
+    failed = _history_snapshot(a, "A-3", 3)
     failed.error = "读取超时"
+    failed.context.metadata["vcs_base_head"] = "abc123"
     failed.base_head = "abc123"
+    failed.commits = []
     failed.dirty_files = 0
     _seed(base, failed)
-    legacy = _history_snapshot(tmp_path, "A-4", 4)
+    legacy = _history_snapshot(a, "A-4", 4)
     legacy.final_answer = "保留旧回答"
     (base / "A-4.json").write_text(
         legacy.model_dump_json(include={"context", "prompt", "final_answer"}), encoding="utf-8"
@@ -541,9 +577,11 @@ def test_recent_and_show_without_execution(tmp_path: Path, monkeypatch: pytest.M
     partial = runner.invoke(runs_cmd, ["show", "A-4"])
     assert partial.exit_code == 0
     assert partial.output.splitlines()[-3:] == ["最终回答：保留旧回答", "提交：未知", "未提交变更文件数：未知"]
-    assert _runs_after_restart(tmp_path, "show", "A-3") == failure.output
-    assert _runs_after_restart(tmp_path, "show", "A-4") == partial.output
-    assert runner.invoke(runs_cmd, ["show", "B-7"]).exit_code == 1
+    assert _runs_after_restart(a, "show", "A-3") == failure.output
+    assert _runs_after_restart(a, "show", "A-4") == partial.output
+    denied = runner.invoke(runs_cmd, ["show", "B-7"])
+    assert denied.exit_code == 1
+    assert denied.output == "Error: 当前项目未找到该运行记录。\n"
     submit.assert_not_called()
     model.assert_not_called()
     assert _history_fingerprint(tmp_path) == before
@@ -647,7 +685,11 @@ def test_history_rechecks_paths_before_read(
     assert result.output.strip() == "当前项目暂无运行记录。"
 
 
-def test_history_rejects_replacement_after_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("fallback", [False, True])
+@pytest.mark.parametrize("args", [["recent"], ["show", "swap"]])
+def test_history_rejects_replacement_after_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str], fallback: bool
+) -> None:
     """读取完成后路径被替换时，读后身份复核仍拒绝快照。"""
     root = tmp_path / "A"
     path = _seed(WorkspacePaths.from_root(root).runs, _history_snapshot(root, "swap", 1))
@@ -655,6 +697,8 @@ def test_history_rejects_replacement_after_read(tmp_path: Path, monkeypatch: pyt
     foreign.prompt = foreign.final_answer = "读取后替换内容"
     replacement = _seed(tmp_path / "replacement", foreign)
     monkeypatch.chdir(root)
+    if fallback:
+        monkeypatch.delattr(os, "O_NOFOLLOW", raising=False)
     real_open = open
     swapped = False
 
@@ -673,6 +717,7 @@ def test_history_rejects_replacement_after_read(tmp_path: Path, monkeypatch: pyt
             nonlocal swapped
             data = self.stream.read(*args, **kwargs)
             if not swapped:
+                self.stream.close()  # Windows 上先释放文件句柄，再替换路径。
                 replacement.replace(path)
                 swapped = True
             return data
@@ -687,12 +732,15 @@ def test_history_rejects_replacement_after_read(tmp_path: Path, monkeypatch: pyt
         return stream
 
     monkeypatch.setattr("builtins.open", open_after_read)
-    result = CliRunner().invoke(runs_cmd, ["recent"])
+    result = CliRunner().invoke(runs_cmd, args)
 
-    assert result.exception is None
     assert swapped
-    assert result.exit_code == 0
-    assert result.output.strip() == "当前项目暂无运行记录。"
+    if args == ["recent"]:
+        assert result.exit_code == 0, result.exception
+        assert result.output.strip() == "当前项目暂无运行记录。"
+    else:
+        assert result.exit_code == 1
+        assert result.output == "Error: 当前项目未找到该运行记录。\n"
     assert "读取后替换内容" not in result.output
 
 
@@ -805,6 +853,25 @@ def test_recent_sorts_by_instant_across_offsets(tmp_path: Path, monkeypatch: pyt
     assert [line.split()[-1] for line in result.output.splitlines()] == ["latest", "a", "z"]
 
 
+@pytest.mark.skipif(os.name != "posix", reason="依赖子进程的 POSIX TZ 规则")
+def test_recent_mixes_local_and_offset_times(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TZ", "UTC-8")  # POSIX 约定，本地时间为 UTC+08:00。
+    base = WorkspacePaths.from_root(tmp_path).runs
+    for run_id, started in (
+        ("local", "2026-12-02T08:00:00"),
+        ("later", "2026-12-01T20:01:00-04:00"),
+        ("same", "2026-12-02T00:00:00Z"),
+    ):
+        snapshot = _history_snapshot(tmp_path, run_id, 2)
+        snapshot.context.started_at = started
+        _seed(base, snapshot)
+    assert _runs_after_restart(tmp_path, "recent").splitlines() == [
+        "2026-12-01T20:01:00-04:00  目标 2  completed  later",
+        "2026-12-02T08:00:00  目标 2  completed  local",
+        "2026-12-02T00:00:00Z  目标 2  completed  same",
+    ]
+
+
 def test_history_explicit_null_fields(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     base = WorkspacePaths.from_root(tmp_path).runs
@@ -819,7 +886,110 @@ def test_history_explicit_null_fields(tmp_path: Path, monkeypatch: pytest.Monkey
     runner = CliRunner()
     recent = runner.invoke(runs_cmd, ["recent"])
     assert recent.exit_code == 0, recent.output
-    assert recent.output.splitlines() == ["2026-12-02T08:00:00  目标 2  completed  partial"]
+    assert recent.output.splitlines() == [
+        "2026-12-03T08:00:00  目标 3  未知  status",
+        "2026-12-02T08:00:00  目标 2  completed  partial",
+    ]
     detail = runner.invoke(runs_cmd, ["show", "partial"])
     assert detail.exit_code == 0, detail.output
     assert detail.output.splitlines()[-3:] == ["最终回答：未知", "提交：未知", "未提交变更文件数：未知"]
+
+
+@pytest.mark.parametrize(
+    ("start", "base", "explicit", "expected"),
+    [
+        ("abc", "abc", True, "无"),
+        (None, "abc", True, "未知"),
+        ("abc", None, True, "未知"),
+        ("abc", "def", True, "未知"),
+        ("", "", True, "未知"),
+        (" ", " ", True, "未知"),
+        ("abc", "abc", False, "未知"),
+    ],
+)
+def test_show_empty_commits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start: str | None, base: str | None, explicit: bool, expected: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    snapshot = _history_snapshot(tmp_path, "local", 2)
+    if start is not None:
+        snapshot.context.metadata["vcs_base_head"] = start
+    path = _seed(WorkspacePaths.from_root(tmp_path).runs, snapshot)
+    data = snapshot.model_dump(mode="json", include={"context", "prompt"})
+    if base is not None:
+        data["base_head"] = base
+    if explicit:
+        data["commits"] = []
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = CliRunner().invoke(runs_cmd, ["show", "local"])
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines()[-2] == f"提交：{expected}"
+
+
+@pytest.mark.parametrize("count", [True, False, -1, "2", 2.0, 1.5, [], {}])
+def test_show_dirty_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: object) -> None:
+    monkeypatch.chdir(tmp_path)
+    snapshot = _history_snapshot(tmp_path, "local", 2)
+    path = _seed(WorkspacePaths.from_root(tmp_path).runs, snapshot)
+    data = snapshot.model_dump(mode="json")
+    data.update(dirty_files=count, final_answer="已知回答", commits=["abc123"])
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = CliRunner().invoke(runs_cmd, ["show", "local"])
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines()[-4:] == ["最终回答：已知回答", "提交：", "abc123", "未提交变更文件数：未知"]
+
+
+@pytest.mark.parametrize("day", [1, 2])
+@pytest.mark.parametrize("missing_prompt", [False, True])
+def test_history_legacy_fields(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, day: int, missing_prompt: bool) -> None:
+    monkeypatch.chdir(tmp_path)
+    snapshot = _history_snapshot(tmp_path, "legacy", day)
+    path = _seed(WorkspacePaths.from_root(tmp_path).runs, snapshot)
+    data = snapshot.model_dump(mode="json")
+    data.update(messages=[{"role": "obsolete"}], results="旧格式")
+    if missing_prompt:
+        del data["prompt"]
+    if day == 1:
+        data.update(error="超时", final_answer={"text": "旧格式"})
+        expected = "失败原因：超时"
+    else:
+        data.update(final_answer="保留回答", error=["旧格式"])
+        expected = "最终回答：保留回答"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    runner = CliRunner()
+    recent = runner.invoke(runs_cmd, ["recent"])
+    assert recent.exit_code == 0, recent.output
+    goal = "未知" if missing_prompt else f"目标 {day}"
+    assert recent.output.splitlines() == [f"{snapshot.context.started_at}  {goal}  {snapshot.context.status}  legacy"]
+    detail = runner.invoke(runs_cmd, ["show", "legacy"])
+    assert detail.exit_code == 0, detail.output
+    assert detail.output.splitlines()[3] == expected
+    assert "旧格式" not in detail.output
+
+
+def test_show_prefilters_stem(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from importlib import import_module
+
+    monkeypatch.chdir(tmp_path)
+    base = WorkspacePaths.from_root(tmp_path).runs
+    other = _seed(base, _history_snapshot(tmp_path, "local-2", 2))
+    target = _seed(base, _history_snapshot(tmp_path, "local", 1))
+    module = import_module("heagent.cli.runs_cmd")
+    read = module._read_project_snapshot
+    seen: list[Path] = []
+    real_iterdir = pathlib.Path.iterdir
+
+    def ordered(path: Path) -> Any:
+        return iter((other, target)) if path == base else real_iterdir(path)
+
+    def record(path: Path) -> Any:
+        seen.append(path)
+        return read(path)
+
+    monkeypatch.setattr(pathlib.Path, "iterdir", ordered)
+    monkeypatch.setattr(module, "_read_project_snapshot", record)
+    runner = CliRunner()
+    assert runner.invoke(runs_cmd, ["show", "missing"]).exit_code == 1
+    assert seen == []
+    assert runner.invoke(runs_cmd, ["show", "local"]).exit_code == 0
+    assert seen == [target]

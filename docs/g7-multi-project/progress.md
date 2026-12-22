@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
 - 状态 `in-progress`
-- 当前步骤 Step 07 · 92.2 entry 收口通过，E92 三审进行中
+- 当前步骤 Step 06 · 93.1 手机恢复清单，E92 已收口
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -20,6 +20,8 @@
 | 08 | 集成验收 | pending |
 
 ## 决策日志
+2026-12-22 E92 三审 e20bf25e，14 项处置，联合 128、全量 7000、静态通过。前序 Ruff 注解和格式报错均修正复验。
+用户原文「auto」授权 G7 范围内通过验收后的内部审批、检查点与最终放行，不含外部操作。92.2 已提交 e20bf25e，进入 E92 三审。
 2026-12-22 `auto` 模式自动放行（92.2 entry 收口）：版本为当前工作树修复，范围为 92.2 计划、源码与测试。只读审查 PASS，新增读后替换反证通过，联合回归 102 通过、全量 6973 通过。真实 Windows 验证仍无证据，作为已披露的平台限制保留。
 2026-12-22 用户原文「loop auto」。授权限于 G7 既定范围内验收通过后的内部审批、检查点和放行。复验仍失败，未放行。
 2026-12-22 用户原文「auto」。授权仅限 G7 既定范围内验收通过后的内部审批、检查点与最终放行，不含外部动作。入口核对确认 92.2 仍有显性失败，未放行。
@@ -144,5 +146,5 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 - 票树实测：counts {"total":9,"review":8,"planned":1} / problems 空 / longest_remaining_chain ["90.1","90.2"]
 - 必读：tickets/e92-project-runs/e92-project-runs.md · tickets/e92-project-runs/tickets/story-e92-s01-plan.md · tickets/e92-project-runs/tickets/story-e92-s02-id-plan.md · tickets/e91-mobile-projects/E91-mobile-projects-retrospective.md
 - 未关闭的门：E92 三镜头审查、R2 注入反证、收口回顾与收口提交
-- 本轮结论：92.2 entry 级收口审查 PASS，读后替换反证已补齐。下一步按 Step 07 对 E92 的两条 entry 做三镜头收口。
-- 宿主上下文水位：中（本会话收口 0 条、全量门禁 2 轮、无压缩）。下一轮开工先重读交接块。
+- 本轮结论：e20bf25e，92.2 entry 级收口审查 PASS，读后替换反证已补齐。下一步按 Step 07 对 E92 的两条 entry 做三镜头收口。
+- 宿主上下文水位：中（本会话收口 1 条、全量门禁 2 轮、无压缩）。下一轮开工先重读交接块。

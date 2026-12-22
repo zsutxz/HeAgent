@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import click
+from pydantic import BaseModel
 
 from heagent.pub.types import ResumeCandidate
 
@@ -216,9 +217,41 @@ def _same_snapshot(path: Path, opened: os.stat_result) -> bool:
     return _single_file(current) and os.path.samestat(current, opened)
 
 
-def _read_project_snapshot(path: Path) -> RunSnapshot | None:
+class _HistoryContext(BaseModel):
+    # 归属必须显式存储。其余字段只在对应视图使用时判断类型。
+    workspace_root: str
+    run_id: str
+    started_at: object = None
+    status: object = None
+    metadata: object = None
+
+
+class _HistorySnapshot(BaseModel):
+    """只投影历史展示字段，避免旧消息或无关结果的格式影响回看。"""
+
+    context: _HistoryContext
+    prompt: object = None
+    final_answer: object = None
+    error: object = None
+    commits: object = None
+    base_head: object = None
+    dirty_files: object = None
+
+    @property
+    def status(self) -> str | None:
+        from heagent.engine.context import RunStatus
+
+        value = self.context.status
+        if isinstance(value, str):
+            try:
+                return RunStatus(value)
+            except ValueError:
+                return None
+        return None
+
+
+def _read_project_snapshot(path: Path) -> _HistorySnapshot | None:
     """即使平台没有 O_NOFOLLOW，也只从核验过的同一文件描述符读取。"""
-    from heagent.engine.store import RunSnapshot
     from heagent.pub.persist import is_link_or_junction
 
     before = path.lstat()
@@ -231,11 +264,11 @@ def _read_project_snapshot(path: Path) -> RunSnapshot | None:
         data = stream.read()
         if not _same_snapshot(path, opened):
             return None
-    return RunSnapshot.model_validate_json(data)
+    return _HistorySnapshot.model_validate_json(data, strict=True)
 
 
-def _project_snapshots() -> Iterator[RunSnapshot]:
-    """逐份读取本项目快照。保持全集，供按完整 ID 查找时复用。"""
+def _project_snapshots(run_id: str | None = None) -> Iterator[_HistorySnapshot]:
+    """按目录项筛选完整 ID，输入不参与路径构造。"""
     from heagent.pub.persist import is_link_or_junction
     from heagent.pub.workspace import WorkspacePaths
 
@@ -252,6 +285,8 @@ def _project_snapshots() -> Iterator[RunSnapshot]:
         raise SystemExit(EXIT_UNUSABLE) from exc
 
     for path in paths:
+        if run_id is not None and path.stem != run_id:
+            continue
         if path.suffix != ".json" or not _valid_run_id(path.stem):
             continue
         try:
@@ -262,29 +297,32 @@ def _project_snapshots() -> Iterator[RunSnapshot]:
         if snapshot is None:
             continue
         context = snapshot.context
-        # 旧档可缺可选字段，但不能用 RunContext 的 cwd / 随机 ID 默认值推断归属。
-        if not {"workspace_root", "run_id"} <= context.model_fields_set:
-            continue
         if Path(context.workspace_root) == workspace.root and context.run_id == path.stem:
             yield snapshot
 
 
-def _recent_entries() -> Iterator[tuple[float, str, RunSnapshot]]:
+def _recent_entries() -> Iterator[tuple[float, str, _HistorySnapshot]]:
     """按开始时间倒序，同一时刻按 ID 升序。"""
     for snapshot in _project_snapshots():
         context = snapshot.context
-        if not {"started_at", "status"} <= context.model_fields_set or not context.started_at.isprintable():
+        started_at = context.started_at
+        if not isinstance(started_at, str) or not started_at.isprintable():
+            continue
+        # fromisoformat 会给纯日期补午夜，不能据此推断开始时刻。
+        if not re.search(r"[Tt ]\d{2}", started_at):
             continue
         try:
-            # RunContext 写本地时间。带偏移的快照也按实际时刻比较。
-            started = datetime.fromisoformat(context.started_at).timestamp()
+            # 无偏移沿用 RunContext 的本地时间语义，带偏移按实际时刻比较。
+            started = datetime.fromisoformat(started_at).timestamp()
         except (OSError, OverflowError, ValueError):
             continue
         yield -started, context.run_id, snapshot
 
 
-def _goal_summary(prompt: str) -> str:
+def _goal_summary(prompt: object) -> str:
     """压缩换行和空白，移除终端控制字符。"""
+    if not isinstance(prompt, str):
+        return "未知"
     text = "".join(char for char in " ".join(prompt.split()) if char.isprintable())
     if len(text) > _GOAL_SUMMARY_LIMIT:
         return text[: _GOAL_SUMMARY_LIMIT - 1] + "…"
@@ -300,13 +338,31 @@ def runs_recent_cmd() -> None:
         return
     for _, run_id, snapshot in recent:
         context = snapshot.context
-        click.echo(f"{context.started_at}  {_goal_summary(snapshot.prompt)}  {context.status}  {run_id}")
+        click.echo(f"{context.started_at}  {_goal_summary(snapshot.prompt)}  {snapshot.status or '未知'}  {run_id}")
 
 
-def _detail_text(value: str | None) -> str:
+def _detail_text(value: object) -> str:
     """保留多行回答，去除终端控制字符。"""
-    text = "".join(char for char in (value or "") if char.isprintable() or char in "\n\t")
+    if not isinstance(value, str):
+        return "未知"
+    text = "".join(char for char in value if char.isprintable() or char in "\n\t")
     return text if text.strip() else "未知"
+
+
+def _show_commits(snapshot: _HistorySnapshot) -> None:
+    commits = snapshot.commits
+    if isinstance(commits, list) and commits:
+        click.echo("提交：")
+        for commit in commits:
+            click.echo(_detail_text(commit))
+        return
+    # 采集失败也可能留下空列表，必须同时核实运行起点和快照基线。
+    metadata = snapshot.context.metadata
+    start = metadata.get("vcs_base_head") if isinstance(metadata, dict) else None
+    if commits == [] and isinstance(start, str) and start.strip() and start == snapshot.base_head:
+        click.echo("提交：无")
+    else:
+        click.echo("提交：未知")
 
 
 @runs_cmd.command("show")
@@ -315,14 +371,12 @@ def runs_show_cmd(run_id: str) -> None:
     """Show a current-workspace snapshot by full run ID (read-only)."""
     from heagent.engine.context import RunStatus
 
-    snapshot = None
-    if _valid_run_id(run_id):
-        snapshot = next((item for item in _project_snapshots() if item.context.run_id == run_id), None)
+    snapshot = next(_project_snapshots(run_id), None) if _valid_run_id(run_id) else None
     if snapshot is None:
         raise click.ClickException("当前项目未找到该运行记录。")
 
     context = snapshot.context
-    status = context.status if "status" in context.model_fields_set else None
+    status = snapshot.status
     click.echo(f"项目：{_detail_text(context.workspace_root)}")
     click.echo(f"运行 ID：{context.run_id}")
     click.echo(f"快照状态：{status or '未知'}")
@@ -333,17 +387,10 @@ def runs_show_cmd(run_id: str) -> None:
     else:
         click.echo("最终结果：未知")
 
-    # 旧档和采集失败时也会得到默认空列表，只有已记录基线的空列表能表示零提交。
-    if snapshot.commits:
-        click.echo("提交：")
-        for commit in snapshot.commits:
-            click.echo(_detail_text(commit))
-    elif "commits" in snapshot.model_fields_set and snapshot.base_head:
-        click.echo("提交：无")
-    else:
-        click.echo("提交：未知")
+    _show_commits(snapshot)
     count = snapshot.dirty_files
-    click.echo(f"未提交变更文件数：{count if count is not None and count >= 0 else '未知'}")
+    valid = isinstance(count, int) and not isinstance(count, bool) and count >= 0
+    click.echo(f"未提交变更文件数：{count if valid else '未知'}")
 
 
 @runs_cmd.command("auto-resume")

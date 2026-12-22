@@ -1,5 +1,6 @@
 ---
 type: epic
+status: done
 code: E92
 parent: brief
 slug: e92-project-runs
