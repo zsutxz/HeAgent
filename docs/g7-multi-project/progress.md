@@ -57,6 +57,8 @@
 
 2026-12-22 用户原文「auto」。沿用 G7 内部审批、检查点、验收后放行与本地提交授权，不含外部操作。复核 bd4d17b3，备份无持有者的空锁，重跑 E90 定向 192 项、Ruff 和 mypy 通过。
 
+2026-12-22 E91 三审 3ce973bb，四项修复，计划复验通过，四次反证判红，未闭合 0。
+
 ## 默认裁决账本
 
 Assumption: A1｜协议关联｜按默认值执行，单连接只等待一个命令回执｜替代为扩展双端帧格式，需重审 ADR-003。
@@ -100,9 +102,9 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 ## 交接块（下一轮入口）
 
-- 下一条：91.1 E91-S01（e91-mobile-projects），另候选 92.1 E92-S01（e92-project-runs）。
-- 票树实测：counts {"total":9,"review":5,"planned":4} / problems 空 / longest_remaining_chain ["90.1","90.2"]
-- 必读：tickets/e91-mobile-projects/tickets/story-e91-s01-plan.md（待建）、tickets/e91-mobile-projects/e91-mobile-projects.md、tickets/e90-project-runtime/E90-project-runtime-retrospective.md、client-checklist.md。
-- 未关闭的门：无。
-- 本轮结论：E90 已提交 1dd70a15，定向 192 通过，客户端只交清单。
-- 宿主上下文水位：低（0 条、0 轮全量、无压缩，先重读交接块）。
+- 下一条：92.1 E92-S01（e92-project-runs），先完成 E91 Step 07。
+- 票树实测：counts {"total":9,"review":6,"planned":3} / problems 空 / longest_remaining_chain ["90.1","90.2"]
+- 必读：tickets/e91-mobile-projects/tickets/story-e91-s01-plan.md、tickets/e91-mobile-projects/e91-mobile-projects.md、client-checklist.md、E91 回顾（待建）。
+- 未关闭的门：E91 三审。
+- 本轮结论：91.1 已提交 3ce973bb，清单自测通过，未实测客户端。
+- 宿主上下文水位：低（1 条、0 轮全量、无压缩，先重读交接块）。

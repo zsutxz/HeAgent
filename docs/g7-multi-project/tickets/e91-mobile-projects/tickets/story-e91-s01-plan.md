@@ -34,6 +34,8 @@ test "$(printf '%s\n' "$section" | grep -Fc -- '- [ ] **')" -eq 6
 for item in AC01 AC02 AC03 AC05 run_conflict total_inflight_limit 重选 草稿版本 手动重发; do
   printf '%s\n' "$section" | grep -Fq "$item"
 done
+printf "%s\n" "$section" | grep -F "匹配受理回执" | grep -F "每条提交连接一次只等一个业务响应" | grep -F "只清除原对话中版本未变的草稿" | grep -Fq "停用旧连接，不自动重发"
+printf "%s\n" "$section" | grep -F "显示拒绝原因" | grep -F "不排队，不新增运行" | grep -Fq "仅在用户点击重发时"
 before=$(git -c safe.directory=/workspace show "$base:$file" | sed -n '/^## E93 /,$p' | sha256sum)
 test "$before" = "$(sed -n '/^## E93 /,$p' "$file" | sha256sum)"
 ```
