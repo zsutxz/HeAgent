@@ -3,7 +3,7 @@
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
 - 状态：**in-progress**（E88 追加修复）
-- 当前步骤：88.13 已完成 Step 07 三审，等待外部验收，暂不进入 Step 08。保留此前的[系统集成验收记录](step-08-system-integration-test/system-integration-test.md)，该记录未覆盖本次追加项。
+- 当前步骤：Step 07，88.13 等待外部验收，88.14 已 built，尚未纳入 E88 三审。此前的[系统集成验收记录](step-08-system-integration-test/system-integration-test.md)未覆盖这两条。
 
 ## E89 增量
 
@@ -269,6 +269,10 @@
 
 - 2026-12-21 用户原话 `auto`，基于 f75c99d9 续跑，仅授权 G6 内部审批及验收通过后的放行。已核实失效目录错误对工具调用方可见。E88 回顾仍有未闭合项，等待真实联调，未进入 Step 08。
 
+- 2026-12-22 用户原话 `auto`，续跑 G6 c488e660，授权既定范围内内部审批与验收通过后的最终放行，不代替设备验收，不推送。
+
+- 2026-12-22 88.14 单条审查通过。c488e660 上补强 WS 部分文本与固定提示断言，反证 1 红复原 1 绿，计划六文件 223 通过，Ruff 检查、格式及 mypy 通过。详见 [S14 计划](tickets/epic-88-audit-remediation/tickets/E88-S14-ai-server-error-plan.md)。
+
 ## 默认裁决账本
 
 | 编号 | 事项 | 默认值 | 替代方案与影响面 |
@@ -376,12 +380,12 @@ python docs/Goal-6/scripts/check_tickets.py
 
 ## 交接块（下一轮入口）
 
-- 下一条：none（88.13 补齐外部证据并复核 E88 未闭合计数后转 Step 08）
-- 票树实测：counts {total: 44, done: 42, dropped: 1, review: 1} / problems 空 / longest_remaining_chain ['88.13']，ready_to_start 为空。
-- 必读：tickets/epic-88-audit-remediation/ 下的 tickets/E88-S13-project-cwd-plan.md、epic-88-audit-remediation.md、epic-88-audit-remediation-retrospective.md 和 epic-88-audit-remediation-review.md。
-- 未关闭的门：Windows cmd 与 WinJob、真实 Docker 与 Firejail、真实子代理跨项目 Shell、重启后 Android 新旧会话逐轮核对项目、目录、工具输出和回答依据，保留错误历史及更正。
-- 本轮结论：f75c99d9 上重跑 E88 集成报告的五文件回归，246 通过、8 跳过。Linux 临时目录中用 ToolExecutor 直通调用内置 shell，正常项目写入成功，绑定后删除目录或换成普通文件均返回 `is_error=True` 和 `Tool error: <目标路径>`，未区分原因。仅正常项目产生标记文件。当前缺少 docker、Docker 套接字、firejail、adb 和 Windows 环境，88.13 保持 built。
-- 宿主上下文水位：低（本轮收口 0 条，无压缩，完整门禁 0 轮，续跑前重读交接块）。
+- 下一条：none（E88 Step 07 待补 88.13 外部证据和 88.14 审查，未闭合归零后方可转 Step 08）
+- 票树实测：counts {total: 45, done: 42, dropped: 1, review: 2} / problems 空（三项依赖检查均空） / longest_remaining_chain ['88.13']，ready_to_start 为空，88.13、88.14 均为 built。
+- 必读：tickets/epic-88-audit-remediation/ 下的 tickets/E88-S13-project-cwd-plan.md、tickets/E88-S14-ai-server-error-plan.md、epic-88-audit-remediation.md、epic-88-audit-remediation-review.md、epic-88-audit-remediation-retrospective.md 和 epic-88-audit-remediation-integration-report.md。
+- 未关闭的门：Windows cmd 与 WinJob、真实 Docker 与 Firejail、真实子代理跨项目 Shell、重启后 Android 新旧会话逐轮核对项目、目录、工具输出和回答依据，保留错误历史及更正。E88 回顾三镜头未闭合各 1。
+- 本轮结论：c488e660 复核仍为 Linux，无 docker、默认 Docker 套接字、firejail 或 adb。已提交的 88.14 无前置依赖，可独立核验。88.13 外部证据仍缺，未放行。
+- 宿主上下文水位：低（收口 0 条，无压缩，全量门禁 0 轮，续跑前重读交接块和票树）。
 
 ## 开放问题
 

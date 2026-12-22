@@ -931,14 +931,20 @@ async def test_ws_ai_server_error_after_partial_output() -> None:
     try:
         record = await service.start_run("answer")
         uri = f"ws://127.0.0.1:{server.port}/api/runs/{record.run_id}/ws"
+        text_parts: list[str] = []
         async with websockets.connect(uri) as ws:
             async with asyncio.timeout(5):
                 while True:
                     frame = json.loads(await ws.recv())
                     assert frame["type"] == "event"
-                    if frame["event"]["kind"] == "error":
+                    event = frame["event"]
+                    if event["kind"] == "text":
+                        text_parts.append(event["text"])
+                    elif event["kind"] == "error":
                         break
-        assert frame["event"]["error_code"] == "ai_server_error"
+        assert "".join(text_parts) == "partial"
+        assert event["error_code"] == "ai_server_error"
+        assert event["message"] == "AI 服务调用失败，请稍后重试。"
         assert "private-upstream-data" not in json.dumps(frame)
     finally:
         await _stop(server, task)
