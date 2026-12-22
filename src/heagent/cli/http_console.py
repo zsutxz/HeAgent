@@ -573,6 +573,12 @@ class HttpProjectConsole:
                 HttpErrorCode.PROJECT_UNAVAILABLE, "this server has no run entry for the project"
             )
         session_id = await asyncio.to_thread(self._resolve_session, runtime, request.session_id)
+        # 构建运行时和解析会话都可能让出执行权。受理前复核，不能把已解析的会话转给新目标。
+        if project_id in self._removing_projects:
+            raise ConsoleOperationError(HttpErrorCode.PROJECT_BUSY, "project is being removed")
+        entry = self._require_available_entry(project_id)
+        if Path(entry.path) != runtime.root or runtime.root.resolve() != runtime.paths.root:
+            raise ConsoleOperationError(HttpErrorCode.PROJECT_UNAVAILABLE, "project workspace changed")
         if (project_id, session_id) in self._deleting_sessions:
             raise ConsoleOperationError(HttpErrorCode.SESSION_BUSY, "session is being deleted")
         executor = functools.partial(runtime.executor, session_id=session_id)
@@ -694,7 +700,7 @@ class HttpProjectConsole:
         """解析并缓存项目运行时；首次构建经线程池卸载，避免阻塞事件循环。"""
         entry = self._require_available_entry(project_id)
         runtime = self._runtimes.get(project_id)
-        if runtime is None:
+        if runtime is None or runtime.root != Path(entry.path):
 
             def _build() -> _ProjectRuntime:
                 root = Path(entry.path)

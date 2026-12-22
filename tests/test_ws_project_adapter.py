@@ -636,3 +636,18 @@ async def test_console_own_timeout_is_not_relabelled_as_the_adapter_bound() -> N
         await adapter.ensure_available(_PROJECT_ID)
     assert not isinstance(probe_exc.value, HttpRunConflictError)
     assert "did not complete within" not in str(probe_exc.value)
+
+
+@pytest.mark.parametrize("code", [HttpErrorCode.UNKNOWN_PROJECT, HttpErrorCode.PROJECT_UNAVAILABLE])
+async def test_target_lost_after_probe_is_not_retried_on_default(code: HttpErrorCode) -> None:
+    console = _FakeConsole()
+    adapter = _adapter(console)
+    target = await adapter.ensure_available(_PROJECT_ID)
+    console.run_error = ConsoleOperationError(code, "target lost")
+    with pytest.raises(HttpRunConflictError) as caught:
+        await adapter.start_project_run(target, "hello", "req-lost")
+    assert caught.value.code == code
+    assert console.calls == [
+        ("check_project", _PROJECT_ID),
+        ("start_project_run", (_PROJECT_ID, ProjectRunRequest(prompt="hello"))),
+    ]

@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
 - 状态 `in-progress`
-- 当前步骤 Step 05 收口，待提交后进入 Step 06
+- 当前步骤 Step 06 首批 90.1、90.5
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -15,7 +15,7 @@
 | 03 | [需求定稿](step-03-analyze-requirements/analyze-requirements.md) | approved |
 | 04 | [架构设计](step-04-design-architecture/design-architecture.md) | approved |
 | 05 | [切分与细化](step-05-define-scope-and-stories/define-scope-and-stories.md) | approved |
-| 06 | 逐项实现 | pending |
+| 06 | 逐项实现 | in-progress |
 | 07 | 评审 | pending |
 | 08 | 集成验收 | pending |
 
@@ -76,11 +76,13 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 - 变更复核完成。原始段未改，18 项需求、11 个场景、9 条架构决策和 4 个 Epic 核对通过。首轮规划子会话超时，重试收到意见，已将查询与续订实测补入 90.2。宿主复核全部 9 票的验收、依赖、覆盖和同组写集，status 与 next 无异常。
 
+- E90-S01 计划命令 53 通过。旧版反证移除、删除和替换三例失败，当前版均通过。首次格式检查一处换行已修复。全量首次超时，重跑 pytest 6890 通过、73 跳过、31 未选、1 预期失败。Ruff 检查、格式、mypy src、Bandit -ll 通过。独立 R1、R2 审查通过。
+
 ## 交接块（下一轮入口）
 
-- 下一条：重核范围版本，随后处理 90.1 E90-S01、90.5 E90-S05（e90-project-runtime）。先完成门禁和计划。
+- 下一条：90.1 E90-S01、90.5 E90-S05（e90-project-runtime）。先完成门禁和计划。
 - 票树实测：counts {"total": 9, "planned": 9} / problems 空 / longest_remaining_chain ["90.1", "90.2"]
 - 必读：brief.md、client-checklist.md、PRD、架构、Step 05 报告及四份 Epic 清单。
-- 未关闭的门：待提交规划后开始实现。
-- 本轮结论：客户端清单已列全，服务端和 CLI 仍需实现及测试。保留既有 session.py 和路线图修改。尚未提交。
+- 未关闭的门：90.1、90.5 的计划与实测，尚无回顾。
+- 本轮结论：规划已提交 2e0ece80。旧空索引锁已备份，既有 session.py 和路线图修改未入提交。先写 tickets/e90-project-runtime/tickets/ 下两份计划。
 - 宿主上下文水位：低（本轮未收口实现票，未跑全量门禁，重读本块后继续）。

@@ -24,17 +24,20 @@ from typing import Any
 import pytest
 
 from heagent.cli.http_console import HttpAgentHandler, HttpProjectConsole
+from heagent.cli.ws_project_adapter import ProjectChannelAdapter
 from heagent.config import get_settings
+from heagent.engine.store import RunStore
 from heagent.network.http_console_protocol import ConsoleOperationError, ProjectRunRequest
-from heagent.network.http_protocol import HttpErrorCode
+from heagent.network.http_protocol import HttpErrorCode, RunStatus
 from heagent.network.http_server import HttpRunService, HttpServerConfig
 from heagent.providers.base import ProviderMetadata
-from heagent.pub.types import Message, ProviderResponse, TokenUsage
+from heagent.pub.types import Message, ProviderResponse, Role, TokenUsage
 from heagent.pub.workspace import WorkspacePaths
 
 # 运行产物四个目录：**只允许**出现在所属项目下（runs / memory 在项目根 ``.heagent/``，sessions / ledger 在
 # 项目数据根），不接受出现在启动工作区的任何一处。
 _ARTIFACT_DIRS = ("runs", "sessions", "ledger", "memory")
+_RULE_MARKERS = ("RULE_90_PROJECT_A", "RULE_90_PROJECT_B", "RULE_90_LAUNCH")
 
 
 def _data_root(root: Path) -> Path:
@@ -52,12 +55,21 @@ def _answer(text: str) -> ProviderResponse:
 
 
 class _StubProvider:
-    """固定应答的 provider：本文件只关心**落点**，不关心对话内容。"""
+    """只记录系统消息中命中的合成规则标记。"""
+
+    def __init__(self) -> None:
+        self.markers: list[set[str]] = []
+
+    def _observe(self, messages: list[Message]) -> None:
+        system = "\n".join(message.content for message in messages if message.role == Role.SYSTEM)
+        self.markers.append({marker for marker in _RULE_MARKERS if marker in system})
 
     async def send(self, messages: list[Message], *, tools: list[object] | None = None) -> ProviderResponse:
+        self._observe(messages)
         return _answer("ok")
 
     async def stream(self, messages: list[Message], *, tools: list[object] | None = None) -> Any:
+        self._observe(messages)
         yield _answer("ok")
 
     def get_metadata(self) -> ProviderMetadata:
@@ -79,14 +91,20 @@ class _Harness:
     隔离，只要后端不进 ``EngineContainer`` 时不要每个项目探测一次 daemon。
     """
 
-    def __init__(self, tmp_path: Path) -> None:
+    def __init__(self, tmp_path: Path, *, allow_default: bool = False) -> None:
         self.launch_root = tmp_path / "launch"
         self.project_a = tmp_path / "proj-a"
         self.project_b = tmp_path / "proj-b"
         for root in (self.launch_root, self.project_a, self.project_b):
             root.mkdir(parents=True, exist_ok=True)
-        self.service = HttpRunService(HttpServerConfig(port=0), self._unexpected_executor)
-        handler = HttpAgentHandler(_StubProvider(), get_settings(), sandbox_backend="passthrough")
+        self.provider = _StubProvider()
+        handler = HttpAgentHandler(
+            self.provider,
+            get_settings(),
+            workspace_root=self.launch_root if allow_default else tmp_path,
+            sandbox_backend="passthrough",
+        )
+        self.service = HttpRunService(HttpServerConfig(port=0), handler if allow_default else self._unexpected_executor)
         self.console = HttpProjectConsole(self.launch_root, runs=self.service, handler_factory=handler.for_workspace)
         # 项目 id 由路径派生；登记动作本身写启动工作区的数据根（``<data_root>/console/``），
         # 因此「零新增」的基线必须取在登记**之后**（见 _baseline）。
@@ -245,5 +263,85 @@ async def test_unavailable_project_is_rejected_without_creating_a_run(tmp_path: 
         assert harness.service.active_runs == 0
         harness.assert_launch_root_untouched(baseline)
         assert not (tmp_path / "proj-gone").exists()
+    finally:
+        await harness.release()
+
+
+async def test_run_id_binds_workspace_session_and_loaded_rules(tmp_path: Path) -> None:
+    harness = _Harness(tmp_path, allow_default=True)
+    adapter = ProjectChannelAdapter(harness.console, lambda: "ok")
+    roots = {harness.a_id: harness.project_a, harness.b_id: harness.project_b, "default": harness.launch_root}
+    markers = dict(zip(roots, _RULE_MARKERS, strict=True))
+    sessions: dict[str, str] = {}
+    try:
+        for target, root in roots.items():
+            (root / "AGENTS.md").write_text(markers[target], encoding="utf-8")
+            runtime = await harness.console._runtime_for(target)  # noqa: SLF001
+            sessions[target] = runtime.sessions.create(uuid.uuid4().hex).session_id
+
+        for index, project_id in enumerate((harness.a_id, harness.b_id, "default", harness.a_id, None)):
+            target = project_id if project_id is not None else "default"
+            paths = WorkspacePaths.from_root(roots[target])
+            if project_id is None:
+                run_id = (await harness.service.start_run("hello")).run_id
+            else:
+                submitted = await adapter.start_project_run(project_id, "hello", f"req-{index}")
+                run_id = submitted.run_id
+            await _wait_terminal(harness.service, run_id)
+            record = harness.service.run(run_id)
+            assert record is not None and record.status == RunStatus.COMPLETED
+            assert record.project_id == project_id
+            if project_id is not None:
+                assert record.session_id == sessions[target]
+            # 旧入口在执行时才解析会话，两条路径都按受理 ID 读取实际执行快照。
+            snapshot = await RunStore(str(paths.runs)).load(run_id)
+            assert snapshot is not None
+            assert snapshot.context.run_id == run_id
+            assert snapshot.context.session_id == sessions[target]
+            assert Path(snapshot.context.workspace_root) == paths.root
+            assert (paths.sessions / f"{sessions[target]}.json").is_file()
+            assert len(harness.provider.markers) == index + 1
+            assert harness.provider.markers[index] == {markers[target]}
+    finally:
+        await harness.release()
+
+
+@pytest.mark.parametrize("failure", ["unknown", "removed", "deleted", "file"])
+async def test_invalid_target_cannot_be_admitted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
+    harness = _Harness(tmp_path)
+    baseline = harness._baseline()  # noqa: SLF001
+    console = harness.console
+    resolve = console._resolve_session  # noqa: SLF001
+
+    def invalidate_after_resolution(runtime: Any, requested: str | None) -> str:
+        session_id = resolve(runtime, requested)
+        if failure == "removed":
+            console.registry.remove(harness.a_id)
+        else:
+            shutil.rmtree(harness.project_a)
+            if failure == "file":
+                harness.project_a.write_text("unavailable", encoding="utf-8")
+        return session_id
+
+    try:
+        target = harness.a_id
+        with monkeypatch.context() as patch:
+            if failure == "unknown":
+                target = "unknown-project"
+            else:
+                patch.setattr(console, "_resolve_session", invalidate_after_resolution)
+            with pytest.raises(ConsoleOperationError) as caught:
+                await console.start_project_run(target, ProjectRunRequest(prompt="hello"))
+        expected = (
+            HttpErrorCode.UNKNOWN_PROJECT if failure in {"unknown", "removed"} else HttpErrorCode.PROJECT_UNAVAILABLE
+        )
+        assert caught.value.code == expected
+        assert harness.service.list_runs().runs == []
+        assert harness.provider.markers == []
+        harness.assert_launch_root_untouched(baseline)
+        response = await harness.start(harness.b_id)
+        record = harness.service.run(response.run_id)
+        assert record is not None and record.status == RunStatus.COMPLETED
+        assert record.project_id == harness.b_id
     finally:
         await harness.release()
