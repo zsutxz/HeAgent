@@ -29,6 +29,7 @@ from heagent.network.http_protocol import (
     RunStatus,
 )
 from heagent.network.ws_protocol import WsFrameType
+from heagent.pub.exceptions import ProviderError
 from heagent.network.http_server import (
     HttpRunConflictError,
     HttpRunService,
@@ -847,10 +848,68 @@ class TestSubscriberBackpressure:
 
         assert [payload.text for payload in received] == [f"e{index}" for index in range(6)]
 
-    def test_subscriber_queue_is_bounded_like_the_event_window(self) -> None:
+    def test_only_the_end_marker_can_use_the_extra_slot(self) -> None:
         record = _RunRecord("run-1", "prompt", buffer_size=8)
+        queue = asyncio.Queue(maxsize=record.subscriber_queue_size)
+        assert record.try_add_subscriber(queue, 1)
+        for _ in range(8):
+            record.append(RunEventKind.TEXT, text="x")
+        assert queue.qsize() == 8
+        assert queue.maxsize == 9
+        assert record.claim_terminal(RunStatus.COMPLETED)
+        record.append(RunEventKind.DONE)
+        record.close_subscribers()
+        assert not record.subscribers
+        assert queue.get_nowait() is None
+        assert queue.empty()
+        assert [event.seq for event in record.events] == list(range(2, 10))
 
-        assert record.subscriber_queue_size == 8
+    @pytest.mark.parametrize("capacity", [1, 2])
+    async def test_sse_full_window_ends_after_error_and_ignores_late_callbacks(self, capacity: int) -> None:
+        ready = asyncio.Event()
+        release = asyncio.Event()
+        callbacks: list[Any] = []
+
+        async def fail(prompt: str, publisher: Any) -> RunOutcome:
+            callbacks.append(publisher)
+            publisher.text("ready")
+            ready.set()
+            await release.wait()
+            if capacity == 2:
+                publisher.text("partial")
+            raise ProviderError("private-upstream-data")
+
+        service = HttpRunService(_config(event_buffer_size=capacity), fail)
+        record = await service.start_run("hi")
+        try:
+            async with asyncio.timeout(5):
+                await ready.wait()
+                queue = asyncio.Queue(maxsize=record.subscriber_queue_size)
+                assert record.try_add_subscriber(queue, 1)
+                stream = service.stream_events(record, queue=queue)
+                assert (await anext(stream)).text == "ready"
+                release.set()
+                events = [event async for event in stream]
+            assert [event.seq for event in events] == list(range(2, capacity + 2))
+            assert [event.kind for event in events] == [RunEventKind.TEXT] * (capacity - 1) + [RunEventKind.ERROR]
+            if capacity == 2:
+                assert events[0].text == "partial"
+            assert events[-1].error_code == "ai_server_error"
+            assert events[-1].message == "AI 服务调用失败，请稍后重试。"
+            detail = service.run_detail(record.run_id)
+            assert detail is not None and detail.error_code == "ai_server_error"
+            activity = record.last_activity_at
+            publisher = callbacks[0]
+            publisher.text("late")
+            publisher.tool_call("shell", "late")
+            assert record.tools_in_flight == 0
+            publisher.tool_result("shell", "late", is_error=True)
+            assert record.last_activity_at == activity
+            assert list(record.events) == events
+            assert service.run_detail(record.run_id) == detail
+        finally:
+            release.set()
+            await service.close()
 
 
 class TestCancellationHonesty:

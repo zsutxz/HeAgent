@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import time
 from collections import deque
 from typing import TYPE_CHECKING, Any
@@ -85,9 +84,9 @@ class _RunRecord:
         self.events: deque[RunEventPayload] = deque(maxlen=buffer_size)
         self.subscribers: set[asyncio.Queue[RunEventPayload | None]] = set()
         self.ws_subscribers: set[asyncio.Queue[RunEventPayload | None]] = set()
-        # 订阅者队列与事件窗口**同界**：消费端（SSE 响应写 socket）被背压卡住时不能无限堆积，
-        # 到界即结束该订阅者的流（见 :meth:`_drop_lagging_subscriber`）。
-        self.subscriber_queue_size = buffer_size
+        # 两个端点都以 subscriber_queue_size 建队。额外一格只放结束标记，事件仍受原窗口限制。
+        self._event_limit = buffer_size
+        self.subscriber_queue_size = buffer_size + 1
         self._next_seq = 1
 
     def elapsed_ms(self) -> int:
@@ -121,16 +120,12 @@ class _RunRecord:
         payload = RunEventPayload(kind=kind, seq=self._next_seq, **fields)
         self._next_seq += 1
         self.events.append(payload)
-        for queue in list(self.subscribers):
-            try:
-                queue.put_nowait(payload)
-            except asyncio.QueueFull:
-                self._drop_lagging_subscriber(self.subscribers, queue)
-        for queue in list(self.ws_subscribers):
-            try:
-                queue.put_nowait(payload)
-            except asyncio.QueueFull:
-                self._drop_lagging_subscriber(self.ws_subscribers, queue)
+        for subscribers in (self.subscribers, self.ws_subscribers):
+            for queue in list(subscribers):
+                if queue.qsize() >= self._event_limit:
+                    self._drop_lagging_subscriber(subscribers, queue)
+                else:
+                    queue.put_nowait(payload)
         return payload
 
     def consume_deadline_reason(self) -> str | None:
@@ -164,14 +159,9 @@ class _RunRecord:
         return True
 
     def _drop_lagging_subscriber(self, subscribers: set[_SubscriberQueue], queue: _SubscriberQueue) -> None:
-        """订阅者跟不上（有界队列已满）：**结束它的流**，而不是无限堆积或静默丢事件。
+        """再追加一条事件将越过窗口，结束该订阅，让客户端按游标续传。
 
-        SSE 与 WS 队列背压同语义：结束该流，让客户端按游标续传。队列与事件窗口同界，因此
-        「队列满」等价于「该订阅者落后整整一个窗口」——它无论如何都要走重新同步路径，此时丢掉
-        队列里的旧事件并不可惜：客户端会带 ``Last-Event-ID`` 重连，服务端按 ring buffer 补齐；
-        若游标已越出窗口，``needs_resync`` 回 409，客户端拉 ``/api/session`` 快照收敛（AD-4 的
-        既有恢复路径）。哨兵 ``None`` 让生成器**立即**结束该流（客户端据此重连），而不是干等
-        心跳超时。规则：宁可让客户端重连，也不静默跳过事件。
+        SSE 与 WS 都立即收到结束标记。重连时由环形缓冲补齐事件，游标已过期则走 resync。
         """
         subscribers.discard(queue)
         while True:
@@ -193,21 +183,9 @@ class _RunRecord:
         return True
 
     def close_subscribers(self) -> None:
-        """终态事件写完后通知 SSE 与 WS 订阅者「流到此结束」。
-
-        有界队列恰满时 ``put_nowait`` 会 ``QueueFull``——哨兵被 suppress 掉的订阅者将
-        永久阻塞，违背 AD-4「终态先于流结束」（审计 D4）。满队说明该订阅者落后了一整个窗口
-        （队列与窗口同界）：丢其**最旧**一条腾位给哨兵——流缺一条最旧事件但终态标记必然
-        送达、流必然正常结束；被丢那条带 seq 在事件窗口里，客户端重连可补。哨兵排在队尾，
-        未消费的合法事件一律不丢。
-        """
+        """终态事件写完后，把结束标记放到预留位置，保留窗口内的全部事件。"""
         for queue in (*self.subscribers, *self.ws_subscribers):
-            try:
-                queue.put_nowait(None)
-            except asyncio.QueueFull:
-                with contextlib.suppress(asyncio.QueueEmpty):
-                    queue.get_nowait()  # 丢最旧一条腾位
-                queue.put_nowait(None)
+            queue.put_nowait(None)
 
 
 class RunEventPublisher:
@@ -241,14 +219,20 @@ class RunEventPublisher:
 
     def text(self, text: str) -> None:
         """回答文本增量。"""
+        if self._record.is_terminal:
+            return
         self._record.append(RunEventKind.TEXT, text=clip_text(text))
 
     def tool_call(self, name: str, target: str) -> None:
         """工具开始执行（``target`` 是单行作用对象摘要，由 ``tools.call_summary`` 产出）。"""
+        if self._record.is_terminal:
+            return
         self._record.append(RunEventKind.TOOL_CALL, tool_name=name, tool_target=clip_text(target))
 
     def tool_result(self, name: str, output: str, *, is_error: bool) -> None:
         """工具执行完成；``is_error`` 让展示层把失败归因到具体调用。"""
+        if self._record.is_terminal:
+            return
         self._record.append(
             RunEventKind.TOOL_RESULT,
             tool_name=name,

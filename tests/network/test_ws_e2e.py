@@ -948,3 +948,40 @@ async def test_ws_ai_server_error_after_partial_output() -> None:
         assert "private-upstream-data" not in json.dumps(frame)
     finally:
         await _stop(server, task)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("capacity", [1, 2])
+async def test_ws_live_full_window_delivers_error_before_close(capacity: int) -> None:
+    class FailingExecutor(_Executor):
+        async def __call__(self, prompt: str, publisher: Any) -> RunOutcome:
+            publisher.text("ready")
+            self.started.set()
+            await self.release.wait()
+            if capacity == 2:
+                publisher.text("partial")
+            raise ProviderError("private-upstream-data")
+
+    executor = FailingExecutor()
+    server, service, task = await _start(executor, buffer_size=capacity)
+    try:
+        async with asyncio.timeout(5):
+            record = await service.start_run("answer")
+            await executor.started.wait()
+            uri = f"ws://127.0.0.1:{server.port}/api/runs/{record.run_id}/ws"
+            async with websockets.connect(uri) as ws:
+                assert json.loads(await ws.recv())["event"]["text"] == "ready"
+                executor.release.set()
+                frames = [json.loads(raw) async for raw in ws]
+                assert ws.close_code == 1000
+        events = [frame["event"] for frame in frames]
+        assert [event["seq"] for event in events] == list(range(2, capacity + 2))
+        assert [event["kind"] for event in events] == ["text"] * (capacity - 1) + ["error"]
+        if capacity == 2:
+            assert events[0]["text"] == "partial"
+        assert events[-1]["error_code"] == "ai_server_error"
+        assert events[-1]["message"] == "AI 服务调用失败，请稍后重试。"
+        assert "private-upstream-data" not in json.dumps(frames)
+    finally:
+        executor.release.set()
+        await _stop(server, task)

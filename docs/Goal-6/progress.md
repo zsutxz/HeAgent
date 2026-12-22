@@ -3,7 +3,7 @@
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
 - 状态：**in-progress**（E88 追加修复）
-- 当前步骤：Step 05b 已批准 88.15，回实现解决 E88 终态交付问题。88.13 外部验收待补。
+- 当前步骤：88.15 已 built，转 Step 07 复核 E88。88.13 外部验收待补。
 
 ## E89 增量
 
@@ -275,6 +275,8 @@
 
 - 2026-12-22 用户原话 `auto`，`auto` 模式自动放行（G6 05b，R32 既有范围追加 88.15，保留窗口背压。E88 规格 ae0dd505002d、entries.toml 4c6794cd89fb、Step 05 报告 6609706089b9）。三项依赖检查空，唯一可开工项 88.15。
 
+- 2026-12-22 88.15 计划验收通过。网络与 HTTP 回归 835 通过，旧实现定向 5 红，当前 5 绿，Ruff、格式、mypy 通过，单条审查无阻塞项。
+
 ## 默认裁决账本
 
 | 编号 | 事项 | 默认值 | 替代方案与影响面 |
@@ -382,11 +384,11 @@ python docs/Goal-6/scripts/check_tickets.py
 
 ## 交接块（下一轮入口）
 
-- 下一条：none（E88 Step 07 待补 88.13 外部证据和 88.14 审查，未闭合归零后方可转 Step 08）
-- 票树实测：counts {total: 45, done: 42, dropped: 1, review: 2} / problems 空（三项依赖检查均空） / longest_remaining_chain ['88.13']，ready_to_start 为空，88.13、88.14 均为 built。
+- 下一条：88.15 E88-S15（epic-88-audit-remediation），先落计划再改码。
+- 票树实测：counts {total: 46, done: 42, dropped: 1, review: 2, planned: 1}，problems 空，longest_remaining_chain [88.14, 88.15]。
 - 必读：tickets/epic-88-audit-remediation/ 下的 tickets/E88-S13-project-cwd-plan.md、tickets/E88-S14-ai-server-error-plan.md、epic-88-audit-remediation.md、epic-88-audit-remediation-review.md、epic-88-audit-remediation-retrospective.md 和 epic-88-audit-remediation-integration-report.md。
 - 未关闭的门：Windows cmd 与 WinJob、真实 Docker 与 Firejail、真实子代理跨项目 Shell、重启后 Android 新旧会话逐轮核对项目、目录、工具输出和回答依据，保留错误历史及更正。E88 回顾三镜头未闭合各 1。
-- 本轮结论：4a116166 已提交 88.14 单条审查补强，六文件 223 通过。E88 Step 07 开跑前核实 14 条均达标，三审快照为 4a116166。
+- 本轮结论：05b 已提交，88.15 唯一可开工，先读 E88 entries.toml、三审发现 F01 和 F02 与 S14 计划。
 - 宿主上下文水位：低（收口 1 条，无压缩，全量门禁 0 轮，续跑前重读交接块和票树）。
 
 ## 开放问题
