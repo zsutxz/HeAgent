@@ -36,6 +36,8 @@ grep -nE 'last_event_id|resync_required|GET /api/runs/\{run_id\}' docs/architect
 sed -n '/^## E93 /,$p' docs/g7-multi-project/client-checklist.md
 ```
 
+宿主复跑以上五项，基线差异仅涉及 E93，空白检查通过，PRD 四行与接口、清单逐项一致。
+
 ## Implementation Notes
 
 单条低风险文档变更，直接在现有清单内补齐操作与自测。
@@ -60,3 +62,5 @@ sed -n '/^## E93 /,$p' docs/g7-multi-project/client-checklist.md
 ### Entry 收口审查
 
 2026-12-22 宿主委派只读收口审查。R1 规格对账 PASS，R2 守卫有牙检查 PASS。四项操作、AC08 至 AC11、自测计数、游标和禁止自动重发边界均有可核验判据。纯文档 entry 没有可执行守卫，反证注入记为 N/A。发现 OBS-01、OBS-02 均为 INFO，不阻断收口。客户端与服务端联调证据不属于本 entry 的交付范围。
+
+OBS-01 指基线尚未包含新计划，冻结段以首次提交为准。OBS-02 指文档审查不能证明手机运行效果。本条只改文档，变更风险低，恢复行为仍按高风险审查。

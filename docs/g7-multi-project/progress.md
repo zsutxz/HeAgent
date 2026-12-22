@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
 - 状态 `in-progress`
-- 当前步骤 Step 06 · 93.1 已恢复 draft，核对断线恢复清单
+- 当前步骤 Step 08 · 系统集成待验收
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -15,11 +15,13 @@
 | 03 | [需求定稿](step-03-analyze-requirements/analyze-requirements.md) | approved |
 | 04 | [架构设计](step-04-design-architecture/design-architecture.md) | approved |
 | 05 | [切分与细化](step-05-define-scope-and-stories/define-scope-and-stories.md) | approved |
-| 06 | 逐项实现 | in-progress |
-| 07 | 评审 | E90–E92 已收口，E93 待执行 |
+| 06 | 逐项实现 | completed |
+| 07 | 评审 | E90–E93 已收口 |
 | 08 | 集成验收 | pending |
 
 ## 决策日志
+2026-12-22 E93 三审快照 719882af，2、6、30 项逐条处置，复核未闭合 0。网络 71 通过，四次变异均被识别。
+2026-12-22 再次收到「auto」，限 G7 内部验收、检查点与最终放行，不含外部操作。93.1 无单独 checkpoint。
 2026-12-22 用户原文「auto」，恢复 93.1。仅授权 G7 既定范围内验收通过后的内部审批、检查点、本地提交和最终放行，不含外部操作。
 2026-12-22 E92 三审 e20bf25e，14 项处置，联合 128、全量 7000、静态通过。前序 Ruff 注解和格式报错均修正复验。
 用户原文「auto」授权 G7 范围内通过验收后的内部审批、检查点与最终放行，不含外部操作。92.2 已提交 e20bf25e，进入 E92 三审。
@@ -143,13 +145,13 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 - 93.1 首次 mark draft 返回 Errno 2，缺 tickets 子目录。已补目录并经 mark blocked 建档，status 与 next 核实。依显性失败条款停。E92 本地提交前删除了数小时前的空 index.lock，ps 不可用，未能确认进程归属。
 
+- 93.1 已提交 719882af。计划五项实测通过，首次辅助 grep 未启用扩展表达式误报 0，改用 AWK 实测四操作及四行自测各唯一。首次只读审查早于 built，已在 built 快照复核。
+
 ## 交接块（下一轮入口）
 
-- 下一条：ready_to_start 为空，恢复阻塞项 93.1 E93-S01（e93-mobile-run-recovery）
-- 票树实测：counts {"total":9,"review":8,"in-progress":1} / problems 空 / longest_remaining_chain ["90.1","90.2"]
-- 必读：tickets/e93-mobile-run-recovery/tickets/story-e93-s01-plan.md · tickets/e93-mobile-run-recovery/e93-mobile-run-recovery.md · tickets/e92-project-runs/E92-project-runs-retrospective.md
-- 未关闭的门：E93 自测、三审及系统集成
-- 本轮结论：edecdce4 E92 未闭合 0。93.1 已由脚本创建 blocked 状态文件。恢复后先写计划再修改清单。
-- 宿主上下文水位：低（收口 0 条，全量 0 轮，无压缩）。重读计划。
-
-- 93.1 E93-S01 计划与清单验收通过。`git diff --check`、AC08–AC11 映射、协议游标/缺口/详情接口核对均通过。entry 级 R1/R2 只读审查 PASS，纯文档无注入反证目标，OBS-01/02 为 INFO。auto 自动放行 done checkpoint。
+- 下一条：none（E93 三审后转 Step 08）
+- 票树实测：counts {"total":9,"review":9} / problems 空 / longest_remaining_chain ["90.1","90.2"]
+- 必读：tickets/e93-mobile-run-recovery/tickets/story-e93-s01-plan.md · tickets/e93-mobile-run-recovery/e93-mobile-run-recovery.md · tickets/e93-mobile-run-recovery/E93-mobile-run-recovery-retrospective.md
+- 未关闭的门：系统集成与放行
+- 本轮结论：719882af 完成 93.1，三审复核清单。
+- 宿主上下文水位：低（收口 1 条、全量 0 轮、无压缩）。先核对票树。
