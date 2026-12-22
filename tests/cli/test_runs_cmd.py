@@ -331,6 +331,19 @@ def _history_snapshot(root: Path, run_id: str, day: int) -> RunSnapshot:
     return RunSnapshot(context=context, prompt=f"目标\n  {day}")
 
 
+def _runs_after_restart(root: Path, *args: str) -> str:
+    src = pathlib.Path(__file__).resolve().parents[2] / "src"
+    return subprocess.run(  # noqa: S603
+        [sys.executable, "-B", "-m", "heagent", "runs", *args],
+        cwd=root,
+        env={**os.environ, "PYTHONPATH": str(src), "PYTHONIOENCODING": "utf-8"},
+        capture_output=True,
+        encoding="utf-8",
+        timeout=30,
+        check=True,
+    ).stdout
+
+
 async def test_recent_after_restart_lists_five_local_runs_read_only(tmp_path: Path) -> None:
     a, b = tmp_path / "A", tmp_path / "B"
     for root, days in ((a, range(6, 0, -1)), (b, range(7, 8))):
@@ -340,17 +353,7 @@ async def test_recent_after_restart_lists_five_local_runs_read_only(tmp_path: Pa
             os.utime(path, (100 - day, 100 - day))  # 故意让文件时间与开始时间反向
 
     before = _fingerprint(tmp_path)
-    src = pathlib.Path(__file__).resolve().parents[2] / "src"
-    result = subprocess.run(
-        [sys.executable, "-B", "-m", "heagent", "runs", "recent"],
-        cwd=a,
-        env={**os.environ, "PYTHONPATH": str(src), "PYTHONIOENCODING": "utf-8"},
-        capture_output=True,
-        encoding="utf-8",
-        timeout=30,
-        check=True,
-    )
-    assert result.stdout.splitlines() == [
+    assert _runs_after_restart(a, "recent").splitlines() == [
         "2026-12-06T08:00:00  目标 6  completed  A-6",
         "2026-12-05T08:00:00  目标 5  failed  A-5",
         "2026-12-04T08:00:00  目标 4  completed  A-4",
@@ -438,3 +441,122 @@ def test_recent_legacy_snapshot_has_bounded_single_line_goal(
     result = CliRunner().invoke(runs_cmd, ["recent"])
     assert result.exit_code == 0, result.output
     assert result.output.splitlines() == [f"2026-12-01T08:00:00  处理 {expected}  failed  legacy"]
+
+
+# ── runs show（E92-S02）──
+
+
+def test_show_after_restart_reads_sixth_run_and_isolates_projects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, b = tmp_path / "A", tmp_path / "B"
+    base = WorkspacePaths.from_root(a).runs
+    oldest = _history_snapshot(a, "A-1", 1)
+    oldest.context.status = RunStatus.COMPLETED
+    oldest.final_answer = "第一行\n第二行"
+    oldest.commits = ["abcd123\t初版", "def4567\t修订"]
+    oldest.dirty_files = 2
+    _seed(base, oldest)
+    for day in range(2, 7):
+        _seed(base, _history_snapshot(a, f"A-{day}", day))
+    foreign = _history_snapshot(b, "B-7", 7)
+    foreign.error = "仅 B 可见"
+    _seed(WorkspacePaths.from_root(b).runs, foreign)
+    _seed(base, foreign)
+    (base / "broken.json").write_bytes(b"{")
+    _seed(base, _history_snapshot(a, "wrong", 8)).rename(base / "different.json")
+    monkeypatch.chdir(a)
+    before = _fingerprint(tmp_path)
+    runner = CliRunner()
+    assert "A-1" not in runner.invoke(runs_cmd, ["recent"]).output
+    detail = _runs_after_restart(a, "show", "A-1")
+    assert detail.splitlines() == [
+        f"项目：{a.resolve()}",
+        "运行 ID：A-1",
+        "快照状态：completed",
+        "最终回答：第一行",
+        "第二行",
+        "提交：",
+        *oldest.commits,
+        "未提交变更文件数：2",
+    ]
+    for run_id in ("missing", "B-7", "A-", "../B/.heagent/runs/B-7", "broken", "wrong", "different"):
+        result = runner.invoke(runs_cmd, ["show", run_id])
+        assert result.exit_code == 1
+        assert result.output == "Error: 当前项目未找到该运行记录。\n"
+    assert runner.invoke(runs_cmd, ["show", "A-1"]).output == detail
+    assert _fingerprint(tmp_path) == before
+
+
+def test_show_failed_and_partial_snapshots_without_execution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    from heagent.agent.loop import AgentLoop
+    from heagent.network.http_server.service import HttpRunService
+    from heagent.providers.router import RoutingProvider
+    from heagent.providers.switchable import SwitchableProvider
+
+    monkeypatch.chdir(tmp_path)
+    base = WorkspacePaths.from_root(tmp_path).runs
+    failed = _history_snapshot(tmp_path, "A-3", 3)
+    failed.error = "读取超时"
+    failed.base_head = "abc123"
+    failed.dirty_files = 0
+    _seed(base, failed)
+    legacy = _history_snapshot(tmp_path, "A-4", 4)
+    legacy.final_answer = "保留旧回答"
+    (base / "A-4.json").write_text(
+        legacy.model_dump_json(include={"context", "prompt", "final_answer"}), encoding="utf-8"
+    )
+    before = _fingerprint(tmp_path)
+    submit, model = Mock(), Mock()
+    monkeypatch.setattr(HttpRunService, "start_run", submit)
+    monkeypatch.setattr(AgentLoop, "run", submit)
+    monkeypatch.setattr(AgentLoop, "run_stream", submit)
+    for provider in (RoutingProvider, SwitchableProvider):
+        monkeypatch.setattr(provider, "send", model)
+        monkeypatch.setattr(provider, "stream", model)
+    runner = CliRunner()
+    failure = runner.invoke(runs_cmd, ["show", "A-3"])
+    assert failure.exit_code == 0
+    assert failure.output.splitlines()[-3:] == ["失败原因：读取超时", "提交：无", "未提交变更文件数：0"]
+    partial = runner.invoke(runs_cmd, ["show", "A-4"])
+    assert partial.exit_code == 0
+    assert partial.output.splitlines()[-3:] == ["最终回答：保留旧回答", "提交：未知", "未提交变更文件数：未知"]
+    assert runner.invoke(runs_cmd, ["show", "B-7"]).exit_code == 1
+    submit.assert_not_called()
+    model.assert_not_called()
+    assert _fingerprint(tmp_path) == before
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        (None, "最终结果：未知"),
+        ("running", "最终结果：未知"),
+        ("completed", "最终回答：未知"),
+        ("failed", "失败原因：未知"),
+    ],
+)
+def test_show_never_infers_terminal_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str | None, expected: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    base = WorkspacePaths.from_root(tmp_path).runs
+    snapshot = _history_snapshot(tmp_path, "partial", 1)
+    snapshot.messages = [Message(role=Role.ASSISTANT, content="中间消息")]
+    if status is None:
+        snapshot.final_answer = "无终态的回答"
+        path = _seed(base, snapshot)
+        path.write_text(snapshot.model_dump_json(exclude={"context": {"status"}}), encoding="utf-8")
+    else:
+        snapshot.context.status = RunStatus(status)
+        _seed(base, snapshot)
+    result = CliRunner().invoke(runs_cmd, ["show", "partial"])
+    assert result.exit_code == 0
+    assert result.output.splitlines()[2:] == [
+        f"快照状态：{status or '未知'}",
+        expected,
+        "提交：未知",
+        "未提交变更文件数：未知",
+    ]

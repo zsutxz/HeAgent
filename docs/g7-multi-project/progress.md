@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
 - 状态 `in-progress`
-- 当前步骤 Step 06 · 92.2
+- 当前步骤 Step 07 · E92 收口
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -15,7 +15,7 @@
 | 03 | [需求定稿](step-03-analyze-requirements/analyze-requirements.md) | approved |
 | 04 | [架构设计](step-04-design-architecture/design-architecture.md) | approved |
 | 05 | [切分与细化](step-05-define-scope-and-stories/define-scope-and-stories.md) | approved |
-| 06 | 逐项实现 | in-progress |
+| 06 | 逐项实现 | completed |
 | 07 | 评审 | in-progress |
 | 08 | 集成验收 | pending |
 
@@ -105,12 +105,13 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 - 92.1 运行 `python3 -m ruff check src/heagent/cli/runs_cmd.py tests/cli/test_runs_cmd.py --output-format concise` 退出 1，PLR2004。计划验证 21 通过。未执行全量、反证和收口审查。按总则 10 置 blocked。
 
 - 92.1 恢复后计划 23 通过，摘要边界变异 1 失败复原 3 通过。Ruff、格式、mypy src、Bandit -ll 通过，全量 6944 通过、73 跳过、31 未选、1 预期失败。独立 R1 和 R2 通过。
+- 92.2 计划补齐并实现 `runs show`，29 项定向测试、全树 Ruff、mypy、Bandit 和 diff check 通过。R1 通过，R2 发现的检查读取竞态已用 O_NOFOLLOW + fstat 修复并复验。
 
 ## 交接块（下一轮入口）
 
-- 下一条：ready_to_start 为空，先恢复 92.1 E92-S01（e92-project-runs）。
-- 票树实测：counts {"total":9,"review":6,"in-progress":1,"planned":2} / problems 空 / longest_remaining_chain ["90.1","90.2"]
-- 必读：tickets/e92-project-runs/tickets/story-e92-s01-plan.md、tickets/e92-project-runs/e92-project-runs.md、tickets/e91-mobile-projects/E91-mobile-projects-retrospective.md。
-- 未关闭的门：92.1 Ruff PLR2004，src/heagent/cli/runs_cmd.py:227。下一轮将摘要长度 80 提取成命名常量，截断点用上限减一，重跑验证及审查。
-- 本轮结论：HEAD 9396ef95。92.1 的源码、测试和计划未提交。计划命令 21 通过，尚未放行。
-- 宿主上下文水位：低（0 条、0 轮全量、无压缩，先重读交接块）。
+- 下一条：92.2 E92-S02（e92-project-runs）
+- 票树实测：counts {"total":9,"review":7,"planned":2} / problems 空 / longest_remaining_chain ["90.1","90.2"]
+- 必读：tickets/e92-project-runs/tickets/story-e92-s01-plan.md、同级 epic 文件及 E91 回顾
+- 未关闭的门：无
+- 本轮结论：HEAD 06f36859。复用未截断快照迭代器。
+- 宿主上下文水位：低，1 条、1 轮全量，无压缩。下一轮开工先重读交接块再动手。

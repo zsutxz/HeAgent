@@ -1,4 +1,5 @@
 """``heagent runs recent`` 只读当前项目最近五次运行，缺少快照目录时按空项目处理。
+``heagent runs show RUN_ID`` 按完整 ID 回看当前项目快照，未找到时退出码为 1。
 
 ``heagent runs auto-resume``：盘上已收尾快照的可续清单只读重算（E81-S04 / A83②）。
 
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 import heapq
 import json
+import os
 import stat
 from datetime import datetime
 from pathlib import Path
@@ -198,7 +200,21 @@ def _project_snapshots() -> Iterator[RunSnapshot]:
             info = path.lstat()
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or is_link_or_junction(path):
                 continue
-            snapshot = RunSnapshot.model_validate_json(path.read_bytes())
+            nofollow = getattr(os, "O_NOFOLLOW", 0)
+            if nofollow:
+                descriptor = os.open(path, os.O_RDONLY | nofollow)
+                try:
+                    opened = os.fstat(descriptor)
+                    if not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1:
+                        continue
+                    with os.fdopen(descriptor, "rb") as stream:
+                        descriptor = -1
+                        snapshot = RunSnapshot.model_validate_json(stream.read())
+                finally:
+                    if descriptor != -1:
+                        os.close(descriptor)
+            else:
+                snapshot = RunSnapshot.model_validate_json(path.read_bytes())
         except (OSError, ValueError):
             # 校验错误可能包含其他项目的原文，不能将异常内容打印到终端。
             continue
@@ -242,6 +258,47 @@ def runs_recent_cmd() -> None:
     for _, run_id, snapshot in recent:
         context = snapshot.context
         click.echo(f"{context.started_at}  {_goal_summary(snapshot.prompt)}  {context.status}  {run_id}")
+
+
+def _detail_text(value: str | None) -> str:
+    """保留多行回答，去除终端控制字符。"""
+    text = "".join(char for char in (value or "") if char.isprintable() or char in "\n\t")
+    return text if text.strip() else "未知"
+
+
+@runs_cmd.command("show")
+@click.argument("run_id")
+def runs_show_cmd(run_id: str) -> None:
+    """Show a current-workspace snapshot by full run ID (read-only)."""
+    from heagent.engine.context import RunStatus
+
+    snapshot = next((item for item in _project_snapshots() if item.context.run_id == run_id), None)
+    if snapshot is None:
+        raise click.ClickException("当前项目未找到该运行记录。")
+
+    context = snapshot.context
+    status = context.status if "status" in context.model_fields_set else None
+    click.echo(f"项目：{_detail_text(context.workspace_root)}")
+    click.echo(f"运行 ID：{context.run_id}")
+    click.echo(f"快照状态：{status or '未知'}")
+    if status == RunStatus.COMPLETED:
+        click.echo(f"最终回答：{_detail_text(snapshot.final_answer)}")
+    elif status == RunStatus.FAILED:
+        click.echo(f"失败原因：{_detail_text(snapshot.error)}")
+    else:
+        click.echo("最终结果：未知")
+
+    # 旧档和采集失败时也会得到默认空列表，只有已记录基线的空列表能表示零提交。
+    if snapshot.commits:
+        click.echo("提交：")
+        for commit in snapshot.commits:
+            click.echo(_detail_text(commit))
+    elif "commits" in snapshot.model_fields_set and snapshot.base_head:
+        click.echo("提交：无")
+    else:
+        click.echo("提交：未知")
+    count = snapshot.dirty_files
+    click.echo(f"未提交变更文件数：{count if count is not None and count >= 0 else '未知'}")
 
 
 @runs_cmd.command("auto-resume")
