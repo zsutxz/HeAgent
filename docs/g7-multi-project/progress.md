@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
-- 状态 `blocked`
-- 当前步骤 Step 06 · 90.3 审查通过，待恢复本地提交
+- 状态 `in-progress`
+- 当前步骤 Step 06 · 90.4、90.5 待实现
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -15,7 +15,7 @@
 | 03 | [需求定稿](step-03-analyze-requirements/analyze-requirements.md) | approved |
 | 04 | [架构设计](step-04-design-architecture/design-architecture.md) | approved |
 | 05 | [切分与细化](step-05-define-scope-and-stories/define-scope-and-stories.md) | approved |
-| 06 | 逐项实现 | blocked |
+| 06 | 逐项实现 | in-progress |
 | 07 | 评审 | pending |
 | 08 | 集成验收 | pending |
 
@@ -51,6 +51,8 @@
 
 2026-12-22 用户原文「auto」，G7 auto 模式自动放行（门 05b，客户端只交清单，服务端和 CLI 实测，按下列顺序拼接 SHA-256 `c6813ede71cf2c724ceeca403c687e4a0a42fe93d7513786a8bbfa0671b7f3ca`）。`tickets/e90-project-runtime/entries.toml`、`tickets/e91-mobile-projects/entries.toml`、`tickets/e92-project-runs/entries.toml`、`tickets/e93-mobile-run-recovery/entries.toml`、`step-05-define-scope-and-stories/define-scope-and-stories.md`、`client-checklist.md`。
 
+2026-12-22 用户原文「auto」。G7 内部审批、检查点、验收后放行与本地提交获授权，不含外部动作。核实 d233f24c 已提交 90.3，另含 session.py 和路线图，未改写历史。索引锁已解除。
+
 ## 默认裁决账本
 
 Assumption: A1｜协议关联｜按默认值执行，单连接只等待一个命令回执｜替代为扩展双端帧格式，需重审 ADR-003。
@@ -84,11 +86,13 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 - 90.3 收口脚本 entry.py 退出 1。git add 因 .git/index.lock 已存在退出 128，未提交，暂存区为空。遵循 loop 总则 10 停止。保留 built，恢复时先验明锁占用、核对范围和证据，按显式路径提交，不重复追加审查结论。
 
+- 90.4 仅补回归。计划命令 82 通过，优先级、提前建档、自动重发三项变异均判红，复原 82 通过。R1 通过，R2 已补齐两项证据。根目录 Ruff 包含外部技能与历史报告，按 CI 的 src tests scripts examples 重跑检查和格式通过，mypy src、Bandit -ll 通过。全量 6916 通过、73 跳过、31 未选、1 预期失败。
+
 ## 交接块（下一轮入口）
 
-- 下一条：先完成 90.3 E90-S03（e90-project-runtime）本地提交，再处理 next 候选 90.4, 90.5。
+- 下一条：90.4 E90-S04、90.5 E90-S05（e90-project-runtime）
 - 票树实测：counts {"total": 9, "review": 3, "planned": 6} / problems 空 / longest_remaining_chain ["90.1", "90.2"]
-- 必读：tickets/e90-project-runtime/tickets/E90-S03-execution-root-plan.md、tickets/e90-project-runtime/e90-project-runtime.md、entries.toml。尚无回顾。
-- 未关闭的门：90.3 提交失败。保留 session.py 和路线图既有修改。待提交为 shell.py、path_safety.py、process.py、test_shell_project_workspace.py、90.3 计划和本进度。
-- 本轮结论：HEAD ae5bddbf。90.3 复审后 38 通过、全量 6915 通过。真实沙箱与 Windows 未验证。客户端仅清单。
-- 宿主上下文水位：中（两条已提交，四轮完整回归，建议另开会话先重读本块）。
+- 必读：tickets/e90-project-runtime/ 下的 e90-project-runtime.md、entries.toml 和 tickets/story-e90-s04-plan.md、tickets/story-e90-s05-plan.md（待建）。尚无回顾。
+- 未关闭的门：无
+- 本轮结论：HEAD d233f24c，90.3 已提交。客户端仅列清单。
+- 宿主上下文水位：低（本轮 0 条、0 轮全量、无压缩，先重读本块）。

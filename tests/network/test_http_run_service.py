@@ -921,6 +921,54 @@ class TestTotalInflightLimit:
     设了上限后跨项目也起不来（且回**独立**错误码）、名额随终结归还。
     """
 
+    async def test_project_capacity_takes_priority_and_rejected_runs_require_manual_resubmission(self) -> None:
+        gate = asyncio.Event()
+        executed: list[str] = []
+
+        async def blocking(prompt: str, publisher: Any) -> RunOutcome:
+            executed.append(prompt)
+            await gate.wait()
+            return RunOutcome(answer="done")
+
+        service = HttpRunService(_config(max_inflight_runs=1, max_total_inflight=2), blocking)
+
+        async def assert_rejected(project: str, request_id: str, code: HttpErrorCode) -> None:
+            before = service.run_records, service.active_runs
+            with pytest.raises(HttpRunConflictError) as caught:
+                submission = service.start_run("retry", project_id=project, request_id=request_id)
+                await asyncio.wait_for(submission, timeout=2)
+            assert caught.value.code is code
+            assert (service.run_records, service.active_runs) == before
+
+        try:
+            first = await service.start_run("first", project_id="A", request_id="a-first")
+            assert (service.run_records, service.active_runs) == (1, 1)
+            await assert_rejected("A", "a-project-full", HttpErrorCode.RUN_CONFLICT)
+
+            second = await service.start_run("second", project_id="B", request_id="b-first")
+            assert second.run_id and second.run_id != first.run_id
+            assert service.run(second.run_id) is second
+            assert second.project_id == "B"
+            assert (service.run_records, service.active_runs) == (2, 2)
+            await assert_rejected("C", "c-total-full", HttpErrorCode.TOTAL_INFLIGHT_LIMIT)
+            await assert_rejected("A", "a-both-full", HttpErrorCode.RUN_CONFLICT)
+
+            gate.set()
+            await _drain(service)
+            assert (service.run_records, service.active_runs) == (2, 0)
+            assert sorted(executed) == ["first", "second"]
+
+            resent = await service.start_run("retry", project_id="A", request_id="a-manual")
+            assert resent.run_id and resent.run_id not in {first.run_id, second.run_id}
+            assert service.run(resent.run_id) is resent
+            assert resent.project_id == "A"
+            await _drain(service)
+            assert (service.run_records, service.active_runs) == (3, 0)
+            assert sorted(executed) == ["first", "retry", "second"]
+        finally:
+            gate.set()
+            await service.close()
+
     async def test_zero_means_unlimited_across_projects(self) -> None:
         """默认 0：两个项目各占一个名额（D9 语义的回归护栏）。"""
         gate = asyncio.Event()
