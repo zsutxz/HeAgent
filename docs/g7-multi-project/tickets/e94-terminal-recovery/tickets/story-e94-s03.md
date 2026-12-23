@@ -3,7 +3,7 @@ id: 3
 type: story
 title: "E94-S03 · 下一条提示词预览与采纳"
 parent: e94-terminal-recovery
-covers: [T-20261223-4]
+covers: ["R20"]
 after: [2]
 refined: true
 hitl: false
@@ -12,7 +12,7 @@ risk: medium
 
 # E94-S03 · 下一条提示词预览与采纳
 
-来源为 [TODO 收集池](../../../../../todo/todo.md) 的 T-20261223-4。
+来源为 [TODO 收集池](../../../../../todo/todo.md) 的 T-20261223-4。对应 R20，追踪见 [E94 说明](../e94-terminal-recovery.md)。
 
 ## Requirements
 

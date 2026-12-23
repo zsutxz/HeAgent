@@ -39,6 +39,6 @@ id = 94
 slug = "e94-terminal-recovery"
 code = "E94"
 title = "E94 · 服务端终态持久化与只读恢复"
-description = "记录淘汰或服务重启后，按原运行 ID 恢复取消、超时终态及原因。"
-covers = ["R15", "R17", "R18"]
+description = "记录淘汰或服务重启后，按原运行 ID 恢复取消、超时终态及原因。CLI 支持多行编辑、显式发送图片与本地建议。"
+covers = ["R15", "R17", "R18", "R19", "R20"]
 after = [{ epic = 92, needs = "项目内历史详情与未知字段语义" }]

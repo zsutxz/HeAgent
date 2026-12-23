@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
-- 状态 `done`
-- 当前步骤 Step 08 · E94 复验已放行
+- 状态 `in_progress`
+- 当前步骤 Step 07 · E94 追加范围待三审（下表为原放行范围）
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -20,6 +20,23 @@
 | 08 | [集成验收](step-08-system-integration-test/system-integration-test.md) | done |
 
 ## 决策日志
+
+2026-12-23 `auto` 模式自动放行（05b，用户「auto --goal g7-multi-project」，epics.toml 与各 entries.toml，E94 追加范围，核对结果见 Step 05 报告）。12 票已有实现，进入追加三审。
+- LO-APPROVED 05b e5a0ac519001d734f42f61859c4d9242f35e6959df12c6d66a12b9511617673f auto 2026-12-23 G7 追加 R19、R20 现状复核，非历史补签
+
+2026-12-23 `auto` 模式自动放行（05a，用户「auto --goal g7-multi-project」，epics.toml + tickets/e94-terminal-recovery/e94-terminal-recovery.md + Step 05 报告顺序 SHA256 `8ac4b0bbfc22779e6215cb1a8691dde2d061c4bcdea8f13582ebdf4ebed45591`，5 个 Epic 无票树问题，既有 E94 追加边界进入 05b）。
+
+2026-12-23 `auto` 模式自动放行（门 B 复核，同上授权与范围，架构 ADR-010、011 澄清 CLI 交互循环，词表主循环专指模型与工具交替，行为不变）。
+- LO-APPROVED B e92bb9bc4932ef7537ed5c4791f51d56419d987201ce99d541df373bae7e7a94 auto 2026-12-23 用户「auto --goal g7-multi-project」追加 CLI 术语复核
+
+2026-12-23 用户原文「auto --goal g7-multi-project」。授权 G7 追加 CLI 两项内部审批、验收、本地提交和通过后的最终放行，不含外部操作。进程级 safe.directory 复验成功，门 A 摘要一致。`auto` 模式自动放行（门 B，architecture-multi-project/architecture-multi-project.md 的 ADR-010、011 与 Step 04 报告，AC12、AC13，进入 05a）。本次为已交付代码的范围复核，不追认 9bc1f53b 实现前已审批。图形剪贴板、真实终端兼容性需另验。
+- LO-APPROVED B b03da4e6eac815963207319110c12dae2edf3e3708a9dc0e91de5a6e6d45be4c auto 2026-12-23 G7 R19、R20 按本轮 auto 复核
+
+2026-12-23 追加范围 Step 04 首次委派超轮限，提供接口证据后重派成功。架构草案及核对报告已写。`scope_guard.py versions` 在首次 `git rev-parse --show-prefix` 因 dubious ownership 退出 128，脚本退出 1，未生成摘要或批准记录。依总则 10 停止。独立验证下列进程级 Git 配置可通过该前置检查，未修改全局配置。续跑先核对工作树，再执行 `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/workspace python -B "$HEAGENT_SKILL_ROOT/scripts/scope_guard.py" versions /workspace/docs/g7-multi-project`，按实际结果核对门 B。
+
+2026-12-23 `auto` 模式自动放行（门 A：用户「auto」，R19、R20 与 AC12、AC13，brief.md + prd-multi-project/prd-multi-project.md 顺序 SHA256 `07e74502d6a53d481e25d2f757ea0781b4eeeec0a88448e875099b717c42662f`，无新增默认裁决）。
+
+2026-12-23 用户原文「auto」。限 9bc1f53b 已追加的 CLI 两项，重新核对 R19、R20 的内部审批、验收、本地提交和最终放行，不含外部操作。原 Step 08 对应 15f7c590 的 10 条，保留其范围与结论。首次需求委派超轮限，改为提供完整输入摘要后成功。
 2026-12-23 用户原话「auto」，`auto` 模式自动放行（Step 08：G7 E90–E94，代码 15f7c590，step-08-system-integration-test/system-integration-test.md SHA256 f22e832fa75b009ca9d9ea9c6ba2c361df0db431b735305e2a7f4c1832a330b6，账本 2 条按默认值放行）。原 9 票已 done，本次关闭 94.1。
 2026-12-23 全量首轮 4 失败 1 错误，兼容和台账修复后独立工作树复测 7043 通过，集成子集 128 通过，静态及文档通过。
 2026-12-23 E94 三审 c050951f，9 项全部解决。计划命令 59 通过，扩大回归初次 1055 通过 1 失败，校正多根夹具后 1056 通过。写侧归属反证 2 红，复原 2 绿。
@@ -161,9 +178,9 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 ## 交接块（下一轮入口）
 
-- 下一条：none（Step 08 已完成）
-- 票树实测：counts {total:10,done:10} / problems 空 / longest_remaining_chain []
-- 必读：step-08-system-integration-test/system-integration-test.md、tickets/e94-terminal-recovery/E94-terminal-recovery-integration-report.md、tickets/e94-terminal-recovery/E94-terminal-recovery-retrospective.md
-- 未关闭的门：无
-- 本轮结论：G7-R1 和 G7-R2 已关闭。最终代码 15f7c590，历史读取无证据不猜测。G6 延期状态保持原样。
-- 宿主上下文水位：中（1 条、全量 2 轮、无压缩，下一轮先重读交接块）
+- 下一条：none（Step 07 续审）
+- 票树实测：counts {total:12,done:12} / problems 空 / longest_remaining_chain []
+- 必读：architecture-multi-project/architecture-multi-project.md、step-04-design-architecture/design-architecture.md、brief.md、prd-multi-project/prd-multi-project.md、tickets/e94-terminal-recovery/e94-terminal-recovery.md
+- 未关闭的门：追加范围三审和系统放行
+- 本轮结论：追加范围 A、B、05a、05b 已核对。94.2、94.3 的 covers 已同步。
+- 宿主上下文水位：低（本轮 0 条、全量 0 轮，任何档位都不是停点，下一轮先重读交接块）

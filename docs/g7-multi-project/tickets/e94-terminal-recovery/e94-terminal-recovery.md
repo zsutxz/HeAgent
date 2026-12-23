@@ -5,8 +5,8 @@ code: E94
 parent: brief
 slug: e94-terminal-recovery
 title: E94 · 服务端终态持久化与只读恢复
-covers: ["R15", "R17", "R18"]
-sources: ["docs/g7-multi-project/brief.md", "docs/g7-multi-project/architecture-multi-project/architecture-multi-project.md", "docs/g7-multi-project/review-50b0c5e3.md"]
+covers: ["R15", "R17", "R18", "R19", "R20"]
+sources: ["docs/g7-multi-project/brief.md", "docs/g7-multi-project/architecture-multi-project/architecture-multi-project.md", "docs/g7-multi-project/review-50b0c5e3.md", "docs/g7-multi-project/prd-multi-project/prd-multi-project.md"]
 after: ["e92-project-runs"]
 refined: true
 ---
@@ -21,13 +21,22 @@ refined: true
 
 内存记录淘汰或服务重启后，用户可按原运行 ID 找回可信终态及原因。
 
+CLI 用户可查找命令和技能，在提交前编辑多行内容、图片引用或下一条提示词的本地建议。
+
 ## Boundaries
 
 服务端记录与 HTTP 只读详情，兼容旧快照。排除手机实现、自动重发和跨项目聚合。
 
+S02、S03 仅复用 CLI 交互循环和 WS 旁路，保留普通文本与非交互路径，排除自动上传、自动提交、模型视觉、手机渲染和历史迁移。
+
 ## Done when
 
 用户取消、请求、空闲和工具超时均可恢复。普通中断、关停、旧快照不误判。HTTP 淘汰及重启回归验证原 ID 和项目归属，重复查询不新增运行或模型调用，不覆盖已知终态。AC07、AC11 有证据。
+
+### 追加范围完成判据
+
+- AC12 命令和技能分层、非连续匹配、Tab 补全与原命令可用，多行只提交一次。粘贴仅生成可编辑引用。显式发送工作区 PNG/JPEG 后 WS 回环重组字节一致，越界、超过 1 MiB 或无通道均提示。
+- AC13 仅本轮成功且有回答时预览，空 Enter 不采纳，Tab 后可编辑再提交。直接输入、命令、失败、中断和清空均不携带旧建议，额外模型调用为零。
 
 ## Requirements
 
@@ -35,7 +44,12 @@ refined: true
 - R17（父 R17）恢复用户取消及三类超时的状态与原因。
 - R18（父 R18）只读回查，区分中断、关停和显式取消。
 
+- R19（父 R19）命令与技能分层匹配、多行单次提交、图片引用及显式发送，异常可恢复。
+- R20（父 R20）成功回答后本地预览建议，显式采纳提交，异常及清空后无残留、无额外模型调用。
+
 ## Notes
+
+- Decision: 2026-12-23 追加两项沿用 CLI 交互循环与 WS 旁路，独立验收。匹配排序与建议文案留给实现。
 
 - Decision: 2026-12-23 共用历史投影与服务端归因，合为单一缺陷修复，具体持久化由实施计划决定。
 
@@ -43,7 +57,17 @@ refined: true
 
 按用户要求将当天 TODO 直接纳入 E94。上文的终态恢复边界和原集成报告适用于 S01。以下两项复用 CLI 会话和旁路事件接口，独立验收，不更改历史恢复行为。
 
-- [E94-S02](tickets/story-e94-s02.md) 覆盖 T-20261223-1 及已并入的 -2、-3。交付技能分级和模糊匹配、多行输入、剪贴板图片引用与 CLI WS 图片发送。
+- [E94-S02](tickets/story-e94-s02.md) 覆盖 T-20261223-1 及已并入的 -2、-3。交付命令与技能分层展示、非连续匹配、多行输入、剪贴板图片引用与 CLI WS 图片发送。
 - [E94-S03](tickets/story-e94-s03.md) 覆盖 T-20261223-4。仅在本轮成功结束后提供本地建议，Tab 填入，Enter 提交。
 
 操作说明见 [README](../../../../README.md)。验证记录见 [S02 计划](tickets/E94-S02-chat-input-plan.md) 和 [S03 计划](tickets/E94-S03-next-prompt-plan.md)。
+
+### 追加工作追踪与验收证据（复核前快照）
+
+S02、S03 由提交 `9bc1f53b` 追加，分别来自 T-20261223-1（含 -2、-3）和 T-20261223-4。它们不对应原 G7 的 R01–R18，因此 `covers` 暂为空；这是**待处理的需求追踪缺口**，不能解读为覆盖关系已经验证。需对追加范围建立可追溯需求并核对相应审批，或记录明确认可的例外。
+
+两项计划记录了联合回归 309 项通过及其他验证，具体范围和平台限制见各自计划。原 Step 08 放行记录的代码版本为 `15f7c590`，早于追加提交，不能视为对这两项的系统放行。现有记录未找到针对追加范围的独立审批或新版系统放行证据；`done` 是票面状态，不等于这些证据已补齐。
+
+### 追加范围现状
+
+R19 → S02 → AC12，R20 → S03 → AC13。需求和审批版本见[决策日志](../../progress.md)，系统放行以覆盖本次追加范围的 Step 08 报告为准。
