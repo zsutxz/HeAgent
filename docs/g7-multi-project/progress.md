@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
-- 状态 `done`
-- 当前步骤 Step 08 · 已放行
+- 状态 `in-progress`
+- 当前步骤 Step 05b · E94
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -15,11 +15,15 @@
 | 03 | [需求定稿](step-03-analyze-requirements/analyze-requirements.md) | approved |
 | 04 | [架构设计](step-04-design-architecture/design-architecture.md) | approved |
 | 05 | [切分与细化](step-05-define-scope-and-stories/define-scope-and-stories.md) | approved |
-| 06 | 逐项实现 | completed |
+| 06 | 逐项实现 | E94 待实现 |
 | 07 | 评审 | E90–E93 已收口 |
-| 08 | [集成验收](step-08-system-integration-test/system-integration-test.md) | done |
+| 08 | [集成验收](step-08-system-integration-test/system-integration-test.md) | 待复验 |
 
 ## 决策日志
+2026-12-23 `auto` 模式自动放行（05b：E94 文件、entries.toml、bug 叶文件串联 SHA256 29aa5bf49dbb80baee237c2e628f3c0a43426f0aad5f7468989707646573d06f，单条 94.1，写集和依赖已核，按默认值执行）。首次 pull 缺少目录，补齐后脚本生成细化文件，status 与 next 确认就绪。
+2026-12-23 用户「auto」恢复 G7 两项整改，授权内部审批、本地提交与最终放行。`auto` 模式自动放行（05a：E94 薄文件 SHA256 019cbae2e12c531aaba4e0cbd37a447e44079143983190876243fee9273aa478，五个 Epic 可读，R15、17、18 对齐，无冲突，按默认值细化）。
+2026-12-23 Step 05a 初次 status 与 next 非零。新 Epic 草案误用了 draft，已改为 in-progress。依 loop 显性失败条款停止，未放行。
+2026-12-23 用户原话「auto」，授权 G7-R1、G7-R2 内部审批、逐条本地提交和最终放行，不含外部动作。首次规划子会话无法读取包资源，宿主提供阶段正文后重派成功。
 2026-12-22 用户原文「auto」。`auto` 模式自动放行（Step 08 最终放行，G7 E90–E93，基线 cce32cb5，step-08-system-integration-test/system-integration-test.md SHA-256 6bee2f7b4b110cf3ebf70b003b333dc180dac383cac9926c9f4595da341fcd9e）。账本 2 条按默认值放行，逐条 mark done。
 2026-12-22 E93 三审快照 719882af，2、6、30 项逐条处置，复核未闭合 0。网络 71 通过，四次变异均被识别。
 2026-12-22 再次收到「auto」，限 G7 内部验收、检查点与最终放行，不含外部操作。93.1 无单独 checkpoint。
@@ -152,9 +156,9 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 ## 交接块（下一轮入口）
 
-- 下一条：none（Step 08 已完成）
-- 票树实测：counts {"total":9,"done":9} / problems 空 / longest_remaining_chain []
-- 必读：step-08-system-integration-test/system-integration-test.md · tickets/e93-mobile-run-recovery/e93-mobile-run-recovery.md · tickets/e93-mobile-run-recovery/E93-mobile-run-recovery-retrospective.md
-- 未关闭的门：无
-- 本轮结论：本次 `auto` 仅限 G7。提交 `c488e660` 已包含 Step 08 报告及状态回填，报告哈希与放行记录一致。E90–E93 均已收口，无需重复放行。
-- 宿主上下文水位：低（本会话收口 0 条，全量 0 轮，无压缩）。如需复核，查阅集成报告。
+- 下一条：none（转 Step 05a）
+- 票树实测：9/9 done，problems 空，longest_remaining_chain []
+- 必读：review-50b0c5e3.md、brief.md、E93 回顾
+- 未关闭的门：05a、05b、Step 08
+- 本轮结论：E94 状态已纠正，status 识别 5 个 Epic，next 无冲突，E94 未细化。按显性失败停在 05a，恢复后核验边界并进入 05b。
+- 宿主上下文水位：低（0 条、0 全量、无压缩，可继续）

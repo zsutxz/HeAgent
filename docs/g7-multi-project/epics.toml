@@ -33,3 +33,12 @@ title = "E93 · 手机断线恢复清单"
 description = "列出恢复位置、确认前断线、续订去重、过期缺口和终态处理。"
 covers = ["R16", "R17", "R18"]
 after = [{ epic = 91, needs = "原会话和回执映射" }, { epic = 92, needs = "运行详情与未知字段语义" }]
+
+[[epic]]
+id = 94
+slug = "e94-terminal-recovery"
+code = "E94"
+title = "E94 · 服务端终态持久化与只读恢复"
+description = "记录淘汰或服务重启后，按原运行 ID 恢复取消、超时终态及原因。"
+covers = ["R15", "R17", "R18"]
+after = [{ epic = 92, needs = "项目内历史详情与未知字段语义" }]

@@ -7,4 +7,4 @@
 | G4 | Goal-4 | WS 远程项目通道 | done | [进度](Goal-4/progress.md) |
 | G5 | Goal-5 | 崩溃后续跑 | done | [进度](Goal-5/progress.md) |
 | G6 | Goal-6 | 外部参考采纳与审查整改 | paused | [实机验证延期 A92、A93](Goal-6/progress.md) |
-| G7 | g7-multi-project | 多项目管理、执行可靠性与任务恢复 | done | [进度](g7-multi-project/progress.md) · E90–E93，含原 Goal-8 |
+| G7 | g7-multi-project | 多项目管理、执行可靠性与任务恢复 | in-progress | [进度](g7-multi-project/progress.md) · E90–E94，含原 Goal-8 |

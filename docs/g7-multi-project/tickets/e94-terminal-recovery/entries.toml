@@ -1,0 +1,13 @@
+[[entry]]
+type = "bug"
+id = 1
+code = "E94-S01"
+title = "E94-S01 · 恢复服务端确认的中止终态"
+description = "淘汰和重启后按原 ID 只读恢复可信的取消与超时终态，无证据不推断。"
+verify = "python -m pytest -q tests/network/test_terminal_recovery.py tests/network/test_run_detail_endpoint.py，覆盖取消、三类超时、关停、普通中断、历史兼容、项目归属和重复 GET。"
+covers = ["R15", "R17", "R18"]
+after = []
+hitl = false
+risk = "high"
+parallel_group = "terminal-recovery"
+write_set = ["src/heagent/network/http_server/service.py", "src/heagent/network/http_server/records.py", "src/heagent/cli/http_console.py", "src/heagent/cli/run_history.py", "src/heagent/agent/cancel_runtime.py", "src/heagent/agent/loop.py", "src/heagent/engine/store.py", "tests/network/test_terminal_recovery.py", "docs/architecture/network.md"]
