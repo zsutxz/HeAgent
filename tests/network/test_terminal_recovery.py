@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import multiprocessing
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -11,10 +13,11 @@ import pytest
 
 from heagent.agent.loop import AgentLoop
 from heagent.cli.http import _registered_project_roots
-from heagent.cli.run_history import load_run_detail, record_run_timeout, run_detail_source
+from heagent.cli.run_history import load_run_detail, load_run_history, record_run_timeout, run_detail_source
 from heagent.engine.store import RunStore
 from heagent.events.protocol import RunEvent
 from heagent.network.http_server import HttpRunService, HttpServerConfig
+from heagent.pub.persist import file_lock
 from heagent.pub.types import ToolCall
 from heagent.pub.workspace import WorkspacePaths
 from tests.network.test_g7_run_routing import _SlowA, _submit, live  # noqa: F401
@@ -189,6 +192,7 @@ async def test_foreign_snapshot_is_neither_returned_nor_updated(tmp_path: Path, 
     path.write_text(json.dumps(data), encoding="utf-8")
     before = path.read_bytes()
     await record_run_timeout(RunStore(str(path.parent)), tmp_path, "test", "hard", 1.0)
+    assert not (path.parent / "other.json").exists()
     assert path.read_bytes() == before
     assert load_run_detail(tmp_path, "test") is None
 
@@ -218,3 +222,93 @@ async def test_timeout_persistence_failure_and_late_cancel() -> None:
     assert record.status == "timed_out" and not record.user_cancel_requested
     assert [event.kind for event in record.events] == ["timed_out"]
     assert publishers[0]._on_timeout is None and service.active_runs == 0
+
+
+def _check_after_maintenance(root: Path, expected: str, message: str) -> None:
+    async def check() -> None:
+        store = RunStore(str(WorkspacePaths.from_root(root).runs))
+        assert await store.close_stale_running(now=datetime.now() + timedelta(hours=7)) == ["old"]
+        source = run_detail_source(root)
+        detail = source("old")
+        assert detail and (detail.status, detail.error) == (expected, message)
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("reason", ["cancel", "hard", "idle", "tool"])
+async def test_maintenance_preserves_terminal(tmp_path: Path, reason: str) -> None:
+    path = _write_snapshot(tmp_path, "old", status="running")
+    data = json.loads(path.read_bytes())
+    data["context"]["workspace_root"] = str(tmp_path)
+    data["context"]["metadata"] = {"cancelled": reason == "cancel"}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    if reason != "cancel":
+        await record_run_timeout(RunStore(str(path.parent)), tmp_path, "old", reason, 1.0)
+    detail = load_run_detail(tmp_path, "old")
+    assert detail and detail.status == ("cancelled" if reason == "cancel" else "timed_out")
+    process = multiprocessing.get_context("spawn").Process(
+        target=_check_after_maintenance, args=(tmp_path, detail.status, detail.error)
+    )
+    process.start()
+    try:
+        await asyncio.to_thread(process.join, 30)
+        assert process.exitcode == 0
+    finally:
+        if process.is_alive():
+            process.terminate()
+            process.join()
+
+
+async def test_old_snapshot_round_trip_and_execution_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path.parent)
+    path = _write_snapshot(tmp_path, "old", status="running")
+    store = RunStore(str(path.parent))
+    before = path.read_bytes()
+    async with file_lock(store.execution_lock_path("old"), timeout=0):
+        with pytest.raises(OSError):
+            await record_run_timeout(store, tmp_path, "old", "hard", 1.0)
+    assert path.read_bytes() == before
+    await record_run_timeout(store, tmp_path, "old", "hard", 1.0)
+    detail = run_detail_source(tmp_path)("old")
+    assert detail and detail.status == "timed_out"
+
+
+async def test_inherited_timeout_and_invalid_write(tmp_path: Path) -> None:
+    path = _write_snapshot(tmp_path, "test", status="running")
+    store = RunStore(str(path.parent))
+    before = path.read_bytes()
+    await record_run_timeout(store, tmp_path, "test", "hard", True)
+    assert path.read_bytes() == before
+    data = json.loads(before)
+    data["context"]["metadata"] = {"http_timeout": {"run_id": "parent", "reason": "idle", "seconds": 2.0}}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    await record_run_timeout(store, tmp_path, "test", "hard", 1.0)
+    await record_run_timeout(store, tmp_path, "test", "tool", 3.0)
+    detail = load_run_detail(tmp_path, "test")
+    assert detail and detail.status == "timed_out" and "time limit (1s)" in detail.error
+
+
+def test_foreign_rollout_is_ignored(tmp_path: Path) -> None:
+    _write_rollout(tmp_path, "old", [RunEvent(kind="run_failed", run_id="other", details={"error": "foreign"})])
+    assert run_detail_source(tmp_path)("old") is None
+    assert load_run_history(tmp_path, "old") is None
+
+
+async def test_stuck_timeout_save_releases_capacity() -> None:
+    saving = asyncio.Event()
+
+    async def save(reason: str, seconds: float) -> None:
+        saving.set()
+        await asyncio.Event().wait()
+
+    async def executor(prompt: str, publisher: Any) -> Any:
+        publisher.set_timeout_hook(save)
+        await asyncio.Event().wait()
+
+    config = HttpServerConfig(port=0, request_timeout=0.05, shutdown_timeout=0.3)
+    service = HttpRunService(config, executor)
+    record = await service.start_run("test")
+    await asyncio.wait_for(saving.wait(), 3)
+    await service.close()
+    assert record.status == "timed_out" and service.active_runs == 0
+    assert [event.kind for event in record.events] == ["timed_out"]

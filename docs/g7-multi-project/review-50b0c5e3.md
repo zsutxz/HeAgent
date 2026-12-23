@@ -1,6 +1,6 @@
 # Goal 7 放行后复审
 
-基线 `50b0c5e3`。按 [验收矩阵](prd-multi-project/prd-multi-project.md) 和 [客户端清单](client-checklist.md) 复核 E90 至 E93。审查保持开放，建议优先处理 AC11 的两个 P1 问题。原放行记录和票据状态保持不变。
+基线 `50b0c5e3`。按 [验收矩阵](prd-multi-project/prd-multi-project.md) 和 [客户端清单](client-checklist.md) 复核 E90 至 E93。初审发现 AC11 两个 P1，保留原放行记录。复核结果见文末。
 
 ## P1 · G7-R1 用户取消后，历史详情仍显示运行中
 
@@ -25,3 +25,7 @@
 5. 修复后追加内存淘汰和重启后的 HTTP 端点回归，核对原 ID、终态和原因，并确认查询未新增运行或模型调用。
 
 现有测试共 323 项通过。第一组为 `2e0ece80..c488e660` 改动的七个测试文件和 `tests/network/test_multi_project_live.py`，共 281 项。第二组为 `tests/network/` 下的 `test_run_detail_endpoint.py`、`test_ws_project_admission.py` 和 `test_http_console_projects.py`，共 42 项。上述两个复现断言单独执行。未执行全量、Android、Windows 或真实沙箱验收。
+
+## E94 复核
+
+G7-R1 与 G7-R2 已由 94.1 实现并通过[三审与补充回归](tickets/e94-terminal-recovery/E94-terminal-recovery-review.md)。取消与三类超时的原 ID、原因、重复 GET 和维护后状态均已验证。

@@ -179,6 +179,8 @@ def load_run_history(root: Path, run_id: str) -> list[RunEventPayload] | None:
         return None
     payloads: list[RunEventPayload] = []
     for event in events:
+        if event.run_id and event.run_id != run_id:
+            continue
         mapped = _to_payload(event)
         if mapped is None:
             continue
@@ -262,26 +264,32 @@ def _belongs_to(snapshot: RunSnapshot, root: Path, run_id: str) -> bool:
     return owner is None or Path(owner) == root
 
 
+def _valid_timeout(reason: object, seconds: object) -> bool:
+    return reason in ("hard", "idle", "tool") and isinstance(seconds, float) and math.isfinite(seconds) and seconds > 0
+
+
 async def record_run_timeout(store: RunStore, root: Path, run_id: str, reason: str, seconds: float) -> None:
     """执行器已释放执行权。重新持锁复核快照，避免覆盖续跑或陈旧收尾写入的结果。"""
-    if not _RUN_ID_PATTERN.fullmatch(run_id):
+    if not _RUN_ID_PATTERN.fullmatch(run_id) or not _valid_timeout(reason, seconds):
         return
     async with file_lock(store.execution_lock_path(run_id), timeout=0):
         snapshot = await store.load(run_id)
         if snapshot is None or not _belongs_to(snapshot, root, run_id) or snapshot.context.status != "running":
             return
         metadata = snapshot.context.metadata
-        if metadata.get(CANCELLED_METADATA_KEY) is True or _TIMEOUT_KEY in metadata:
+        if _snapshot_result(snapshot)[0] is not RunStatus.RUNNING:
             return
+        if "workspace_root" not in snapshot.context.model_fields_set:
+            snapshot.context.workspace_root = str(root)
         # 保留引擎状态、updated_at 和自动续跑资格。用原 ID 排除子运行继承的元数据。
-        metadata[_TIMEOUT_KEY] = {"run_id": run_id, "reason": reason, "seconds": float(seconds)}
+        metadata[_TIMEOUT_KEY] = {"run_id": run_id, "reason": reason, "seconds": seconds}
         await store.save(snapshot)
 
 
 def _snapshot_result(snapshot: RunSnapshot) -> tuple[RunStatus, str]:
     context = snapshot.context
     status = _SNAPSHOT_STATUS.get(str(context.status), RunStatus.FAILED)
-    if status is RunStatus.RUNNING:
+    if status is RunStatus.RUNNING or (status is RunStatus.FAILED and snapshot.closed_as_stale):
         metadata = context.metadata
         if metadata.get(CANCELLED_METADATA_KEY) is True:
             return RunStatus.CANCELLED, "run cancelled"
@@ -289,12 +297,9 @@ def _snapshot_result(snapshot: RunSnapshot) -> tuple[RunStatus, str]:
         if (
             isinstance(timeout, dict)
             and timeout.get("run_id") == context.run_id
-            and timeout.get("reason") in ("hard", "idle", "tool")
-            and isinstance(seconds := timeout.get("seconds"), float)
-            and math.isfinite(seconds)
-            and seconds > 0
+            and _valid_timeout(timeout.get("reason"), timeout.get("seconds"))
         ):
-            return RunStatus.TIMED_OUT, deadline_message(timeout["reason"], seconds)
+            return RunStatus.TIMED_OUT, deadline_message(timeout["reason"], timeout["seconds"])
     return status, (snapshot.error or "") if status is not RunStatus.COMPLETED else ""
 
 

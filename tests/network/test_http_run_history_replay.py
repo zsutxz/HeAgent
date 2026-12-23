@@ -86,8 +86,16 @@ def test_history_source_searches_extra_roots_after_the_main_root(tmp_path: Path)
 
     other = tmp_path / "other-workspace"
     other.mkdir()
-    _write_rollout(tmp_path, "only-main", [_event("tool_call_failed", tool="shell", details={"error": "main failed"})])
-    _write_rollout(other, "only-other", [_event("tool_call_failed", tool="shell", details={"error": "other failed"})])
+    _write_rollout(
+        tmp_path,
+        "only-main",
+        [RunEvent(kind="tool_call_failed", run_id="only-main", tool="shell", details={"error": "main failed"})],
+    )
+    _write_rollout(
+        other,
+        "only-other",
+        [RunEvent(kind="tool_call_failed", run_id="only-other", tool="shell", details={"error": "other failed"})],
+    )
 
     source = run_history_source(tmp_path, extra_roots=lambda: [other])
 

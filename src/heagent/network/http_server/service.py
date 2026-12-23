@@ -463,7 +463,9 @@ class HttpRunService:
                 }[reason]
                 message = deadline_message(reason, seconds)
                 try:
-                    await publisher._record_timeout(reason, seconds)
+                    # 留出关停收尾时间，磁盘异常不应长期占用执行名额。
+                    async with asyncio.timeout(self.config.shutdown_timeout / 2):
+                        await publisher._record_timeout(reason, seconds)
                 except (Exception, asyncio.CancelledError):
                     safe_log(logger, logging.WARNING, "http event=timeout_save_failed run_id=%s", record.run_id)
                 if record.claim_terminal(RunStatus.TIMED_OUT):

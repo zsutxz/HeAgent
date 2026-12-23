@@ -120,6 +120,8 @@ class RunSnapshot(BaseModel):
     final_answer: str | None = None
     # 错误信息（run 失败时）。
     error: str | None = None
+    # 维护收尾仅终止陈旧引擎记录，不能覆盖服务层已经确认的终态。
+    closed_as_stale: bool = False
     # run 事实（E85 R1）：本次 run 内新增提交的 ``"<sha>\t<subject>"`` 行（按时间序）。默认空列表 ⇒
     # 旧七字段快照缺该键时取默认，原样可读（向后兼容；采集逻辑在 engine/vcs_state.py，不在本模块）。
     commits: list[str] = Field(default_factory=list)
@@ -469,6 +471,7 @@ class RunStore:
         if await asyncio.to_thread(self._heartbeat_is_fresh, run_id, now=close_time, max_idle_hours=max_idle_hours):
             return None
         ctx.mark_terminal(RunStatus.FAILED)
+        snapshot.closed_as_stale = True
         ctx.updated_at = raw_updated  # 回填：终态写入的 touch 不能当结束时刻
         snapshot.error = (
             f"interrupted: stale running snapshot (last update {raw_updated}, "
