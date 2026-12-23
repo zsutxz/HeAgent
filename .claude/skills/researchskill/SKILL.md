@@ -1,6 +1,6 @@
 ---
 name: researchskill
-description: 调研编写高效 AI Agent skill 的方法。每次运行深研 GitHub 上使用最广或 star 最多的一个 skill 对象（仓库/合集/框架），提取核心观点与价值形成案例卡，并基于全部案例更新综合报告（案例卡、report.md、log.md 三类产物与结构见技能正文）。用户要求研究/调研 skill 编写方法与技巧、更新定期 skill 研究报告或点名 researchskill 时使用；一般仓库调研、新闻与学习资料不走本技能（researchclaude、everyday-news 分管）。
+description: 调研编写高效 AI Agent skill 的方法。每次运行深研 GitHub 上使用最广或 star 最多的一个 skill 对象（仓库/合集/框架），提取核心观点与价值形成案例卡，并基于全部案例更新综合报告（案例卡、report.md、log.md 三类产物与结构见技能正文）。用户要求研究/调研 skill 编写方法与技巧、更新定期 skill 研究报告或点名 researchskill 时使用；一般仓库调研、新闻与学习资料不走本技能（researchanthropic、everyday-news 分管）。
 ---
 
 # 研究高效的 skill 编写方法

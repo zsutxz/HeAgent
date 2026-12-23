@@ -1,6 +1,6 @@
 ---
 name: researchdeep
-description: 特定主题深度调研。给定主题拆 3-5 个子问题，并行网络检索（WebSearch 优先、web_reader 回退），精读核心文献后产出带引用的综合报告（总纲/分主题发现/分歧与未定论/文献索引，落 news/researchdeep/<主题目录>/）。用户说"深度调研 <主题>""deep research <主题>""学术调研""文献综述"时使用；skill 编写方法的 GitHub 案例调研走 researchskill，Claude Code 学习资料走 researchclaude，每日新闻走 everyday-news，均不走本技能。
+description: 特定主题深度调研。给定主题拆 3-5 个子问题，并行网络检索（WebSearch 优先、web_reader 回退），精读核心文献后产出带引用的综合报告（总纲/分主题发现/分歧与未定论/文献索引，落 news/researchdeep/<主题目录>/）。用户说"深度调研 <主题>""deep research <主题>""学术调研""文献综述"时使用；skill 编写方法的 GitHub 案例调研走 researchskill，Claude Code 学习资料走 researchanthropic，每日新闻走 everyday-news，均不走本技能。
 ---
 
 # 特定主题深度调研（deep research）
