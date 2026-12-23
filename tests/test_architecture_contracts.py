@@ -793,6 +793,7 @@ def test_cli_package_layout_is_pinned() -> None:
     actual = sorted(path.stem for path in (SRC / "cli").glob("*.py") if path.stem != "__init__")
     assert actual == [
         "audit_cmd",
+        "chat_input",
         "composition",
         "console",
         "cron_cmd",

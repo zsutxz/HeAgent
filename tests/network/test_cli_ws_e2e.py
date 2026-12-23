@@ -310,3 +310,29 @@ async def test_cli_ws_oversized_command_closes_with_too_large() -> None:
             assert closed.value.rcvd.code == 1009
     finally:
         await _stop(server, task)
+
+
+async def test_cli_image_reassembles_across_frames(tmp_path, monkeypatch) -> None:
+    import base64
+
+    from heagent.cli.chat_input import send_image
+
+    monkeypatch.chdir(tmp_path)
+    image = b"\xff\xd8\xff" + bytes(range(256)) * 200 + b"\xff\xd9"
+    (tmp_path / "sample.jpg").write_bytes(image)
+    hub = CliEventHub()
+    server, task = await _start(hub)
+    try:
+        async with websockets.connect(f"ws://127.0.0.1:{server.port}/api/cli/ws") as ws:
+            send_image(hub, "sample.jpg")
+            frames = [json.loads(await asyncio.wait_for(ws.recv(), 3)) for _ in hub.published_events]
+        assert len(frames) > 2
+        assert len({f["run_id"] for f in frames}) == 1
+        assert frames[-1]["event"]["kind"] == "done"
+        text = "".join(f["event"]["text"] for f in frames[:-1])
+        assert (
+            base64.b64decode(text.removeprefix("![image](data:image/jpeg;base64,").removesuffix(")"), validate=True)
+            == image
+        )
+    finally:
+        await _stop(server, task)

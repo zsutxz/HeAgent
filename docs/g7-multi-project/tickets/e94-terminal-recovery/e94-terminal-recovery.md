@@ -38,3 +38,12 @@ refined: true
 ## Notes
 
 - Decision: 2026-12-23 共用历史投影与服务端归因，合为单一缺陷修复，具体持久化由实施计划决定。
+
+## 2026-12-23 追加的 CLI Story
+
+按用户要求将当天 TODO 直接纳入 E94。上文的终态恢复边界和原集成报告适用于 S01。以下两项复用 CLI 会话和旁路事件接口，独立验收，不更改历史恢复行为。
+
+- [E94-S02](tickets/story-e94-s02.md) 覆盖 T-20261223-1 及已并入的 -2、-3。交付技能分级和模糊匹配、多行输入、剪贴板图片引用与 CLI WS 图片发送。
+- [E94-S03](tickets/story-e94-s03.md) 覆盖 T-20261223-4。仅在本轮成功结束后提供本地建议，Tab 填入，Enter 提交。
+
+操作说明见 [README](../../../../README.md)。验证记录见 [S02 计划](tickets/E94-S02-chat-input-plan.md) 和 [S03 计划](tickets/E94-S03-next-prompt-plan.md)。

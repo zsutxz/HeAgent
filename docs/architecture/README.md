@@ -152,7 +152,7 @@ AgentLoop.run(prompt)
 
 `heagent/cli/` 是入口层包：`__init__.py` **零 import**（入口脚本指向 `heagent.cli.console:main`），
 Click 命令组与启动编排在 `console.py`，装配（provider→engine→AgentLoop、soul、上下文策略、事件 sink）
-在 `composition.py`，单次/交互执行与斜杠命令族在 `interactive.py`，HTTP/WS 装配在 `http.py` /
+在 `composition.py`，单次/交互执行与斜杠命令族在 `interactive.py` / `chat_input.py`，HTTP/WS 装配在 `http.py` /
 `http_config.py` / `http_console.py`，`/goal` 命令族在 `goal/` 子包。
 
 **约束**：子模块清单即契约（`tests/test_architecture_contracts.py::test_cli_package_layout_is_pinned`），

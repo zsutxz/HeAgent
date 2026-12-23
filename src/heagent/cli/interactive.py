@@ -21,6 +21,7 @@ import click
 import heagent.tools.builtins  # noqa: F401
 from heagent.agent.cancel_runtime import await_in_foreground
 from heagent.agent.system_prompt import discard_rule_report
+from heagent.cli.chat_input import predict, send_image, terminal_input
 from heagent.cli.composition import (
     _build_dream_scheduler,
     _build_event_sink,
@@ -45,7 +46,7 @@ from heagent.cli.goal.commands import GOAL_HELP
 from heagent.cli.help_view import _render_command_help, _render_help_list
 from heagent.cli.progress import EngineToolProgressAdapter, ToolProgress
 from heagent.cli.rules_command import RulesCommand
-from heagent.cli.slash import SlashRegistry, load_custom_commands, read_slash_input
+from heagent.cli.slash import SlashRegistry, load_custom_commands
 from heagent.cli.terminal import KeyInterruptMonitor
 from heagent.cli.wiring import ensure_runtime_config
 from heagent.config import Settings, get_settings, global_config_dir
@@ -408,11 +409,12 @@ async def _run_chat(
                     break
                 try:
                     status = _format_status(loop)
-                    user_input = await asyncio.to_thread(read_slash_input, f"{status}\n> ", registry)
+                    user_input = await asyncio.to_thread(terminal_input, f"{status}\n> ", registry)
                 except (KeyboardInterrupt, EOFError):
                     click.echo("\nBye!")
                     break
 
+                registry.preview = ""
                 if not user_input.strip():
                     continue
 
@@ -422,7 +424,7 @@ async def _run_chat(
                         continue
 
                 with rules.request():
-                    await _run_prompt(loop, user_input, system, session_id)
+                    registry.preview = await _run_prompt(loop, user_input, system, session_id)
         finally:
             if dream_scheduler:
                 await dream_scheduler.stop()
@@ -450,7 +452,7 @@ def _resume_loop(loop: AgentLoop, line_state: _LineState) -> None:
         _echo_status(_format_status(loop), line_state)
 
 
-async def _run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_id: str) -> None:
+async def _run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_id: str) -> str:
     """把一条用户消息提交给 loop 流式执行并打印结果（自定义斜杠命令复用）。
 
     运行期间后台监听按键：
@@ -497,7 +499,7 @@ async def _run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_
         try:
             # 用 shield 隔断「父任务被取消 ⇒ asyncio 先连带取消 run_task」：否则非 tty 路径里
             # run_task 先走完取消分支、跳过 finally 的 mark_user_cancelled，快照落不下 cancelled 标记（A81）。
-            await asyncio.shield(run_task)
+            return await asyncio.shield(run_task)
         except asyncio.CancelledError:
             # Ctrl+C 经 asyncio.Runner 的 SIGINT 处理器同样落在这里（主任务 cancel），与双 Esc 区分开。
             discard_rule_report()
@@ -525,25 +527,30 @@ async def _run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_
         await _cancel(interrupt_wait)
         await _cancel(pause_wait)
         await _cancel(resume_wait)
+    return ""
 
 
 async def _consume_stream(
     loop: AgentLoop, prompt: str, system: str | None, session_id: str, line_state: _LineState
-) -> None:
+) -> str:
     """消费 ``loop.run_stream`` 并打印，同时镜像到 CLI 旁路；业务异常在此收口，``CancelledError`` 透传。"""
     hub = _CLI_HUB.get()
     _hub_call(hub, "begin_run")
     progress = ToolProgress()
+    answer = ""
     try:
         with file_progress(progress.file_bridge.report):
             async for event in loop.run_stream(prompt, system=system, session_id=session_id):
                 progress.on_event(event)
                 _print_stream_event(event, line_state)
                 _mirror_stream_event(hub, event)
+                if event.type == "done":
+                    answer = event.final_answer
         if not line_state.at_line_start:
             click.echo("")
             line_state.at_line_start = True
         _print_usage(loop.last_usage, model=loop.provider.get_metadata().model)
+        return predict(prompt, answer)
     except asyncio.CancelledError:
         _hub_call(hub, "publish_cancelled")
         raise
@@ -558,6 +565,7 @@ async def _consume_stream(
     finally:
         await progress.aclose()
         _hub_call(hub, "end_run")
+    return ""
 
 
 def _mirror_stream_event(hub: CliEventHub | None, event: Any) -> None:
@@ -627,6 +635,11 @@ def _build_slash_registry(
     registry = SlashRegistry()
     rules_command = rules or RulesCommand()
     rules_command.register(registry)
+
+    async def _send_image(args: str) -> None:
+        send_image(_CLI_HUB.get(), args)
+
+    registry.register_command("send-image", "发送工作区图片到 CLI WS", _send_image, usage="/send-image <path>")
 
     async def _provider(args: str) -> None:
         await _handle_provider_cmd(["/provider", *args.split()], provider)
@@ -738,17 +751,27 @@ def _build_slash_registry(
 
         register_skill_merge(registry, skills)
 
-    for command in load_custom_commands():
+    _register_extensions(registry, rules_command, skills, loop, system, session_id)
+    return registry
+
+
+def _register_extensions(
+    registry: SlashRegistry, rules_command: RulesCommand, skills: SkillStore | None,
+    loop: AgentLoop, system: str | None, session_id: str,
+) -> None:
+    custom_commands = load_custom_commands()
+    for command in custom_commands:
         prompt = command.prompt
 
         async def _custom(args: str, prompt: str = prompt) -> None:
             with rules_command.request():
-                await _run_prompt(loop, _render_command_prompt(prompt, args), system, session_id)
+                registry.preview = await _run_prompt(loop, _render_command_prompt(prompt, args), system, session_id)
 
         registry.register_command(command.name, command.description, _custom, custom=True)
 
+    skill_names = skills.list_skills() if skills is not None else []
     if skills is not None:
-        for name in skills.list_skills():
+        for name in skill_names:
             if registry.has(name):
                 continue
 
@@ -758,11 +781,22 @@ def _build_slash_registry(
                     click.echo(f"[skill] Skill '{name}' is unavailable.", err=True)
                     return
                 with rules_command.request():
-                    await _run_prompt(loop, _render_command_prompt(content, args), system, session_id)
+                    registry.preview = await _run_prompt(loop, _render_command_prompt(content, args), system, session_id)
 
             registry.register_command(name, "执行技能", _skill)
 
-    return registry
+    # 自定义命令与磁盘技能都可以提供分组别名，显式注册的名称始终优先。
+    for command_name in {cmd.name for cmd in custom_commands} | set(skill_names):
+        group, separator, leaf = command_name.partition("-")
+        alias = f"{group}:{leaf}"
+        if separator and group and leaf and not registry.has(alias):
+
+            async def _alias(args: str, original: str = command_name) -> None:
+                await registry.dispatch(original, args)
+
+            registry.register_command(alias, registry.describe(command_name), _alias)
+            registry.grouped.add(command_name.lower())
+
 
 
 def _render_command_prompt(prompt: str, args: str) -> str:
@@ -780,12 +814,12 @@ def _render_command_prompt(prompt: str, args: str) -> str:
 
 async def _handle_slash(user_input: str, registry: SlashRegistry) -> bool:
     """经注册表路由斜杠命令；已处理返回 True，需透传返回 False。"""
-    parts = user_input.split()
+    parts = user_input.split(maxsplit=1)
     cmd = parts[0].lower() if parts else ""
     if not cmd.startswith("/"):
         return False
     name = cmd[1:]
-    args = " ".join(parts[1:])
+    args = parts[1] if len(parts) > 1 else ""
     return await registry.dispatch(name, args)
 
 

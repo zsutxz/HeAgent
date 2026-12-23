@@ -130,6 +130,10 @@ heagent init --project
 
 交互模式内置 `/provider`、`/model`、`/compact`、`/clear`、`/mcp-prompt`、`/deferred`、`/rules`（查看最近一次请求的规则和预算）、`/skill-merge`、`/help`（`/help <命令>` 给语法、参数与示例）。自定义命令放在 `~/.heagent/commands/*.md`（用户级）或 `.heagent/commands/*.md`（项目级），自定义角色放在 `.heagent/agents/*.md`。
 
+在交互终端输入 `/` 查看分组，继续输入可按顺序模糊匹配。用 ↑ ↓ 选择候选，Tab 补全。`suite-view` 也可用 `/suite:view` 调用。Ctrl+J 换行，Enter 提交，支持终端的括号粘贴模式。回答完成后，输入框按本轮问题和回答在本地生成下一步建议。Tab 采纳后仍可修改，直接输入可忽略建议。
+
+Ctrl+V 将剪贴板图片保存到工作区 `.heagent/clipboard/` 并插入路径。终端若拦截该快捷键，请将其交给应用。Linux 需要 `wl-paste` 或 `xclip`，Windows 使用 PowerShell，macOS 使用 `osascript`。路径只作为文本提交，文件保留在本地。要发给客户端，输入 `/send-image ` 后粘贴图片或填写工作区内 PNG、JPEG 路径，按 Enter 广播给 CLI WS 的所有订阅者。单图上限 1 MiB。客户端按同一 `run_id` 顺序拼接 `text` 事件，在 `done` 时渲染 Markdown 内嵌图片。发送结果只表示服务端发布状态。
+
 ## HTTP 网页入口
 
 默认 CLI 会在**同一进程内**起一个本机网页入口，浏览器打开 stderr 提示的地址即可聊天：
