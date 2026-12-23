@@ -25,11 +25,20 @@ from heagent.network.http_protocol import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
 __all__ = ["RunEventPublisher"]
 
 _ReplaySnapshot = tuple[tuple[RunEventPayload, ...], bool]
+
+
+def deadline_message(reason: str, seconds: float) -> str:
+    """实时事件与历史详情共用服务端时限文案。"""
+    if reason == "idle":
+        return f"run stalled: no activity for {seconds:g}s"
+    if reason == "tool":
+        return f"run stalled: a tool has been in flight for over {seconds:g}s"
+    return f"run exceeded the configured time limit ({seconds:g}s)"
 
 
 class _RunRecord:
@@ -195,6 +204,7 @@ class _RunRecord:
         """
         if self.is_terminal:
             return False
+        self.on_user_cancel = None
         self.status = status
         return True
 
@@ -213,6 +223,16 @@ class RunEventPublisher:
 
     def __init__(self, record: _RunRecord) -> None:
         self._record = record
+        # 只由本次执行持有，历史记录和提交幂等缓存都不保留入口层对象。
+        self._on_timeout: Callable[[str, float], Awaitable[None]] | None = None
+
+    def set_timeout_hook(self, hook: Callable[[str, float], Awaitable[None]]) -> None:
+        """注册服务确认超时后的持久化回调，参数为归因与生效时限（秒）。"""
+        self._on_timeout = hook
+
+    async def _record_timeout(self, reason: str, seconds: float) -> None:
+        if self._on_timeout is not None:
+            await self._on_timeout(reason, seconds)
 
     def set_user_cancel_hook(self, hook: Callable[[], None]) -> None:
         """注入「用户取消」回调（入口层在起跑后调用，通常是 ``AgentLoop.mark_user_cancelled``）。

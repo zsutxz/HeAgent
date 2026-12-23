@@ -27,10 +27,14 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 from collections.abc import Callable
+from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
+from heagent.agent.auto_resume import CANCELLED_METADATA_KEY
 from heagent.engine.context import RUN_ID_PATTERN
 from heagent.engine.store import RunSnapshot
 from heagent.events.protocol import ASSISTANT_MESSAGE_KIND
@@ -43,12 +47,13 @@ from heagent.network.http_protocol import (
     clip_text,
     sanitize_message,
 )
+from heagent.network.http_server.records import deadline_message
+from heagent.pub.persist import file_lock
 from heagent.pub.safe_logging import safe_log
 from heagent.pub.workspace import WorkspacePaths
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
+    from heagent.engine.store import RunStore
     from heagent.events.protocol import RunEvent
 
 logger = logging.getLogger(__name__)
@@ -245,7 +250,55 @@ def _snapshot_path(root: Path, run_id: str) -> Path | None:
     return resolved
 
 
-def load_run_detail(root: Path, run_id: str) -> RunDetailResponse | None:
+_TIMEOUT_KEY = "http_timeout"
+
+
+def _belongs_to(snapshot: RunSnapshot, root: Path, run_id: str) -> bool:
+    context = snapshot.context
+    if context.run_id != run_id:
+        return False
+    # 旧快照缺工作区字段时沿用文件所在根，不能把模型补出的当前目录当成原项目。
+    owner = context.state_root or (context.workspace_root if "workspace_root" in context.model_fields_set else None)
+    return owner is None or Path(owner) == root
+
+
+async def record_run_timeout(store: RunStore, root: Path, run_id: str, reason: str, seconds: float) -> None:
+    """执行器已释放执行权。重新持锁复核快照，避免覆盖续跑或陈旧收尾写入的结果。"""
+    if not _RUN_ID_PATTERN.fullmatch(run_id):
+        return
+    async with file_lock(store.execution_lock_path(run_id), timeout=0):
+        snapshot = await store.load(run_id)
+        if snapshot is None or not _belongs_to(snapshot, root, run_id) or snapshot.context.status != "running":
+            return
+        metadata = snapshot.context.metadata
+        if metadata.get(CANCELLED_METADATA_KEY) is True or _TIMEOUT_KEY in metadata:
+            return
+        # 保留引擎状态、updated_at 和自动续跑资格。用原 ID 排除子运行继承的元数据。
+        metadata[_TIMEOUT_KEY] = {"run_id": run_id, "reason": reason, "seconds": float(seconds)}
+        await store.save(snapshot)
+
+
+def _snapshot_result(snapshot: RunSnapshot) -> tuple[RunStatus, str]:
+    context = snapshot.context
+    status = _SNAPSHOT_STATUS.get(str(context.status), RunStatus.FAILED)
+    if status is RunStatus.RUNNING:
+        metadata = context.metadata
+        if metadata.get(CANCELLED_METADATA_KEY) is True:
+            return RunStatus.CANCELLED, "run cancelled"
+        timeout = metadata.get(_TIMEOUT_KEY)
+        if (
+            isinstance(timeout, dict)
+            and timeout.get("run_id") == context.run_id
+            and timeout.get("reason") in ("hard", "idle", "tool")
+            and isinstance(seconds := timeout.get("seconds"), float)
+            and math.isfinite(seconds)
+            and seconds > 0
+        ):
+            return RunStatus.TIMED_OUT, deadline_message(timeout["reason"], seconds)
+    return status, (snapshot.error or "") if status is not RunStatus.COMPLETED else ""
+
+
+def load_run_detail(root: Path, run_id: str, *, replay_end_is_cancel: bool = True) -> RunDetailResponse | None:
     """按盘上产物回填一次运行的详情；两处都读不出时返回 ``None``（端点回 ``unknown_run``）。
 
     读侧两级，**先精确后粗粒度**：
@@ -268,8 +321,9 @@ def load_run_detail(root: Path, run_id: str) -> RunDetailResponse | None:
             safe_log(logger, logging.WARNING, "run detail: unreadable snapshot %s", path, exc_info=True)
             snapshot = None
         if snapshot is not None:
-            status = _SNAPSHOT_STATUS.get(str(snapshot.context.status), RunStatus.FAILED)
-            error = (snapshot.error or "") if status is not RunStatus.COMPLETED else ""
+            if not _belongs_to(snapshot, root, run_id):
+                return None
+            status, error = _snapshot_result(snapshot)
             if status is RunStatus.FAILED and not error:
                 # 快照把 error 写空（如 ``None``）而盘上 rollout 有真实原因时回退补齐；rollout 也
                 # 读不出 ⇒ 保持空串——宁可诚实留空也不给假原因（不编造）。
@@ -292,7 +346,9 @@ def load_run_detail(root: Path, run_id: str) -> RunDetailResponse | None:
         return None
     # 合成 CANCELLED 行带的是回放层的说明（见 ``_MISSING_TERMINAL_NOTE``），不是 run 的失败原因，不冒充
     # ——与 :func:`_rollout_error` 同一立场。
-    synthetic = last.message == _MISSING_TERMINAL_NOTE
+    synthetic = last.kind is RunEventKind.CANCELLED and last.message == _MISSING_TERMINAL_NOTE
+    if synthetic and not replay_end_is_cancel:
+        terminal = RunStatus.RUNNING
     return RunDetailResponse(
         run_id=run_id,
         status=terminal,
@@ -329,8 +385,11 @@ def run_detail_source(
 ) -> RunDetailSource:
     """把项目根绑定成注入用的详情来源（``build_http_app(detail=...)`` 的形状）；``extra_roots`` 见 :func:`_first_hit`。"""
 
+    # 保留旧回放调用方的合成结束语义。HTTP 详情只认有证据的取消。
+    load_one = partial(load_run_detail, replay_end_is_cancel=False)
+
     def load(run_id: str) -> RunDetailResponse | None:
-        return _first_hit(load_run_detail, root, extra_roots, run_id)
+        return _first_hit(load_one, root, extra_roots, run_id)
 
     return load
 

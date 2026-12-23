@@ -35,7 +35,7 @@ from heagent.network.ws_submission_cache import SubmissionCache, SubmissionKey
 from heagent.pub.exceptions import ProviderError
 from heagent.pub.safe_logging import safe_log
 
-from .records import RunEventPublisher, _RunRecord
+from .records import RunEventPublisher, _RunRecord, deadline_message
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -333,15 +333,17 @@ class HttpRunService:
             return None
         task = self._run_tasks.get(run_id)
         if task is not None and not task.done():
-            record.user_cancel_requested = True
-            # 用户取消 ⇒ 先通知运行栈（``record.on_user_cancel``，即 ``AgentLoop.mark_user_cancelled``），
-            # 再取消任务：运行栈的取消分支据此把 ``metadata["cancelled"]`` 落盘，这条 run 从此不被
-            # 自动续跑（A81）。钩子在 ``cancel()`` **之前**调是硬要求——晚一步 run 的取消分支已经
-            # 跑过去了，标记就写不进去。看门狗超时与服务关停走不到这里 ⇒ 不写标记（裁定：那两个
-            # 场景的 run 保持可续，由 sweep + ``already_resumed`` 兜底）。
-            if record.on_user_cancel is not None:
-                record.on_user_cancel()
-            task.cancel()
+            # 超时落盘期间归因已确定，重复取消只等待结果。
+            if not record.deadline_consumed:
+                record.user_cancel_requested = True
+                # 用户取消 ⇒ 先通知运行栈（``record.on_user_cancel``，即 ``AgentLoop.mark_user_cancelled``），
+                # 再取消任务：运行栈的取消分支据此把 ``metadata["cancelled"]`` 落盘，这条 run 从此不被
+                # 自动续跑（A81）。钩子在 ``cancel()`` **之前**调是硬要求——晚一步 run 的取消分支已经
+                # 跑过去了，标记就写不进去。看门狗超时与服务关停走不到这里 ⇒ 不写标记（裁定：那两个
+                # 场景的 run 保持可续，由 sweep + ``already_resumed`` 兜底）。
+                if record.on_user_cancel is not None:
+                    record.on_user_cancel()
+                task.cancel()
             _done, pending = await asyncio.wait({task}, timeout=self.config.shutdown_timeout)
             if pending:
                 safe_log(logger, logging.WARNING, "http event=cancel_timeout run_id=%s", run_id)
@@ -375,8 +377,11 @@ class HttpRunService:
         """停止接收新运行、取消所有在途运行并在 ``shutdown_timeout`` 内有界等待退出。"""
         self._closing = True
         tasks = tuple(self._run_tasks.values())
-        for task in tasks:
-            task.cancel()
+        for run_id, task in self._run_tasks.items():
+            # 已确认超时的执行器已退出，只剩持锁写盘，沿用下方有界等待。
+            record = self._runs.get(run_id)
+            if record is None or not record.deadline_consumed:
+                task.cancel()
         if tasks:
             _done, pending = await asyncio.wait(tasks, timeout=self.config.shutdown_timeout)
             if pending:
@@ -399,14 +404,6 @@ class HttpRunService:
         if not limits:
             return None
         return min(5.0, max(0.01, min(limits) / 4))
-
-    def _deadline_message(self, record: _RunRecord) -> str:
-        """按时限归因（静默 / 在途工具 / 总时长）返回客户端文案。"""
-        if record.deadline_reason == "idle":
-            return f"run stalled: no activity for {self.config.idle_timeout:g}s"
-        if record.deadline_reason == "tool":
-            return f"run stalled: a tool has been in flight for over {self.config.tool_inflight_timeout:g}s"
-        return f"run exceeded the configured time limit ({self.config.request_timeout:g}s)"
 
     async def _watch_deadlines(self, record: _RunRecord, task: asyncio.Task[Any], tick: float) -> None:
         """时限看门狗：任一启用的阈值（总时长 / 静默 / 单个在途工具）命中即记录原因并取消运行任务。"""
@@ -446,8 +443,9 @@ class HttpRunService:
                 self._watch_deadlines(record, task, tick),
                 name=f"heagent-http-deadline-{record.run_id}",
             )
+        publisher = RunEventPublisher(record)
         try:
-            outcome = await executor(record.prompt, RunEventPublisher(record))
+            outcome = await executor(record.prompt, publisher)
         except asyncio.CancelledError:
             # 用户显式 DELETE 优先于看门狗归因，避免被吞掉的看门狗取消污染后续 DELETE。
             if record.user_cancel_requested and not self._closing:
@@ -457,8 +455,19 @@ class HttpRunService:
                 raise
             reason = record.consume_deadline_reason()
             if reason is not None and not self._closing:
+                # 先写盘再公开终态，避免淘汰与 GET 抢在写盘前。
+                seconds = {
+                    "idle": self.config.idle_timeout,
+                    "tool": self.config.tool_inflight_timeout,
+                    "hard": self.config.request_timeout,
+                }[reason]
+                message = deadline_message(reason, seconds)
+                try:
+                    await publisher._record_timeout(reason, seconds)
+                except (Exception, asyncio.CancelledError):
+                    safe_log(logger, logging.WARNING, "http event=timeout_save_failed run_id=%s", record.run_id)
                 if record.claim_terminal(RunStatus.TIMED_OUT):
-                    record.append(RunEventKind.TIMED_OUT, message=self._deadline_message(record))
+                    record.append(RunEventKind.TIMED_OUT, message=message)
                     record.close_subscribers()
                 return
             if record.claim_terminal(RunStatus.CANCELLED):
@@ -498,6 +507,7 @@ class HttpRunService:
                 record.close_subscribers()
                 self._project(record)
         finally:
+            publisher._on_timeout = None
             if watchdog is not None:
                 watchdog.cancel()
             self._active.discard(record.run_id)

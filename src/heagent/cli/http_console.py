@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 import click
 
 from heagent.cli.dialogs import DialogBusyError, DialogUnavailableError, DirectoryPicker
+from heagent.cli.run_history import record_run_timeout
 from heagent.config import Settings, resolve_global_setting_file
 from heagent.config.catalog import LABELS, ConfigItem, ConfigReport, build_config_report
 from heagent.config.user_settings import AUTO_GLOBAL_SETTING
@@ -289,6 +290,9 @@ class HttpAgentHandler:
         # 用户取消面 → 运行栈：传输层只存回调，用户 DELETE / WS ``cancel_run`` 时在取消前调它，
         # 让 ``metadata["cancelled"]`` 落到这条 run 的快照上（A81）。
         publisher.set_user_cancel_hook(loop.mark_user_cancelled)
+        publisher.set_timeout_hook(
+            functools.partial(record_run_timeout, self.engine.run_store, self.paths.root, publisher.run_id)
+        )
         answer = ""
         completed = False
         async for event in loop.run_stream(prompt, system=self.system, session_id=session_id):

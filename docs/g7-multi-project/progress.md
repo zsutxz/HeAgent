@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
 - 状态 `in-progress`
-- 当前步骤 Step 05b · E94
+- 当前步骤 Step 06 · 94.1
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -20,6 +20,7 @@
 | 08 | [集成验收](step-08-system-integration-test/system-integration-test.md) | 待复验 |
 
 ## 决策日志
+2026-12-23 94.1 已 built，独立审查 R1、R2 通过，转 E94 三审。
 2026-12-23 `auto` 模式自动放行（05b：E94 文件、entries.toml、bug 叶文件串联 SHA256 29aa5bf49dbb80baee237c2e628f3c0a43426f0aad5f7468989707646573d06f，单条 94.1，写集和依赖已核，按默认值执行）。首次 pull 缺少目录，补齐后脚本生成细化文件，status 与 next 确认就绪。
 2026-12-23 用户「auto」恢复 G7 两项整改，授权内部审批、本地提交与最终放行。`auto` 模式自动放行（05a：E94 薄文件 SHA256 019cbae2e12c531aaba4e0cbd37a447e44079143983190876243fee9273aa478，五个 Epic 可读，R15、17、18 对齐，无冲突，按默认值细化）。
 2026-12-23 Step 05a 初次 status 与 next 非零。新 Epic 草案误用了 draft，已改为 in-progress。依 loop 显性失败条款停止，未放行。
@@ -89,6 +90,7 @@ Assumption: A1｜协议关联｜按默认值执行，单连接只等待一个命
 Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项，新增五项 P0｜若另含独立待办则需另核需求和验收。
 
 ## 验收核对
+2026-12-23 94.1 实现子会话误用上游渲染器，改用预渲染要点。实现写盘后达到工具上限，宿主复核并执行其补测脚本。计划命令初版 42、补测后 51 通过，初版网络等 944 通过。格式化修复长行后 5 文件 Ruff 及格式通过，mypy 257 文件通过，Bandit 退出 0。旧标记反证 1 红 5 绿，复原 6 绿。
 
 - 扩围 Step 04 已核对九项决策、接口、失败边界、迁移和十一项验收映射。
 
@@ -156,9 +158,9 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 ## 交接块（下一轮入口）
 
-- 下一条：none（转 Step 05a）
-- 票树实测：9/9 done，problems 空，longest_remaining_chain []
-- 必读：review-50b0c5e3.md、brief.md、E93 回顾
-- 未关闭的门：05a、05b、Step 08
-- 本轮结论：E94 状态已纠正，status 识别 5 个 Epic，next 无冲突，E94 未细化。按显性失败停在 05a，恢复后核验边界并进入 05b。
-- 宿主上下文水位：低（0 条、0 全量、无压缩，可继续）
+- 下一条：94.1 E94-S01（e94-terminal-recovery）
+- 票树实测：counts {total:10,done:9,backlog:1} / problems 空 / longest_remaining_chain [94.1]
+- 必读：tickets/e94-terminal-recovery/e94-terminal-recovery.md、同目录 tickets/bug-e94-s01.md、review-50b0c5e3.md
+- 未关闭的门：Step 08
+- 本轮结论：298a2128 切分已提交，先落计划再实现。
+- 宿主上下文水位：低（0 条、0 全量、无压缩，继续）
