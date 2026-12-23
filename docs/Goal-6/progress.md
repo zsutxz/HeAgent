@@ -2,8 +2,8 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
-- 状态：**in-progress**（E88 追加修复）
-- 当前步骤：88.16 已 built，转 Step 07 复审。88.13 外部验收待补。
+- 状态：**in-progress**（重试 Step 05b）
+- 当前步骤：05b 已批准 88.17，准备修复 F05。
 
 ## E89 增量
 
@@ -281,6 +281,16 @@
 
 - 2026-12-22 88.16 计划验收通过。网络与 HTTP 回归 843 通过，旧实现 8 红，当前 8 绿，Ruff、格式、mypy 通过，单条审查无阻塞项。
 
+- 2026-12-22 Step 07 复审 34bd8a99。F01–F04 关闭。SSE 首次消费前关闭仍占名额，F05 触发第 5 次回改上限，暂停交人，未进入 Step 08。
+
+- 2026-12-23 用户原话「批准继续修复 F05，解除本次回环停点，按 auto 继续。」重复消息合并为一次授权，允许第 5 轮回改及 G6 内部审批与验收通过后的放行，不代替实机操作，不推送。
+
+- 2026-12-23 Step 05b 规划委派 9308ec92、87da2e28 均在首轮返回 response.failed，code=server_busy。按连续两次同任务失败规则置 blocked。没有新增条目、实现或放行。
+
+- 2026-12-23 用户原话 `auto`，重试 G6 F05 第五轮，授权目标内审批及验收通过后的放行，不代替实机操作、不推送。
+
+- 2026-12-23 用户原话 `auto`，`auto` 模式自动放行（05b 追加 88.17，R12 / R32 首次消费前清理。E88 规格 fc5f81901b69、清单 4414cac78046、Step 05 报告 46d663ace3e7）。依赖检查空，唯一可开工 88.17。
+
 ## 默认裁决账本
 
 | 编号 | 事项 | 默认值 | 替代方案与影响面 |
@@ -388,12 +398,12 @@ python docs/Goal-6/scripts/check_tickets.py
 
 ## 交接块（下一轮入口）
 
-- 下一条：88.16 E88-S16（epic-88-audit-remediation），先落计划再改码。
-- 票树实测：counts {total: 47, done: 42, dropped: 1, review: 3, planned: 1}，problems 空，longest_remaining_chain [88.14, 88.15, 88.16]。
-- 必读：tickets/epic-88-audit-remediation/ 下的 tickets/E88-S15-terminal-delivery-plan.md、tickets/E88-S13-project-cwd-plan.md、tickets/E88-S14-ai-server-error-plan.md、epic-88-audit-remediation.md、epic-88-audit-remediation-review.md、epic-88-audit-remediation-retrospective.md 和 epic-88-audit-remediation-integration-report.md。
-- 未关闭的门：Windows cmd 与 WinJob、真实 Docker 与 Firejail、真实子代理跨项目 Shell、重启后 Android 新旧会话逐轮核对项目、目录、工具输出和回答依据，保留错误历史及更正。E88 回顾三镜头未闭合各 1。
-- 本轮结论：05b 追加 88.16 已提交，依据 E88 审查 F03、F04。
-- 宿主上下文水位：低（收口 2 条，无压缩，全量门禁 0 轮，续跑前重读交接块和票树）。
+- 下一条：none（Step 05b 追加 F05）
+- 票树实测：counts {total: 47, done: 42, dropped: 1, review: 4}，problems 空，longest_remaining_chain [88.14, 88.15, 88.16]。
+- 必读：tickets/epic-88-audit-remediation/ 下的 tickets/E88-S16-subscription-replay-plan.md、tickets/E88-S15-terminal-delivery-plan.md、tickets/E88-S13-project-cwd-plan.md、tickets/E88-S14-ai-server-error-plan.md、epic-88-audit-remediation.md、epic-88-audit-remediation-review.md、epic-88-audit-remediation-retrospective.md 和 epic-88-audit-remediation-integration-report.md。
+- 未关闭的门：Windows cmd 与 WinJob、真实 Docker 与 Firejail、真实子代理跨项目 Shell、重启后 Android 新旧会话逐轮核对项目、目录、工具输出和回答依据，保留错误历史及更正。E88 三镜头未闭合各 2，含重复发现。F05 已获授权。
+- 本轮结论：34bd8a99 重试 F05 规划，沿用第五轮回改授权。
+- 宿主上下文水位：低（收口 0 条，无压缩，全量门禁 0 轮，续跑前重读交接块和票树）。
 
 ## 开放问题
 

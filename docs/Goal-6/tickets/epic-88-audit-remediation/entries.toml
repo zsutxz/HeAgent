@@ -234,3 +234,18 @@ hitl = false
 refine = false
 parallel_group = "terminal"
 write_set = ["src/heagent/network/http_server/records.py", "src/heagent/network/http_server/service.py", "src/heagent/network/http_server/endpoints_run.py", "src/heagent/network/http_protocol.py", "src/heagent/network/ws_server.py", "tests/network/test_http_run_service.py", "tests/network/test_ws_server.py", "tests/network/test_ws_e2e.py", "tests/test_http_agent_api.py"]
+
+[[entry]]
+id = 17
+code = "E88-S17"
+type = "story"
+title = "E88-S17 · 释放首次消费前断开的 SSE 订阅"
+description = "响应头发送失败或取消时幂等释放 SSE 订阅及待重放快照，允许立即再次订阅，不影响运行或其他订阅者。"
+verify = "python -m pytest -q tests/network tests/test_http_agent_api.py"
+covers = ["R12"]
+after = ["88.16"]
+risk = "high"
+hitl = false
+refine = false
+parallel_group = "terminal"
+write_set = ["src/heagent/network/http_server/endpoints_run.py", "src/heagent/network/http_server/service.py", "src/heagent/network/http_server/records.py", "src/heagent/network/http_server/pipeline.py", "tests/network/test_http_run_service.py", "tests/network/test_ws_server.py", "tests/test_http_agent_api.py"]
