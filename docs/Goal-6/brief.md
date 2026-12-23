@@ -75,6 +75,7 @@ R1–R9 与上文「总结的需求」同号同义（不在此重复正文）；
 > 只有「外部前置 / 待用户裁决 / 真实联调与证据缺口」三类可留在 goal 外；其余发现一律按闭环标准在 story / epic / goal 内解决。
 > 每条带日期、类别、来源与判据；仓库的未闭合项索引（`_bmad-output/open-items.md`）同步登记。
 
+- **2026-12-23 · 真实联调与证据缺口 · A93** · 用户决定暂时延期 G6 尚未完成的真实环境验证。来源为 [E88-S13](tickets/epic-88-audit-remediation/tickets/E88-S13-project-cwd-plan.md)（R31）和 E88 三审。环境就绪后，在 Windows CMD / WinJob、真实 Docker 和 Firejail、真实子代理跨项目 Shell 中核对工作目录、Git 提交与读写归属。部署重启后，Android 新会话和含错误历史的旧会话均执行 A → `@B` → 追问 → `@A` → `@默认项目`，逐轮记录执行项目、绑定目录、工具输出和回答依据，保留旧回答并核对更正。证据回填 E88 集成报告后再关闭。A92 继续按原判据延期。
 - **2026-12-16 · 真实联调与证据缺口 · A92** · 来源为 E88 三审 R3 第 4、5、7、8 项。当前无 Docker CLI、套接字或真实 Actions 运行。需在干净镜像验证单次及交互入口、重建后读取双卷数据、核对 OCI 版本标签，并在 Actions 验证跨运行下载和超阈值失败，四项齐备后关闭。禁止为验证触发发布。
 - **2026-12-10 · 待用户裁决 · A89** · `source_plan` = `tickets/epic-84-container-git-metadata/tickets/E84-S07-rename-immunity-plan.md`
   （`dropped`）+ 同目录 `-review.md` 的 F3 · `summary` = 「按文件 ro 覆盖」只锁「已存在路径的就地写入」，`.git` 目录本身

@@ -1,16 +1,24 @@
 ---
-review_loop_iteration: 4
+review_loop_iteration: 5
 status: in-progress
 ---
 # E88 收口审查
 
 ## 范围
 
+2026-12-23 经用户授权，在 `9e69c6f6` 完成第五轮复审。范围为 S01–S17，沿用 S01–S16 已有三审，核查 `84aecb3e..9e69c6f6` 的 F05 修复及与重放和背压的衔接。
+
+2026-12-22 复审 `34bd8a99` 覆盖 S01–S16，S01–S13 沿用历史证据。R1 规格、R2 不变量与 R3 code_review 并行复核。`python -m pytest -q tests/network tests/test_http_agent_api.py` 在 e834f141 对应实现 835 通过，34bd8a99 对应实现 843 通过。Ruff 检查、格式和 mypy 均通过。
+
 2026-12-22 在 `4a116166` 复核 S01–S14。S01–S13 沿用下列三审，增量审查 db240d86 与 4a116166，依据 R12 / R32。
 
 前轮覆盖 E88-S01～S13，重点审查增量提交 `a0df5c55` 及其后对 S13 的 P1 修复。判据来自 E88 Requirements、R31、各票 Verification 与客户端审计报告。实跑命令包括 `python -m pytest -q tests/test_shell_project_workspace.py tests/test_sandbox.py tests/test_sandbox_docker.py tests/test_ws_project_adapter.py tests/test_winjob_backend.py`，结果 246 passed、8 skipped，`ruff check src tests scripts examples`、`ruff format --check src tests scripts examples`、`mypy src`、`python scripts/static_contract_check.py` 均通过。Linux 环境未提供 Docker、Firejail、ADB，Windows 专项按平台跳过。
 
 ## 镜头一 · 规格对账
+
+S17 符合 R12 / R32。`endpoints_run.py:38–59` 覆盖发送响应头失败、取消和正常结束。`test_http_run_service.py:595–653` 在限额 1 下持有旧队列强引用，确认快照释放，立即重订阅可收齐文本和终态。
+
+S16 重放顺序符合要求。首次消费前断开未释放登记资源，R1 与 R3 共同命中 F05。
 
 R1：`service.py:161` 依赖最后一条事件，迟到文本影响详情，与 R3 共同命中。Low：范围和验收清单漏 R32，回 05b 同步。
 
@@ -24,10 +32,13 @@ R1：`service.py:161` 依赖最后一条事件，迟到文本影响详情，与 
 
 ## 镜头二 · 不变量与守卫反脆弱
 
-R2：`http_protocol.py:296,317` 可选错误码与 `docs/architecture/network.md:97–105` 一致。WS 首个错误前的 partial 已守住，终态后无额外事件待验证。
+R2：`http_protocol.py:296,317` 可选错误码与 `docs/architecture/network.md:97–105` 一致。WS 首个错误前的 partial 已守住，S15 已验证唯一终态及正常关闭。
 
 | 注入或边界 | 结果 | 去向 |
 |---|---|---|
+| b7b33470 源码运行 S15 的 full_window 或 only_the_end_marker 用例 | 5 红，复原 5 绿 | F01、F02 已修复 |
+| 53dbd338 源码运行 replay_is_fixed_at_registration 用例 | 8 红，复原 8 绿 | F03、F04 已修复 |
+| 84aecb3e 源码运行 disconnect_before_first_sse，注入响应头失败和取消 | 2 项因残留失败，9e69c6f6 两项通过 | F05 已修复 |
 | 把 Shell cwd 恢复为服务进程 cwd | 并发、失效项目和降级用例失败 | 已落改，反证保留 |
 | 禁止执行期间 `os.chdir()` | 测试通过 | 已落改 |
 | 删除或替换运行项目 | `NotADirectoryError` 或启动失败，无误写 | 已落改 |
@@ -53,13 +64,16 @@ R2：`http_protocol.py:296,317` 可选错误码与 `docs/architecture/network.md
 9. 会话目录有效性曾缺守卫，已在唯一选择函数补齐并验证。
 10. 全局 cwd 短暂切换曾无法由前后值断言发现，已加入运行期间 `os.chdir` 反证。
 
-上述发现中，代码级高优先级项均已落改并重跑。剩余事项属于真实平台或客户端联调证据缺口，不能在本地伪造关闭。
+上述 S13 发现中，代码级高优先级项均已落改并重跑。剩余事项属于真实平台或客户端联调证据缺口，不能在本地伪造关闭。
 
 复审 e834f141：R2、R3 共同命中 F03 High。`service.py:537` 和 `ws_server.py:85` 在首次发送才取快照，窗口 1 登记前已有 seq 1，登记后失败只收到 2。F04 Medium，登记后产生的 seq 1 由快照发送后仍占队列，随后终态触发误摘除。宿主已复现 SSE 两种顺序。
 
+复审 `34bd8a99` 新增 F05 Medium。`records.py:88–91,160–170`、`service.py:535–546` 和 `endpoints_run.py:102–116`。宿主在已失败的记录上设置窗口和订阅限额各为 1，登记后对未开始迭代的 SSE 生成器调用 `aclose()`，释放局部引用并回收。订阅集合仍有 1 条，快照仍有 1 条，再次登记返回 False。生成器内部 finally 尚未启动。该实验验证服务层，未模拟真实网络断连。
+
 ## 落改清单
 
-- F03、F04 待解决，追加 entry E88-S16。
+- F03、F04 已由 34bd8a99 修复。`records.py:160–170` 登记快照，`service.py:536`、`ws_server.py:84–89` 在首次消费取出。宿主复核容量 1 的两种时序都得到序号 1、2。
+- F05 已由 88.17（`9e69c6f6`）解决。`records.py:156–159` 仅按当前队列移除订阅和快照，`service.py:545–546` 与响应外层共用该操作。`test_ws_server.py:689` 的游标注释已订正。验证覆盖 Starlette 进程内 ASGI 响应。绕过响应层自行登记时，关闭未启动的生成器不会触发其内部清理，登记方仍须显式释放。
 
 - F01、F02 已由 e834f141 解决。records.py:87–89、185–188、220–241 预留结束位置、隔离迟到发布。835 通过，旧代码 5 红、复原 5 绿，WS 核验关闭码与唯一终态。低优先级清单缺项在 05b 补齐，既有 R32 不变。
 
@@ -71,6 +85,4 @@ R2：`http_protocol.py:296,317` 可选错误码与 `docs/architecture/network.md
 
 ## 结论
 
-S15 已核验，F03、F04 和 S13 外部验收未闭合。
-
-S13 历史结论为镜头一通过，镜头二通过，镜头三为有条件通过。E88 本地代码收口通过，S13 的外部平台和 Android 证据仍未闭合。当前不进入最终放行，先保留 E88 为 in-progress。
+第五轮复核通过，R1、R2、R3 各新增阻塞项 0，F01–F05 已闭合。三镜头各保留 S13 外部验收缺口 1 项，指向同一组实机证据。未进入 Step 08。命令和结果见 [门禁重跑](../../step-07-epic-closeout/epic-closeout.md)。

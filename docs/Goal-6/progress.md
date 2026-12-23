@@ -2,8 +2,8 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
-- 状态：**in-progress**（Step 06 修复 C901）
-- 当前步骤：88.17 已 built，准备 Step 07 复审 F05。
+- 状态：**paused**（真实环境验证暂时延期）
+- 当前步骤：E88 Step 07 本地复审完成。实机验证转入 [延期项](brief.md#延期项出-goal-三类例外) A92、A93，尚未执行增量 Step 08。
 
 ## E89 增量
 
@@ -297,6 +297,12 @@
 
 - 2026-12-23 88.17 单条审查通过。修复 C901，计划回归 845 通过，旧版 2 红当前 2 绿，Ruff、格式和 mypy 全部通过。
 
+- 2026-12-23 E88 Step 07 复核 9e69c6f6，F05 与游标注释闭合。旧版 2 红、当前 2 绿，845 通过，Ruff、格式和 mypy 均通过。Linux 缺 Windows、Docker CLI 和默认套接字、Firejail、ADB，88.13 尚缺实机证据，未放行。
+
+- 2026-12-23 用户原话 `auto`，在 9e69c6f6 复核 G6 外部验收。授权目标内审批和验收通过后的放行，不替代实机验收。未发现补充证据，未放行。
+
+- 2026-12-23 用户原话「goal 6中与真实环境相关的验证暂时定为延期项,切换到goal 7」。保留 A92，新增 A93，暂停 G6，切换 G7。未放行或变更票据状态。
+
 ## 默认裁决账本
 
 | 编号 | 事项 | 默认值 | 替代方案与影响面 |
@@ -404,12 +410,12 @@ python docs/Goal-6/scripts/check_tickets.py
 
 ## 交接块（下一轮入口）
 
-- 下一条：none（ready_to_start 空，恢复 88.17 in-progress）
-- 票树实测：counts {total: 48, done: 42, dropped: 1, review: 4, in-progress: 1}，problems 空，longest_remaining_chain [88.14, 88.15, 88.16, 88.17]。
+- 下一条：none（G6 暂停，实机验证延期）
+- 票树实测：counts {total: 48, done: 42, dropped: 1, review: 5}，problems 空，longest_remaining_chain [88.14, 88.15, 88.16, 88.17]。
 - 必读：tickets/epic-88-audit-remediation/ 下的 tickets/E88-S17-sse-cleanup-plan.md、tickets/E88-S16-subscription-replay-plan.md、tickets/E88-S15-terminal-delivery-plan.md、tickets/E88-S13-project-cwd-plan.md、tickets/E88-S14-ai-server-error-plan.md、epic-88-audit-remediation.md、epic-88-audit-remediation-review.md、epic-88-audit-remediation-retrospective.md 和 epic-88-audit-remediation-integration-report.md。
-- 未关闭的门：Windows cmd 与 WinJob、真实 Docker 与 Firejail、真实子代理跨项目 Shell、重启后 Android 新旧会话逐轮核对项目、目录、工具输出和回答依据，保留错误历史及更正。E88 三镜头未闭合各 2，含重复发现。F05 已获授权。
-- 本轮结论：恢复 88.17，提取响应清理函数后重新验证。
-- 宿主上下文水位：低（收口 0 条，无压缩，全量门禁 0 轮，续跑前重读交接块和票树）。
+- 未关闭的门：实机证据按 A92、A93 延期，未核验项目保留原验收条件。
+- 本轮结论：G6 暂停，切换到 G7。恢复后查阅 A92、A93 与 E88 集成报告。
+- 宿主上下文水位：低（本轮收口 0 条，无压缩，全量门禁 0 轮，续跑前重读交接块和票树）。
 
 ## 开放问题
 
