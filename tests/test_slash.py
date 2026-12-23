@@ -358,3 +358,22 @@ class TestCompactAndClearStateRefresh:
         assert await _handle_slash("/clear", registry) is True
         assert store.load("s-compact") == []
         assert loop.last_context_tokens == 0
+
+
+def test_slash_completion_groups_namespaces_and_stops_at_arguments() -> None:
+    from heagent.cli.slash import complete_slash_names
+
+    registry = SlashRegistry()
+
+    async def handler(args: str) -> None:
+        pass
+
+    for name in ("help", "pstack:view", "pstack:verify", "pstack:deep:run"):
+        registry.register(name, name, handler)
+
+    assert complete_slash_names(registry, "/p") == ["/pstack:"]
+    assert complete_slash_names(registry, "/pstack:") == ["/pstack:deep:", "/pstack:verify", "/pstack:view"]
+    assert complete_slash_names(registry, "/PSTACK:v") == ["/pstack:verify", "/pstack:view"]
+    assert complete_slash_names(registry, "/pstack:deep:") == ["/pstack:deep:run"]
+    assert complete_slash_names(registry, "/help arg") == []
+    assert complete_slash_names(registry, "hello") == []

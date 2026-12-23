@@ -45,7 +45,7 @@ from heagent.cli.goal.commands import GOAL_HELP
 from heagent.cli.help_view import _render_command_help, _render_help_list
 from heagent.cli.progress import EngineToolProgressAdapter, ToolProgress
 from heagent.cli.rules_command import RulesCommand
-from heagent.cli.slash import SlashRegistry, load_custom_commands
+from heagent.cli.slash import SlashRegistry, load_custom_commands, read_slash_input
 from heagent.cli.terminal import KeyInterruptMonitor
 from heagent.cli.wiring import ensure_runtime_config
 from heagent.config import Settings, get_settings, global_config_dir
@@ -408,7 +408,7 @@ async def _run_chat(
                     break
                 try:
                     status = _format_status(loop)
-                    user_input = await asyncio.to_thread(input, f"{status}\n> ")
+                    user_input = await asyncio.to_thread(read_slash_input, f"{status}\n> ", registry)
                 except (KeyboardInterrupt, EOFError):
                     click.echo("\nBye!")
                     break
@@ -746,6 +746,21 @@ def _build_slash_registry(
                 await _run_prompt(loop, _render_command_prompt(prompt, args), system, session_id)
 
         registry.register_command(command.name, command.description, _custom, custom=True)
+
+    if skills is not None:
+        for name in skills.list_skills():
+            if registry.has(name):
+                continue
+
+            async def _skill(args: str, name: str = name) -> None:
+                content = skills.load(name)
+                if content is None:
+                    click.echo(f"[skill] Skill '{name}' is unavailable.", err=True)
+                    return
+                with rules_command.request():
+                    await _run_prompt(loop, _render_command_prompt(content, args), system, session_id)
+
+            registry.register_command(name, "执行技能", _skill)
 
     return registry
 

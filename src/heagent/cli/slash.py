@@ -149,6 +149,49 @@ class SlashRegistry:
         return True
 
 
+
+def complete_slash_names(registry: SlashRegistry, text: str) -> list[str]:
+    """按冒号逐级补全命令名；只在行首命令字内生效。"""
+    if not text.startswith("/") or any(char.isspace() for char in text):
+        return []
+    prefix = text[1:].lower()
+    matches: set[str] = set()
+    for name in registry.names():
+        if name.startswith(prefix):
+            remainder = name[len(prefix):]
+            segment, separator, _ = remainder.partition(":")
+            matches.add("/" + name[:len(prefix)] + segment + separator)
+    return sorted(matches)
+
+
+def read_slash_input(prompt: str, registry: SlashRegistry) -> str:
+    """终端支持 readline 时提供 Tab 补全，退出时恢复调用方设置。"""
+    import sys
+
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        return input(prompt)
+    try:
+        import readline
+    except ImportError:
+        return input(prompt)
+
+    previous = readline.get_completer()
+    delimiters = readline.get_completer_delims()
+
+    def complete(_text: str, state: int) -> str | None:
+        line = readline.get_line_buffer()[:readline.get_endidx()]
+        matches = complete_slash_names(registry, line)
+        return matches[state] if state < len(matches) else None
+
+    try:
+        readline.set_completer_delims(" \t\n")
+        readline.set_completer(complete)
+        readline.parse_and_bind("tab: complete")
+        return input(prompt)
+    finally:
+        readline.set_completer(previous)
+        readline.set_completer_delims(delimiters)
+
 def load_custom_commands(commands_dirs: list[str | Path] | None = None) -> list[CustomSlashCommand]:
     """加载用户自定义斜杠命令。
 
