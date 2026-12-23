@@ -1,6 +1,6 @@
 ---
 type: epic
-status: in-progress
+status: done
 code: E94
 parent: brief
 slug: e94-terminal-recovery

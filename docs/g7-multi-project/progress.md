@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
-- 状态 `in-progress`
-- 当前步骤 Step 08 · 复验
+- 状态 `done`
+- 当前步骤 Step 08 · E94 复验已放行
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -17,9 +17,11 @@
 | 05 | [切分与细化](step-05-define-scope-and-stories/define-scope-and-stories.md) | approved |
 | 06 | 逐项实现 | completed |
 | 07 | 评审 | E90–E94 已收口 |
-| 08 | [集成验收](step-08-system-integration-test/system-integration-test.md) | 待复验 |
+| 08 | [集成验收](step-08-system-integration-test/system-integration-test.md) | done |
 
 ## 决策日志
+2026-12-23 用户原话「auto」，`auto` 模式自动放行（Step 08：G7 E90–E94，代码 15f7c590，step-08-system-integration-test/system-integration-test.md SHA256 f22e832fa75b009ca9d9ea9c6ba2c361df0db431b735305e2a7f4c1832a330b6，账本 2 条按默认值放行）。原 9 票已 done，本次关闭 94.1。
+2026-12-23 全量首轮 4 失败 1 错误，兼容和台账修复后独立工作树复测 7043 通过，集成子集 128 通过，静态及文档通过。
 2026-12-23 E94 三审 c050951f，9 项全部解决。计划命令 59 通过，扩大回归初次 1055 通过 1 失败，校正多根夹具后 1056 通过。写侧归属反证 2 红，复原 2 绿。
 2026-12-23 94.1 已 built，独立审查 R1、R2 通过，转 E94 三审。
 2026-12-23 `auto` 模式自动放行（05b：E94 文件、entries.toml、bug 叶文件串联 SHA256 29aa5bf49dbb80baee237c2e628f3c0a43426f0aad5f7468989707646573d06f，单条 94.1，写集和依赖已核，按默认值执行）。首次 pull 缺少目录，补齐后脚本生成细化文件，status 与 next 确认就绪。
@@ -159,9 +161,9 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 ## 交接块（下一轮入口）
 
-- 下一条：none（E94 三审后转 Step 08）
-- 票树实测：counts {total:10,done:9,review:1} / problems 空 / longest_remaining_chain [94.1]
-- 必读：tickets/e94-terminal-recovery/e94-terminal-recovery.md、同目录 tickets/E94-S01-terminal-recovery-plan.md、review-50b0c5e3.md
-- 未关闭的门：Step 08
-- 本轮结论：c050951f 为三审快照。51 项通过，取消标记反证有效。
-- 宿主上下文水位：低（1 条、0 全量、无压缩，继续）
+- 下一条：none（Step 08 已完成）
+- 票树实测：counts {total:10,done:10} / problems 空 / longest_remaining_chain []
+- 必读：step-08-system-integration-test/system-integration-test.md、tickets/e94-terminal-recovery/E94-terminal-recovery-integration-report.md、tickets/e94-terminal-recovery/E94-terminal-recovery-retrospective.md
+- 未关闭的门：无
+- 本轮结论：G7-R1 和 G7-R2 已关闭。最终代码 15f7c590，历史读取无证据不猜测。G6 延期状态保持原样。
+- 宿主上下文水位：中（1 条、全量 2 轮、无压缩，下一轮先重读交接块）

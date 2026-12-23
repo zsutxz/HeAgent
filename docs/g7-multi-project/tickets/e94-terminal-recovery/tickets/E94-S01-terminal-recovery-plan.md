@@ -3,7 +3,7 @@ title: "E94-S01 · 恢复服务端确认的中止终态"
 ticket: 1
 baseline_revision: 298a21284436e379118111d74c6ba043366c8c01
 risk: high
-status: built
+status: done
 ---
 
 # E94-S01 恢复服务端确认的中止终态

@@ -27,3 +27,31 @@
 |---|---|---|---|
 | A1 协议关联 | 每条连接仅等待一个命令回执 | 扩展双端帧需复审 ADR-003 | accept / amend / reject |
 | A2 范围 | 路线图十项及新增五项 P0 | 另含待办需重核需求与验收 | accept / amend / reject |
+
+# 2026-12-23 · E94 整改后复验
+
+## 评审发现
+
+构建前 `python .heagent/skills/bmad-agent-po/scripts/tickets.py status docs/g7-multi-project` 9 done、94.1 built，无 blocked、unknown 或依赖冲突。五份回顾各镜头未闭合 0，评审均有去向。brief 无新增延期项，无未决 Critical。首轮问题和复测见 [E94 报告](../tickets/e94-terminal-recovery/E94-terminal-recovery-integration-report.md)。
+
+## 质量门禁
+
+在 15f7c590 独立 Git 工作树运行，`export PYTHONPATH="$PWD/src:$PWD" PYTHONDONTWRITEBYTECODE=1`，`out` 为宿主 `.heagent/tmp/g7-multi-project/94.1` 绝对路径。
+
+| 命令 | 观察 |
+|---|---|
+| `python -m pytest -q -p no:cacheprovider --tb=short` | 7043 通过、73 跳过、31 未选、1 预期失败、1 条 Starlette 弃用警告 |
+| `python -m ruff check --no-cache src tests scripts examples` | 通过 |
+| `python -m ruff format --check --no-cache src tests scripts examples` | 639 文件通过 |
+| `python -m mypy --cache-dir=$out/mypy src` | 257 文件通过 |
+| `python -m bandit -q -r src -ll` | 退出 0 |
+| `python -m mkdocs build --strict --site-dir $out/site` | 通过 |
+
+## 系统集成结论
+
+`python -m pytest -q -p no:cacheprovider tests/network/test_multi_project_live.py tests/network/test_g7_run_routing.py tests/network/test_terminal_recovery.py tests/cli/test_runs_cmd.py tests/network/test_ws_project_admission.py tests/test_g7_rules_snapshot.py tests/test_shipped_assets.py --tb=short` 共 128 通过，已包含在全量内。E90 隔离与规则、E91 提交拒绝与迟到归属、E92 只读历史、E93 重连、E94 淘汰后按原 ID 恢复均通过。手机端按清单核对，未做 Android、Windows、真实沙箱实机验收。
+
+| 账本 | 默认裁决 | 替代影响 | 可选动作 |
+|---|---|---|---|
+| A1 | 每条连接一次等待一个命令回执 | 如扩展协议，需复审 ADR-003 | accept / amend / reject |
+| A2 | 路线图十项及新增五项 P0 | 扩大范围需复核需求与验收 | accept / amend / reject |
