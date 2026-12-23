@@ -156,5 +156,5 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 - 票树实测：counts {"total":9,"done":9} / problems 空 / longest_remaining_chain []
 - 必读：step-08-system-integration-test/system-integration-test.md · tickets/e93-mobile-run-recovery/e93-mobile-run-recovery.md · tickets/e93-mobile-run-recovery/E93-mobile-run-recovery-retrospective.md
 - 未关闭的门：无
-- 本轮结论：G7 已放行，四个 Epic 与九条计划均为 done。Step 08 报告及状态回填保留在工作树。
-- 宿主上下文水位：低（收口 1 条，全量 1 轮，无压缩）。查阅集成报告。
+- 本轮结论：本次 `auto` 仅限 G7。提交 `c488e660` 已包含 Step 08 报告及状态回填，报告哈希与放行记录一致。E90–E93 均已收口，无需重复放行。
+- 宿主上下文水位：低（本会话收口 0 条，全量 0 轮，无压缩）。如需复核，查阅集成报告。
