@@ -289,7 +289,9 @@ async def record_run_timeout(store: RunStore, root: Path, run_id: str, reason: s
 def _snapshot_result(snapshot: RunSnapshot) -> tuple[RunStatus, str]:
     context = snapshot.context
     status = _SNAPSHOT_STATUS.get(str(context.status), RunStatus.FAILED)
-    if status is RunStatus.RUNNING or (status is RunStatus.FAILED and snapshot.closed_as_stale):
+    if status is RunStatus.RUNNING or (
+        status is RunStatus.FAILED and context.metadata.get("stale_closed_run_id") == context.run_id
+    ):
         metadata = context.metadata
         if metadata.get(CANCELLED_METADATA_KEY) is True:
             return RunStatus.CANCELLED, "run cancelled"

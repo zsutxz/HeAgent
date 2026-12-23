@@ -290,9 +290,12 @@ class HttpAgentHandler:
         # 用户取消面 → 运行栈：传输层只存回调，用户 DELETE / WS ``cancel_run`` 时在取消前调它，
         # 让 ``metadata["cancelled"]`` 落到这条 run 的快照上（A81）。
         publisher.set_user_cancel_hook(loop.mark_user_cancelled)
-        publisher.set_timeout_hook(
-            functools.partial(record_run_timeout, self.engine.run_store, self.paths.root, publisher.run_id)
-        )
+        # 兼容只实现原有发布接口的调用方。
+        set_timeout_hook = getattr(publisher, "set_timeout_hook", None)
+        if set_timeout_hook is not None:
+            set_timeout_hook(
+                functools.partial(record_run_timeout, self.engine.run_store, self.paths.root, publisher.run_id)
+            )
         answer = ""
         completed = False
         async for event in loop.run_stream(prompt, system=self.system, session_id=session_id):
