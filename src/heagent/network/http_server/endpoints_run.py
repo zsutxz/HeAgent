@@ -19,9 +19,12 @@ from heagent.network.http_protocol import (
 from .pipeline import _json_error, _parse_last_event_id, _read_model, _replay_stream, _sse_stream
 
 if TYPE_CHECKING:
+    from starlette.types import ASGIApp, Receive, Scope, Send
+
     from heagent.network.http_protocol import RunDetailResponse, RunEventPayload
 
     from .config import HttpServerConfig
+    from .records import _RunRecord
     from .service import HttpRunService
 
 
@@ -30,6 +33,30 @@ RunHistorySource = Callable[[str], "list[RunEventPayload] | None"]
 #: 盘上快照 / rollout 的只读来源（入口层注入）：进程内没有该 run 时回填状态与终态答案。
 #: 同步可调用 + 端点侧 ``asyncio.to_thread``——与 ``RunHistorySource`` 同一形态，读盘不占事件循环。
 RunDetailSource = Callable[[str], "RunDetailResponse | None"]
+
+
+def _build_sse_response(
+    responses: Any,
+    service: HttpRunService,
+    record: _RunRecord,
+    cursor: int | None,
+    queue: asyncio.Queue[RunEventPayload | None],
+) -> ASGIApp:
+    """为已登记的 SSE 订阅构造响应，退出时释放该订阅及其重放快照。"""
+
+    async def send_events(scope: Scope, receive: Receive, send: Send) -> None:
+        # Starlette 先发送响应头，此时生成器尚未启动，无法靠它的 finally 释放名额。
+        try:
+            response = responses.StreamingResponse(
+                _sse_stream(service, record, cursor, queue=queue),
+                media_type="text/event-stream",
+                headers={"cache-control": "no-store", "x-accel-buffering": "no"},
+            )
+            await response(scope, receive, send)
+        finally:
+            record.remove_sse_subscriber(queue)
+
+    return send_events
 
 
 def _build_run_endpoints(
@@ -109,11 +136,8 @@ def _build_run_endpoints(
                 "too many event subscribers for this run",
                 status_code=429,
             )
-        return responses.StreamingResponse(
-            _sse_stream(service, record, cursor, queue=queue),
-            media_type="text/event-stream",
-            headers={"cache-control": "no-store", "x-accel-buffering": "no"},
-        )
+
+        return _build_sse_response(responses, service, record, cursor, queue)
 
     async def get_run(request: Any) -> Any:
         """``GET /api/runs/{run_id}``：只读状态 + 终态答案（断线恢复；不建订阅、不占名额）。"""

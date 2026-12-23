@@ -153,6 +153,11 @@ class _RunRecord:
         """
         return self._try_add_subscriber(self.subscribers, queue, limit)
 
+    def remove_sse_subscriber(self, queue: _SubscriberQueue) -> None:
+        """响应与生成器都可同步释放同一订阅，包括尚未取走的登记快照。"""
+        self.subscribers.discard(queue)
+        self._pending_replays.pop(queue, None)
+
     def try_add_ws_subscriber(self, queue: asyncio.Queue[RunEventPayload | None], limit: int) -> bool:
         """WS 订阅限额检查与登记在同步临界段内完成，且与 SSE 池完全独立。"""
         return self._try_add_subscriber(self.ws_subscribers, queue, limit)

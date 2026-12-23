@@ -543,4 +543,4 @@ class HttpRunService:
             ):
                 yield payload
         finally:
-            record.subscribers.discard(queue)
+            record.remove_sse_subscriber(queue)

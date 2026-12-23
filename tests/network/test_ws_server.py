@@ -686,7 +686,7 @@ async def test_ws_slow_consumer_is_dropped_with_a_sentinel_not_silently_skipped(
     drained = [queue.get_nowait() for _ in range(queue.qsize())]
     assert drained[-1] is None  # 哨兵：消费端据此结束，而不是干等心跳
     assert all(item is None or item.seq <= 2 for item in drained)  # 不塞半截新事件
-    # ring buffer 仍完整保留窗口内的事件：客户端重连可续传（游标 < 最老 → resync_required）。
+    # 窗口内仍可续传，仅 cursor < oldest_seq - 1 时需要 resync_required。
     assert [event.seq for event in record.events] == [2, 3]
     assert record.oldest_seq == 2
 

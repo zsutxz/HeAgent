@@ -18,6 +18,8 @@ import pytest
 pytest.importorskip("starlette")
 
 import httpx
+from starlette import responses
+from starlette.requests import Request
 
 from heagent.network.http_protocol import (
     MAX_EVENT_TEXT_CHARS,
@@ -38,6 +40,7 @@ from heagent.network.http_server import (
     _RunRecord,
     build_http_app,
 )
+from heagent.network.http_server.endpoints_run import _build_run_endpoints
 
 _VERSION = "9.9.9"
 
@@ -588,6 +591,66 @@ class TestReconnect:
 
         assert response.status_code == 200, "订阅额度（2）被连接额度（1）压低了"
         assert response.headers["content-type"].startswith("text/event-stream")
+
+    @pytest.mark.parametrize("cancel", [False, True], ids=["send_failure", "cancel"])
+    async def test_disconnect_before_first_sse_event_releases_subscription(self, cancel: bool) -> None:
+        config = _config(max_subscribers=1)
+        gate = asyncio.Event()
+        service = HttpRunService(config, _blocking_executor(gate))
+        record = await service.start_run("hi")
+        record.append(RunEventKind.TEXT, text="before")
+        _, run_events, *_ = _build_run_endpoints(responses, config, service)
+        scope = {
+            "type": "http",
+            "asgi": {"spec_version": "2.4"},
+            "headers": [],
+            "path_params": {"run_id": record.run_id},
+        }
+        request = Request(scope)
+        pending = record._pending_replays  # noqa: SLF001 - 持有队列强引用，排除弱键回收
+
+        async def fail_start(message: dict[str, Any]) -> None:
+            assert message["type"] == "http.response.start"
+            assert message["status"] == 200
+            if cancel:
+                task = asyncio.current_task()
+                assert task is not None
+                task.cancel()
+                await asyncio.sleep(0)
+            raise RuntimeError("response start failed")
+
+        try:
+            response = await run_events(request)
+            (queue,) = record.subscribers
+            assert pending[queue][0] == tuple(record.events)
+            with pytest.raises(asyncio.CancelledError if cancel else RuntimeError):
+                await asyncio.create_task(response(scope, request.receive, fail_start))
+            assert not record.subscribers
+            assert queue not in pending
+            assert not pending
+            assert record.status is RunStatus.RUNNING
+
+            retry = await run_events(request)
+            (replacement,) = record.subscribers
+            record.remove_sse_subscriber(queue)
+            assert record.subscribers == {replacement}
+            assert replacement in pending
+            messages = []
+
+            async def collect(message: dict[str, Any]) -> None:
+                messages.append(message)
+
+            gate.set()
+            await asyncio.wait_for(retry(scope, request.receive, collect), timeout=2)
+            assert messages[0]["status"] == 200
+            body = b"".join(message["body"] for message in messages[1:])
+            assert [event for _, event, _ in _parse_sse(body.decode())] == ["text", "done"]
+            assert record.status is RunStatus.COMPLETED
+            assert not record.subscribers
+            assert not pending
+        finally:
+            gate.set()
+            await service.close()
 
     async def test_disconnect_releases_the_subscription(self) -> None:
         """客户端断线（生成器被关闭）必须释放订阅者，否则名额会被死连接吃光。"""

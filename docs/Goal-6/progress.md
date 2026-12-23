@@ -2,8 +2,8 @@
 
 - 目标：外部参考借鉴：sandcastle 采纳项落地（P1–P7）；追加 E88 全项目审查整改（2026-12-16），追加 E89 规则加载
 - Initiative: docs/Goal-6/
-- 状态：**in-progress**（重试 Step 05b）
-- 当前步骤：05b 已批准 88.17，准备修复 F05。
+- 状态：**in-progress**（Step 06 修复 C901）
+- 当前步骤：88.17 已 built，准备 Step 07 复审 F05。
 
 ## E89 增量
 
@@ -291,6 +291,12 @@
 
 - 2026-12-23 用户原话 `auto`，`auto` 模式自动放行（05b 追加 88.17，R12 / R32 首次消费前清理。E88 规格 fc5f81901b69、清单 4414cac78046、Step 05 报告 46d663ace3e7）。依赖检查空，唯一可开工 88.17。
 
+- 2026-12-23 用户原话 `auto`，重复指令合并。Step 06 在 84aecb3e 上验证 88.17，845 通过，反证 2 红复原 2 绿。`ruff check src tests scripts examples` 退出 1，endpoints_run.py:37 的 _build_run_endpoints 复杂度 16 超限 15。按显性失败暂停，授权保留，未运行格式检查和 mypy。
+
+- 2026-12-23 用户原话 `auto`，合并重复指令，续跑 G6 88.17。授权目标内审批和核验通过后的放行，不推送，不代替实机验收。
+
+- 2026-12-23 88.17 单条审查通过。修复 C901，计划回归 845 通过，旧版 2 红当前 2 绿，Ruff、格式和 mypy 全部通过。
+
 ## 默认裁决账本
 
 | 编号 | 事项 | 默认值 | 替代方案与影响面 |
@@ -398,11 +404,11 @@ python docs/Goal-6/scripts/check_tickets.py
 
 ## 交接块（下一轮入口）
 
-- 下一条：none（Step 05b 追加 F05）
-- 票树实测：counts {total: 47, done: 42, dropped: 1, review: 4}，problems 空，longest_remaining_chain [88.14, 88.15, 88.16]。
-- 必读：tickets/epic-88-audit-remediation/ 下的 tickets/E88-S16-subscription-replay-plan.md、tickets/E88-S15-terminal-delivery-plan.md、tickets/E88-S13-project-cwd-plan.md、tickets/E88-S14-ai-server-error-plan.md、epic-88-audit-remediation.md、epic-88-audit-remediation-review.md、epic-88-audit-remediation-retrospective.md 和 epic-88-audit-remediation-integration-report.md。
+- 下一条：none（ready_to_start 空，恢复 88.17 in-progress）
+- 票树实测：counts {total: 48, done: 42, dropped: 1, review: 4, in-progress: 1}，problems 空，longest_remaining_chain [88.14, 88.15, 88.16, 88.17]。
+- 必读：tickets/epic-88-audit-remediation/ 下的 tickets/E88-S17-sse-cleanup-plan.md、tickets/E88-S16-subscription-replay-plan.md、tickets/E88-S15-terminal-delivery-plan.md、tickets/E88-S13-project-cwd-plan.md、tickets/E88-S14-ai-server-error-plan.md、epic-88-audit-remediation.md、epic-88-audit-remediation-review.md、epic-88-audit-remediation-retrospective.md 和 epic-88-audit-remediation-integration-report.md。
 - 未关闭的门：Windows cmd 与 WinJob、真实 Docker 与 Firejail、真实子代理跨项目 Shell、重启后 Android 新旧会话逐轮核对项目、目录、工具输出和回答依据，保留错误历史及更正。E88 三镜头未闭合各 2，含重复发现。F05 已获授权。
-- 本轮结论：34bd8a99 重试 F05 规划，沿用第五轮回改授权。
+- 本轮结论：恢复 88.17，提取响应清理函数后重新验证。
 - 宿主上下文水位：低（收口 0 条，无压缩，全量门禁 0 轮，续跑前重读交接块和票树）。
 
 ## 开放问题
