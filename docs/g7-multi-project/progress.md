@@ -189,11 +189,15 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 2026-12-24 Step 07 两项独立复现转 Step 05b。辅助重定向通配符失败，确认仅 entries.toml 已追加，改为明确路径补齐报告。规划子会话未读到独立树，宿主复核需求、叶票及范围。`auto` 模式自动放行（05b，用户原文「auto」，E94 追加 94.5、94.6，架构版本不变，无其他默认裁决）。
 - LO-APPROVED 05b c58cb18ff1b83b8ac57a10663e8a4804df4b05e3e60c3d785ef38568a7254e35 auto 2026-12-24 G7 E94 追加两项维护与输入回归
 
+2026-12-24 Step 06 批次 94.5、94.6 blocked，撤销本 epic 并行授权。宿主 before 指向独立工作树 d3eb5de06776023718ea6ab041800b6ac9605e74，after 为空。两个子会话未遵守指定根与 HEAD，在原工作区 873168fa 写入 src/heagent/engine/store.py、src/heagent/cli/chat_input.py、tests/network/test_terminal_recovery.py、tests/test_chat_input.py 和 E94 tickets 下 bug-e94-s05-plan.md、bug-e94-s06-plan.md。后两份错误自标 done。核对前后状态，四项跟踪差异合计新增 92 行、删除 9 行，两计划未跟踪，未暂存。子会话的测试结果及状态均不采信。依据 parallel-batch 第 3 条保留现场，禁止直接提交或覆盖。恢复先核对两树差异和基线，按 implementation.md 归档旧批前核清每项，隔离错误计划，串行逐条重新验收。
+
+2026-12-24 用户原文「auto」。原并行批已停止。核清 store.py 及终态测试、chat_input.py 及编辑测试合计新增 92 删除 9。原工作区六个误写文件已备份到独立树旁 recovery，逐文件反向核对补丁后撤回，旧计划隔离，原有六项无关改动保留。独立树仅有宿主进度。归档旧基线，按票串行重做计划、复红与验收。
+
 ## 交接块（下一轮入口）
 
-- 下一条：94.5、94.6 并行实现
+- 下一条：94.5 串行恢复，随后 94.6
 - 票树实测：15 条，done 12、review 1、backlog 2，problems 空，longest_remaining_chain [94.4,94.6]
 - 必读：tickets/e94-terminal-recovery/ 下entries.toml、两张新增缺陷票与前置计划、需求、评审和回顾
-- 未关闭的门：两项实现、E94 三审、系统放行
-- 本轮结论：独立工作树 0978bedd 已提交 94.4，95 项通过。
+- 未关闭的门：两项实现与验收、E94 三审、系统放行
+- 本轮结论：0978bedd 的 94.4 已通过 95 项测试。d3eb5de0 后两项实现误写原工作区，已撤销 E94 并行授权，保留现场。
 - 宿主上下文水位：低（本轮 1 条、全量 0 轮，任何档位都不是停点，下一轮先重读交接块）
