@@ -150,7 +150,9 @@ def _isolate_dotenv_files(_seal_heagent_home: None, monkeypatch: pytest.MonkeyPa
     返回改动前的原始 env_file 序列，供源码契约类测试断言。
     """
     del _seal_heagent_home
-    source_env_files = list(Settings.model_config["env_file"])
+    env_files = Settings.model_config["env_file"]
+    assert isinstance(env_files, list) and all(isinstance(item, str) for item in env_files)
+    source_env_files = env_files.copy()
     monkeypatch.setitem(Settings.model_config, "env_file", [str(tmp_path / "nonexistent_project.env")])
     # 隔离单例状态：每个测试从干净 Settings 开始（跨测试 env 泄漏如
     # GOAL_CHECKPOINT_MODE=auto 会污染后续断言默认值的用例）。
@@ -168,13 +170,14 @@ def _seal_state_property(original: property, sealed_root: Path) -> property:
     值仍由**原属性**在影子工作区上算出（``model_copy`` 只换 ``root``）——相对布局不在 conftest 里复述。
     """
 
-    @property
-    def sealed(self: WorkspacePaths) -> Path:
-        if self.root != _REPO_ROOT:
-            return original.fget(self)
-        return original.fget(self.model_copy(update={"root": sealed_root}))
+    def sealed(paths: WorkspacePaths) -> Path:
+        if paths.root == _REPO_ROOT:
+            paths = paths.model_copy(update={"root": sealed_root})
+        value = original.__get__(paths, WorkspacePaths)
+        assert isinstance(value, Path)
+        return value
 
-    return sealed
+    return property(sealed)
 
 
 @pytest.fixture(autouse=True)
@@ -233,7 +236,7 @@ def _skip_without_symlink_privilege(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _reset_token_calibration() -> None:
+def _reset_token_calibration() -> Iterator[None]:
     """隔离 token 校准的进程级全局状态（``tokens._CALIBRATION``）。
 
     校准读侧接线（2026-11-12 审查修复）后，携带 usage 的 stub 样本会真实落键
@@ -279,7 +282,7 @@ def clean_settings() -> Iterator[None]:
 
 
 @pytest.fixture()
-def workspace_dir() -> Path:
+def workspace_dir() -> Iterator[Path]:
     """``.test-workdirs`` 下的独立工作目录，用后清理。"""
     base = Path.cwd() / ".test-workdirs"
     path = base / f"ws-{uuid.uuid4().hex[:8]}"
