@@ -182,11 +182,15 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 - Step 08 复跑跨项目 4、运行时 225、CLI 与架构 128、网络接口 71 项通过。E91 历史写集按 E93 开工前提交验证，当前清单六项及四项操作均通过。全量 7000 通过、73 跳过、31 未选、1 预期失败、1 警告。Ruff、格式、mypy、Bandit 和 MkDocs 严格构建通过。手机仅验清单，Windows 未实测。详见[系统集成报告](step-08-system-integration-test/system-integration-test.md)。
 
+2026-12-24 Step 06 94.4 blocked。用户原文「auto」，授权 G7 内部审批、本地提交与验收通过后的放行。独立工作树 `.heagent/tmp/g7-multi-project/94.4/work` 基线 873168fade111623a90dfe2a054ae9ebc130fa32。首次角色名未识别，核实无派发后使用 coder。实现子会话迭代超限，续派完成计划核对。按计划五文件 87 通过，Ruff 五文件和 mypy 两模块通过。对照旧源码六项失败，18 通过。scope_guard before 与 after 通过。tickets.py mark 94.4 built 拒绝覆盖 bug-e94-s04-plan.md。脚本第 355 行优先识别 type: bug 为叶票，计划被当作无编号票。按总则 10 停，未重试、未改票面状态、未提交。恢复时保留原缺陷票类型，核对计划头与脚本兼容性并复查票树。
+
+2026-12-24 用户原文「auto」。继续 G7 内部审批、验收、本地提交及验证后的放行。按同目录计划删除重复的叶票类型，缺陷票仍为 bug，恢复 13 票，94.4 已标 built。首轮 87 通过，补 Esc 前缀、大写命令与独立期望后 93 通过，再修带参数的未知序列后 95 通过。单条复审通过，Ruff 检查和格式、mypy、Bandit 通过。此前阻塞解除。
+
 ## 交接块（下一轮入口）
 
 - 下一条：94.4 E94-S04（e94-terminal-recovery）
-- 票树实测：counts {"total": 13, "done": 12, "backlog": 1} / problems 空 / longest_remaining_chain [94.4]
-- 必读：tickets/e94-terminal-recovery/ 下 entries.toml、e94-terminal-recovery.md、E94-terminal-recovery-review.md、tickets/E94-S03-next-prompt-plan.md
-- 未关闭的门：实现验收、三审整改和系统放行
-- 本轮结论：先建计划再修复编辑和提交回归。独立工作树验证，保留原工作区其他改动。
+- 票树实测：counts {"total": 13, "done": 12, "review": 1} / problems 空 / longest_remaining_chain [94.4]
+- 必读：tickets/e94-terminal-recovery/tickets/bug-e94-s04-plan.md、bug-e94-s04.md 和技能包 scripts/tickets.py 第 355 行
+- 未关闭的门：提交、三审和系统放行
+- 本轮结论：在原仓库 .heagent/tmp/g7-multi-project/94.4/work 恢复，已修正计划识别，单条审查通过。
 - 宿主上下文水位：低（本轮 0 条、全量 0 轮，任何档位都不是停点，下一轮先重读交接块）

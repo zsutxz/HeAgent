@@ -318,21 +318,35 @@ async def test_cli_image_reassembles_across_frames(tmp_path, monkeypatch) -> Non
     from heagent.cli.chat_input import send_image
 
     monkeypatch.chdir(tmp_path)
-    image = b"\xff\xd8\xff" + bytes(range(256)) * 200 + b"\xff\xd9"
-    (tmp_path / "sample.jpg").write_bytes(image)
+    # PNG 的 12,264 字节编码后加 Markdown 恰为 16,384 字符。1 MiB JPEG 需要 86 个文本帧。
+    png = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 47 + bytes(range(224))
+    jpeg = b"\xff\xd8\xff" + bytes(range(256)) * 4095 + bytes(range(251)) + b"\xff\xd9"
+    assert len(jpeg) == 1024 * 1024
+    (tmp_path / "first.png").write_bytes(png)
+    (tmp_path / "second.jpg").write_bytes(jpeg)
     hub = CliEventHub()
     server, task = await _start(hub)
     try:
         async with websockets.connect(f"ws://127.0.0.1:{server.port}/api/cli/ws") as ws:
-            send_image(hub, "sample.jpg")
-            frames = [json.loads(await asyncio.wait_for(ws.recv(), 3)) for _ in hub.published_events]
-        assert len(frames) > 2
-        assert len({f["run_id"] for f in frames}) == 1
-        assert frames[-1]["event"]["kind"] == "done"
-        text = "".join(f["event"]["text"] for f in frames[:-1])
-        assert (
-            base64.b64decode(text.removeprefix("![image](data:image/jpeg;base64,").removesuffix(")"), validate=True)
-            == image
-        )
+            assert hub.subscriber_count == 1
+            send_image(hub, "first.png")
+            send_image(hub, "second.jpg")
+            assert hub.subscriber_count == 1
+            previous_id = ""
+            for mime, image, count in (("png", png, 1), ("jpeg", jpeg, 86)):
+                frames = [json.loads(await asyncio.wait_for(ws.recv(), 3)) for _ in range(count + 1)]
+                run_id = frames[0]["run_id"]
+                assert run_id and run_id != previous_id
+                assert {frame["run_id"] for frame in frames} == {run_id}
+                previous_id = run_id
+                events = [frame["event"] for frame in frames]
+                assert [event["kind"] for event in events] == ["text"] * count + ["done"]
+                chunks = [event["text"] for event in events[:-1]]
+                assert len(chunks[0]) == 16_384
+                assert all(0 < len(chunk) <= 16_384 for chunk in chunks)
+                text = "".join(chunks)
+                prefix = f"![image](data:image/{mime};base64,"
+                assert text.startswith(prefix) and text.endswith(")")
+                assert base64.b64decode(text[len(prefix) : -1], validate=True) == image
     finally:
         await _stop(server, task)

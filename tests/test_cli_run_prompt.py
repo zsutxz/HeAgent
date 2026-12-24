@@ -12,12 +12,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+import pytest
 
 from heagent.cli import interactive
-
-if TYPE_CHECKING:
-    import pytest
 
 
 class _StubMonitor:
@@ -124,3 +123,18 @@ async def test_run_prompt_without_cancellation_still_returns(monkeypatch: pytest
     assert observed["started"] is True
     pending = [task for task in asyncio.all_tasks() if not task.done() and task is not asyncio.current_task()]
     assert pending == [], f"收尾后不应留下在途任务: {pending}"
+
+
+async def test_unexpected_stream_error_reaps_keyboard_waiters(monkeypatch: pytest.MonkeyPatch) -> None:
+    class BrokenLoop(_StubLoop):
+        async def run_stream(self, *args: object, **kwargs: object):
+            raise RuntimeError("stream broke")
+            yield
+
+    monkeypatch.setattr(interactive, "KeyInterruptMonitor", lambda: _StubMonitor(True))
+    loop = BrokenLoop()
+    before = asyncio.all_tasks()
+    with pytest.raises(RuntimeError, match="stream broke"):
+        await interactive._run_prompt(loop, "hi", None, "s")
+    assert loop.cancel_marks == 0
+    assert not asyncio.all_tasks() - before

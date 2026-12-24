@@ -515,18 +515,15 @@ async def _run_prompt(loop: AgentLoop, prompt: str, system: str | None, session_
             # 先置意图再取消（A81；关停面不在 CLI 侧，见 ``run_lifecycle.record_user_cancel``）。
             loop.mark_user_cancelled()
             run_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError, KeyboardInterrupt):
-            await run_task
-
-        async def _cancel(task: asyncio.Task[bool] | None) -> None:
-            if task is not None:
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await task
-
-        await _cancel(interrupt_wait)
-        await _cancel(pause_wait)
-        await _cancel(resume_wait)
+        try:
+            with contextlib.suppress(asyncio.CancelledError, KeyboardInterrupt):
+                await run_task
+        finally:
+            waiters = [task for task in (interrupt_wait, pause_wait, resume_wait) if task is not None]
+            for waiter in waiters:
+                waiter.cancel()
+            if waiters:
+                await asyncio.gather(*waiters, return_exceptions=True)
     return ""
 
 
@@ -756,8 +753,12 @@ def _build_slash_registry(
 
 
 def _register_extensions(
-    registry: SlashRegistry, rules_command: RulesCommand, skills: SkillStore | None,
-    loop: AgentLoop, system: str | None, session_id: str,
+    registry: SlashRegistry,
+    rules_command: RulesCommand,
+    skills: SkillStore | None,
+    loop: AgentLoop,
+    system: str | None,
+    session_id: str,
 ) -> None:
     custom_commands = load_custom_commands()
     for command in custom_commands:
@@ -781,7 +782,9 @@ def _register_extensions(
                     click.echo(f"[skill] Skill '{name}' is unavailable.", err=True)
                     return
                 with rules_command.request():
-                    registry.preview = await _run_prompt(loop, _render_command_prompt(content, args), system, session_id)
+                    registry.preview = await _run_prompt(
+                        loop, _render_command_prompt(content, args), system, session_id
+                    )
 
             registry.register_command(name, "执行技能", _skill)
 
@@ -796,7 +799,6 @@ def _register_extensions(
 
             registry.register_command(alias, registry.describe(command_name), _alias)
             registry.grouped.add(command_name.lower())
-
 
 
 def _render_command_prompt(prompt: str, args: str) -> str:

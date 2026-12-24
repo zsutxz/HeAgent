@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     from heagent.cli.slash import SlashRegistry
     from heagent.network.cli_event_hub import CliEventHub
 
+_CSI_FINALS = "@ABCDEFGHIJKLMNOPQRSTUVWXZ`abcdefghilmnprsu~"
+_SS3_FINALS = "ABCDEFHMPQRSjklmnopqrstuvwxy"
 _MAX_IMAGE = 1024 * 1024
 _PNG = b"\x89PNG\r\n\x1a\n"
 
@@ -140,21 +142,34 @@ def _keys() -> Iterator[str]:
         yield from key
 
 
-def _escape(keys: Iterator[str]) -> str:
-    if next(keys) not in ("[", "O"):
-        return ""
-    code = next(keys)
-    while not "@" <= code[-1] <= "~" and len(code) < 32:  # noqa: PLR2004
-        code += next(keys)
-    return code
+def _decoded_keys(keys: Iterator[str]) -> Iterator[str]:
+    for key in keys:
+        while key == "\x1b":
+            key = next(keys)
+            if key not in ("[", "O"):
+                continue
+            prefix = key
+            params = ""
+            key = next(keys)
+            while " " <= key <= "?" and len(params) < 32:  # noqa: PLR2004
+                params += key
+                key = next(keys)
+            # CSI 与 SS3 的单字节结束符不同，普通文本仍按原顺序交给编辑器。
+            finals = _CSI_FINALS if prefix == "[" else _SS3_FINALS
+            if key in finals:
+                key = "\x1b" + params + key
+                break
+            yield from prefix + params
+        yield key
 
 
 def _paste(keys: Iterator[str]) -> str:
     chars: list[str] = []
-    for char in keys:
-        if char == "\x1b" and _escape(keys) == "201~":
+    while True:
+        char = next(keys)
+        if char == "\x1b201~":
             break
-        if char in "\r\n\t" or char.isprintable():
+        if char in "\r\n\t\u200c\u200d" or char.isprintable():
             chars.append(char)
     return "".join(chars).replace("\r\n", "\n").replace("\r", "\n")
 
@@ -179,14 +194,23 @@ def _draw(text: str, cursor: int, hint: str) -> None:
     sys.stdout.flush()
 
 
+def _edit_matches(registry: SlashRegistry, text: str, cursor: int, index: int, offset: int) -> list[str]:
+    if cursor != len(text) or index != len(registry.history):
+        return []
+    matches = complete_slash_names(registry, text)
+    if matches == [text.lower()]:
+        return []
+    return matches[offset:] + matches[:offset]
+
+
 def edit(registry: SlashRegistry, keys: Iterator[str]) -> str:
+    keys = _decoded_keys(keys)
     text = draft = notice = ""
     cursor = 0
     offset = 0
     index = len(registry.history)
     while True:
-        matches = complete_slash_names(registry, text) if (cursor, index) == (len(text), len(registry.history)) else []
-        matches = matches[offset:] + matches[:offset]
+        matches = _edit_matches(registry, text, cursor, index, offset)
         hint = "  " + "  ".join(matches) if matches else (registry.preview if not text else "")
         _draw(text, cursor, notice or hint)
         notice = ""
@@ -196,17 +220,18 @@ def edit(registry: SlashRegistry, keys: Iterator[str]) -> str:
             return text
         if key in ("\x03", "\x04"):
             raise EOFError
-        if key == "\t":
-            text = matches[0] if matches else (text or registry.preview)
+        if key == "\t" and (matches or not text):
+            text = matches[0] if matches else registry.preview
             cursor = len(text)
             continue
         if key in ("\x08", "\x7f"):
             if cursor:
                 text = text[: cursor - 1] + text[cursor:]
                 cursor -= 1
+                index = len(registry.history)
             continue
-        if key == "\x1b":
-            code = _escape(keys)
+        if key.startswith("\x1b"):
+            code = key[1:]
             if matches and code in ("A", "B"):
                 offset = (previous + (1 if code == "B" else -1)) % len(matches)
                 continue
