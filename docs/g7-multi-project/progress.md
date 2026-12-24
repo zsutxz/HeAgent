@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
 - 状态 `in_progress`
-- 当前步骤 Step 07 · E94 追加范围待三审（下表为原放行范围）
+- 当前步骤 Step 06 · 94.4（下表为原放行范围）
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -20,6 +20,8 @@
 | 08 | [集成验收](step-08-system-integration-test/system-integration-test.md) | done |
 
 ## 决策日志
+
+2026-12-23 Step 07 阻塞。规划提交 0656bcb4 后 git status 仍列 ?? docs/loop-workflow.md。三审委派要求只读、不跑命令，但三份返回均报告运行了额外命令。复查时该文件消失，ls 和 file_read 均确认不存在，git log 无历史，无法核定原因或恢复原文。按 loop 总则 10 副作用不明停，不把技能包 workflow.md 当原件写回。审查结果见 E94 评审增量，不采纳子会话测试数字。未改 CLI 实现、计划状态或外部系统。
 
 2026-12-23 `auto` 模式自动放行（05b，用户「auto --goal g7-multi-project」，epics.toml 与各 entries.toml，E94 追加范围，核对结果见 Step 05 报告）。12 票已有实现，进入追加三审。
 - LO-APPROVED 05b e5a0ac519001d734f42f61859c4d9242f35e6959df12c6d66a12b9511617673f auto 2026-12-23 G7 追加 R19、R20 现状复核，非历史补签
@@ -103,6 +105,10 @@
 
 2026-12-22 E92 三审基线 6efdc301。92.2 提交前未完成全量及修复后复审。全量失败，撤回草稿通过结论，按显性失败停。
 
+2026-12-24 用户原文「auto --goal g7-multi-project」。授权范围为 G7 内部审批、验证、逐条本地提交和通过后的放行。工作区与 0656bcb4 核对，未跟踪文件消失原因未明，无 Git 历史，G7 除日志外无引用。保留现场，隔离实现，未重建该文件。已排除 G7 票树、架构与 CLI 代码受损。旧日志逆序导致最后一条门 B 指向术语修订前版本，按现有 ADR-010、011 和 AC12、13 重核，`auto` 模式自动放行（门 B、05b，架构无改动，仅追加 94.4，清单无异常）。
+- LO-APPROVED B e92bb9bc4932ef7537ed5c4791f51d56419d987201ce99d541df373bae7e7a94 auto 2026-12-24 G7 术语修订后版本复核，本轮 auto
+- LO-APPROVED 05b c1f389ac13df8b106b72e4da3526c9404e92d3409b989046f2dc5caec3139bda auto 2026-12-24 G7 94.4 复核，本轮 auto
+
 ## 默认裁决账本
 
 Assumption: A1｜协议关联｜按默认值执行，单连接只等待一个命令回执｜替代为扩展双端帧格式，需重审 ADR-003。
@@ -178,9 +184,9 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 ## 交接块（下一轮入口）
 
-- 下一条：none（Step 07 续审）
-- 票树实测：counts {total:12,done:12} / problems 空 / longest_remaining_chain []
-- 必读：architecture-multi-project/architecture-multi-project.md、step-04-design-architecture/design-architecture.md、brief.md、prd-multi-project/prd-multi-project.md、tickets/e94-terminal-recovery/e94-terminal-recovery.md
-- 未关闭的门：追加范围三审和系统放行
-- 本轮结论：追加范围 A、B、05a、05b 已核对。94.2、94.3 的 covers 已同步。
+- 下一条：94.4 E94-S04（e94-terminal-recovery）
+- 票树实测：counts {"total": 13, "done": 12, "backlog": 1} / problems 空 / longest_remaining_chain [94.4]
+- 必读：tickets/e94-terminal-recovery/ 下 entries.toml、e94-terminal-recovery.md、E94-terminal-recovery-review.md、tickets/E94-S03-next-prompt-plan.md
+- 未关闭的门：实现验收、三审整改和系统放行
+- 本轮结论：先建计划再修复编辑和提交回归。独立工作树验证，保留原工作区其他改动。
 - 宿主上下文水位：低（本轮 0 条、全量 0 轮，任何档位都不是停点，下一轮先重读交接块）
