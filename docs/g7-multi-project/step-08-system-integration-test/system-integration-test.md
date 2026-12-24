@@ -69,3 +69,26 @@
 ### 系统集成结论
 
 本轮未放行。先处理 94.2 格式问题，再重跑质量门禁、全量与跨项目集成。旧放行结论不覆盖本次追加范围。
+
+## 2026-12-24 追加复验 2647f07d（未放行）
+
+### 评审发现
+
+15 票中 12 条 done、3 条 built，未见 blocked 票或 unknown，五个 epic 均有回顾和未闭合 0 的结论。94.2 的格式问题已解除。独立验证树与交付树使用同一提交，测试输出保存在两树旁的 evidence08 目录。
+
+### 质量门禁
+
+| 命令 | 结果 |
+| --- | --- |
+| `python -m ruff check --no-cache src tests scripts examples` 与 `python -m ruff format --check --no-cache src tests scripts examples` | 通过，641 个文件格式符合 |
+| `python -m mkdocs build --strict --site-dir "$out/site"` | 通过 |
+| `python -m mypy --cache-dir="$out/mypy" src` | 258 个源文件通过 |
+| `python -m bandit -q -r src -ll` | 退出 0，有抑制注释警告 |
+| `python -m pytest -q -p no:cacheprovider --tb=short` | 7077 通过，3 失败，73 跳过，31 未选，1 预期失败，1 警告 |
+| `python scripts/quality_gate.py --check-runtime-state-clean` | 运行态目录 0 文件 |
+
+`python -m pytest -q --tb=short tests/network/test_multi_project_live.py tests/network/test_g7_run_routing.py tests/network/test_terminal_recovery.py tests/cli/test_runs_cmd.py tests/network/test_ws_project_admission.py tests/test_g7_rules_snapshot.py tests/test_shipped_assets.py tests/test_chat_input.py tests/test_cli_run_prompt.py tests/test_slash.py tests/network/test_cli_event_hub.py tests/network/test_cli_ws_e2e.py tests/test_run_store_stale_running.py tests/network/test_run_detail_endpoint.py` 共 284 通过。覆盖 E90–E94 项目隔离、满额拒绝和迟到归属、断线恢复、历史回看、旧取消与超时、输入建议、多轮图片、目录异常。手机按清单核对，未做真机和图形剪贴板验收。
+
+### 系统集成结论
+
+全量未通过。tests/test_git_tools.py:240、249 的夹具配置 HeAgent Test，但提交身份环境变量覆盖为 Codex。已从验证环境移除身份变量，未复跑。tests/test_security_suppressions.py:76 报 src/heagent/cli/chat_input.py:49 的 S603 缺少同一行 B603 对应注释。恢复时核对固定命令调用与抑制依据，按 94.2 写集修正，复跑失败项及全量。保留原始断言。
