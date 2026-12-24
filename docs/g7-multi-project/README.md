@@ -8,4 +8,4 @@
 - [E91 · 手机项目切换与收发清单](tickets/e91-mobile-projects/e91-mobile-projects.md)，1 条
 - [E92 · 终端任务历史与详情](tickets/e92-project-runs/e92-project-runs.md)，2 条
 - [E93 · 手机断线恢复清单](tickets/e93-mobile-run-recovery/e93-mobile-run-recovery.md)，1 条
-- [E94 · 服务端终态持久化与只读恢复](tickets/e94-terminal-recovery/e94-terminal-recovery.md)，4 条，含 CLI 输入与本地建议
+- [E94 · 服务端终态持久化与只读恢复](tickets/e94-terminal-recovery/e94-terminal-recovery.md)，6 条，含 CLI 输入与本地建议
