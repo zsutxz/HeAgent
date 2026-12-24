@@ -207,8 +207,10 @@ class RunStore:
 
     async def save(self, snapshot: RunSnapshot) -> str:
         """把一份快照原子写到磁盘（按 run_id 命名），返回路径字符串。"""
-        path = self._path(snapshot.context.run_id)
-        payload = snapshot.model_dump(mode="json")
+        return await self._write_payload(snapshot.context.run_id, snapshot.model_dump(mode="json"))
+
+    async def _write_payload(self, run_id: str, payload: dict[str, Any]) -> str:
+        path = self._path(run_id)
         text = json.dumps(payload, ensure_ascii=False, indent=2)
         try:
             await asyncio.to_thread(atomic_write_text, path, text, lock=self._enable_locks)
@@ -219,7 +221,7 @@ class RunStore:
             # 快照未落盘但不阻断清理流程；必须留 WARNING 痕迹——静默丢存档无法追查。
             logger.warning(
                 "Run snapshot for %s not saved (event loop shutting down): %s",
-                snapshot.context.run_id,
+                run_id,
                 exc,
             )
         return str(path)
@@ -476,7 +478,12 @@ class RunStore:
             f"idle {idle_hours:.1f}h > {max_idle_hours}h); "
             f"closed at {close_time.isoformat(timespec='seconds')} by RunStore.close_stale_running"
         )
-        await self.save(snapshot)
+        if "workspace_root" in ctx.model_fields_set:
+            await self.save(snapshot)
+        else:
+            # 旧快照沿用文件所在项目，维护时不能把加载进程的默认 cwd 写成明确归属。
+            payload = snapshot.model_dump(mode="json", exclude={"context": {"workspace_root"}})
+            await self._write_payload(ctx.run_id, payload)
         await self._remove_heartbeat(run_id)
         return idle_hours
 

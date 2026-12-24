@@ -22,7 +22,7 @@ from heagent.pub.types import ToolCall
 from heagent.pub.workspace import WorkspacePaths
 from tests.network.test_g7_run_routing import _SlowA, _submit, live  # noqa: F401
 from tests.network.test_multi_project_live import _LiveStack, _isolate, _recv, _start, _wait_terminal  # noqa: F401
-from tests.network.test_run_detail_endpoint import _client, _write_rollout, _write_snapshot
+from tests.network.test_run_detail_endpoint import _client, _never, _service, _write_rollout, _write_snapshot
 
 websockets = pytest.importorskip("websockets")
 
@@ -257,6 +257,54 @@ async def test_maintenance_preserves_terminal(tmp_path: Path, reason: str) -> No
         if process.is_alive():
             process.terminate()
             process.join()
+
+
+@pytest.mark.parametrize("owner_field", [None, "workspace_root", "state_root"])
+async def test_maintenance_preserves_legacy_cancel_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, owner_field: str | None
+) -> None:
+    launch, project, other = tmp_path / "launch", tmp_path / "A", tmp_path / "B"
+    launch.mkdir()
+    other.mkdir()
+    monkeypatch.chdir(launch)
+    path = _write_snapshot(project, "old", status="running")
+    data = json.loads(path.read_bytes())
+    data["context"]["metadata"] = {"cancelled": True}
+    if owner_field:
+        data["context"][owner_field] = str(other)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    source = run_detail_source(launch, lambda: [project])
+    assert (source("old") is None) == (owner_field is not None)
+
+    store = RunStore(str(path.parent))
+    assert await store.close_stale_running(now=datetime.now() + timedelta(hours=7)) == ["old"]
+    before = _files(tmp_path)
+    service = _service(_never)
+    async with _client(service, source) as client:
+        for _ in range(2):
+            response = await client.get("/api/runs/old")
+            if owner_field:
+                assert response.status_code == 404
+            else:
+                assert response.status_code == 200
+                body = response.json()
+                assert (body["run_id"], body["status"], body["error"]) == ("old", "cancelled", "run cancelled")
+                assert body["live"] is False
+    assert service.run_records == 0 and _files(tmp_path) == before
+    context = json.loads(path.read_bytes())["context"]
+    if owner_field:
+        assert context[owner_field] == str(other)
+    if owner_field != "workspace_root":
+        assert "workspace_root" not in context
+
+
+async def test_regular_save_still_writes_default_workspace_root(tmp_path: Path) -> None:
+    path = _write_snapshot(tmp_path, "old", status="running")
+    store = RunStore(str(path.parent))
+    snapshot = await store.load("old")
+    assert snapshot is not None
+    await store.save(snapshot)
+    assert json.loads(path.read_bytes())["context"]["workspace_root"] == str(Path.cwd().resolve())
 
 
 async def test_old_snapshot_round_trip_and_execution_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
