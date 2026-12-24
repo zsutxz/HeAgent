@@ -318,7 +318,6 @@ async def test_cli_image_reassembles_across_frames(tmp_path, monkeypatch) -> Non
     from heagent.cli.chat_input import send_image
 
     monkeypatch.chdir(tmp_path)
-    # PNG 的 12,264 字节编码后加 Markdown 恰为 16,384 字符。1 MiB JPEG 需要 86 个文本帧。
     png = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 47 + bytes(range(224))
     jpeg = b"\xff\xd8\xff" + bytes(range(256)) * 4095 + bytes(range(251)) + b"\xff\xd9"
     assert len(jpeg) == 1024 * 1024

@@ -81,11 +81,7 @@ async def _send_event_stream(
 
     快照与终态在登记时同步捕获。协议级 ping 已由 Uvicorn 负责，这里不发应用层心跳。
     """
-    take_replay = getattr(record, "take_replay", None)
-    if take_replay is None:  # 兼容仅提供 events 和 is_terminal 的记录替身。
-        snapshot, is_terminal = tuple(record.events), record.is_terminal
-    else:
-        snapshot, is_terminal = take_replay(queue)
+    snapshot, is_terminal = record.take_replay(queue)
     async for event in replay_then_follow(snapshot, cursor=cursor, is_terminal=is_terminal, queue=queue):
         await websocket.send_text(WsEventFrame(event=event).model_dump_json())
 

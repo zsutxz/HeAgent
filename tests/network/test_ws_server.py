@@ -677,7 +677,7 @@ async def test_ws_slow_consumer_is_dropped_with_a_sentinel_not_silently_skipped(
     record.append(RunEventKind.TEXT, text="a")
     record.append(RunEventKind.TEXT, text="b")
     assert queue.qsize() == 2
-    assert queue.maxsize == 3  # 仅余结束标记的位置
+    assert queue.maxsize == 3
     assert len(record.ws_subscribers) == 1  # 还没满到越界，订阅仍在
 
     # 第 3 条越过窗口 ⇒ 该订阅者被踢出并以哨兵结束其流。

@@ -531,6 +531,9 @@ class _FakeRecord:
         self.ws_subscribers.add(queue)
         return True
 
+    def take_replay(self, queue: Any) -> tuple[tuple[Any, ...], bool]:
+        return self.events, self.is_terminal
+
 
 class _FakeRunService:
     """run 查询替身：只有 ``run-1`` 存在；关停标记恒 False。"""

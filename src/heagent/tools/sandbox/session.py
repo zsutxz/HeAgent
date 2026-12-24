@@ -231,7 +231,6 @@ class SandboxSession:
             if rc is not None:
                 result = self._rewrite_exit_code(result, rc)
             return self._strip_marker(result)
-        # Available Docker runners returned above. Local Windows runners and fallbacks use cmd.
         cmd_shell = sys.platform == "win32"
         result = await runner.run(self._wrap(command, cmd_shell=cmd_shell), timeout=timeout)
         new_cwd = self._extract_cwd(result)

@@ -130,6 +130,7 @@ async def test_web_run_success_supplements_the_rollout_with_the_final_answer(
         tool_call=lambda *_a, **_k: None,
         tool_result=lambda *_a, **_k: None,
         set_user_cancel_hook=lambda _hook: None,  # A81 起 handler 起跑时必调；本用例不涉及取消
+        set_timeout_hook=lambda _hook: None,
     )
 
     outcome = await handler("hi", publisher)

@@ -47,6 +47,11 @@ def _repository(root: Path) -> str:
     return git("rev-parse", "HEAD")
 
 
+def _plant_same_named_decoys(*roots: Path) -> None:
+    for root in roots:
+        (root / "nested").mkdir()
+
+
 async def test_concurrent_projects(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     a, b, service = (tmp_path / name for name in "ABC")
     heads = {root: _repository(root) for root in (a, b, service)}
@@ -178,9 +183,7 @@ async def test_native_session_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         assert run.await_args.args[0].startswith(f'cd "{mount}/nested"')
         run.reset_mock()
         if invalid in {"deleted", "file", "symlink"}:
-            # 宿主 HOME 和项目中存在同名目录也不能掩盖会话目录失效。
-            (home / "nested").mkdir()
-            (project / "nested").mkdir()
+            _plant_same_named_decoys(home, project)
             nested.rmdir()
             if invalid == "file":
                 nested.touch()
@@ -222,7 +225,6 @@ async def test_firejail_persistent_session(tmp_path: Path, monkeypatch: pytest.M
     execute = firejail._run_subprocess_exec
 
     async def run_private_shell(argv: list[str], *, timeout: int) -> str:
-        # 分开模拟挂载前后的目录，确保误用宿主路径时能从落盘位置发现。
         assert argv[:3] == [executable, f"--private={workspace}", "--"]
         return await execute(argv[3:], timeout=timeout)
 
@@ -316,7 +318,6 @@ async def test_invalid_project_rejected_before_session_dispatch(tmp_path: Path) 
 
 
 async def _delegated_shell(command: str) -> str:
-    # 通过委派工具的回调边界启动子任务，不给子任务重新传入项目路径。
     async def delegate(task: str, role: RoleSpec | None, system: str | None) -> SubTaskOutcome:
         output = await asyncio.create_task(shell(task))
         return SubTaskOutcome(status="ok", task=task, output=output)
@@ -356,7 +357,6 @@ async def test_execution_roots(
         if route == "delegate":
             return await _delegated_shell(command)
         if route == "sandbox":
-            # 后端降级路径真实写盘，原生启动参数另由 test_native_workspace_argv 核对。
             with bind_sandbox_workspace(targets[root]):
                 return await jail.run(command, timeout=5)
         if route == "persistent":

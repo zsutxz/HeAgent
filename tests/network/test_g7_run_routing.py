@@ -87,7 +87,6 @@ def _event(frame: dict[str, Any]) -> RunEventPayload:
 async def _check_result(
     stack: _LiveStack, ws: Any, run_id: str, project_id: str, answer: str, *prefix: RunEventPayload
 ) -> str:
-    # 读到服务端正常关流，连终态之后意外重复的帧也纳入比对。
     events = list(prefix)
     async with asyncio.timeout(10):
         async for raw in ws:

@@ -67,7 +67,7 @@ async def test_snapshot_matches_prompt_and_survives_edits(
     first = await _query(command, capsys)
     expected = [f"项目文件 'sub/AGENTS.md'  {agents_status}", "项目文件 'sub/CLAUDE.md'  完整 [complete]"]
     if limit == 512:
-        expected.reverse()  # 已纳入文件在前，随后列出省略项。
+        expected.reverse()
     assert [line for line in first.splitlines() if line.startswith("项目文件 ")] == expected
     diagnostics = first + command.report.model_dump_json() + repr(command.report)
     assert "秘密" not in diagnostics and str(project) not in diagnostics

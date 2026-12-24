@@ -25,7 +25,7 @@ class TestSlashRegistry:
 
         registry.register("foo", "a command", handler)
         assert registry.has("foo")
-        assert registry.has("FOO")  # 大小写不敏感
+        assert registry.has("FOO")
         assert not registry.has("bar")
         assert (await registry.dispatch("foo", "hello world")) is True
         assert calls == ["hello world"]
@@ -82,7 +82,7 @@ class TestSlashRegistryMetadata:
             arguments="<arg>  参数说明",
             examples=["/demo one", "/demo two"],
         )
-        info = registry.info("demo")  # 名字一律小写
+        info = registry.info("demo")
         assert info is not None
         assert info.name == "demo"
         assert info.description == "演示命令"
@@ -118,7 +118,7 @@ class TestSlashRegistryMetadata:
         registry.register("dup", "第二版", self._noop)
         assert registry.describe("dup") == "第二版"
         info = registry.info("dup")
-        assert info is not None and info.usage == ""  # 覆盖即整条替换，不残留旧元数据
+        assert info is not None and info.usage == ""
         assert registry.names() == ["dup"]
 
     def test_suggest_close_match(self) -> None:
@@ -132,7 +132,7 @@ class TestSlashRegistryMetadata:
         for name in ("clear", "compact"):
             registry.register(name, name, self._noop)
         suggested = registry.suggest("zzzzzz")
-        assert len(suggested) == 1  # 无相似项也给一条，别留空建议
+        assert len(suggested) == 1
 
     def test_suggest_on_empty_registry(self) -> None:
         assert SlashRegistry().suggest("anything") == []
@@ -183,11 +183,9 @@ class TestRenderCommandPrompt:
         assert _render_command_prompt("固定正文", "hello") == "固定正文\n\nhello"
 
     def test_no_args_keeps_prompt_verbatim(self) -> None:
-        # 无占位符 + 空白参数：正文逐字不变（存量命令零行为变化）
         assert _render_command_prompt("   ", "  ") == "   "
 
     def test_placeholder_always_replaces_even_blank(self) -> None:
-        # 声明了占位符就按占位符语义走：空白参数原样替换，不做静默回退
         assert _render_command_prompt("带 $ARGUMENTS 占位", "") == "带  占位"
         assert _render_command_prompt("参数：[$ARGUMENTS]", "  ") == "参数：[  ]"
 
@@ -227,7 +225,7 @@ class TestGoalCommandRouting:
         from heagent.cli.interactive import _build_slash_registry
 
         return _build_slash_registry(
-            provider=None,  # type: ignore[arg-type] - 仅构造注册表，handler 不被调用
+            provider=None,  # type: ignore[arg-type]
             mcp_manager=None,
             session=None,
             session_id="test",
@@ -250,7 +248,6 @@ class TestGoalCommandRouting:
             encoding="utf-8",
         )
         registry = self._registry()
-        # 自定义命令后注册、覆盖内置同名项：/goal 必须描述新工作流，而非内置状态机。
         assert registry.describe("goal") == "new workflow"
 
 
@@ -266,7 +263,7 @@ class TestModelCommandRegistration:
         from heagent.cli.interactive import _build_slash_registry
 
         return _build_slash_registry(
-            provider=None,  # type: ignore[arg-type] - 仅构造注册表，handler 不被调用
+            provider=None,  # type: ignore[arg-type]
             mcp_manager=None,
             session=None,
             session_id="test",
@@ -324,7 +321,7 @@ class TestCompactAndClearStateRefresh:
         store.save("s-compact", prior)
         assert await _handle_slash("/compact", registry) is True
         assert store.load("s-compact") == prior[:1]
-        assert loop.compressor.kwargs == (1, 1)  # 手动压缩强制越过阈值
+        assert loop.compressor.kwargs == (1, 1)
         assert loop.last_context_tokens == count_tokens(store.load("s-compact"))
 
     @pytest.mark.asyncio
@@ -338,7 +335,6 @@ class TestCompactAndClearStateRefresh:
         store.save("s-compact", [Message(role=Role.USER, content="m0")])
         assert await _handle_slash("/compact", registry) is True
         seed = store.load("s-compact")
-        # 摘要必须落非 SYSTEM 角色：init_new_run 载入会话时会剔除旧 SYSTEM。
         assert [m.role for m in seed] == [Role.USER, Role.ASSISTANT]
         assert "摘要内容" in seed[0].content
 

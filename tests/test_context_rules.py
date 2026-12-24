@@ -316,7 +316,6 @@ def test_prompt_budget_includes_separator_and_gives_project_first_choice(prompt_
         RuleCandidate("system", "a.md", reason="shadowed"),
         RuleCandidate("system", "b.md", reason="over_budget"),
     )
-    # 系统标题恰好少一字节，项目版放不下时余量仍可装入系统版。
     smaller = collect_context_files(str(prompt_root), settings=settings, max_bytes=limit - 1)
     assert smaller.render() == f"## system rules/b.md\n\n同行\n\n---\n\n{original}"
     assert smaller.bytes_used == limit - 1
@@ -352,7 +351,6 @@ def test_prompt_existing_sections_and_omission_note_respect_budget(prompt_root: 
     assert bundle.omitted == ["AGENTS.md"]
     assert bundle.bytes_used <= limit
 
-    # 省略说明能放下但会挤掉规则，不能在选完规则后再附加说明。
     _write(prompt_root / "AGENTS.md", "甲" * 1000)
     _write(prompt_root / ".heagent/rules/a.md", "R" * 100)
     bundle = collect_context_files(str(prompt_root), max_bytes=200)
@@ -530,7 +528,8 @@ async def test_command_discards_report_when_prompt_handles_interrupt_or_error(
             if outcome == "provider":
                 raise ProviderError("provider")
             ready.set()
-            yield await asyncio.Future()  # 等待真实 _run_prompt 取消流任务。
+            hang_until_cancelled = asyncio.Future()
+            yield await hang_until_cancelled
 
         loop = Mock(run_stream=stream)
         with command.request():

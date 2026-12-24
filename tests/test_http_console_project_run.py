@@ -294,7 +294,6 @@ async def test_run_id_binds_workspace_session_and_loaded_rules(tmp_path: Path) -
             assert record.project_id == project_id
             if project_id is not None:
                 assert record.session_id == sessions[target]
-            # 旧入口在执行时才解析会话，两条路径都按受理 ID 读取实际执行快照。
             snapshot = await RunStore(str(paths.runs)).load(run_id)
             assert snapshot is not None
             assert snapshot.context.run_id == run_id

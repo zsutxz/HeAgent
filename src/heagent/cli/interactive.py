@@ -788,7 +788,6 @@ def _register_extensions(
 
             registry.register_command(name, "执行技能", _skill)
 
-    # 自定义命令与磁盘技能都可以提供分组别名，显式注册的名称始终优先。
     for command_name in {cmd.name for cmd in custom_commands} | set(skill_names):
         group, separator, leaf = command_name.partition("-")
         alias = f"{group}:{leaf}"

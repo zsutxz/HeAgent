@@ -323,7 +323,6 @@ def test_each_snapshot_is_stated_exactly_once(tmp_path: Path, monkeypatch: pytes
 
 
 def _history_fingerprint(base: Path) -> tuple[set[Path], dict[str, tuple[str, int]]]:
-    # 文件内容与时间之外，空目录等目录项也不能增删。
     return {path.relative_to(base) for path in base.rglob("*")}, _fingerprint(base)
 
 
@@ -356,7 +355,8 @@ async def test_recent_after_restart_lists_five_local_runs_read_only(tmp_path: Pa
         store = RunStore(base_dir=str(WorkspacePaths.from_root(root).runs))
         for day in days:
             path = await store.save(_history_snapshot(root, f"{root.name}-{day}", day))
-            os.utime(path, (100 - day, 100 - day))  # 故意让文件时间与开始时间反向
+            mtime_opposite_to_run_order = 100 - day
+            os.utime(path, (mtime_opposite_to_run_order, mtime_opposite_to_run_order))
 
     before = _history_fingerprint(tmp_path)
     assert _runs_after_restart(a, "recent").splitlines() == [
@@ -437,8 +437,8 @@ def test_recent_ignores_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, l
     monkeypatch.chdir(root)
     local = WorkspacePaths.from_root(root)
     outside = WorkspacePaths.from_root(tmp_path / "B")
-    # 目标文件声明属于 A，确保仅靠归属过滤无法通过此用例。
-    source = _seed(outside.runs, _history_snapshot(root, "linked", 1))
+    snapshot_declaring_current_project = _history_snapshot(root, "linked", 1)
+    source = _seed(outside.runs, snapshot_declaring_current_project)
     try:
         if link == "state_dir":
             local.state_dir.symlink_to(outside.state_dir, target_is_directory=True)

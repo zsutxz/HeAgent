@@ -39,9 +39,6 @@ def _record(**extra: object) -> logging.LogRecord:
     return record
 
 
-# ---------------------------------------------------------------- 渲染
-
-
 def test_text_format_matches_the_historical_line_shape() -> None:
     """text 行：`2026-11-18 21:00:00 INFO [heagent.test] hello world`——形状不得漂移。"""
     formatter = make_formatter("text")
@@ -105,9 +102,6 @@ def test_unknown_format_fails_loudly() -> None:
         make_formatter("yaml")
 
 
-# ---------------------------------------------------------------- 设置面
-
-
 def test_settings_rejects_unknown_log_format() -> None:
     """非法 `LOG_FORMAT` 在构造时炸，不静默回落 text。"""
     with pytest.raises(ValidationError):
@@ -122,9 +116,6 @@ def test_settings_accepts_json_from_environment(monkeypatch: pytest.MonkeyPatch)
     finally:
         monkeypatch.delenv("LOG_FORMAT", raising=False)
         reset_settings()
-
-
-# ---------------------------------------------------------------- 装配
 
 
 @pytest.fixture

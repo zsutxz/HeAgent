@@ -10,7 +10,6 @@ from heagent.skills.skill_store import default_skill_roots
 
 
 def test_dig_slash_command_loads_skill_guidance_and_forwards_arguments(tmp_path: Path) -> None:
-    # conftest 将 HEAGENT_HOME 指向临时目录，干净检出也能验证系统技能加载。
     skill = heagent_home() / "skills/dig/SKILL.md"
     skill.parent.mkdir(parents=True)
     guidance = "---\nname: dig\ndescription: 需求澄清\ntriggers: [dig]\n---\n## Steps\n先澄清目标。"

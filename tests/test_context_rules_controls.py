@@ -15,6 +15,7 @@ from tests.test_context_rules import _controls_command, _controls_request, _prom
 
 _SINGLE = "team/a b.md"
 _DOUBLE = "team/a  b.md"
+_NON_CANONICAL_TAIL = b"  \n"
 
 
 @pytest.fixture
@@ -56,9 +57,8 @@ async def test_rejected_controls_preserve_disk_state(
         _write(rules / name, "规则正文")
     if existing:
         set_rule_disabled(root, ("project", "keep.md"), disabled=True)
-        # 保留合法的额外空白，即使误写时禁用集合未变也能检测出来。
         (state,) = (root.parent / "home/rules-state").glob("*.json")
-        state.write_bytes(state.read_bytes() + b"  \n")
+        state.write_bytes(state.read_bytes() + _NON_CANONICAL_TAIL)
     original = _state_files(root)
     assert bool(original) == existing
     command = RulesCommand()
