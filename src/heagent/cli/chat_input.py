@@ -46,7 +46,9 @@ def clipboard_png() -> bytes:
     else:
         command = ["xclip", "-selection", "clipboard", "-t", "image/png", "-o"]
     with tempfile.TemporaryFile() as output:
-        subprocess.run(command, stdout=output, stderr=subprocess.DEVNULL, timeout=5, check=True)  # noqa: S603
+        subprocess.run(  # noqa: S603  # nosec B603 - 参数固定，剪贴板内容仅作为输出读取
+            command, stdout=output, stderr=subprocess.DEVNULL, timeout=5, check=True
+        )
         output.seek(0)
         if sys.platform == "darwin":
             raw = output.read(_MAX_IMAGE * 2 + 64).decode().strip()
