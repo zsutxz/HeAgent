@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
 - 状态 `in_progress`
-- 当前步骤 Step 06 · 94.4（下表为原放行范围）
+- 当前步骤 Step 06 · 94.5、94.6（下表为原放行范围）
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -186,11 +186,14 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 2026-12-24 用户原文「auto」。继续 G7 内部审批、验收、本地提交及验证后的放行。按同目录计划删除重复的叶票类型，缺陷票仍为 bug，恢复 13 票，94.4 已标 built。首轮 87 通过，补 Esc 前缀、大写命令与独立期望后 93 通过，再修带参数的未知序列后 95 通过。单条复审通过，Ruff 检查和格式、mypy、Bandit 通过。此前阻塞解除。
 
+2026-12-24 Step 07 两项独立复现转 Step 05b。辅助重定向通配符失败，确认仅 entries.toml 已追加，改为明确路径补齐报告。规划子会话未读到独立树，宿主复核需求、叶票及范围。`auto` 模式自动放行（05b，用户原文「auto」，E94 追加 94.5、94.6，架构版本不变，无其他默认裁决）。
+- LO-APPROVED 05b c58cb18ff1b83b8ac57a10663e8a4804df4b05e3e60c3d785ef38568a7254e35 auto 2026-12-24 G7 E94 追加两项维护与输入回归
+
 ## 交接块（下一轮入口）
 
-- 下一条：94.4 E94-S04（e94-terminal-recovery）
-- 票树实测：counts {"total": 13, "done": 12, "review": 1} / problems 空 / longest_remaining_chain [94.4]
-- 必读：tickets/e94-terminal-recovery/tickets/bug-e94-s04-plan.md、bug-e94-s04.md 和技能包 scripts/tickets.py 第 355 行
-- 未关闭的门：提交、三审和系统放行
-- 本轮结论：在原仓库 .heagent/tmp/g7-multi-project/94.4/work 恢复，已修正计划识别，单条审查通过。
-- 宿主上下文水位：低（本轮 0 条、全量 0 轮，任何档位都不是停点，下一轮先重读交接块）
+- 下一条：94.5、94.6 并行实现
+- 票树实测：15 条，done 12、review 1、backlog 2，problems 空，longest_remaining_chain [94.4,94.6]
+- 必读：tickets/e94-terminal-recovery/ 下entries.toml、两张新增缺陷票与前置计划、需求、评审和回顾
+- 未关闭的门：两项实现、E94 三审、系统放行
+- 本轮结论：独立工作树 0978bedd 已提交 94.4，95 项通过。
+- 宿主上下文水位：低（本轮 1 条、全量 0 轮，任何档位都不是停点，下一轮先重读交接块）

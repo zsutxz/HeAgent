@@ -2,7 +2,7 @@
 
 [进度](progress.md) · [需求](brief.md) · [验收](prd-multi-project/prd-multi-project.md) · [架构](architecture-multi-project/architecture-multi-project.md) · [客户端清单](client-checklist.md)
 
-5 个 Epic，13 条票。服务端和 CLI 负责实现、实测，客户端只交付清单。
+5 个 Epic，15 条票。服务端和 CLI 负责实现、实测，客户端只交付清单。
 
 - [E90 · 项目执行隔离与诊断](tickets/e90-project-runtime/e90-project-runtime.md)，5 条
 - [E91 · 手机项目切换与收发清单](tickets/e91-mobile-projects/e91-mobile-projects.md)，1 条
