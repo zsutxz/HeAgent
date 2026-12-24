@@ -37,7 +37,7 @@ async def test_disk_skill_alias_and_fuzzy_dispatch(tmp_path, monkeypatch):
     assert commands.preview == "preview"
 
 
-def test_edit_preview_and_multiline(monkeypatch):
+def test_edit_preview_and_multiline():
     commands = SlashRegistry()
     commands.register("suite:view", "", AsyncMock())
     commands.preview = "继续检查"
@@ -48,8 +48,32 @@ def test_edit_preview_and_multiline(monkeypatch):
     assert edit(commands, iter("/stvw\t\r")) == "/suite:view"
     assert edit(commands, iter("x\ny\r")) == "x\ny"
     assert edit(commands, iter("\x1b[200~a\r\nb\x1b[201~\r")) == "a\nb"
-    monkeypatch.setattr("heagent.cli.chat_input.save_clipboard", lambda: "photo.png")
-    assert edit(commands, iter("see \x16\r")) == "see photo.png"
+
+
+def test_edit_clipboard_inserts_saved_path(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("heagent.cli.chat_input.clipboard_png", lambda: PNG)
+    text = edit(SlashRegistry(), iter("see \x16\r"))
+    (image,) = Path(".heagent/clipboard").glob("*.png")
+    assert text == f"see {image.as_posix()}"
+    assert image.read_bytes() == PNG
+
+
+def test_clipboard_symlink_loop_preserves_draft_and_cursor(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("heagent.cli.chat_input.clipboard_png", lambda: PNG)
+    folder = Path(".heagent/clipboard")
+    folder.parent.mkdir()
+    try:
+        folder.symlink_to(folder.name, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("创建符号链接需要 Windows 权限")
+        raise
+
+    assert edit(SlashRegistry(), iter("草稿\x1b[D\x16新\r")) == "草新稿"
+    assert "[图片]" in capsys.readouterr().out
+    assert folder.is_symlink()
 
 
 def test_predict():

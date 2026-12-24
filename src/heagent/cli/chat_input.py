@@ -59,7 +59,11 @@ def save_clipboard() -> str:
     if not data.startswith(_PNG) or len(data) > _MAX_IMAGE:
         raise ValueError("需要不超过 1 MiB 的 PNG 剪贴板图片")
     folder = Path(".heagent/clipboard")
-    if not folder.resolve().is_relative_to(Path.cwd()):
+    try:
+        resolved = folder.resolve()
+    except RuntimeError as exc:  # Python 3.11 的 pathlib 用 RuntimeError 报告符号链接循环。
+        raise ValueError("剪贴板目录存在循环符号链接") from exc
+    if not resolved.is_relative_to(Path.cwd()):
         raise ValueError("剪贴板目录超出工作区")
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.NamedTemporaryFile(dir=folder, suffix=".png", delete=False) as target:
