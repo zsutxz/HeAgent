@@ -143,12 +143,7 @@ def test_discovery_and_merge_links_stay_inside_rules(
     _write(outside / "secret.md", "根外")
     _write(rules / "ok.md", "正常")
     if file_link:
-        try:
-            (rules / "escaped.md").symlink_to(outside / "secret.md")
-        except OSError as exc:
-            if sys.platform == "win32" and exc.winerror == 1314:
-                pytest.skip("当前 Windows 用户没有创建文件符号链接的权限")
-            raise
+        (rules / "escaped.md").symlink_to(outside / "secret.md")
     _link_directory(rules / "escaped-dir", outside)
     _link_directory(rules / "loop", rules)
     open_file = Path.open

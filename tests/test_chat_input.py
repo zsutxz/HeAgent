@@ -64,13 +64,7 @@ def test_clipboard_symlink_loop_preserves_draft_and_cursor(tmp_path, monkeypatch
     monkeypatch.setattr("heagent.cli.chat_input.clipboard_png", lambda: PNG)
     folder = Path(".heagent/clipboard")
     folder.parent.mkdir()
-    try:
-        folder.symlink_to(folder.name, target_is_directory=True)
-    except OSError as exc:
-        if getattr(exc, "winerror", None) == 1314:
-            pytest.skip("创建符号链接需要 Windows 权限")
-        raise
-
+    folder.symlink_to(folder.name, target_is_directory=True)
     assert edit(SlashRegistry(), iter("草稿\x1b[D\x16新\r")) == "草新稿"
     assert "[图片]" in capsys.readouterr().out
     assert folder.is_symlink()

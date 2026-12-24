@@ -209,6 +209,25 @@ def _seal_credential_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _skip_without_symlink_privilege(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Windows 上没有创建符号链接的权限时（WinError 1314）跳过用例。
+
+    判定只放在 ``os.symlink`` 这一处：用例直接建链接，不逐文件写 try / skip。
+    """
+    symlink = os.symlink
+
+    def symlink_or_skip(src: str | Path, dst: str | Path, target_is_directory: bool = False) -> None:
+        try:
+            symlink(src, dst, target_is_directory)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                pytest.skip("当前 Windows 用户没有创建符号链接的权限")
+            raise
+
+    monkeypatch.setattr(os, "symlink", symlink_or_skip)
+
+
+@pytest.fixture(autouse=True)
 def _reset_token_calibration() -> None:
     """隔离 token 校准的进程级全局状态（``tokens._CALIBRATION``）。
 
