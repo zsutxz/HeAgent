@@ -152,7 +152,6 @@ class SlashRegistry:
         return True
 
 
-
 def complete_slash_names(registry: SlashRegistry, text: str) -> list[str]:
     """按冒号逐级补全命令名；只在行首命令字内生效。"""
     if not text.startswith("/") or any(char.isspace() for char in text):
@@ -162,9 +161,9 @@ def complete_slash_names(registry: SlashRegistry, text: str) -> list[str]:
     names = [name for name in registry.names() if name not in registry.grouped or "-" in prefix]
     for name in names:
         if name.startswith(prefix):
-            remainder = name[len(prefix):]
+            remainder = name[len(prefix) :]
             segment, separator, _ = remainder.partition(":")
-            matches.add("/" + name[:len(prefix)] + segment + separator)
+            matches.add("/" + name[: len(prefix)] + segment + separator)
     if matches:
         return sorted(matches)
     fuzzy = []

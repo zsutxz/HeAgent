@@ -29,3 +29,5 @@ status: done
 ```sh
 python -m pytest -q tests/test_chat_input.py tests/test_slash.py tests/test_cli_run_prompt.py tests/network/test_cli_event_hub.py tests/network/test_cli_ws_e2e.py tests/test_architecture_contracts.py tests/test_cli.py tests/test_context_rules.py tests/test_cli_http_lifecycle.py tests/test_patch_targets_resolve.py tests/network/test_terminal_recovery.py
 ```
+
+2026-12-24 格式门禁恢复。仅调整 slash.py 空行和切片空白，忽略空白后差异为空。单条复审通过。上列两组命令分别 83、336 项通过，全库 Ruff 检查与 641 文件格式检查通过。
