@@ -66,6 +66,17 @@ def reset_auto_backend_report() -> None:
     _AUTO_BACKEND_REPORTED.clear()
 
 
+def _resolve_loop_skill_root(workspace_root: str | None) -> Path | None:
+    """返回当前生效的 loop 技能根目录，供容器只读挂载。"""
+    from heagent.skills.skill_store import default_skill_roots
+
+    for root in default_skill_roots(workspace_root or "."):
+        candidate = Path(root).expanduser() / "loop"
+        if (candidate / "SKILL.md").is_file():
+            return candidate.resolve()
+    return None
+
+
 def _resolve_command_runner(
     settings: ResolvedRuntimeConfig, backend: str, workspace_root: str | None
 ) -> CommandRunner | None:
@@ -107,6 +118,7 @@ def _resolve_command_runner(
             image=settings.sandbox_docker_image,
             network="bridge" if settings.sandbox_network else "none",
             workspace=Path(workspace_root) if workspace_root else None,
+            skill_root=_resolve_loop_skill_root(workspace_root),
             memory_limit_mb=settings.sandbox_memory_limit_mb,
             nproc_limit=settings.sandbox_nproc_limit,
             digest=settings.sandbox_docker_digest or None,

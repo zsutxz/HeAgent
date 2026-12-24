@@ -154,6 +154,13 @@ def docker_available(docker_path: str = "docker") -> bool:
     return _docker_available(docker_path)
 
 
+def _skill_mount_spec(skill_root: Path | None) -> str | None:
+    """技能包根目录 → 容器内只读挂载值。"""
+    if skill_root is None:
+        return None
+    return f"{skill_root.as_posix()}:/opt/heagent/skills/loop:ro"
+
+
 def _mount_spec(workspace: Path | None) -> str | None:
     """宿主 workspace 路径 → ``docker -v`` 挂载值；未 bind 会话目录时 ``None``（纯函数可测缝）。
 
@@ -330,6 +337,7 @@ def build_run_argv(
     name: str,
     workspace: Path | None,
     command: str,
+    skill_root: Path | None = None,
     memory_limit_mb: int = 0,
     nproc_limit: int = 0,
     user: str = CONTAINER_USER,
@@ -355,6 +363,9 @@ def build_run_argv(
     mount = _mount_spec(workspace)
     if mount is not None:
         argv += ["-v", mount, "-w", CONTAINER_WORKDIR]
+    skill_mount = _skill_mount_spec(skill_root)
+    if skill_mount is not None:
+        argv += ["-v", skill_mount, "--env", "HEAGENT_SKILL_ROOT=/opt/heagent/skills/loop"]
     # git 危险元数据只读覆盖挂载（AD-84-1 单处清单）：片段自带 `-v`，这里不再补第二个。
     # 顺序要求：workspace 挂载之后（覆盖优先级）、IMAGE 之前（镜像名后的选项会被当容器内命令参数）。
     for fragment in _git_metadata_mounts(workspace):
@@ -506,6 +517,7 @@ class DockerRunner:
         image: str = DEFAULT_IMAGE,
         network: str = "none",
         workspace: Path | None = None,
+        skill_root: Path | None = None,
         digest: str | None = None,
         memory_limit_mb: int = 0,
         nproc_limit: int = 0,
@@ -515,6 +527,7 @@ class DockerRunner:
         self._image = image
         self._network = network
         self._workspace = workspace
+        self._skill_root = skill_root
         self._digest = digest
         self._memory_limit_mb = memory_limit_mb
         self._nproc_limit = nproc_limit
@@ -690,6 +703,7 @@ class DockerRunner:
             name=name,
             workspace=workspace,
             command=command,
+            skill_root=self._skill_root,
             memory_limit_mb=self._memory_limit_mb,
             nproc_limit=self._nproc_limit,
         )

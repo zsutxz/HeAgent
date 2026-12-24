@@ -123,6 +123,25 @@ async def test_unavailable_falls_back_with_warning(  # 判据4：不可用降级
     assert any("falling back" in rec.message for rec in caplog.records)
 
 
+def test_run_argv_mounts_loop_skill_root_read_only():
+    argv = build_run_argv(
+        docker_path="docker",
+        image="img",
+        network="none",
+        name="n",
+        workspace=None,
+        skill_root=Path("/home/user/.heagent/skills/loop"),
+        command="python -B $HEAGENT_SKILL_ROOT/scripts/goal_state.py resolve",
+    )
+    image_index = argv.index("img")
+    assert argv[image_index - 4 : image_index] == [
+        "-v",
+        "/home/user/.heagent/skills/loop:/opt/heagent/skills/loop:ro",
+        "--env",
+        "HEAGENT_SKILL_ROOT=/opt/heagent/skills/loop",
+    ]
+
+
 def test_run_argv_shape_with_and_without_workspace():  # 判据5：argv 形状（判据钉死在组装处）
     argv = build_run_argv(
         docker_path="docker",
