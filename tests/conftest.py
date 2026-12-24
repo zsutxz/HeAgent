@@ -214,11 +214,16 @@ def _skip_without_symlink_privilege(monkeypatch: pytest.MonkeyPatch) -> None:
 
     判定只放在 ``os.symlink`` 这一处：用例直接建链接，不逐文件写 try / skip。
     """
+    if os.name != "nt":
+        return
+
     symlink = os.symlink
 
-    def symlink_or_skip(src: str | Path, dst: str | Path, target_is_directory: bool = False) -> None:
+    def symlink_or_skip(
+        src: str | Path, dst: str | Path, target_is_directory: bool = False, *, dir_fd: int | None = None
+    ) -> None:
         try:
-            symlink(src, dst, target_is_directory)
+            symlink(src, dst, target_is_directory, dir_fd=dir_fd)
         except OSError as exc:
             if getattr(exc, "winerror", None) == 1314:
                 pytest.skip("当前 Windows 用户没有创建符号链接的权限")
