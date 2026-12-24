@@ -10,8 +10,8 @@
 「`test_cli_http_lifecycle` 三条端口探针红」当环境噪声——事后查明是**判据缺陷**（`bind` 撞 TIME_WAIT），
 说明「凭记忆归因」不可靠，必须每次真的复跑。
 
-退出码：``0`` = 判读完成（两边同红，或两边全绿）；``1`` = **回归**（基线绿、工作区红）；
-``2`` = 脚本自身失败（含「基线跑不起来」——绝不被当成「基线绿」）。
+退出码：``0`` = 判读完成（两边同红，或两边全绿且都有汇总行）；``1`` = **回归**（基线绿、工作区红）；
+``2`` = 无法判读（脚本自身失败、有一侧跑不起来、或没解析到汇总行——绝不被当成「基线绿」）。
 
 分工：本脚本判「**这次门的红是不是我弄的**」；``scripts/verify_world.py`` 判「**一次 run 有没有在世界里留痕**」
 （``create / doctor / ledger / cleanup``，``CLEAN(0) / LEAK(1) / UNVERIFIABLE(2)``）。两者共用 verdict 词汇，
@@ -147,8 +147,8 @@ def main(argv: list[str]) -> int:
     print(f"[baseline] working tree: {_describe(work_code, work_counts)}", flush=True)
     print(f"[baseline] HEAD copy:    {_describe(base_code, base_counts)}", flush=True)
 
-    if (work_code in {124, 127}) or (base_code in {124, 127}):
-        print("[baseline] VERDICT: inconclusive（有一侧没跑起来，不能当成基线绿）", file=sys.stderr, flush=True)
+    if (work_code in {124, 127}) or (base_code in {124, 127}) or not (work_counts and base_counts):
+        print("[baseline] VERDICT: inconclusive（有一侧没跑起来或缺汇总，不能当成基线绿）", file=sys.stderr, flush=True)
         return 2
     if base_code != 0:
         print(
