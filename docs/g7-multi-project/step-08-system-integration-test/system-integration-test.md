@@ -55,3 +55,17 @@
 |---|---|---|---|
 | A1 | 每条连接一次等待一个命令回执 | 如扩展协议，需复审 ADR-003 | accept / amend / reject |
 | A2 | 路线图十项及新增五项 P0 | 扩大范围需复核需求与验收 | accept / amend / reject |
+
+## 2026-12-24 追加范围验收（阻塞）
+
+### 评审发现
+
+快照 `5e61c430`，15 票中 12 条 done、3 条 built，无 blocked 票或 unknown。五份评审与回顾齐备。E94 三审联合回归 185 通过，见 Step 07。94.5 覆盖 R15、R17、R18 的旧取消记录维护，94.2、94.4、94.6 覆盖 R19 / AC12，94.3、94.4 覆盖 R20 / AC13。
+
+### 质量门禁
+
+`python -m ruff check --no-cache src tests scripts examples` 通过。`python -m ruff format --check --no-cache src tests scripts examples` 失败，640 文件符合，1 文件需格式化。Ruff 0.16.10 与 requirements.lock 相同。`python -m ruff format --diff --no-cache src/heagent/cli/slash.py` 确认 94.2 的 `complete_slash_names` 前多一空行，两处切片缺空格。无写入。
+
+### 系统集成结论
+
+本轮未放行。先处理 94.2 格式问题，再重跑质量门禁、全量与跨项目集成。旧放行结论不覆盖本次追加范围。

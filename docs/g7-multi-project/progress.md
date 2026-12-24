@@ -1,6 +1,6 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
-- 状态 `in_progress`
+- 状态 `blocked`
 - 当前步骤 Step 08 · 追加验收（下表为原放行范围）
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
@@ -199,11 +199,13 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 2026-12-24 Step 07 E94 复审通过。联合回归 185 项通过，隔离变异 3 红，原实现 4 绿，未闭合 0。
 
+2026-12-24 Step 08 blocked，用户原文「auto」。5e61c430 仓库 Ruff lint 通过，格式门禁失败。唯一文件 src/heagent/cli/slash.py 来自 9bc1f53b，空行和两处切片空格，详见系统集成报告。按总则 10 停，未改代码，未放行。
+
 ## 交接块（下一轮入口）
 
-- 下一条：Step 08 G7 追加验收
+- 下一条：恢复 Step 08 前处理 94.2 的 slash.py 格式问题
 - 票树实测：15 条，done 12、review 3、backlog 0，problems 空，longest_remaining_chain [94.4,94.6]
-- 必读：tickets/e94-terminal-recovery/ 下entries.toml、两张新增缺陷票与前置计划、需求、评审和回顾
-- 未关闭的门：系统验收与放行
-- 本轮结论：94.5、94.6 已分别提交，88 和 97 项通过。
+- 必读：step-08-system-integration-test/system-integration-test.md 末节、E94 entries.toml 和 94.2 计划
+- 未关闭的门：Ruff 格式检查、其余系统验收与放行
+- 本轮结论：独立工作树 5e61c430，E94 三审 185 项通过，格式门禁 1 文件未过。
 - 宿主上下文水位：低（本轮 2 条、全量 0 轮，任何档位都不是停点，下一轮先重读交接块）
