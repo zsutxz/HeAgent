@@ -4,7 +4,7 @@ risk: high
 ticket: 5
 created: 2026-12-24
 baseline_revision: 5dc3867b83c3db22cc9df126c7e08859f41f49e8
-status: built
+status: done
 ---
 
 <frozen-after-approval>

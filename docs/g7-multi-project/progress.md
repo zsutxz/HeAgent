@@ -1,7 +1,7 @@
 # Goal-7 多项目管理、执行可靠性与任务恢复
 
-- 状态 `in_progress`
-- 当前步骤 Step 08 · 系统复验（下表为原放行范围）
+- 状态 `done`
+- 当前步骤 Step 08 · G7 已放行（含 E94 追加范围）
 - Initiative: docs/g7-multi-project/
 - 目标目录 `docs/g7-multi-project/`
 
@@ -211,11 +211,13 @@ Assumption: A2｜范围｜按默认值执行，采用当前路线图全部十项
 
 2026-12-24 用户原文「auto」。授权 G7 本地提交、内部审批与验收通过后放行。测试进程不继承提交身份，两项 Git 用例通过。94.2 补齐固定参数调用的 B603 说明，定向 5、83、336 项通过，复审无行为变化。
 
+2026-12-24 `auto` 模式自动放行（Step 08，5d327bb3，G7 全部 15 票，用户原文「auto」，账本 2 条按默认值放行）。全量 7080 通过、零失败，跨项目 284 通过。详见系统集成报告末节。
+
 ## 交接块（下一轮入口）
 
-- 下一条：Step 08 系统复验与放行
-- 票树实测：15 条，done 12、review 3、backlog 0，problems 空，longest_remaining_chain [94.4,94.6]
-- 必读：step-08-system-integration-test/system-integration-test.md 末节、E94 entries.toml 和 94.2 计划
-- 未关闭的门：全量测试及系统放行
-- 本轮结论：上次三项失败均已定向复验通过，待全量确认。
+- 下一条：无，G7 已完成
+- 票树实测：15 条全部 done，problems 空，longest_remaining_chain []
+- 必读：step-08-system-integration-test/system-integration-test.md 最终复验与 E94 集成报告
+- 未关闭的门：无
+- 本轮结论：5d327bb3 验收通过，已按 auto 放行。手机仅核清单，未验设备详见报告。
 - 宿主上下文水位：低（本轮 1 条、全量 1 轮，任何档位都不是停点，下一轮先重读交接块）

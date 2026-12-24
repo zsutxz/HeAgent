@@ -2,7 +2,7 @@
 title: 'E94-S04 · 修复交互输入保真与提交回归'
 ticket: 4
 created: '2026-12-24'
-status: built
+status: done
 baseline_revision: 873168fade111623a90dfe2a054ae9ebc130fa32
 risk: medium
 review_loop_iteration: 3

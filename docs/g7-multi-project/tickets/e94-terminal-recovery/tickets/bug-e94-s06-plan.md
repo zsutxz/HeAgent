@@ -4,7 +4,7 @@ risk: medium
 ticket: 6
 created: 2026-12-24
 baseline_revision: 81e83ad7a04628614c9200d5ad0346abf0f04f1d
-status: built
+status: done
 ---
 
 <frozen-after-approval>
