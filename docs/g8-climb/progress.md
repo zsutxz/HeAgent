@@ -55,7 +55,7 @@ E95–E99 共 16 条，未开始实现。详见[依赖与清单](step-05-define-
 - 必读：`docs/g8-climb/step-05-define-scope-and-stories/define-scope-and-stories.md` · `docs/g8-climb/tickets/e95-run-isolation/entries.toml` · `/opt/heagent/skills/loop/references/implementation.md`
 - 未关闭的门：Step 06 写集检查，工作区未跟踪目录权限和目录扫描异常
 - 本轮结论：门 05 已放行并提交。E95-S01 尚未开工，正式 `scope_guard.py before` 失败，需修复扫描环境或门禁脚本后再实现。
-- 宿主上下文水位：低（本轮收口 0 条，未压缩，完整门禁 0 轮，下一轮先复核阻断现场，不能绕过写集检查）
+- 宿主上下文水位：低（本轮收口 0 条，未压缩，完整门禁 0 轮，任何档位都不是停点，下一轮先复核阻断现场，不能绕过写集检查）
 
 ## 开放问题
 
