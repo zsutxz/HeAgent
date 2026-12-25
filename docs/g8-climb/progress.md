@@ -5,7 +5,7 @@
 - Initiative: docs/g8-climb/
 - Brainstorm: 未启用（`--brainstorm` 开启 Step 02B）
 - 状态：active
-- 当前步骤：step-05-define-scope-and-stories · 门 05 待审批（blocked，版本检查入口失败）
+- 当前步骤：step-06-implement-story · 首条 entry E95-S01 待实现
 
 ## 步骤状态
 
@@ -16,7 +16,7 @@
 | 02B | brainstorm-options（可选） | skipped | |
 | 03 | analyze-requirements | approved | [Step 03 需求定稿](step-03-analyze-requirements/analyze-requirements.md) |
 | 04 | design-architecture | approved | [Step 04 架构设计](step-04-design-architecture/design-architecture.md) |
-| 05 | define-scope-and-stories | waiting_user | [规划](step-05-define-scope-and-stories/define-scope-and-stories.md) |
+| 05 | define-scope-and-stories | approved | [规划](step-05-define-scope-and-stories/define-scope-and-stories.md) |
 | 06 | implement-story | pending | |
 | 07 | epic-closeout（每个 epic 一次） | pending | |
 | 08 | system-integration-test | pending | |
@@ -42,18 +42,19 @@ E95–E99 共 16 条，未开始实现。详见[依赖与清单](step-05-define-
 - 2026-12-25 Step 04 架构设计已落盘：AD-C01–AD-C08，覆盖运行上下文、隔离准入、运行目录、最小权限、Cron 权限快照、取消协调、分层资源和兼容事件。架构子会话超迭代，宿主依据批准需求和源码接缝定稿。审批门 B 待用户裁决。
 - LO-APPROVED B d097719cfcab79bad6fdba913c2812b615dcab005a7eba407315d3308e2ad25e user 2026-12-25 用户原话「批准架构」，批准 architecture-climb/architecture-climb.md 的 AD-C01–AD-C08，进入 Step 05。
 
-- 2026-12-25 门 05 呈报版本 `971461274b88a738d5865f56a5e1673261a83b899c791d904c17e58ddc0b7edb`，等待用户审批。brief.md 仅在门 A 原文末尾追加切片 Notes，原始需求、R01–R12 和完成条件保持不变。
+- 2026-12-25 门 05 呈报版本 `971461274b88a738d5865f56a5e1673261a83b899c791d904c17e58ddc0b7edb`，范围核对通过。auto 模式按授权自动放行 Step 05，覆盖 epic 边界、需求映射、任务、依赖、验收和写集。brief.md 仅在门 A 原文末尾追加切片 Notes，原始需求、R01–R12 和完成条件保持不变。
+- 2026-12-25 LO-APPROVED 05 971461274b88a738d5865f56a5e1673261a83b899c791d904c17e58ddc0b7edb auto：auto 模式自动放行任务规划门 05，规划版本与范围已核对，进入 Step 06。
 
-- 2026-12-25 用户原话「auto」，授权 G8 既定范围的内部审批与最终放行，仍须通过验收。Step 05 blocked，scope_guard.py versions 在 git rev-parse --show-prefix 因 /workspace 所有权检查退出 128。只读核对 B 和 05 内容摘要与日志一致，未批准或提交。下次对工作流子进程限定 safe.directory=/workspace 后先复核正式版本。
+- 2026-12-25 用户原话「auto」，授权 G8 既定范围的内部审批与最终放行，仍须通过验收。Step 05 首次检查受 Git 工作区所有权阻挡，已按仓库既有 `.heagent/local/git-tan` 入口复核。
 
 ## 交接块（下一轮入口）
 
-- 下一条：95.1 E95-S01（e95-run-isolation），门 05 及规划交接完成后方可实施
+- 下一条：95.1 E95-S01（e95-run-isolation）
 - 票树实测：counts {'total': 16, 'planned': 16} / problems 空 / longest_remaining_chain ['95.1', '95.2', '95.3', '95.4', '96.1', '96.2', '96.3', '97.1', '97.2', '97.3', '98.1', '98.2', '98.4', '99.1', '99.2']
 - 必读：`docs/g8-climb/step-05-define-scope-and-stories/define-scope-and-stories.md` · `docs/g8-climb/tickets/e95-run-isolation/entries.toml` · `docs/g8-climb/architecture-climb/architecture-climb.md`
-- 未关闭的门：05，审批范围含边界、需求映射、任务、依赖、验收及写集
-- 本轮结论：门 B 已通过，门 05 版本检查因 Git 所有权检查受阻。下次先按进程限定工作区再验版本，规划尚未提交。
-- 宿主上下文水位：低（本轮收口 0 条，未压缩，完整门禁 0 轮，任何档位都不是停点，先复核门 05）
+- 未关闭的门：无
+- 本轮结论：门 05 版本核对通过并按 auto 授权放行，规划产物已提交，进入 Step 06。
+- 宿主上下文水位：低（本轮收口 0 条，未压缩，完整门禁 0 轮，任何档位都不是停点，下一轮先落 E95-S01 plan）
 
 ## 开放问题
 
