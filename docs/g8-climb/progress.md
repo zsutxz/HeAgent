@@ -4,8 +4,8 @@
 - 目标：climb
 - Initiative: docs/g8-climb/
 - Brainstorm: 未启用（`--brainstorm` 开启 Step 02B）
-- 状态：active
-- 当前步骤：step-06-implement-story · 95.1 待按新基线恢复
+- 状态：blocked
+- 当前步骤：step-05-define-scope-and-stories · 95.1 写集重切已批准，待确认规划提交
 
 ## 步骤状态
 
@@ -62,14 +62,24 @@ E95–E99 共 16 条，95.1 在独立工作树中实现待验收。详见[依赖
 
 - 2026-12-25 用户原话「批准提交,继续auto」，明确授权五份门 05 规划文件本地提交及 G8 既定范围内自动推进。复核版本匹配，文档测试文件 Ruff、mypy 通过。
 
+- 2026-12-25 门 05 已提交 a13bbb2b，身份和五文件复核通过。replan 独立树 before、after 通过。委派夹具修复前 24 通过 1 失败，修复后 25 通过。宿主扩展回归首次 235 通过 2 失败。基线复现编码失败，续跑用例在基线通过。修正持锁续跑登记后该局部失败清零，宿主验证身份和委派 31 通过、运行树 8 通过、锁与续跑等组合 60 通过、扩展功能 188 通过（有重叠）。Ruff、mypy、严格构建通过。隔离副本移除有效父级检查后预期拒绝断言失败，恢复后通过。
+- 2026-12-25 架构门禁 48 通过 1 失败。基线 a13bbb2b 同样在 tests/test_architecture_contracts.py:1576 报 tests/test_sandbox_docker.py:209 文本模式缺显式 UTF-8，文件无差异。证据在 .heagent/tmp/g8-climb/95.1/ 的 host-architecture.log、baseline95.log、verify95.log、host-functional.log。已 mark blocked，未收口。该文件属于 95.2 写集，95.2 依赖 95.1，需先回门 05 调整范围。
+
+- 2026-12-25 用户原话「auto」，授权 G8 既定范围内审批和验收后放行。仓库入口缺失，使用 `/opt/heagent/skills/loop`。首轮委派超限，第二轮返回增量建议，宿主补核契约、基线和全清单。5 个 Epic、16 条覆盖 R01–R12，依赖有序，98.2 与 98.3 写集互斥，未闭合变更 0。95.1 新增一个测试文件的修改权限及两项验证，保留需求、架构和原实现。
+- LO-APPROVED 05 53269dbd85af9815da5139ff2cab26ccb0955002cfd47e3a89ef2b7188bafa8d auto 2026-12-25 用户原话「auto」，auto 模式自动放行门 05，范围为 G8 完整清单及 95.1 Docker 测试 UTF-8 声明与复验。规划提交待确认。
+
+- 2026-12-25 本次规划验证通过。文档测试 6 项通过，两份测试文件 Ruff、mypy 通过，MkDocs 严格构建、交接检查和 diff --check 通过。resume 检出清单尚未提交，95.1 仍受阻。
+
+- 2026-12-25 用户原话「批准提交,继续auto」，授权本地提交门 05 版本 `53269dbd85af9815da5139ff2cab26ccb0955002cfd47e3a89ef2b7188bafa8d` 的五份规划文件，按 G8 既定范围继续自动审批和验收后放行。
+
 ## 交接块（下一轮入口）
 
-- 下一条：95.1 E95-S01（e95-run-isolation），先确认并提交门 05 规划，再接续独立树实现。
+- 下一条：95.1 E95-S01（e95-run-isolation），Step 05 确认并提交规划后，按新基线恢复已有实现，禁止重复派发。
 - 票树实测：counts {'total': 16, 'planned': 16} / problems 空 / longest_remaining_chain ['95.1', '95.2', '95.3', '95.4', '96.1', '96.2', '96.3', '97.1', '97.2', '97.3', '98.1', '98.2', '98.4', '99.1', '99.2']
-- 必读：`tickets/e95-run-isolation/tickets/story-e95-s01-plan.md` · `tickets/e95-run-isolation/e95-run-isolation.md` · `tests/test_agent_delegation.py`（均在独立树）
-- 未关闭的门：规划提交待明确同意。95.1 委派夹具回归待修复和复验。
-- 本轮结论：主树统计如上。独立树 `.heagent/tmp/g8-climb/95.1/work` 共 16 条，planned 15、in-progress 1，next 显示 95.1 blocked。保留旧树和基线，提交规划后用干净树过 before 再迁移复核。
-- 宿主上下文水位：低（收口 0 条，未压缩，全量门禁 0 轮，任何档位都不是停点，下一轮先重读交接块并核对规划提交授权）
+- 必读：`tickets/e95-run-isolation/tickets/story-e95-s01-plan.md` · `tickets/e95-run-isolation/e95-run-isolation.md` · `tests/test_sandbox_docker.py:209`（plan 在独立树，规划以主树为准）
+- 未关闭的门：已获确认，待本地提交 `docs(e95-s01): 将 Docker 测试的 UTF-8 声明纳入运行身份验收范围`，限 brief.md、progress.md、Step 05 报告、E95 说明及 entries.toml。提交后复核 B 和 05，再修复编码并复验架构守卫。
+- 本轮结论：门 B 和 05 摘要匹配，清单未提交，未闭合变更 0。实现及基线保存在 `.heagent/tmp/g8-climb/95.1/replan`，16 条中 planned 15、in-progress 1，95.1 blocked，无独立候选。
+- 宿主上下文水位：低（收口 0 条，未压缩，全量门禁 0 轮，任何档位都不是停点，下一轮先读交接块并核对提交）
 
 ## 开放问题
 

@@ -2,7 +2,7 @@
 
 ## Epic 细化
 
-2026-12-25 重切仅涉及 E95-S01 的委派夹具与验证范围。保留 R01、R12、AD-C01 和无效父级拒绝行为，Epic 边界及完成条件不变。
+2026-12-25 两次重切分别纳入 E95-S01 的委派夹具和 Docker 测试编码声明。保留 R01、R12、AD-C01 和无效父级拒绝行为，Epic 边界及完成条件不变。
 
 按批准的[需求信封](../brief.md)和[架构](../architecture-climb/architecture-climb.md)划分。每条任务都有可观察的结果，完整路径见各清单的 `write_set`。跨 Epic 的前置写到具体任务，避免等待 Step 08 的最终状态。
 
@@ -16,11 +16,15 @@
 
 ## Story 拆分
 
-E95-S01 在原写集中增加 `tests/test_agent_delegation.py`。第 136 行使用了未登记的父运行，需用有效父运行验证组件传递，并保留身份测试中的拒绝断言。验收命令为 `python -m pytest -q tests/test_climb_identity.py tests/test_agent_delegation.py`。新增文件与其他条目无交集，依赖、并行组和术语不变。
+E95-S01 在原写集中增加 `tests/test_agent_delegation.py`。第 136 行使用了未登记的父运行，需用有效父运行验证组件传递，并保留身份测试中的拒绝断言。
+
+基线 `a13bbb2b` 和独立工作树的架构检查均在 `tests/test_sandbox_docker.py:209` 失败。E95-S01 对该文件的修改限于给 `subprocess.check_output(text=True)` 指定 UTF-8。保留原断言和架构守卫。E95-S02 依赖 E95-S01，两条串行修改该文件。依赖、并行组和术语不变。
+
+E95-S01 验收命令为 `python -m pytest -q tests/test_climb_identity.py tests/test_agent_delegation.py tests/test_sandbox_docker.py tests/test_architecture_contracts.py::test_explicit_utf8_encoding_for_subprocess_and_text_io`。
 
 | 任务 | 前置 | 覆盖 | 修改文件数 |
 |---|---|---|---|
-| E95-S01 · 旧入口启动并关联父子运行 | 无 | R01, R12 | 8 |
+| E95-S01 · 旧入口启动并关联父子运行 | 无 | R01, R12 | 9 |
 | E95-S02 · 隔离能力不足时停止运行 | 95.1 | R04, R12 | 13 |
 | E95-S03 · 跨 Shell 共享运行级临时目录 | 95.2 | R02, R04 | 10 |
 | E95-S04 · 确认运行目录回收 | 95.3 | R02, R03 | 8 |
