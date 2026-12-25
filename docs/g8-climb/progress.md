@@ -46,15 +46,16 @@ E95–E99 共 16 条，未开始实现。详见[依赖与清单](step-05-define-
 - LO-APPROVED 05 971461274b88a738d5865f56a5e1673261a83b899c791d904c17e58ddc0b7edb auto 2026-12-25 auto 模式自动放行任务规划门 05，规划版本与范围已核对，进入 Step 06。
 
 - 2026-12-25 用户原话「auto」，授权 G8 既定范围的内部审批与最终放行，仍须通过验收。Step 05 首次检查受 Git 工作区所有权阻挡，已按仓库既有 `.heagent/local/git-tan` 入口复核。
+- 2026-12-25 Step 06 E95-S01：写集门禁 `scope_guard.py before` 失败。扫描工作区未跟踪目录时出现权限错误，并在 `.test-workdirs/all-pytest/test_filter_by_path2/repo` 目录上出现 `IsADirectoryError`。未创建 plan、未修改源码、未提交，条目保持未开工并记录为阻塞。
 
 ## 交接块（下一轮入口）
 
-- 下一条：95.1 E95-S01（e95-run-isolation）
+- 下一条：95.1 E95-S01（e95-run-isolation），修复写集门禁扫描后重试
 - 票树实测：counts {'total': 16, 'planned': 16} / problems 空 / longest_remaining_chain ['95.1', '95.2', '95.3', '95.4', '96.1', '96.2', '96.3', '97.1', '97.2', '97.3', '98.1', '98.2', '98.4', '99.1', '99.2']
-- 必读：`docs/g8-climb/step-05-define-scope-and-stories/define-scope-and-stories.md` · `docs/g8-climb/tickets/e95-run-isolation/entries.toml` · `docs/g8-climb/architecture-climb/architecture-climb.md`
-- 未关闭的门：无
-- 本轮结论：门 05 版本核对通过并按 auto 授权放行，规划产物已提交，进入 Step 06。
-- 宿主上下文水位：低（本轮收口 0 条，未压缩，完整门禁 0 轮，任何档位都不是停点，下一轮先落 E95-S01 plan）
+- 必读：`docs/g8-climb/step-05-define-scope-and-stories/define-scope-and-stories.md` · `docs/g8-climb/tickets/e95-run-isolation/entries.toml` · `/opt/heagent/skills/loop/references/implementation.md`
+- 未关闭的门：Step 06 写集检查，工作区未跟踪目录权限和目录扫描异常
+- 本轮结论：门 05 已放行并提交。E95-S01 尚未开工，正式 `scope_guard.py before` 失败，需修复扫描环境或门禁脚本后再实现。
+- 宿主上下文水位：低（本轮收口 0 条，未压缩，完整门禁 0 轮，下一轮先复核阻断现场，不能绕过写集检查）
 
 ## 开放问题
 
