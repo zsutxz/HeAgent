@@ -1,0 +1,29 @@
+[[entry]]
+id = 1
+code = "E99-S01"
+type = "story"
+title = "E99-S01 · 关联运行事件与回收结果"
+description = "实时事件和 JSONL 回放均能核对父子、来源、角色、状态、取消原因、预算及回收结果。注入脱敏故障无原文，非关键写入失败告警，安全状态未知不报成功。"
+covers = ["R07", "R11"]
+after = ["98.4"]
+verify = "python -m pytest -q tests/test_climb_events.py"
+hitl = false
+risk = "high"
+parallel_group = "events"
+write_set = ["src/heagent/events/protocol.py", "src/heagent/events/sink.py", "src/heagent/pub/safe_logging.py", "src/heagent/engine/observability.py", "src/heagent/engine/store.py", "src/heagent/agent/run_lifecycle.py", "src/heagent/agent/run_persist.py", "docs/architecture/events.md", "tests/test_climb_events.py"]
+notes = ["新增 tests/test_climb_events.py，按 description 逐项断言。"]
+
+[[entry]]
+id = 2
+code = "E99-S02"
+type = "story"
+title = "E99-S02 · 旧入口兼容并展示真实失败原因"
+description = "旧 CLI、WS 和技能调用可用，回放新旧记录时非关键字段缺失兼容，关键字段缺失拒绝且给出原因，终端与 WS 均可区分取消和回收失败。"
+covers = ["R11", "R12"]
+after = ["99.1"]
+verify = "python -m pytest -q tests/network/test_ws_event_contract.py tests/network/test_terminal_recovery.py tests/test_climb_compat.py"
+hitl = false
+risk = "medium"
+parallel_group = "compat"
+write_set = ["src/heagent/cli/run_history.py", "src/heagent/cli/interactive.py", "src/heagent/network/http_protocol.py", "src/heagent/network/ws_protocol.py", "src/heagent/network/http_server/service.py", "tests/network/test_ws_event_contract.py", "tests/network/test_terminal_recovery.py", "README.md", "docs/architecture/network.md", "tests/test_climb_compat.py"]
+notes = ["新增 tests/test_climb_compat.py，按 description 逐项断言。"]

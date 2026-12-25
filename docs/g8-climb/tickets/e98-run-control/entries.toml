@@ -1,0 +1,59 @@
+[[entry]]
+id = 1
+code = "E98-S01"
+type = "story"
+title = "E98-S01 · 跨入口限制在途运行"
+description = "同一预算下并发提交 HTTP、Cron 和委派任务，超额明确拒绝，嵌套不重复占同类逻辑名额，失败归还且不放宽已有 HTTP 上限。"
+covers = ["R01", "R10"]
+after = ["97.3"]
+verify = "python -m pytest -q tests/test_climb_admission.py"
+hitl = false
+risk = "high"
+parallel_group = "admission"
+write_set = ["src/heagent/engine/resources.py", "src/heagent/engine/container.py", "src/heagent/engine/context.py", "src/heagent/agent/sub.py", "src/heagent/cron/scheduler.py", "src/heagent/network/http_server/service.py", "src/heagent/config/__init__.py", "src/heagent/pub/types.py", "docs/architecture/engine.md", "tests/test_climb_admission.py"]
+notes = ["新增 tests/test_climb_admission.py，按 description 逐项断言。"]
+
+[[entry]]
+id = 2
+code = "E98-S02"
+type = "story"
+title = "E98-S02 · 按运行归属取消指定分支"
+description = "分别从 HTTP 和 WS 取消子任务与父任务，重复请求幂等，未完成工具停止，兄弟任务在仅取消子任务时继续，独立 Cron 实例不受影响。"
+covers = ["R09"]
+after = ["98.1"]
+verify = "python -m pytest -q tests/network/test_ws_cancel_run.py tests/test_climb_cancel.py"
+hitl = false
+risk = "high"
+parallel_group = "control"
+write_set = ["src/heagent/engine/cancellation.py", "src/heagent/engine/container.py", "src/heagent/agent/cancel_runtime.py", "src/heagent/agent/sub.py", "src/heagent/agent/delegation.py", "src/heagent/agent/tool_execution.py", "src/heagent/cron/scheduler.py", "src/heagent/network/http_server/service.py", "src/heagent/network/ws_commands.py", "tests/network/test_ws_cancel_run.py", "docs/architecture/network.md", "tests/test_climb_cancel.py"]
+notes = ["新增 tests/test_climb_cancel.py，按 description 逐项断言。"]
+
+[[entry]]
+id = 3
+code = "E98-S03"
+type = "story"
+title = "E98-S03 · 执行底层资源限制"
+description = "分别达到进程、容器、CPU、内存与临时空间预算，观测实际限制及释放，底层占用随嵌套增长，必需限制无法执行时拒绝并解释。"
+covers = ["R10"]
+after = ["98.1"]
+verify = "python -m pytest -q tests/test_climb_limits.py"
+hitl = false
+risk = "high"
+parallel_group = "control"
+write_set = ["src/heagent/engine/resources.py", "src/heagent/engine/executor.py", "src/heagent/tools/sandbox/contracts.py", "src/heagent/tools/sandbox/docker.py", "src/heagent/tools/sandbox/firejail.py", "src/heagent/tools/sandbox/winjob.py", "src/heagent/tools/sandbox/process.py", "src/heagent/tools/sandbox/session.py", "src/heagent/config/__init__.py", "src/heagent/pub/types.py", "docs/architecture/config.md", "tests/test_climb_limits.py"]
+notes = ["新增 tests/test_climb_limits.py，按 description 逐项断言。"]
+
+[[entry]]
+id = 4
+code = "E98-S04"
+type = "story"
+title = "E98-S04 · 终止超时资源并确认释放"
+description = "协作退出不触发强杀，宽限期后终止残留进程组及容器，无法确认时标为异常且不误归还名额，重启重试成功后仅释放一次。"
+covers = ["R03", "R09", "R10"]
+after = ["98.2", "98.3"]
+verify = "python -m pytest -q tests/test_climb_reap.py"
+hitl = false
+risk = "high"
+parallel_group = "reap"
+write_set = ["src/heagent/engine/cancellation.py", "src/heagent/engine/resources.py", "src/heagent/agent/cancel_runtime.py", "src/heagent/tools/sandbox/process.py", "src/heagent/tools/sandbox/docker.py", "src/heagent/tools/sandbox/winjob.py", "src/heagent/tools/sandbox/firejail.py", "src/heagent/housekeeping.py", "tests/test_sandbox_docker_integration.py", "docs/architecture/tools.md", "tests/test_climb_reap.py"]
+notes = ["新增 tests/test_climb_reap.py，按 description 逐项断言。另在 Docker 可用环境运行 python -m pytest -q -m integration tests/test_sandbox_docker_integration.py，缺环境单列。"]

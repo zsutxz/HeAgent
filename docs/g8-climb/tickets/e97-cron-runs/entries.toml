@@ -1,0 +1,44 @@
+[[entry]]
+id = 1
+code = "E97-S01"
+type = "story"
+title = "E97-S01 · 冻结注册权限并安全读取旧作业"
+description = "注册后重载并改变调用者权限，任务不能扩权。失效任务、环境不足或旧记录无法确认授权时不启动并提示原因，旧数据仍可读。"
+covers = ["R05", "R06", "R12"]
+after = ["96.3"]
+verify = "python -m pytest -q tests/test_climb_snapshot.py"
+hitl = false
+risk = "high"
+parallel_group = "snapshot"
+write_set = ["src/heagent/cron/jobs.py", "src/heagent/cron/scheduler.py", "src/heagent/tools/builtins/cron.py", "src/heagent/cli/cron_cmd.py", "src/heagent/cli/composition.py", "src/heagent/gui/__init__.py", "src/heagent/pub/types.py", "README.md", "tests/test_climb_snapshot.py"]
+notes = ["新增 tests/test_climb_snapshot.py，按 description 逐项断言。"]
+
+[[entry]]
+id = 2
+code = "E97-S02"
+type = "story"
+title = "E97-S02 · 限制错过触发与并发重叠"
+description = "模拟错过、重启、前轮超时和同时触发，默认跳过并记原因。显式并发各有独立 ID、目录及取消句柄，迟到收尾不影响另一实例。"
+covers = ["R03", "R08"]
+after = ["97.1"]
+verify = "python -m pytest -q tests/test_cron_overlap.py tests/test_cron_once.py tests/test_climb_schedule.py"
+hitl = false
+risk = "high"
+parallel_group = "schedule"
+write_set = ["src/heagent/cron/jobs.py", "src/heagent/cron/scheduler.py", "src/heagent/cron/status.py", "src/heagent/tools/builtins/cron.py", "src/heagent/cli/cron_cmd.py", "tests/test_cron_overlap.py", "tests/test_cron_once.py", "README.md", "tests/test_climb_schedule.py"]
+notes = ["新增 tests/test_climb_schedule.py，按 description 逐项断言。"]
+
+[[entry]]
+id = 3
+code = "E97-S03"
+type = "story"
+title = "E97-S03 · 追踪调度来源至子运行"
+description = "触发任务并委派，重载历史后按用户、任务、调度实例、运行和子代理逐级回查，两个实例没有串联。"
+covers = ["R01", "R07"]
+after = ["97.2"]
+verify = "python -m pytest -q tests/test_climb_origin.py"
+hitl = false
+risk = "medium"
+parallel_group = "origin"
+write_set = ["src/heagent/cron/scheduler.py", "src/heagent/engine/context.py", "src/heagent/engine/store.py", "src/heagent/agent/delegation.py", "src/heagent/agent/sub.py", "src/heagent/agent/run_lifecycle.py", "src/heagent/events/protocol.py", "docs/architecture/events.md", "tests/test_climb_origin.py"]
+notes = ["新增 tests/test_climb_origin.py，按 description 逐项断言。"]

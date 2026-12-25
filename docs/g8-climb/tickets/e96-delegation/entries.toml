@@ -1,0 +1,44 @@
+[[entry]]
+id = 1
+code = "E96-S01"
+type = "story"
+title = "E96-S01 · 委派时收窄授权"
+description = "比较父授权、角色限制和显式请求，嵌套子任务无法扩权，未授权工具、网络、持久会话和特权操作被拒，授权请求可执行。"
+covers = ["R01", "R05"]
+after = ["95.4"]
+verify = "python -m pytest -q tests/test_climb_grant.py"
+hitl = false
+risk = "high"
+parallel_group = "grant"
+write_set = ["src/heagent/pub/types.py", "src/heagent/pub/roles.py", "src/heagent/agent/sub.py", "src/heagent/agent/delegation.py", "src/heagent/agent/loop.py", "src/heagent/engine/policy.py", "src/heagent/engine/context.py", "src/heagent/tools/builtins/subagent.py", "docs/architecture/agent.md", "tests/test_climb_grant.py"]
+notes = ["新增 tests/test_climb_grant.py，按 description 逐项断言。"]
+
+[[entry]]
+id = 2
+code = "E96-S02"
+type = "story"
+title = "E96-S02 · 文件工具执行授权目录限制"
+description = "授权目录写入成功，同级目录与链接越界被拒且目标保持原状，子任务退出不删除父目录。"
+covers = ["R02", "R05"]
+after = ["96.1"]
+verify = "python -m pytest -q tests/test_climb_paths.py"
+hitl = false
+risk = "high"
+parallel_group = "paths"
+write_set = ["src/heagent/engine/policy.py", "src/heagent/engine/executor.py", "src/heagent/tools/sandbox/session.py", "src/heagent/tools/builtins/file.py", "docs/architecture/engine.md", "tests/test_climb_paths.py"]
+notes = ["新增 tests/test_climb_paths.py，按 description 逐项断言。"]
+
+[[entry]]
+id = 3
+code = "E96-S03"
+type = "story"
+title = "E96-S03 · Shell 与文件工具遵守相同授权"
+description = "在同一写入矩阵中核对 Shell 和文件工具结果，网络关闭与父目录保护生效，后端不具备强制能力时停止运行。"
+covers = ["R04", "R05"]
+after = ["96.2"]
+verify = "python -m pytest -q tests/test_climb_shell.py"
+hitl = false
+risk = "high"
+parallel_group = "shell"
+write_set = ["src/heagent/engine/executor.py", "src/heagent/tools/sandbox/contracts.py", "src/heagent/tools/sandbox/session.py", "src/heagent/tools/sandbox/docker.py", "src/heagent/tools/sandbox/firejail.py", "src/heagent/tools/sandbox/winjob.py", "src/heagent/tools/builtins/shell.py", "tests/test_sandbox_docker_integration.py", "docs/architecture/tools.md", "tests/test_climb_shell.py"]
+notes = ["新增 tests/test_climb_shell.py，按 description 逐项断言。另在 Docker 可用环境运行 python -m pytest -q -m integration tests/test_sandbox_docker_integration.py，缺环境单列。"]

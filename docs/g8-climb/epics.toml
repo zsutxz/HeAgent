@@ -1,0 +1,44 @@
+[[epic]]
+id = 95
+code = "E95"
+slug = "e95-run-isolation"
+title = "E95 · 同一运行跨命令复用临时文件"
+description = "连续两条 Shell 命令可交换临时文件，其他运行看不到。隔离失效时停止后续动作，运行结束后可确认清理结果。"
+covers = ["R01", "R02", "R03", "R04", "R12"]
+after = []
+
+[[epic]]
+id = 96
+code = "E96"
+slug = "e96-delegation"
+title = "E96 · 按授权执行子任务"
+description = "父任务可委派限定能力的子任务。同一授权对文件工具和 Shell 生效，嵌套委派无法扩大范围。"
+covers = ["R01", "R02", "R04", "R05"]
+after = [{ epic = 95, needs = "连续两条 Shell 命令可交换临时文件，其他运行看不到。隔离失效时停止后续动作，运行结束后可确认清理结果。" }]
+
+[[epic]]
+id = 97
+code = "E97"
+slug = "e97-cron-runs"
+title = "E97 · 按注册权限独立触发定时任务"
+description = "用户可从一次调度追到派生任务。错过与重叠有可查原因，授权并发实例相互独立。"
+covers = ["R01", "R03", "R05", "R06", "R07", "R08", "R12"]
+after = [{ epic = 96, needs = "父任务可委派限定能力的子任务。同一授权对文件工具和 Shell 生效，嵌套委派无法扩大范围。" }]
+
+[[epic]]
+id = 98
+code = "E98"
+slug = "e98-run-control"
+title = "E98 · 独立取消并归还资源"
+description = "运行者可停止指定任务及其后代，独立任务继续执行。超额受理被拒绝，未确认释放的资源可追踪。"
+covers = ["R01", "R03", "R09", "R10"]
+after = [{ epic = 97, needs = "用户可从一次调度追到派生任务。错过与重叠有可查原因，授权并发实例相互独立。" }]
+
+[[epic]]
+id = 99
+code = "E99"
+slug = "e99-run-evidence"
+title = "E99 · 查询任务来源与真实终态"
+description = "运行者从实时事件和历史回放得到一致的来源、取消及清理结论，旧调用方式仍可用。"
+covers = ["R07", "R11", "R12"]
+after = [{ epic = 98, needs = "运行者可停止指定任务及其后代，独立任务继续执行。超额受理被拒绝，未确认释放的资源可追踪。" }]

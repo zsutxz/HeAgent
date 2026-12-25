@@ -1,0 +1,40 @@
+# climb 任务规划
+
+## Epic 细化
+
+按批准的[需求信封](../brief.md)和[架构](../architecture-climb/architecture-climb.md)划分。每条任务都有可观察的结果，完整路径见各清单的 `write_set`。跨 Epic 的前置写到具体任务，避免等待 Step 08 的最终状态。
+
+| Epic 与清单 | 需求 | 主要决策 | 依赖交付 |
+|---|---|---|---|
+| [E95 · 同一运行跨命令复用临时文件](../tickets/e95-run-isolation/e95-run-isolation.md) · [清单](../tickets/e95-run-isolation/entries.toml) | R01, R02, R03, R04, R12 | AD-C01, AD-C02, AD-C03, AD-C08 | 无 |
+| [E96 · 按授权执行子任务](../tickets/e96-delegation/e96-delegation.md) · [清单](../tickets/e96-delegation/entries.toml) | R01, R02, R04, R05 | AD-C01, AD-C02, AD-C03, AD-C04, AD-C08 | 95.4 |
+| [E97 · 按注册权限独立触发定时任务](../tickets/e97-cron-runs/e97-cron-runs.md) · [清单](../tickets/e97-cron-runs/entries.toml) | R01, R03, R05, R06, R07, R08, R12 | AD-C01, AD-C02, AD-C03, AD-C04, AD-C05, AD-C06, AD-C08 | 96.3 |
+| [E98 · 独立取消并归还资源](../tickets/e98-run-control/e98-run-control.md) · [清单](../tickets/e98-run-control/entries.toml) | R01, R03, R09, R10 | AD-C01, AD-C02, AD-C03, AD-C04, AD-C05, AD-C06, AD-C07, AD-C08 | 97.3 |
+| [E99 · 查询任务来源与真实终态](../tickets/e99-run-evidence/e99-run-evidence.md) · [清单](../tickets/e99-run-evidence/entries.toml) | R07, R11, R12 | AD-C01, AD-C05, AD-C06, AD-C07, AD-C08 | 98.4 |
+
+## Story 拆分
+
+| 任务 | 前置 | 覆盖 | 修改文件数 |
+|---|---|---|---|
+| E95-S01 · 旧入口启动并关联父子运行 | 无 | R01, R12 | 7 |
+| E95-S02 · 隔离能力不足时停止运行 | 95.1 | R04, R12 | 13 |
+| E95-S03 · 跨 Shell 共享运行级临时目录 | 95.2 | R02, R04 | 10 |
+| E95-S04 · 确认运行目录回收 | 95.3 | R02, R03 | 8 |
+| E96-S01 · 委派时收窄授权 | 95.4 | R01, R05 | 10 |
+| E96-S02 · 文件工具执行授权目录限制 | 96.1 | R02, R05 | 6 |
+| E96-S03 · Shell 与文件工具遵守相同授权 | 96.2 | R04, R05 | 10 |
+| E97-S01 · 冻结注册权限并安全读取旧作业 | 96.3 | R05, R06, R12 | 9 |
+| E97-S02 · 限制错过触发与并发重叠 | 97.1 | R03, R08 | 9 |
+| E97-S03 · 追踪调度来源至子运行 | 97.2 | R01, R07 | 9 |
+| E98-S01 · 跨入口限制在途运行 | 97.3 | R01, R10 | 10 |
+| E98-S02 · 按运行归属取消指定分支 | 98.1 | R09 | 12 |
+| E98-S03 · 执行底层资源限制 | 98.1 | R10 | 12 |
+| E98-S04 · 终止超时资源并确认释放 | 98.2, 98.3 | R03, R09, R10 | 11 |
+| E99-S01 · 关联运行事件与回收结果 | 98.4 | R07, R11 | 9 |
+| E99-S02 · 旧入口兼容并展示真实失败原因 | 99.1 | R11, R12 | 10 |
+
+## 组批与验证
+
+仅 98.2 和 98.3 在 98.1 交付后可同批，两者写集互斥。其他任务按前置顺序推进，跨 Epic 先完成前一组的三审。每项在实现时新增清单所列的测试。`verify` 为计划命令，验收以对应 Done when 为准。测试使用 StubProvider，不调用真实模型。
+
+启动次序先验证同一运行跨命令读写与独立运行隔离，再核对委派权限、定时任务、取消及回放。需要 Docker、Firejail、WinJob 或长时负载的结果单独留证，缺少实机时记录缺口。既有审批不包含任何默认预算值，核定依据见各 Epic 的 Notes。若需要改变批准的行为或写集，先回对应审批门。

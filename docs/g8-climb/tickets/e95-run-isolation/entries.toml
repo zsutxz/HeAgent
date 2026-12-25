@@ -1,0 +1,59 @@
+[[entry]]
+id = 1
+code = "E95-S01"
+type = "story"
+title = "E95-S01 · 旧入口启动并关联父子运行"
+description = "旧调用缺来源可启动且标为 unknown，两个独立运行 ID 不同，子运行只关联有效父级，必要上下文缺失时无工具副作用并指出缺项。"
+covers = ["R01", "R12"]
+after = []
+verify = "python -m pytest -q tests/test_climb_identity.py"
+hitl = false
+risk = "medium"
+parallel_group = "identity"
+write_set = ["src/heagent/pub/types.py", "src/heagent/engine/context.py", "src/heagent/engine/container.py", "src/heagent/agent/loop.py", "src/heagent/agent/run_lifecycle.py", "docs/architecture/engine.md", "tests/test_climb_identity.py"]
+notes = ["新增 tests/test_climb_identity.py，按 description 逐项断言。"]
+
+[[entry]]
+id = 2
+code = "E95-S02"
+type = "story"
+title = "E95-S02 · 隔离能力不足时停止运行"
+description = "在要求隔离的运行中模拟后端缺失、探测失败和目录不可写，首个失败后不再执行后续工具，记录能力、后端和阶段。显式非隔离模式回归通过。"
+covers = ["R04", "R12"]
+after = ["95.1"]
+verify = "python -m pytest -q tests/test_sandbox_docker.py tests/test_sandbox.py tests/test_climb_isolation.py"
+hitl = false
+risk = "high"
+parallel_group = "isolation"
+write_set = ["src/heagent/engine/container.py", "src/heagent/engine/executor.py", "src/heagent/engine/policy.py", "src/heagent/agent/tool_execution.py", "src/heagent/agent/run_lifecycle.py", "src/heagent/tools/sandbox/docker.py", "src/heagent/tools/sandbox/firejail.py", "src/heagent/tools/sandbox/winjob.py", "src/heagent/tools/sandbox/contracts.py", "tests/test_sandbox_docker.py", "tests/test_sandbox.py", "docs/architecture/tools.md", "tests/test_climb_isolation.py"]
+notes = ["新增 tests/test_climb_isolation.py，按 description 逐项断言。"]
+
+[[entry]]
+id = 3
+code = "E95-S03"
+type = "story"
+title = "E95-S03 · 跨 Shell 共享运行级临时目录"
+description = "同一运行两次 Shell 读写同一临时文件，另一个运行无法读取，原工作区仍可用。拒绝越界路径与链接，挂载失败不执行。"
+covers = ["R02", "R04"]
+after = ["95.2"]
+verify = "python -m pytest -q tests/test_sandbox_docker.py tests/test_climb_scratch.py"
+hitl = false
+risk = "high"
+parallel_group = "scratch"
+write_set = ["src/heagent/engine/container.py", "src/heagent/tools/sandbox/session.py", "src/heagent/tools/sandbox/contracts.py", "src/heagent/tools/sandbox/docker.py", "src/heagent/tools/sandbox/process.py", "src/heagent/tools/builtins/shell.py", "tests/test_sandbox_docker.py", "tests/test_sandbox_docker_integration.py", "docs/architecture/tools.md", "tests/test_climb_scratch.py"]
+notes = ["新增 tests/test_climb_scratch.py，按 description 逐项断言。另在 Docker 可用环境运行 python -m pytest -q -m integration tests/test_sandbox_docker_integration.py，缺环境单列。"]
+
+[[entry]]
+id = 4
+code = "E95-S04"
+type = "story"
+title = "E95-S04 · 确认运行目录回收"
+description = "正常结束后目录消失，模拟取消、崩溃、重启和删除失败，活跃目录保留，孤儿在上限内重试，超期未释放显式失败并仅保留必要诊断。"
+covers = ["R02", "R03"]
+after = ["95.3"]
+verify = "python -m pytest -q tests/test_climb_reclaim.py"
+hitl = false
+risk = "high"
+parallel_group = "reclaim"
+write_set = ["src/heagent/housekeeping.py", "src/heagent/engine/container.py", "src/heagent/agent/run_persist.py", "src/heagent/tools/sandbox/session.py", "src/heagent/config/__init__.py", "src/heagent/pub/types.py", "docs/architecture/config.md", "tests/test_climb_reclaim.py"]
+notes = ["新增 tests/test_climb_reclaim.py，按 description 逐项断言。"]
