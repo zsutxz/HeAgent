@@ -1,53 +1,31 @@
 # HeAgent
 
-> **HeAgent 是一个已在生产环境日常运行的单进程、异步 Python Agent 运行时。**
+HeAgent 是单进程、异步的 Python Agent 运行时。可以在终端交互、通过本机网页使用，也可以作为库嵌入 Python 应用。
 
-HeAgent 同时提供 CLI 和可嵌入的库接口。它把多 Provider 调用、工具执行、策略裁决、会话与记忆、MCP、子 Agent 委派和声明式 `/loop` 工作流组合在一起。
+[快速开始](#快速开始) · [常用命令](#常用命令) · [HTTP 网页入口](#http-网页入口) · [配置与数据](#配置与运行时数据) · [安全说明](#安全说明) · [Python API](#python-api) · [开发](#开发)
 
 ## 适用范围
 
-| HeAgent 是 | HeAgent 不是 |
-| --- | --- |
-| 单进程异步 Python 库、CLI 和可选 Textual 终端 UI | HTTP 服务、多租户产品或稳定 SDK |
-| 可阅读、可替换的 Agent 参考实现 | 无人值守地操作真实环境的安全方案 |
-| 多 Provider、工具治理、记忆和工作流的组合运行时 | 生产就绪承诺、SLA 或大规模模型评测结果 |
+适合个人工作区和需要替换模型、工具或工作流的开发项目。项目已有日常生产使用经验，未承诺稳定 SDK、多租户隔离或服务等级。连接真实环境前请先了解[安全边界](#安全说明)。
 
 ## 快速开始
 
-要求 Python 3.11+。
-
 ### 1. 安装
 
-```bash
-pip install -e ".[dev]"
-```
+需要 Python 3.11+。使用 CLI 或 Python API 时，执行 `pip install heagent`。从源码开发请看[开发环境与检查](#开发环境与检查)。
 
-只使用 CLI 或库时可安装发布包：
-
-```bash
-pip install heagent
-```
-
-**需要 MCP 桥接时加装可选 extra**（`mcp` 自 0.10.0 起不在核心依赖里，基础安装不含 MCP SDK）：
-
-```bash
-pip install "heagent[mcp]"
-```
-
-缺这个 extra 只影响 MCP 能力：`import heagent` 与普通 CLI 照常，MCP 相关工具/子命令会给出上面这条安装提示
-（`E_TOOL_MCP_SDK_MISSING`）。HTTP 入口与终端 UI 同理：`pip install "heagent[http]"` / `pip install "heagent[gui]"`。
-
-**要从系统 keyring 读凭据时加装 `keyring` extra**（`KEYRING_ENABLED=true` 才生效，默认关）：
-
-```bash
-pip install "heagent[keyring]"
-```
-
-缺它时只打一次 WARNING 后回退环境变量 / `.env`，不影响启动。
+| 可选功能 | 安装命令 | 使用说明 |
+| --- | --- | --- |
+| HTTP 网页入口 | `pip install "heagent[http]"` | 见 [HTTP 网页入口](#http-网页入口) |
+| Textual 终端界面 | `pip install "heagent[gui]"` | 运行 `heagent gui` |
+| MCP 桥接 | `pip install "heagent[mcp]"` | 自 0.10.0 起单独安装。缺少 SDK 时仅 MCP 功能报 `E_TOOL_MCP_SDK_MISSING`。 |
+| 系统密钥环 | `pip install "heagent[keyring]"` | 设置 `KEYRING_ENABLED=true`，默认关闭。缺少依赖时告警一次，回退到环境变量和项目配置。 |
 
 ### 2. 配置 Provider
 
-复制配置模板后，至少填写一个 Provider 凭据。配置优先级是：系统环境变量 > 项目 `.env` > 用户 `~/.heagent/setting.md` > 默认值（旧版用户层 `~/.heagent/.env` 仅是 `heagent init` 的一次性迁移锚点，不再是配置来源）。
+选择一个 Provider。使用发布包时运行 `heagent init --interactive`。在源码仓库中也可以复制下方模板并填写凭据。
+
+配置优先级是：系统环境变量 > 项目 `.env` > 用户 `~/.heagent/setting.md` > 默认值（旧版用户层 `~/.heagent/.env` 仅是 `heagent init` 的一次性迁移锚点，不再是配置来源）。
 
 ```bash
 cp .env.example .env
@@ -174,7 +152,7 @@ API 与页面**同源**（`/api` 前缀，请求错误一律 `{"error":{"code","
 - 事件带从 1 开始的单调 `id`；断线重连带 `Last-Event-ID: N` 即可续读，越过缓存窗口会得到 `409 resync_required`（页面会自动拉会话快照重新同步，**不**伪造连续流）。
 - 断线**不会**取消运行；要停止必须显式 `DELETE`。空闲事件流每 15 秒一条心跳（SSE 注释帧）。
 
-> 安全口径（三层非边界 / OS 级沙箱兜底 / 本地与对外两种模式 / 端点可见性）见 [docs/architecture/README.md](docs/architecture/README.md) 的「安全口径（canonical）」（§4.18）；本文件不重复论证。
+> 访问控制与隔离限制见[安全说明](#安全说明)。
 
 - 页面不加载任何第三方脚本、带严格 CSP、提示词与 Agent 输出**按纯文本渲染**（不注入 HTML）。
 - 网络入口**不连接** `.mcp.json` 的 MCP server、**不安装** stdin 审批处理器（需要审批的工具按既有 fail-safe 语义阻断）。
@@ -240,22 +218,28 @@ heagent http-server --ws-host 0.0.0.0 --ws-port 9201
 #   客户端默认内置 ca.pem（ADR-004 形态 B）；SPKI-SHA256 pin 为备选（heagent tls fingerprint 查看；重签叶证书不改 pin）
 ```
 
-> 安全口径（三层非边界 / OS 级沙箱兜底 / 本地与对外两种模式 / 端点可见性）见 [docs/architecture/README.md](docs/architecture/README.md) 的「安全口径（canonical）」（§4.18）；本文件不重复论证。
+> 访问控制与隔离限制见[安全说明](#安全说明)。
 
 经 WS 提交 run 会真的跑 Agent（含 `shell`）⇒ 非回环入口（`lan` / `external`）能提交 run 时建议启用容器沙箱档（`--sandbox docker`），机制见 [`docs/guides/sandbox.md`](docs/guides/sandbox.md)。
 
+### 连接诊断与公网隧道
+
+- **证书与连接**。统一用 `heagent tls` 管理证书，子命令包括 `init`、`issue`、`rotate-key`、`fingerprint` 和 `verify`。用 `scripts/ws_tls_attest.py` 核验连接，`--self-check` 可离线自检。手动验证可配合 `scripts/ws_manual_probe.py` 和 `scripts/tls_ws_stub.py`，清理孤立容器用 `scripts/cleanup_orphan_containers.ps1`。
+- **cpolar 隧道**。用 `scripts/cpolar_tunnel.ps1` 启动隧道并读取公网地址，再用 `scripts/cpolar_selftest.ps1` 自检。默认 `tcp` 透传保留客户端 CA 或 pin 校验。`-Protocol http` 会在 cpolar 侧终止 TLS，导致 pin 不匹配。
+- **更新客户端地址**。公网地址只通过 `<数据根>/tmp/cpolar-address.txt` 共享，数据根为 `WorkspacePaths.data_root`（`~/.heagent/projects/<slug>/`）。用 `scripts/cpolar_publish.py --apply` 更新 App 的 `websocket_endpoint`，持续同步用 `--watch`。参数详见各脚本头部说明，测试见 `tests/test_cpolar_publish.py`。
+
 ## 工作流（`/loop`）
 
-声明式工作流：Markdown 定义步骤与门禁、代码只做解析与调度。
+`/loop` 由系统技能库提供，不随仓库分发。参数以 `SKILL.md` 为准，步骤、审批与验收见同包 `workflow.md` 和 `references/`。
 
-### `/loop`（目标驱动工作流）
+| 操作 | 命令 |
+| --- | --- |
+| 创建目标 | `/loop <目标描述>` |
+| 查询进度 | `/loop status` |
+| 推进一步 | `/loop next` |
+| 连续推进 | `/loop auto`，在授权范围内处理审批，保留验收和停点，不注册 cron 任务 |
 
-`/loop` 的执行契约由系统技能库中的 `loop` 技能包提供，不随本仓库分发。入口与参数见
-`SKILL.md`，步骤、验收与停点见同包 `workflow.md` 和 `references/`；使用时以技能包当前内容为准。
-
-- `/loop <目标描述>` 创建目标，`/loop next` 推进，`/loop status` 查看状态。
-- `/loop auto` 在授权范围内自主推进并处理审批门，仍须执行验收和门禁；它不注册 cron 任务。
-- 运行状态保存在 goal 目录的 `progress.md`，`docs/current` 指向当前 goal；规划与 story 状态保存在 goal 目录的 `tickets/`。
+`docs/current` 指向当前目标。目标目录下的 `progress.md` 记录进度，`tickets/` 保存任务及状态。
 
 历史规划与台账（`open-items.md` / `epic-overview.md` / `retrospective-all-cycles.md` ＋ 三代归档）位于 [`_bmad-output/`](_bmad-output/README.md)，不作为当前运行时配置；布局与守卫测试见 [架构总纲 §8.5](docs/architecture/README.md#85-台账与规划产物布局)。
 
@@ -295,13 +279,18 @@ HOOKS_ENABLED=false
 | `~/.heagent/projects/<slug>/sessions/` | 会话历史 |
 | `~/.heagent/projects/<slug>/ledger/` | 工具幂等记录 |
 
-会话、日志、编辑快照、run、ledger 和沙箱目录有保留期清理策略；技能、记忆与 Cron 不会自动删除。更早年代写在项目 `.heagent/` 下的 `sessions` / `user` 旧目录可用 `scripts/migrate_state_to_userhome.py`（默认 dry-run，`--apply` 实迁，迁 sessions 与 user 画像；runs / cron / memory 自 2026-12-09 起常驻声明区、不在其范围；任一目标非空则整批拒绝、一件不搬）迁移，其余旧目录人工清理；数据根里若还留着旧布局的 runs / cron / memory 残留（已不再被读），`heagent doctor` 的 `legacy_runtime_state` 会点名。HeAgent 不改 `.gitignore`：新项目要自己忽略 `.heagent/`，否则 runs（可能很大）会被误提交。**换过 slug 规则的那一代**（数据家根下的旧项目目录）用 `scripts/migrate_data_root_slug.py <工作区根> --apply` 搬过来：并集合并、永不覆盖，同名目录逐文件并、同名文件（如 `memory/MEMORY.md`）原样留下并打 `[keep]` 报出，退出码 2 = 需要你介入（有重名文件要选，或旧目录里的锁仍被别的进程持有 ⇒ 整批不搬，先停掉 heagent 进程再跑）。
+### 数据保留与迁移
+
+- **保留策略**。会话、日志、编辑快照、run、ledger 和沙箱按保留期清理。技能、记忆与 Cron 不自动删除。新项目请自行将 `.heagent/` 加入 `.gitignore`，避免提交运行记录。
+- **旧会话与用户画像**。`scripts/migrate_state_to_userhome.py` 默认预演，确认后加 `--apply`。只迁移项目 `.heagent/` 下的旧 `sessions` 和 `user`，任一目标非空时整批停止。其他旧目录需人工处理。
+- **旧运行数据**。自 2026-12-09 起，`runs`、`cron`、`memory` 保存在项目声明区。`heagent doctor` 通过 `legacy_runtime_state` 提示数据根中已停用的旧副本。
+- **项目目录名变更**。执行 `scripts/migrate_data_root_slug.py <工作区根> --apply` 合并目录，不覆盖同名文件。退出码 2 表示需要处理冲突。遇到 `[keep]` 时核对同名文件，遇到锁占用时整批停止，先退出 HeAgent 再重试。
 
 ## 安全说明
 
 HeAgent 能执行 shell、读写文件、调用外部 API，并把工具返回内容再次送入模型上下文。请始终假定不可信网页、文件、MCP server 和工具输出可能含 prompt injection。
 
-> 安全口径（三层非边界 / OS 级沙箱兜底 / 本地与对外两种模式 / 端点可见性）见 [docs/architecture/README.md](docs/architecture/README.md) 的「安全口径（canonical）」（§4.18）；本文件不重复论证。
+安全边界与端点可见性以[架构总纲 §4.18](docs/architecture/README.md#418-安全口径canonical)为准。
 
 - `firejail` 仅适用于 Linux；不可用时回退到 `passthrough`。Windows `winjob` 仅做进程级约束，不隔离文件系统。
 - Hooks 以当前用户权限执行本地命令，默认关闭；启用前必须确认仓库可信。
@@ -326,32 +315,45 @@ asyncio.run(main())
 
 ## 开发
 
+编码代理的操作与提交规则见 [CLAUDE.md](CLAUDE.md)。
+
+### 开发环境与检查
+
+从仓库根目录启动。`workspace_root` 取进程当前目录，从盘根启动会把整盘挂进容器沙箱。Windows 可用 `powershell scripts/start_heagent.ps1` 固定工作目录。
+
 ```bash
-pip install -e ".[dev]"                # 开发安装（Python 3.11+；gui / http / mcp 另有 extras）
-
-pytest                                 # 默认跳过 integration 与 benchmark
-pytest tests/test_agent_loop.py::TestAgentLoop::test_immediate_answer   # 单个用例
-pytest --cov --cov-report=term-missing # 覆盖率（门限 87%，CI 口径）
-pytest -m integration                  # 外部依赖集成测试
-
-# 静态检查（与 CI lint job 同参数）
-ruff check src tests scripts examples
-ruff format --check src tests scripts examples
-mypy src
-bandit -r src/ -ll
-
-python scripts/quality_gate.py         # 本地全门：契约快照 → 冒烟 → 回归+覆盖率 → lint → format → mypy → bandit（fail-fast）
-
-# 门禁红了的第一步：干净 HEAD 副本复跑同批用例，判「环境产物 vs 回归」
-python scripts/verify_baseline.py tests/test_cli_http_lifecycle.py -q
-
-mkdocs build --strict                  # CI 文档门；动 docs/ 后本地先跑（按需 pip install mkdocs "mkdocstrings[python]"）
+pip install -e ".[dev]"                # 开发依赖，可选功能按需另装
+pytest                                 # 默认跳过 integration 和 benchmark
+pytest tests/test_agent_loop.py::TestAgentLoop::test_immediate_answer
 ```
 
-门禁红了怎么分诊（`VERDICT: environmental / REGRESSION / clean / inconclusive`、耗时基线、marker 口径）见 [testing.md](docs/development/testing.md)。
+| 目的 | 命令 |
+| --- | --- |
+| 本地全量检查，失败即停 | `python scripts/quality_gate.py` |
+| 覆盖率（CI 门限 87%） | `pytest --cov --cov-report=term-missing` |
+| 外部依赖集成测试 | `pytest -m integration` |
+| 代码检查 | `ruff check src tests scripts examples` |
+| 格式检查 | `ruff format --check src tests scripts examples` |
+| 类型检查 | `mypy src` |
+| 安全扫描 | `bandit -r src/ -ll` |
+| 契约快照 | `python scripts/contract_snapshot.py --check` |
+| 修改 `docs/` 后检查文档 | 首次安装 `pip install -e ".[docs]"`，再运行 `mkdocs build --strict` |
 
-- **启动位置**：`workspace_root` = 进程 cwd，**必须在仓库根启动**（从盘根启动会把整盘挂进容器沙箱）；Windows 推荐 `powershell scripts/start_heagent.ps1`，它把 cwd 钉在仓库根再启动。
-- **发版**：两处版本同步 bump（`src/heagent/__init__.py::__version__` 与 `pyproject.toml`）＋ `CHANGELOG.md` 归节，契约由 `tests/test_release_workflow_contract.py` 钉死；其余机制见 [架构总纲 §八](docs/architecture/README.md#八技术规范)。
+检查失败时，用干净的 HEAD 副本复跑同一批用例。例如运行 `python scripts/verify_baseline.py tests/test_cli_http_lifecycle.py -q`，再按[测试指南](docs/development/testing.md)解读 `VERDICT`。
+
+### 扩展点
+
+| 扩展 | 实现与验证 |
+| --- | --- |
+| [Provider](docs/architecture/providers.md) | 实现 `send`、`stream` 和 `get_metadata`。测试放在 `tests/providers/`。 |
+| [Tool](docs/architecture/tools.md) | 在 `tools/builtins/` 中使用 `@tool(read_only=...)`，经 `tools/path_safety` 校验路径，在 `builtins/__init__.py` 注册。 |
+| Skill | 包内提供带 frontmatter 的 `SKILL.md`，通过 `SkillPackage` 类型化读取工作流资源。 |
+
+单元测试使用 `StubProvider` 模拟调用，避免请求真实 API。异步测试由 `pytest-asyncio` 自动驱动。包依赖和模块边界见[架构总纲](docs/architecture/README.md)。
+
+### 发版
+
+同步更新 `src/heagent/__init__.py` 的 `__version__` 与 `pyproject.toml` 的 `project.version`，使用 `X.Y.Z` 格式。将变更归入 `CHANGELOG.md` 对应版本，运行 `python -m pytest tests/test_release_workflow_contract.py -q` 核对版本与发布流程。
 
 ### 开发容器（devcontainer）
 
@@ -366,8 +368,6 @@ python scripts/quality_gate.py
 
 容器转发两条 listener 默认端口 9101 / 9201，与 `Settings` 默认值一致，
 改默认端口时须同步 `.devcontainer/devcontainer.json`（由 `tests/test_devcontainer_contract.py` 拦下）。
-
-模块依赖、测试与安全约束见 [CLAUDE.md](CLAUDE.md)。测试、代码、配置与历史文档的权威关系见 [文档索引](docs/README.md)。
 
 ## 深入阅读
 
