@@ -2,7 +2,7 @@
 
 ## Epic 细化
 
-2026-12-25 两次重切分别纳入 E95-S01 的委派夹具和 Docker 测试编码声明。保留 R01、R12、AD-C01 和无效父级拒绝行为，Epic 边界及完成条件不变。
+2026-12-25 E95-S01 在委派夹具和 Docker 测试编码声明之外，补充两处基线检查的修复范围。保留 R01、R12、AD-C01 和无效父级拒绝行为，Epic 边界及完成条件不变。
 
 按批准的[需求信封](../brief.md)和[架构](../architecture-climb/architecture-climb.md)划分。每条任务都有可观察的结果，完整路径见各清单的 `write_set`。跨 Epic 的前置写到具体任务，避免等待 Step 08 的最终状态。
 
@@ -20,11 +20,16 @@ E95-S01 在原写集中增加 `tests/test_agent_delegation.py`。第 136 行使�
 
 基线 `a13bbb2b` 和独立工作树的架构检查均在 `tests/test_sandbox_docker.py:209` 失败。E95-S01 对该文件的修改限于给 `subprocess.check_output(text=True)` 指定 UTF-8。保留原断言和架构守卫。E95-S02 依赖 E95-S01，两条串行修改该文件。依赖、并行组和术语不变。
 
-E95-S01 验收命令为 `python -m pytest -q tests/test_climb_identity.py tests/test_agent_delegation.py tests/test_sandbox_docker.py tests/test_architecture_contracts.py::test_explicit_utf8_encoding_for_subprocess_and_text_io`。
+基线 `5d212a38` 与 95.1 均未通过以下两项检查。两项修复只服务于本条验收，复用原票号和依赖。
+
+- `tests/test_shell_project_workspace.py:475` 原先假定 Docker 直接执行 `sh -c pwd`。挂载工作区时应核对 `sh -c <包装脚本> sh pwd`，确认脚本将第一个位置参数交给内层 Shell，`pwd` 独立传入。保留项目、会话和默认工作区挂载、目录失效时禁止启动及 Firejail 断言。缺少包装或命令传递错误须能判红。
+- `scripts/normalize_loop_workflow.py:10` 仅在模块说明后补一行空行。检查差异和 Ruff 格式，不执行该脚本，不修改技能包、Git 机制或 Docker 实现。
+
+局部通过后复跑 `python -m pytest -q` 和 `python -m ruff format --check src tests scripts examples`。E95-S01 验收命令为 `python -m pytest -q tests/test_climb_identity.py tests/test_agent_delegation.py tests/test_sandbox_docker.py tests/test_architecture_contracts.py::test_explicit_utf8_encoding_for_subprocess_and_text_io tests/test_shell_project_workspace.py && python -m ruff format --check scripts/normalize_loop_workflow.py`。
 
 | 任务 | 前置 | 覆盖 | 修改文件数 |
 |---|---|---|---|
-| E95-S01 · 旧入口启动并关联父子运行 | 无 | R01, R12 | 9 |
+| E95-S01 · 旧入口启动并关联父子运行 | 无 | R01, R12 | 11 |
 | E95-S02 · 隔离能力不足时停止运行 | 95.1 | R04, R12 | 13 |
 | E95-S03 · 跨 Shell 共享运行级临时目录 | 95.2 | R02, R04 | 10 |
 | E95-S04 · 确认运行目录回收 | 95.3 | R02, R03 | 8 |
