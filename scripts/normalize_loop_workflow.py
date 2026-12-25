@@ -7,6 +7,7 @@ Run this after installing or upgrading that package:
 
 The operation is idempotent and refuses to write outside the supplied package.
 """
+
 from __future__ import annotations
 
 import argparse

@@ -19,9 +19,10 @@ import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from weakref import WeakValueDictionary
 
 from heagent.config import ResolvedRuntimeConfig, Settings, resolve_runtime_config
-from heagent.engine.context import RunContext
+from heagent.engine.context import RunContext, RunStatus
 from heagent.engine.executor import ToolExecutor
 from heagent.engine.hooks import HookManager
 from heagent.engine.ledger import ExecutionLedger
@@ -173,6 +174,8 @@ class EngineContainer:
     sandbox_session_keep: bool | None = None
     runtime_config: ResolvedRuntimeConfig | None = field(default=None, repr=False)
     sandbox_decision: SandboxDecision | None = None
+    # 角色容器经 dataclasses.replace 派生，需共享登记；弱引用避免滞留未启动的上下文。
+    _runs: WeakValueDictionary[str, RunContext] = field(default_factory=WeakValueDictionary, repr=False, compare=False)
     # 进程内去重门：同一容器 prune_*_once 仅首次 run 触发（sub agent 继承父 engine 时不重复扫）。
     # 两门相互独立：ledger 与 runs 各自的清理互不阻塞（陈旧快照收尾另有独立标志）。
     _ledger_gate: _PruneGate = field(default_factory=_PruneGate, init=False, repr=False)
@@ -477,6 +480,7 @@ class EngineContainer:
         *,
         session_id: str | None = None,
         parent_run_id: str | None = None,
+        source: str | None = None,
         metadata: dict[str, Any] | None = None,
         workspace_root: str | None = None,
         state_root: str | None = None,
@@ -499,6 +503,12 @@ class EngineContainer:
         ``None`` = 保持既有行为（``RunContext`` 自己生成 uuid4），CLI / GUI / 子 Agent 全走这条。
         """
         root: str | None = workspace_root
+        kind = (metadata or {}).get("kind")
+        if kind == "cron" and root == "" and self.workspace_root is None:
+            # 旧调度器用空串表示未配置根，沿用策略根或 cwd。
+            root = None
+        if source is None and kind in ("cron", "subagent"):
+            source = kind
         if root is None:
             root = self.workspace_root
         if root is None:
@@ -517,6 +527,7 @@ class EngineContainer:
         fields: dict[str, Any] = {
             "session_id": session_id,
             "parent_run_id": parent_run_id,
+            "source": (source or "").strip() or "unknown",
             "workspace_root": root,
             "state_root": product_root,
             "metadata": dict(metadata or {}),
@@ -526,6 +537,7 @@ class EngineContainer:
             # 与「传 None」区分开（模型字段是 str，不接受 None）。
             fields["run_id"] = run_id
         ctx = RunContext(**fields)
+        self._check_identity(ctx)
         if self.sandbox_decision is not None:
             # 存模型本身而非 model_dump()：跨模块数据用 Pydantic（frozen），落盘时由
             # RunSnapshot.model_dump(mode="json") 统一降级成 dict，读回侧经模型校验取值。
@@ -559,7 +571,35 @@ class EngineContainer:
         else:
             # 开关关闭：清除 caller 预含键——残留会使 executor 误 bind 过期目录。
             ctx.metadata.pop("sandbox_workspace", None)
+        self._runs[ctx.run_id] = ctx
         return ctx
+
+    def register_run_context(self, ctx: RunContext, *, locked_resume: bool = False) -> None:
+        """预置或续跑上下文可能来自未经校验的 model_copy，执行前重新检查。"""
+        RunContext.model_validate(vars(ctx))
+        self._check_identity(ctx, locked_resume=locked_resume)
+        self._runs[ctx.run_id] = ctx
+
+    def _check_identity(self, ctx: RunContext, *, locked_resume: bool = False) -> None:
+        """新运行只能关联同一引擎中仍在运行的父级。"""
+        if ctx.parent_run_id is not None:
+            parent = self._runs.get(ctx.parent_run_id)
+            if parent is None or parent.status != RunStatus.RUNNING or ctx.parent_run_id == ctx.run_id:
+                raise ValueError("parent_run_id must identify a running parent in this engine")
+        existing = self._runs.get(ctx.run_id)
+        if existing is None or existing is ctx:
+            return
+        if not locked_resume:
+            raise ValueError("run_id already registered in this engine")
+        # 续跑可更新进度，但不能借同名快照改变运行归属。
+        for field_name in ("parent_run_id", "workspace_root", "state_root", "session_id", "started_at"):
+            if getattr(existing, field_name) != getattr(ctx, field_name):
+                raise ValueError(f"{field_name} does not match the registered run_id")
+
+    def unregister_run_context(self, ctx: RunContext) -> None:
+        """仅移除当前对象的登记，保留同 ID 的接替者和沙箱资源。"""
+        if self._runs.get(ctx.run_id) is ctx:
+            del self._runs[ctx.run_id]
 
     async def close_run(self, run_context: RunContext) -> None:
         """run 结束 teardown：清理该 run 的沙箱会话目录（保留/删除）。
@@ -570,6 +610,7 @@ class EngineContainer:
         """
         from heagent.tools.sandbox import pop_session
 
+        self.unregister_run_context(run_context)
         session = pop_session(run_context.run_id)
         if session is not None:
             await session.close(keep=self._session_keep_enabled())

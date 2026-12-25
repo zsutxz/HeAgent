@@ -129,13 +129,23 @@ async def test_delegates_thread_components_and_parent_run_id(monkeypatch) -> Non
 
     soul = SoulStore(global_path="/nonexistent/global.md", project_path="/nonexistent/project.md")
     facts = FactStore(path="/nonexistent/facts.md")
-    delegate_one, _ = build_subagent_delegates(
-        _StubProvider(),
-        soul=soul,
-        facts=facts,
-        parent_run_id="parent-1",
-    )
-    await delegate_one("any task", None, "be terse")
+    engine = EngineContainer(sandbox_session_workspace=False)
+    parent = engine.create_run_context(run_id="parent-1")
+    try:
+        delegate_one, _ = build_subagent_delegates(
+            _StubProvider(),
+            soul=soul,
+            facts=facts,
+            engine=engine,
+            parent_run_id=parent.run_id,
+        )
+        outcome = await delegate_one("any task", None, "be terse")
+    finally:
+        await engine.close_run(parent)
+
+    assert outcome.status == "ok"
+    assert outcome.run_id and outcome.run_id != parent.run_id
+    assert captured[0]["engine"] is engine
 
     assert captured[0]["soul"] is soul
     assert captured[0]["facts"] is facts

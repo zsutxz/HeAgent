@@ -4,12 +4,20 @@
 
 ## 4.12 运行时引擎 (`engine/`)
 
-`EngineContainer`（DI 容器）注入 `AgentLoop`，工具执行走**策略门控**：`PolicyEngine` 裁决 → `ToolExecutor` 分发 → `SafetyGuard` 检查。子 Agent 经 `parent_run_id` 继承父 `engine`。
+`EngineContainer`（DI 容器）注入 `AgentLoop`，工具执行走**策略门控**：`PolicyEngine` 裁决 → `ToolExecutor` 分发 → `SafetyGuard` 检查。子代理复用父运行的容器或派生角色容器，通过 `parent_run_id` 关联父运行。
+
+**运行身份与恢复（E95-S01）**
+
+- `EngineContainer.create_run_context` 每次生成独立的 `run_id`，HTTP 可指定合法 ID。`session_id` 只关联会话。`run_id` 和 `parent_run_id` 创建后不可改写。新运行初态为 `running`。
+- `source` 优先取显式来源。创建时未传来源可从 `metadata.kind` 识别 `cron` 和 `subagent`，其余缺省来源及缺字段的旧快照读作 `unknown`。来源只用于描述。工作区按参数、容器、策略、当前目录依次解析。旧 Cron 在容器未配置根时传入的空串按省略处理。
+- 容器及其派生角色容器共享进程内弱引用登记表。创建、注入及恢复时，指定的父级必须已登记、处于 `running` 且与本次 ID 不同。主循环在执行工具前拒绝无效的 `run_id`、空白 `workspace_root` 或无效的 `parent_run_id`，错误指出字段。
+- 普通创建和预置注入不能替换同 ID 的其他对象。恢复时，只有持有该运行的执行锁，且 `parent_run_id`、`workspace_root`、`state_root`、`session_id` 和 `started_at` 全部与原登记吻合，快照对象才能在发布启动事件前接替原对象。取锁失败或登记被拒时保留原登记。
+- 新建或恢复登记成功后，初始化异常或取消会立即注销本次对象。新建从调度启动维护和获取执行锁起就受此保护。异常注销和正常 `close_run` 都只移除仍指向该对象的登记，即使快照仍为 `running`，已注销的运行也不能再作父级。异常注销不清理沙箱资源。历史运行树仍可展示孤儿记录，单独恢复子运行需要其父级仍在同一容器体系内运行。
 
 | 模块 | 说明 |
 |------|------|
 | `container.py` | `EngineContainer` — DI 容器，`default(workspace_root=)` 装配全部服务；`create_run_context` 含 FR-1 沙箱会话目录解析（根锚定 workspace_root 回退链，开关开启时写 `metadata["sandbox_workspace"]`、关闭时清除预含键，失败显性抛异常） |
-| `context.py` | `RunContext`（run_id/session_id/parent_run_id/workspace_root/**state_root**/iteration/metadata）、`RunStatus`；`workspace_root` = 围栏基线，`state_root` = 运行产物落盘根（`None` 回退前者，worktree 隔离时钉容器根）；终态唯一写入口 `RunContext.mark_terminal`（C2：RUNNING→COMPLETED/FAILED 合法、终态再写显性失败；`touch` 是裸 setter 仅供迭代期刷新。取消路径不写终态——status 保持 RUNNING 可 resume） |
+| `context.py` | `RunContext`（run_id/session_id/parent_run_id/source/workspace_root/**state_root**/iteration/metadata）、`RunStatus`；`workspace_root` = 围栏基线，`state_root` = 运行产物落盘根（`None` 回退前者，worktree 隔离时钉容器根）；终态唯一写入口 `RunContext.mark_terminal`（C2：RUNNING→COMPLETED/FAILED 合法、终态再写显性失败；`touch` 是裸 setter 仅供迭代期刷新。取消路径不写终态——status 保持 RUNNING 可 resume） |
 | `approval.py` | `ApprovalHandler` 协议 + `ApprovalDecision`/`ApprovalRequest` + `ConsoleApprovalHandler`/`DenyAllApprovalHandler` — 交互式审批闭环 |
 | `tasks.py` | 后台任务进度注册表（四态 + 百分比单调 + TTL/条数淘汰；生产者侧 `TaskScope`，查询侧经入口层注入 `GET /api/tasks`） |
 | `hooks.py` | `HookConfig`/`HookManager` — 用户可配置事件钩子（PreToolUse/PostToolUse/SessionStart/SessionEnd）；PostToolUse 的**非空 stdout 进对话上下文**（以工具结果附注形态追加，单条 ≤2000 / 单次调用累计 ≤4000 字符，超限显式截断标记；注入点在 ledger 记账之后 ⇒ 幂等缓存只存原始工具输出） |

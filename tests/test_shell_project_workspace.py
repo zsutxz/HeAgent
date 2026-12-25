@@ -472,7 +472,10 @@ async def test_native_workspace_argv(tmp_path: Path, monkeypatch: pytest.MonkeyP
         argv = spawn.call_args.args[0]
         mount = argv.index("-v")
         assert argv[mount : mount + 4] == ["-v", f"{expected.as_posix()}:/workspace", "-w", "/workspace"]
-        assert argv[-3:] == ["sh", "-c", "pwd"]
+        assert argv[-5:-3] == ["sh", "-c"]
+        wrapper = argv[-3]
+        assert 'exec sh -c "$1"' in wrapper.splitlines()
+        assert argv[-2:] == ["sh", "pwd"]
 
     with bind_workspace_root(project):
         await check(project, 'cd "$HOME" || exit 1\npwd')

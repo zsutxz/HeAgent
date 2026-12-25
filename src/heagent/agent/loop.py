@@ -622,6 +622,7 @@ class AgentLoop:
         if self._run_context_template is not None:
             context = self._run_context_template
             self._run_context_template = None
+            self.engine.register_run_context(context)
             if session_id and context.session_id is None:
                 context.session_id = session_id
             return context

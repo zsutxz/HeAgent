@@ -4,8 +4,8 @@
 - 目标：climb
 - Initiative: docs/g8-climb/
 - Brainstorm: 未启用（`--brainstorm` 开启 Step 02B）
-- 状态：blocked
-- 当前步骤：step-05-define-scope-and-stories · 95.1 两处基线检查的修复范围已批准，待确认规划提交
+- 状态：in-progress
+- 当前步骤：step-06-implement-story · 95.2 隔离能力不足时停止运行
 
 ## 步骤状态
 
@@ -17,7 +17,7 @@
 | 03 | analyze-requirements | approved | [Step 03 需求定稿](step-03-analyze-requirements/analyze-requirements.md) |
 | 04 | design-architecture | approved | [Step 04 架构设计](step-04-design-architecture/design-architecture.md) |
 | 05 | define-scope-and-stories | approved | [规划](step-05-define-scope-and-stories/define-scope-and-stories.md) |
-| 06 | implement-story | blocked | |
+| 06 | implement-story | in-progress | |
 | 07 | epic-closeout（每个 epic 一次） | pending | |
 | 08 | system-integration-test | pending | |
 
@@ -25,7 +25,7 @@
 
 ## Epic 与 entry（Step 05 后维护，状态抄自 `tickets.py status`）
 
-E95–E99 共 16 条，95.1 在独立工作树中实现待验收。详见[依赖与清单](step-05-define-scope-and-stories/define-scope-and-stories.md)。
+E95–E99 共 16 条，95.1 已构建并通过条目审查，待最终集成验收。详见[依赖与清单](step-05-define-scope-and-stories/define-scope-and-stories.md)。
 
 ## 默认裁决账本（追加式，只增不改；Step 08 按「统一裁决表」逐行呈报）
 
@@ -84,14 +84,19 @@ E95–E99 共 16 条，95.1 在独立工作树中实现待验收。详见[依赖
 
 - 2026-12-25 用户原话「批准提交，继续 auto」，确认本地提交门 05 版本 eb89b61b7265 的五份规划文件并继续 G8 范围内自动推进。
 
+- 2026-12-25 规划 4b96b1e6 已提交，五文件及身份、B 和 05 复核通过。文档测试 6 通过，Ruff、mypy、严格构建通过。
+
+- 2026-12-25 95.1 新基线 4b96b1e6 写集检查通过。工作区 39 通过 1 失败转 40 通过，格式通过，全量 7108 通过，原阻塞清零。首个审查角色参数无效未启动，改用 tester。首审发现初始化失败后登记残留、原登记保留断言不足和文档缺少持锁例外。修复后第二轮审查通过，无遗留。父级校验、命令传递及恢复注销反证均先红后绿。
+- 2026-12-25 宿主复跑计划命令，联合验收 152 通过，身份 24、扩展回归 64 通过。全量 7114 通过、73 跳过、31 未选、1 预期失败。Ruff 646 文件格式、静态检查、mypy 258 文件、严格构建、静态契约、快照及 Bandit 通过。证据见 .heagent/tmp/g8-climb/95.1/ 下 regression-r2.log、entry-r2.log、recheck-r2.log、negative-r2.log。95.1 built，尚未整体放行。
+
 ## 交接块（下一轮入口）
 
-- 下一条：95.1 E95-S01（e95-run-isolation），确认并提交门 05 规划后复核 B 和 05，在新基线先恢复 utf8 中的 plan 和已有实现。
-- 票树实测：counts {'total': 16, 'planned': 16} / problems 空 / longest_remaining_chain ['95.1', '95.2', '95.3', '95.4', '96.1', '96.2', '96.3', '97.1', '97.2', '97.3', '98.1', '98.2', '98.4', '99.1', '99.2']
-- 必读：`.heagent/tmp/g8-climb/95.1/utf8/docs/g8-climb/tickets/e95-run-isolation/tickets/story-e95-s01-plan.md` · `tickets/e95-run-isolation/e95-run-isolation.md` · `tests/test_shell_project_workspace.py:475` · `scripts/normalize_loop_workflow.py:10`
-- 未关闭的门：已确认待提交 `docs(e95-s01): 补充工作区参数测试与脚本格式的验收范围`，限 brief.md、progress.md、Step 05 报告、E95 说明及 entries.toml。实现仍需全量单测和格式复验。
-- 本轮结论：主树规划已批准，尚未提交。`.heagent/tmp/g8-climb/95.1/utf8` 保留 5d212a38 上的 95.1 blocked 和 15 条 planned，无独立候选，不重复派发。
-- 宿主上下文水位：低（收口 0 条，未压缩，全量门禁 1 轮，任何档位都不是停点，下一轮先核对规划提交）
+- 下一条：95.2 E95-S02（e95-run-isolation），先按新基线核对写集并制定 plan。
+- 票树实测：counts {'total': 16, 'review': 1, 'planned': 15} / problems 空 / longest_remaining_chain ['95.1', '95.2', '95.3', '95.4', '96.1', '96.2', '96.3', '97.1', '97.2', '97.3', '98.1', '98.2', '98.4', '99.1', '99.2']
+- 必读：`tickets/e95-run-isolation/tickets/story-e95-s01-plan.md` · `tickets/e95-run-isolation/e95-run-isolation.md` · `architecture-climb/architecture-climb.md` 的 AD-C02
+- 未关闭的门：95.2 写集与隔离准入验证。
+- 本轮结论：95.1 复审通过，父级登记只在同一引擎及角色副本有效，初始化失败或取消后注销。
+- 宿主上下文水位：中（收口 1 条，未压缩，全量门禁 3 轮，任何档位都不是停点，下一轮先读交接块）
 
 ## 开放问题
 

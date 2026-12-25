@@ -211,6 +211,7 @@ def test_workspace_git_config_in_container_shell(tmp_path, preconfigured):
         cwd=tmp_path,
         env=env,
         text=True,
+        encoding="utf-8",
         timeout=10,
     )
     assert output.splitlines() == (["/existing"] if preconfigured else []) + ["/workspace", "0"]

@@ -526,9 +526,14 @@ async def init_or_resume(
         # 执行权闸门（H1）：**先取锁、再做任何盘上动作**（emit / SessionStart / 检查点）。
         # 对一条正被别的执行者跑着的 run，连写都不该发生 —— 这条 run 已经有主了。
         exec_lock = None
+        registered = False
         if not _resume.execution_lock_held:
             exec_lock = await _acquire_execution_lock(loop, _resume.run_context.run_id, resuming=True)
         try:
+            loop.engine.register_run_context(
+                _resume.run_context, locked_resume=_resume.execution_lock_held or exec_lock is not None
+            )
+            registered = True
             resume_details: dict[str, Any] = {"resume": True, "stream": stream}
             # 自动续跑：details 加 ``trigger="auto"`` 而**不改事件类型**；手工 ``resume()`` 的快照不带该标记。
             if is_auto_resume(_resume.run_context):
@@ -569,6 +574,8 @@ async def init_or_resume(
                 execution_lock=exec_lock,
             )
         except BaseException as exc:
+            if registered:
+                loop.engine.unregister_run_context(_resume.run_context)
             # 取锁之后、交给循环体之前的失败（hook / 检查点写盘 / 取消）：锁不能跟着泄漏到进程退出
             # ——泄漏的后果是这条 run 到进程死前都续不了。用户打断 ⇒ 关锁前先把标记落进盘上旧快照。
             await record_init_cancel(loop, _resume.run_context.run_id, exc)
@@ -597,16 +604,18 @@ async def init_new_run(
     """
     # 维护三步整体挪出首响路径（T-20261130-6 方案 A）：顺序约束与 auto-resume 处置随迁到
     # _schedule_startup_maintenance（resume 档挂起清单最坏晚一个投递点取走，不丢）。
-    _schedule_startup_maintenance(loop)
     state = AgentState(max_iterations=loop.max_iterations)
     accumulated = TokenUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
     # 历史注入窗口的裁剪摘要（None = 没裁）；事件在 run_started **之后**发，故先攒在这里。
     trimmed: dict[str, int] | None = None
     run_context = loop._ensure_run_context(session_id=session_id)
-
-    # 执行权闸门：取在**首条盘上写入之前**，锁与快照同生命周期。``resuming=False`` ⇒ 拿不到只记
-    # WARNING 照常跑（``run_id`` 本次新铸，没有第二个执行者；见 ``_acquire_execution_lock``）。
-    exec_lock = await _acquire_execution_lock(loop, run_context.run_id, resuming=False)
+    try:
+        _schedule_startup_maintenance(loop)
+        # 首次写盘前取锁，此阶段中断时还没有本次运行的快照。
+        exec_lock = await _acquire_execution_lock(loop, run_context.run_id, resuming=False)
+    except BaseException:
+        loop.engine.unregister_run_context(run_context)
+        raise
     try:
         # 拼装系统提示词（注入 soul/context/skills/facts/profile），先落 SYSTEM——
         # 严格模板（如 Ollama）要求 SYSTEM 必须是消息数组的第一条。本 run 的
@@ -686,6 +695,7 @@ async def init_new_run(
             execution_lock=exec_lock,
         )
     except BaseException as exc:
+        loop.engine.unregister_run_context(run_context)
         # 初始化中途失败（系统提示词装配 / 会话读盘 / 快照写盘 / 取消）：锁不得泄漏到进程退出。
         # 快照已写出后才被打断的用户取消，趁还持着执行权锁先把标记落盘。
         await record_init_cancel(loop, run_context.run_id, exc)

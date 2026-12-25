@@ -64,13 +64,14 @@ class RunContext(BaseModel):
 
     # 本 run 唯一标识（uuid4 十六进制）；亦作 RunStore 快照文件名与 ledger 幂等键组成部分。钉 id 的
     # 调用方（HTTP 入口）传进越界片段 / 分隔符时在字段校验上显性失败，不会落成一个文件名。
-    run_id: str = Field(default_factory=lambda: uuid4().hex, pattern=RUN_ID_PATTERN)
+    run_id: str = Field(default_factory=lambda: uuid4().hex, pattern=RUN_ID_PATTERN, frozen=True)
     # 会话 id（跨轮对话历史）；交互模式按此自动保存 / 恢复消息。
     session_id: str | None = None
+    source: str = "unknown"
     # 父 run 的 run_id；子 Agent 经此挂到父 run 树（build_run_tree 聚合依据）。
-    parent_run_id: str | None = None
+    parent_run_id: str | None = Field(default=None, frozen=True)
     # 工作区根目录（绝对路径）；PolicyEngine 路径围栏与 file 工具的基线。
-    workspace_root: str = Field(default_factory=lambda: str(Path.cwd().resolve()))
+    workspace_root: str = Field(default_factory=lambda: str(Path.cwd().resolve()), pattern=r"\S")
     # 运行产物落盘根（工具审计 / 台账等进程级持久记录的基线）；``None`` ⇒ 回退
     # ``workspace_root``。二者只在「围栏根与产物根必须分离」时不同——Story 在独立
     # git worktree 里跑时围栏钉 worktree（写集审计基线随之），而审计台账须落主工作区，
