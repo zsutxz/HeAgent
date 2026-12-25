@@ -4,6 +4,8 @@
 
 2026-12-25 E95-S01 在委派夹具和 Docker 测试编码声明之外，补充两处基线检查的修复范围。保留 R01、R12、AD-C01 和无效父级拒绝行为，Epic 边界及完成条件不变。
 
+2026-12-25 E95-S02 按 AD-C02 补齐既有回退测试、配置说明和用户可见诊断的修改范围。R04、R12 与完成条件保持原文。
+
 按批准的[需求信封](../brief.md)和[架构](../architecture-climb/architecture-climb.md)划分。每条任务都有可观察的结果，完整路径见各清单的 `write_set`。跨 Epic 的前置写到具体任务，避免等待 Step 08 的最终状态。
 
 | Epic 与清单 | 需求 | 主要决策 | 依赖交付 |
@@ -27,10 +29,16 @@ E95-S01 在原写集中增加 `tests/test_agent_delegation.py`。第 136 行使�
 
 局部通过后复跑 `python -m pytest -q` 和 `python -m ruff format --check src tests scripts examples`。E95-S01 验收命令为 `python -m pytest -q tests/test_climb_identity.py tests/test_agent_delegation.py tests/test_sandbox_docker.py tests/test_architecture_contracts.py::test_explicit_utf8_encoding_for_subprocess_and_text_io tests/test_shell_project_workspace.py && python -m ruff format --check scripts/normalize_loop_workflow.py`。
 
+E95-S02 依赖已构建的 E95-S01。`tests/test_coverage_sandbox.py` 与 `tests/test_winjob_backend.py` 要求后端不可用时调用宿主，`tests/test_cli_display.py` 与 `tests/test_cli_http.py` 还要求提示或状态显示已回退。原写集无法同时满足这些断言和 AD-C02，故将对应测试、配置注释、CLI 提示和使用说明纳入同一条验收。
+
+- 隔离可用时按请求执行。后端缺失、探测失败、能力不明或目录不可写时拒绝运行，核对能力、后端、阶段以及宿主命令零调用。运行中发生隔离失败时验证同批尚未启动的工具和后续批次均不执行，覆盖新建和恢复入口。
+- `auto` 保留默认值，探测失败不得隐式透传。以显式 `passthrough` 为正向对照。CLI 和 HTTP 状态须区分拒绝与显式非隔离，保留既有协议字段。不得通过全局夹具切换默认模式或跳过旧用例来消除失败。
+- 命令见 [E95 清单](../tickets/e95-run-isolation/entries.toml) 中 E95-S02 的 `verify`，含后端、配置、提示和状态回归。再跑全量单测、静态检查与严格文档构建。模拟后端的结果与实机证据分别记录。
+
 | 任务 | 前置 | 覆盖 | 修改文件数 |
 |---|---|---|---|
 | E95-S01 · 旧入口启动并关联父子运行 | 无 | R01, R12 | 11 |
-| E95-S02 · 隔离能力不足时停止运行 | 95.1 | R04, R12 | 13 |
+| E95-S02 · 隔离能力不足时停止运行 | 95.1 | R04, R12 | 35 |
 | E95-S03 · 跨 Shell 共享运行级临时目录 | 95.2 | R02, R04 | 10 |
 | E95-S04 · 确认运行目录回收 | 95.3 | R02, R03 | 8 |
 | E96-S01 · 委派时收窄授权 | 95.4 | R01, R05 | 10 |

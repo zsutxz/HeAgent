@@ -4,8 +4,8 @@
 - 目标：climb
 - Initiative: docs/g8-climb/
 - Brainstorm: 未启用（`--brainstorm` 开启 Step 02B）
-- 状态：in-progress
-- 当前步骤：step-06-implement-story · 95.2 隔离能力不足时停止运行
+- 状态：waiting_user
+- 当前步骤：step-05-define-scope-and-stories · 95.2 写集重切已批准，待确认规划提交
 
 ## 步骤状态
 
@@ -89,13 +89,21 @@ E95–E99 共 16 条，95.1 已构建并通过条目审查，待最终集成验�
 - 2026-12-25 95.1 新基线 4b96b1e6 写集检查通过。工作区 39 通过 1 失败转 40 通过，格式通过，全量 7108 通过，原阻塞清零。首个审查角色参数无效未启动，改用 tester。首审发现初始化失败后登记残留、原登记保留断言不足和文档缺少持锁例外。修复后第二轮审查通过，无遗留。父级校验、命令传递及恢复注销反证均先红后绿。
 - 2026-12-25 宿主复跑计划命令，联合验收 152 通过，身份 24、扩展回归 64 通过。全量 7114 通过、73 跳过、31 未选、1 预期失败。Ruff 646 文件格式、静态检查、mypy 258 文件、严格构建、静态契约、快照及 Bandit 通过。证据见 .heagent/tmp/g8-climb/95.1/ 下 regression-r2.log、entry-r2.log、recheck-r2.log、negative-r2.log。95.1 built，尚未整体放行。
 
+- 2026-12-25 95.1 经 scope_guard.py commit 提交 9e49e8e2，12 文件和身份复核通过，主树快进同步。dispatch 唯一候选 95.2。预检发现 tests/test_coverage_sandbox.py:369、tests/test_winjob_backend.py:77、tests/test_cli_display.py:223、tests/test_cli_http.py:145 等要求自动透传或报告已回退。原 13 文件无法覆盖 AD-C02，写入前回门 05，未创建 95.2 plan 或修改实现。
+- 2026-12-25 规划首次委派超限，第二次返回增量，宿主复核源码、批准需求、文档、用例与清单。仅 95.2 写集新增 10 份测试、6 份配置与 CLI 源文件、6 份文档与示例，合计 35 个允许路径。5 个 Epic、16 条任务覆盖 R01–R12，依赖、冻结段、并行组不变，未闭合变更 0。
+- LO-APPROVED 05 75a7826394e817803393c72fd03ba0d8139c0d02fe4ab426c46cf6179737d20d auto 2026-12-25 用户原话「批准提交，继续 auto」，auto 模式自动放行门 05，范围为完整 G8 清单及 95.2 隔离准入回归、提示与文档。新增规划提交待确认。
+
+- 2026-12-25 95.2 规划验证：文档测试 6 通过，文档测试文件 Ruff、mypy 和严格文档构建通过。
+
+- 2026-12-25 用户原话「批准提交，继续 auto」，确认提交门 05 版本 75a7826394e8 的五份规划文件，继续 G8 既定范围的自动审批与验收后放行。
+
 ## 交接块（下一轮入口）
 
-- 下一条：95.2 E95-S02（e95-run-isolation），先按新基线核对写集并制定 plan。
+- 下一条：95.2 E95-S02（e95-run-isolation），确认并提交新规划，核对 B 和 05 后过 before，先写 plan 再实现。
 - 票树实测：counts {'total': 16, 'review': 1, 'planned': 15} / problems 空 / longest_remaining_chain ['95.1', '95.2', '95.3', '95.4', '96.1', '96.2', '96.3', '97.1', '97.2', '97.3', '98.1', '98.2', '98.4', '99.1', '99.2']
 - 必读：`tickets/e95-run-isolation/tickets/story-e95-s01-plan.md` · `tickets/e95-run-isolation/e95-run-isolation.md` · `architecture-climb/architecture-climb.md` 的 AD-C02
-- 未关闭的门：95.2 写集与隔离准入验证。
-- 本轮结论：95.1 复审通过，父级登记只在同一引擎及角色副本有效，初始化失败或取消后注销。
+- 未关闭的门：已确认待提交 `docs(e95-s02): 将隔离拒绝的回归测试与用户提示纳入验收范围`，限 brief.md、progress.md、Step 05 报告、E95 说明及 entries.toml。
+- 本轮结论：95.1 已提交 9e49e8e2，保留 built。95.2 仅完成写集重切，按 AD-C02 验证拒绝及显式非隔离两条路径。
 - 宿主上下文水位：中（收口 1 条，未压缩，全量门禁 3 轮，任何档位都不是停点，下一轮先读交接块）
 
 ## 开放问题
