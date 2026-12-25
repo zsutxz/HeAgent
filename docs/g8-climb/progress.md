@@ -5,7 +5,7 @@
 - Initiative: docs/g8-climb/
 - Brainstorm: 未启用（`--brainstorm` 开启 Step 02B）
 - 状态：waiting_user
-- 当前步骤：step-05-define-scope-and-stories · 95.2 写集重切已批准，待确认规划提交
+- 当前步骤：step-05-define-scope-and-stories · 95.2 计划核对后补充写集，待确认提交
 
 ## 步骤状态
 
@@ -17,7 +17,7 @@
 | 03 | analyze-requirements | approved | [Step 03 需求定稿](step-03-analyze-requirements/analyze-requirements.md) |
 | 04 | design-architecture | approved | [Step 04 架构设计](step-04-design-architecture/design-architecture.md) |
 | 05 | define-scope-and-stories | approved | [规划](step-05-define-scope-and-stories/define-scope-and-stories.md) |
-| 06 | implement-story | in-progress | |
+| 06 | implement-story | blocked | |
 | 07 | epic-closeout（每个 epic 一次） | pending | |
 | 08 | system-integration-test | pending | |
 
@@ -97,13 +97,23 @@ E95–E99 共 16 条，95.1 已构建并通过条目审查，待最终集成验�
 
 - 2026-12-25 用户原话「批准提交，继续 auto」，确认提交门 05 版本 75a7826394e8 的五份规划文件，继续 G8 既定范围的自动审批与验收后放行。
 
+- 2026-12-25 门 05 规划 3f4263d5 本地提交，身份、五份文件、B 和 05 核对通过。文档测试 6 通过，Ruff、mypy、严格构建通过。
+
+- 2026-12-25 95.2 在独立树 `.heagent/tmp/g8-climb/95.2/work` 完成草稿，before 和 after 通过。基线 3f4263d5 复跑 6 个旧用例均通过（同级 conflicts.log），确认工作区、无 runner 分支依赖宿主回退。写集缺项，已 mark blocked，未改实现或测试。其余 14 条依赖 95.2。
+- 2026-12-25 规划首轮委派超限，第二轮建议中保留隐式透传及重开 95.1 的部分与 AD-C02 冲突，未采纳。宿主复核基线和已批准需求，仅补 95.2 的两份冲突测试、三份旧入口局部夹具及一份配置说明。5 个 Epic、16 条任务覆盖 R01–R12，依赖与并行不变。未闭合变更 0。
+- LO-APPROVED 05 85d5117008e09ff1a6687ce4360f4b4a275c0a36df53d452c0956c996dbda434 auto 2026-12-25 用户原话「批准提交，继续 auto」，auto 模式自动放行门 05，范围为 G8 全清单及 95.2 工作区、执行器、局部夹具与说明，新增规划待提交。
+
+- 2026-12-25 95.2 补充规划验证通过。文档测试 6 通过，相关测试 Ruff、mypy 和严格文档构建通过。
+
+- 2026-12-25 用户原话「批准提交,继续auto」，确认本地提交门 05 版本 85d5117008e0 的五份规划文件并继续 G8 自动推进。
+
 ## 交接块（下一轮入口）
 
-- 下一条：95.2 E95-S02（e95-run-isolation），确认并提交新规划，核对 B 和 05 后过 before，先写 plan 再实现。
+- 下一条：95.2 E95-S02（e95-run-isolation），确认提交后复核 B 和 05，按新基线过 before，恢复 work 中已有草稿，保留冻结段并登记写集变更后再实现。
 - 票树实测：counts {'total': 16, 'review': 1, 'planned': 15} / problems 空 / longest_remaining_chain ['95.1', '95.2', '95.3', '95.4', '96.1', '96.2', '96.3', '97.1', '97.2', '97.3', '98.1', '98.2', '98.4', '99.1', '99.2']
-- 必读：`tickets/e95-run-isolation/tickets/story-e95-s01-plan.md` · `tickets/e95-run-isolation/e95-run-isolation.md` · `architecture-climb/architecture-climb.md` 的 AD-C02
-- 未关闭的门：已确认待提交 `docs(e95-s02): 将隔离拒绝的回归测试与用户提示纳入验收范围`，限 brief.md、progress.md、Step 05 报告、E95 说明及 entries.toml。
-- 本轮结论：95.1 已提交 9e49e8e2，保留 built。95.2 仅完成写集重切，按 AD-C02 验证拒绝及显式非隔离两条路径。
+- 必读：`.heagent/tmp/g8-climb/95.2/work/docs/g8-climb/tickets/e95-run-isolation/tickets/story-e95-s02-plan.md` · `tickets/e95-run-isolation/e95-run-isolation.md` · `tickets/e95-run-isolation/entries.toml` · AD-C02
+- 未关闭的门：已确认待提交 `docs(e95-s02): 补齐工作区会话与执行器的隔离回归范围`，限 brief.md、progress.md、Step 05 报告、E95 说明及 entries.toml。
+- 本轮结论：主树 3f4263d5，95.1 built。95.2 独立树 1 review、1 in-progress（blocked）、14 planned，无独立候选。新写集 41 个允许路径，禁止全局覆盖默认配置。
 - 宿主上下文水位：中（收口 1 条，未压缩，全量门禁 3 轮，任何档位都不是停点，下一轮先读交接块）
 
 ## 开放问题
