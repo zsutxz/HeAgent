@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -25,6 +27,7 @@ from heagent.tools.sandbox.docker import (
     _docker_spawn,
     _git_metadata_mounts,
     _GIT_METADATA_WHITELIST,
+    _WORKSPACE_SHELL,
     build_run_argv,
 )
 from heagent.tools.sandbox.process import _TIMEOUT_RESULT, _format_result
@@ -172,6 +175,8 @@ def test_run_argv_shape_with_and_without_workspace():  # 判据5：argv 形状�
         "python:3.11-slim",
         "sh",
         "-c",
+        _WORKSPACE_SHELL,
+        "sh",
         "echo hi",
     ]
     no_ws = build_run_argv(
@@ -183,7 +188,32 @@ def test_run_argv_shape_with_and_without_workspace():  # 判据5：argv 形状�
         command="true",
     )
     assert "-v" not in no_ws and "-w" not in no_ws
+    assert no_ws[-4:] == ["img", "sh", "-c", "true"]
     assert "--env" not in no_ws  # env 隔离落点：不透传任何宿主环境变量
+
+
+@pytest.mark.skipif(os.name != "posix" or not shutil.which("git"), reason="requires POSIX shell and Git")
+@pytest.mark.parametrize("preconfigured", [False, True])
+def test_workspace_git_config_in_container_shell(tmp_path, preconfigured):
+    argv = build_run_argv(
+        docker_path="docker",
+        image="img",
+        network="none",
+        name="n",
+        workspace=tmp_path,
+        command='git config --get-all safe.directory && printf "%s\\n" "$#"',
+    )
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
+    if preconfigured:
+        env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="safe.directory", GIT_CONFIG_VALUE_0="/existing")
+    output = subprocess.check_output(  # noqa: S603
+        argv[argv.index("img") + 1 :],
+        cwd=tmp_path,
+        env=env,
+        text=True,
+        timeout=10,
+    )
+    assert output.splitlines() == (["/existing"] if preconfigured else []) + ["/workspace", "0"]
 
 
 # ---------------------------------------------------------------------------
@@ -1476,13 +1506,17 @@ def test_run_argv_is_byte_exact_and_reuses_no_container(tmp_path: Path) -> None:
         "heagent-sandbox:3.11-gates",
         "sh",
         "-c",
+        _WORKSPACE_SHELL,
+        "sh",
         "python -c 'print(1)'",
     ]
     assert argv == expected
 
     # 复用形态的三种典型痕迹逐个排除（`--rm` 是「一次性」的正面证据）。
     forbidden = ("--reuse", "--container-id", "--volumes-from", "exec", "create", "start")
-    assert not [item for item in argv if any(token in item for token in forbidden)]
+    # 只检查 Docker 子命令与选项，容器内的 exec sh 用于替换启动进程。
+    options = argv[: argv.index("heagent-sandbox:3.11-gates")]
+    assert not [item for item in options if any(token in item for token in forbidden)]
     assert "--rm" in argv
 
 

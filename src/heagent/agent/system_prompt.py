@@ -304,6 +304,13 @@ def _shell_workspace_block(sandbox_workspace: str | None, container_workdir: str
     )
 
 
+_SKILL_SCRIPT_HINT = (
+    "Before running a skill script in the sandbox, check HEAGENT_SKILL_ROOT. "
+    "Use it only if it points to the requested skill. Skills may be mounted read-only outside the workspace. "
+    "Check skill_read_resource before reporting a missing resource.\n"
+)
+
+
 def _skills_block(skills: SkillStore | None, prompt: str, settings: Settings | None = None) -> str | None:
     """``<skills>``：按 prompt 相似度匹配并注入技能正文（含 ``record_usage`` 副作用）。
 
@@ -347,7 +354,7 @@ def _skills_block(skills: SkillStore | None, prompt: str, settings: Settings | N
             "You can use skill_list to see all skills, skill_load to read one by name, "
             "skill_read_resource to read a package-local resource by name, "
             "skill_create to add new ones, or skill_update to modify.\n"
-            "</skills>"
+            f"{_SKILL_SCRIPT_HINT}</skills>"
         )
 
     if not skills.list_skills():
@@ -359,7 +366,7 @@ def _skills_block(skills: SkillStore | None, prompt: str, settings: Settings | N
         "You can use skill_create to save reusable patterns, skill_list to browse existing skills, "
         "skill_load to read one by name, skill_read_resource to read a package-local resource by name, "
         "or skill_update to refine them.\n"
-        "</skills>"
+        f"{_SKILL_SCRIPT_HINT}</skills>"
     )
 
 

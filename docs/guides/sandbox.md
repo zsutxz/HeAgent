@@ -97,7 +97,7 @@ _execute_in_sandbox()
 
 - 每命令 `docker run --rm --pull=never --name heagent-<hex>`；
 - `--cap-drop=ALL` + `--security-opt no-new-privileges` + `--user sandbox`（非 root）；
-- **不传 `--env`** ⇒ 容器内看不到宿主环境变量；
+- 命令沙箱只注入固定的技能挂载路径，不透传宿主环境变量；
 - 资源限额旗标**必须排在 IMAGE 之前**（排在镜像名之后会被 `docker run` 当成容器内命令参数，静默失效）；
 - `sandbox_docker_digest` 非空 ⇒ 首 run 前 `docker image inspect` 校验 repo digest，不符显性拒绝；
 - 超时 / 取消 ⇒ `docker kill -- <name>` → 校验 `.State.Running` → 仍活着则 `rm -f` 兜底；
@@ -314,7 +314,7 @@ MCP stdio 不放松）；② 后端 `tier.can_relax_approval` 为真；③ 后�
     唯一仍需宿主的门是 `mkdocs build --strict`（缺 `mkdocstrings`）；
   - 文件工具的工作区根是宿主 Windows 路径，`/workspace/...` 这类绝对路径会被判 `outside workspace`，
     在工具里应使用相对路径；
-  - `git` 需 `-c safe.directory=/workspace`（挂载后 uid 不匹配），且容器内无 git identity。
+  - 绑定工作区时，命令沙箱会为 Git 及其子进程追加 `safe.directory=/workspace`，兼容挂载后的 UID 差异。容器内仍需单独指定 Git 提交身份。
 
 ## 7. 从沙箱容器内**无法**验证的项
 

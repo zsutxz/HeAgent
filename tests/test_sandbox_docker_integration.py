@@ -282,9 +282,7 @@ async def test_real_git_metadata_mounts_are_read_only(tmp_path: Path):
     ③ 段先 ``echo t > t.txt`` 造真实改动再 add/commit：基线仓库已在宿主提交过，干净工作树上
     ``git commit`` 必然以 ``nothing to commit`` 非零退出 ⇒ 实现正确时也必红。
 
-    容器内 git 一律带 ``-c safe.directory=/workspace``——挂载后容器 uid 与宿主属主不匹配
-    （``docs/guides/sandbox.md`` §6），不带它三段都会被 ownership 检查挡在 git 之前，判据就退化成
-    「git 根本没跑起来」。
+    容器内直接运行 Git，并通过 Python 子进程核对工作区信任配置。
 
     宿主前提（缺则显性 skip，不计入判据）：① 宿主有 `git`（造基线仓库）；② 宿主属主与容器
     ``sandbox`` uid 对齐（Linux 宿主上不齐会让 ③ 段的 `git add` 因权限失败——那是环境红，不是
@@ -316,17 +314,21 @@ async def test_real_git_metadata_mounts_are_read_only(tmp_path: Path):
     assert base.returncode == 0, f"host git commit failed: {base.stderr[-500:]}"
 
     command = (
+        "git status --porcelain || exit 1\n"
+        "python -c 'import subprocess; "
+        'print("trusted=" + subprocess.check_output(["git", "config", "--get", "safe.directory"], text=True).strip())'
+        "' || exit 1\n"
         "echo ===hooks===\n"
         '( echo x > .git/hooks/pre-commit ) 2>&1; echo "hooks_rc=$?"\n'
         "echo ===config===\n"
-        'git -c safe.directory=/workspace config --local core.pager cat 2>&1; echo "config_rc=$?"\n'
+        'git config --local core.pager cat 2>&1; echo "config_rc=$?"\n'
         # 直接追加是 config 挂载最朴素的写路径，失败文案由内核给定（必带只读签名）；git 自己的
         # lock + rename 文案随版本变化，只当 rc 来源、不当签名来源。
         '( echo "core.pager = cat" >> .git/config ) 2>&1; echo "config_write_rc=$?"\n'
         "echo ===commit===\n"
         # 先造真实改动：干净工作树上 commit 必以「nothing to commit」非零退出（F1 回归形态）。
-        "( echo t > t.txt && git -c safe.directory=/workspace add -A && "
-        "git -c safe.directory=/workspace -c user.name=t -c user.email=t@example.com commit -m t ) 2>&1; "
+        "( echo t > t.txt && git add -A && "
+        "git -c user.name=t -c user.email=t@example.com commit -m t ) 2>&1; "
         'echo "commit_rc=$?"\n'
     )
     runner = DockerRunner(image=IMAGE)
@@ -337,6 +339,7 @@ async def test_real_git_metadata_mounts_are_read_only(tmp_path: Path):
         "git blocked by ownership, not mounts（若是 Permission denied，先查宿主属主与容器 uid 是否对齐，"
         f"见 docs/guides/sandbox.md §6）: {result[:300]}"
     )
+    assert "trusted=/workspace" in result.splitlines(), result
     problems = _git_metadata_probe_problems(result)
     assert problems == [], f"AD-84-2 只读面未达成 {problems}\n--- container output ---\n{result[:1500]}"
 

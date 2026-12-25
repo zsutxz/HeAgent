@@ -658,6 +658,8 @@ class TestSkillInjection:
 
         system_msgs = [m for m in captured if m.role == Role.SYSTEM]
         assert len(system_msgs) == 1
+        assert "HEAGENT_SKILL_ROOT" in system_msgs[0].content
+        assert "skill_read_resource" in system_msgs[0].content
         assert "<skills>" in system_msgs[0].content
 
     @pytest.mark.asyncio
@@ -684,6 +686,8 @@ class TestSkillInjection:
 
         system_msgs = [m for m in captured if m.role == Role.SYSTEM]
         assert len(system_msgs) == 1
+        assert "HEAGENT_SKILL_ROOT" in system_msgs[0].content
+        assert "skill_read_resource" in system_msgs[0].content
         assert "No skills matched" in system_msgs[0].content
         assert "deploy_skill" not in system_msgs[0].content
 

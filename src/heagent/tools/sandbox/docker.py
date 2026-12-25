@@ -7,7 +7,7 @@
 工具执行不需要网；bridge 须显式配置开启——配置面见台账 53-2，本模块只吃构造参数）。
 
 ⚠ 边界口径：OS 级强隔离兜底，**非绝对边界**（宿主内核 / Docker daemon 自身的逃逸风险
-仍在）。env 隔离发生在**容器边界**：``docker run`` 不传 ``--env`` ⇒ 容器内看不到宿主任何
+仍在）。env 隔离发生在**容器边界**：``docker run`` 只设置固定的容器路径，不透传宿主
 环境变量（宿主侧 docker CLI 进程继承宿主 env 与既有后端一致，不是暴露面——载荷在容器内）。
 
 降级立场：``available=False``（CLI 缺席 / daemon 不可达）⇒ WARNING + 退 Passthrough
@@ -329,6 +329,15 @@ def hardening_flags(*, user: str, memory_limit_mb: int = 0, pids_limit: int = 0)
     return flags
 
 
+# 挂载后容器 UID 可能与宿主属主不同。只追加当前绑定的工作区，保留镜像已有的 Git 配置。
+# 用户命令作为独立参数交给新的 sh，避免拼接脚本文本或改变命令的参数列表。
+_WORKSPACE_SHELL = f'''n=${{GIT_CONFIG_COUNT:-0}}
+case "$n" in *[!0-9]*|0?*) exec sh -c "$1" ;; esac
+export "GIT_CONFIG_KEY_$n=safe.directory" "GIT_CONFIG_VALUE_$n={CONTAINER_WORKDIR}"
+export GIT_CONFIG_COUNT=$((n + 1))
+exec sh -c "$1"'''
+
+
 def build_run_argv(
     *,
     docker_path: str,
@@ -344,7 +353,7 @@ def build_run_argv(
 ) -> list[str]:
     """组装 ``docker run`` argv——旗标与顺序**单处**决定（判据钉死在这里）。
 
-    不传 ``--env``：容器 env 隔离的落点（见模块 docstring）。``--pull=never``：镜像缺席
+    不透传宿主环境变量（见模块 docstring）。``--pull=never``：镜像缺席
     显性报错而非隐式拉取（隔离工具不制造网络依赖；镜像供给是 53-2 的配置面职责）。
     硬化旗标段复用 :func:`hardening_flags`（``--cap-drop=ALL`` + ``no-new-privileges`` +
     非 root ``user`` + 限额），与 MCP stdio 容器同源；``user`` 参数化供测试断言与未来逐 run 覆盖。
@@ -370,7 +379,10 @@ def build_run_argv(
     # 顺序要求：workspace 挂载之后（覆盖优先级）、IMAGE 之前（镜像名后的选项会被当容器内命令参数）。
     for fragment in _git_metadata_mounts(workspace):
         argv += fragment
-    argv += [image, "sh", "-c", command]
+    argv += [image, "sh", "-c"]
+    if mount is not None:
+        argv += [_WORKSPACE_SHELL, "sh"]
+    argv.append(command)
     return argv
 
 
