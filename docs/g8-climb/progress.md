@@ -4,8 +4,8 @@
 - 目标：climb
 - Initiative: docs/g8-climb/
 - Brainstorm: 未启用（`--brainstorm` 开启 Step 02B）
-- 状态：waiting_user
-- 当前步骤：step-05-define-scope-and-stories · 排除 Firejail 专项开发，待确认规划提交
+- 状态：in_progress
+- 当前步骤：step-06-implement-story · 95.2 隔离准入复验
 
 ## 步骤状态
 
@@ -17,7 +17,7 @@
 | 03 | analyze-requirements | approved | [Step 03 需求定稿](step-03-analyze-requirements/analyze-requirements.md) |
 | 04 | design-architecture | approved | [Step 04 架构设计](step-04-design-architecture/design-architecture.md) |
 | 05 | define-scope-and-stories | approved | [规划](step-05-define-scope-and-stories/define-scope-and-stories.md) |
-| 06 | implement-story | blocked | |
+| 06 | implement-story | in_progress | |
 | 07 | epic-closeout（每个 epic 一次） | pending | |
 | 08 | system-integration-test | pending | |
 
@@ -125,14 +125,16 @@ E95–E99 共 16 条，95.1 已构建并通过条目审查，待最终集成验�
 
 - 2026-12-26 用户原话「批准提交，继续 auto」，批准提交排除 Firejail 专项开发及明确准入时点的 13 份规划文档，继续 G8 自动推进。
 
+- 2026-12-26 用户原话「auto」，授权 G8 既定范围内的内部审批及验收通过后放行。规划 93c9d494 已提交 13 份文件，门 B、05 摘要匹配，未闭合变更 0。resume 首次传入绝对路径未选中目标，未写入，改用相对目录 g8-climb 复核通过。
+
 ## 交接块（下一轮入口）
 
-- 下一条：95.2 E95-S02（e95-run-isolation），确认并提交范围调整后复核 B、05，按新基线过 before，先恢复 plan 并记录取代关系，再按 AD-C02 修改准入。
+- 下一条：95.2 E95-S02（e95-run-isolation），按新基线过 before，先恢复 plan 并记录取代关系，再按 AD-C02 修改准入。
 - 票树实测：counts {'total': 16, 'review': 1, 'planned': 15} / problems 空 / longest_remaining_chain ['95.1', '95.2', '95.3', '95.4', '96.1', '96.2', '96.3', '97.1', '97.2', '97.3', '98.1', '98.2', '98.4', '99.1', '99.2']
 - 必读：`.heagent/tmp/g8-climb/95.2/impl/docs/g8-climb/tickets/e95-run-isolation/tickets/story-e95-s02-plan.md` · `tickets/e95-run-isolation/e95-run-isolation.md` · `tickets/e95-run-isolation/entries.toml` · AD-C02
-- 未关闭的门：待确认本地提交 `docs(g8-climb): 排除 Firejail 专项开发并明确隔离准入时点`。95.2 全量回归、异常快照、编码与注释检查仍未通过。
-- 本轮结论：门 A、B、05 已自动放行，规划未提交。95.1 built。旧 impl 的 95.2 blocked，保留失败计数 1，14 条依赖受阻。
-- 宿主上下文水位：中（收口 1 条，未压缩，全量门禁至少 3 轮，任何档位都不是停点，下一轮先核对 impl 及 clean621 证据）
+- 未关闭的门：95.2 全量回归、异常快照、编码与注释检查仍未通过。
+- 本轮结论：门 A、B、05 已自动放行，规划已提交 93c9d494。95.1 built。旧 impl 的 95.2 blocked，保留失败计数 1，14 条依赖受阻。
+- 宿主上下文水位：低（本会话收口 0 条，未压缩，全量门禁 0 轮，任何档位都不是停点，续跑先核对旧计划与 AD-C02）
 
 ## 开放问题
 
