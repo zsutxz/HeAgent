@@ -40,7 +40,7 @@ verify = "python -m pytest -q tests/test_climb_limits.py"
 hitl = false
 risk = "high"
 parallel_group = "control"
-write_set = ["src/heagent/engine/resources.py", "src/heagent/engine/executor.py", "src/heagent/tools/sandbox/contracts.py", "src/heagent/tools/sandbox/docker.py", "src/heagent/tools/sandbox/firejail.py", "src/heagent/tools/sandbox/winjob.py", "src/heagent/tools/sandbox/process.py", "src/heagent/tools/sandbox/session.py", "src/heagent/config/__init__.py", "src/heagent/pub/types.py", "docs/architecture/config.md", "tests/test_climb_limits.py"]
+write_set = ["src/heagent/engine/resources.py", "src/heagent/engine/executor.py", "src/heagent/tools/sandbox/contracts.py", "src/heagent/tools/sandbox/docker.py", "src/heagent/tools/sandbox/winjob.py", "src/heagent/tools/sandbox/process.py", "src/heagent/tools/sandbox/session.py", "src/heagent/config/__init__.py", "src/heagent/pub/types.py", "docs/architecture/config.md", "tests/test_climb_limits.py"]
 notes = ["新增 tests/test_climb_limits.py，按 description 逐项断言。"]
 
 [[entry]]
@@ -55,5 +55,5 @@ verify = "python -m pytest -q tests/test_climb_reap.py"
 hitl = false
 risk = "high"
 parallel_group = "reap"
-write_set = ["src/heagent/engine/cancellation.py", "src/heagent/engine/resources.py", "src/heagent/agent/cancel_runtime.py", "src/heagent/tools/sandbox/process.py", "src/heagent/tools/sandbox/docker.py", "src/heagent/tools/sandbox/winjob.py", "src/heagent/tools/sandbox/firejail.py", "src/heagent/housekeeping.py", "tests/test_sandbox_docker_integration.py", "docs/architecture/tools.md", "tests/test_climb_reap.py"]
+write_set = ["src/heagent/engine/cancellation.py", "src/heagent/engine/resources.py", "src/heagent/agent/cancel_runtime.py", "src/heagent/tools/sandbox/process.py", "src/heagent/tools/sandbox/docker.py", "src/heagent/tools/sandbox/winjob.py", "src/heagent/housekeeping.py", "tests/test_sandbox_docker_integration.py", "docs/architecture/tools.md", "tests/test_climb_reap.py"]
 notes = ["新增 tests/test_climb_reap.py，按 description 逐项断言。另在 Docker 可用环境运行 python -m pytest -q -m integration tests/test_sandbox_docker_integration.py，缺环境单列。"]

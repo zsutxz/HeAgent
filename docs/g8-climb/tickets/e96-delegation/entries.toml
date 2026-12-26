@@ -40,5 +40,5 @@ verify = "python -m pytest -q tests/test_climb_shell.py"
 hitl = false
 risk = "high"
 parallel_group = "shell"
-write_set = ["src/heagent/engine/executor.py", "src/heagent/tools/sandbox/contracts.py", "src/heagent/tools/sandbox/session.py", "src/heagent/tools/sandbox/docker.py", "src/heagent/tools/sandbox/firejail.py", "src/heagent/tools/sandbox/winjob.py", "src/heagent/tools/builtins/shell.py", "tests/test_sandbox_docker_integration.py", "docs/architecture/tools.md", "tests/test_climb_shell.py"]
+write_set = ["src/heagent/engine/executor.py", "src/heagent/tools/sandbox/contracts.py", "src/heagent/tools/sandbox/session.py", "src/heagent/tools/sandbox/docker.py", "src/heagent/tools/sandbox/winjob.py", "src/heagent/tools/builtins/shell.py", "tests/test_sandbox_docker_integration.py", "docs/architecture/tools.md", "tests/test_climb_shell.py"]
 notes = ["新增 tests/test_climb_shell.py，按 description 逐项断言。另在 Docker 可用环境运行 python -m pytest -q -m integration tests/test_sandbox_docker_integration.py，缺环境单列。"]

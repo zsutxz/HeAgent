@@ -5,7 +5,7 @@
 - Initiative: docs/g8-climb/
 - Brainstorm: 未启用（`--brainstorm` 开启 Step 02B）
 - 状态：waiting_user
-- 当前步骤：step-05-define-scope-and-stories · 95.2 计划核对后补充写集，待确认提交
+- 当前步骤：step-05-define-scope-and-stories · 排除 Firejail 专项开发，待确认规划提交
 
 ## 步骤状态
 
@@ -29,7 +29,7 @@ E95–E99 共 16 条，95.1 已构建并通过条目审查，待最终集成验�
 
 ## 默认裁决账本（追加式，只增不改；Step 08 按「统一裁决表」逐行呈报）
 
-- （空）每条四个字段：`A<n>` / 事项 / 默认值 / 替代方案与影响面；口径见 `references/approvals.md` 的「默认裁决与 goal 末统一裁决」。
+- Assumption: A1 / 隔离检查时点 / 允许引擎装配和只读查询，在要求隔离的运行启动前核验并在执行时复核 / 若改回装配即拒绝，需处理只读入口和旧调用方的启动回归。
 
 ## 决策日志（追加式，只增不改）
 
@@ -107,14 +107,32 @@ E95–E99 共 16 条，95.1 已构建并通过条目审查，待最终集成验�
 
 - 2026-12-25 用户原话「批准提交,继续auto」，确认本地提交门 05 版本 85d5117008e0 的五份规划文件并继续 G8 自动推进。
 
+- 2026-12-25 规划 621208c5 五文件、身份、审批版本复核通过，文档测试 6 通过，Ruff、mypy 和严格构建通过。
+
+- 2026-12-26 用户原话「auto」，继续 G8 既定授权。独立树 `.heagent/tmp/g8-climb/95.2/impl` 基于 621208c5，保留冻结段，写集 before、after 通过。首条路径先复现宿主写入，启动段新增 14 项通过。实际仅实现装配准入，运行期、恢复、目录、状态提示和旧测试迁移未完成。
+- 2026-12-26 95.2 首轮全量门禁失败，累计 1 轮。verify 中 `PYTHONPATH=$PWD/src PYTHONDONTWRITEBYTECODE=1 python -m pytest -p no:cacheprovider -q --tb=line` 得 376 失败、11 错误、6741 通过，涉及 61 个测试文件，52 个在写集外。clean621 同提交复跑 7114 通过，73 跳过、31 未选、1 预期失败。早期 baseline 树是 3f4263d5，仅用 clean621 作最终对照。环境无 Firejail，默认 auto 在引擎装配阶段拒绝，影响非执行入口和旧测试。另有测试缺 UTF-8、两处英文说明、异常类型快照 214→215。正式失败已 mark blocked，未提交实现。日志在 .heagent/tmp/g8-climb/95.2/ 下 startup.log、all-impact.log、clean621.log、impact-files.txt。
+
+- 2026-12-26 用户原话「当前环境缺少 Firejail, 不开发相关功能」。从 G8 排除 Firejail 专项工作，保留已有支持与历史证据。涉及 95.2、96.3、98.3、98.4，恢复前按新范围核对写集。不得以缺少 Firejail 为由放宽其他隔离要求。
+
+- 2026-12-26 用户原话「auto」，授权 G8 范围内的内部审批和验收后放行。auto 模式自动放行门 A，版本 9d7386c52a4f533ae0825c20497ccc99dfe2f1df1c1d6f5764de546b73bb1088（依次拼接 brief、PRD、Step 03 报告的 SHA-256）。用户原话「当前环境缺少 Firejail, 不开发相关功能」。只收窄后端范围，原始需求、R01–R12、完成条件未变。
+
+- LO-APPROVED B da3c946bc8fb5d3b6b1b75184a9a55e639b05f85ae4809d5b8edd928319eee61 auto 2026-12-26 用户原话「auto」，auto 模式自动放行门 B。AD-C02 明确装配和隔离准入时点，保留安全拒绝条件及既有接口。
+
+- 2026-12-26 只读规划委派部分输入截断，宿主补核原话、调研、PRD、架构及逐字段清单。辅助读取的花括号在当前 shell 未展开，已按完整路径重读。Step 05 追加切片决定后复核门 A，最终摘要 84642d0274d6751aa07ee9c96188b399b6d72d526a96bc59ddb27f443e53bec7，需求段无变化。
+- LO-APPROVED 05 3ce985e089e2117a3c284bd2a6345d7524cc1cb80331f9abf807bf2293d122ab auto 2026-12-26 用户原话「auto」，auto 模式自动放行门 05。全清单逐字段复核，仅 95.2、96.3、98.3、98.4 各减一个后端路径，保留 5 个 Epic、16 条任务和 R01–R12。独立树失败记录保留，尚未重新验证实现。
+
+- 2026-12-26 规划验收通过。文档测试 6 通过，对应 Ruff、mypy 和严格文档构建通过。
+
+- 2026-12-26 用户原话「批准提交，继续 auto」，批准提交排除 Firejail 专项开发及明确准入时点的 13 份规划文档，继续 G8 自动推进。
+
 ## 交接块（下一轮入口）
 
-- 下一条：95.2 E95-S02（e95-run-isolation），确认提交后复核 B 和 05，按新基线过 before，恢复 work 中已有草稿，保留冻结段并登记写集变更后再实现。
+- 下一条：95.2 E95-S02（e95-run-isolation），确认并提交范围调整后复核 B、05，按新基线过 before，先恢复 plan 并记录取代关系，再按 AD-C02 修改准入。
 - 票树实测：counts {'total': 16, 'review': 1, 'planned': 15} / problems 空 / longest_remaining_chain ['95.1', '95.2', '95.3', '95.4', '96.1', '96.2', '96.3', '97.1', '97.2', '97.3', '98.1', '98.2', '98.4', '99.1', '99.2']
-- 必读：`.heagent/tmp/g8-climb/95.2/work/docs/g8-climb/tickets/e95-run-isolation/tickets/story-e95-s02-plan.md` · `tickets/e95-run-isolation/e95-run-isolation.md` · `tickets/e95-run-isolation/entries.toml` · AD-C02
-- 未关闭的门：已确认待提交 `docs(e95-s02): 补齐工作区会话与执行器的隔离回归范围`，限 brief.md、progress.md、Step 05 报告、E95 说明及 entries.toml。
-- 本轮结论：主树 3f4263d5，95.1 built。95.2 独立树 1 review、1 in-progress（blocked）、14 planned，无独立候选。新写集 41 个允许路径，禁止全局覆盖默认配置。
-- 宿主上下文水位：中（收口 1 条，未压缩，全量门禁 3 轮，任何档位都不是停点，下一轮先读交接块）
+- 必读：`.heagent/tmp/g8-climb/95.2/impl/docs/g8-climb/tickets/e95-run-isolation/tickets/story-e95-s02-plan.md` · `tickets/e95-run-isolation/e95-run-isolation.md` · `tickets/e95-run-isolation/entries.toml` · AD-C02
+- 未关闭的门：待确认本地提交 `docs(g8-climb): 排除 Firejail 专项开发并明确隔离准入时点`。95.2 全量回归、异常快照、编码与注释检查仍未通过。
+- 本轮结论：门 A、B、05 已自动放行，规划未提交。95.1 built。旧 impl 的 95.2 blocked，保留失败计数 1，14 条依赖受阻。
+- 宿主上下文水位：中（收口 1 条，未压缩，全量门禁至少 3 轮，任何档位都不是停点，下一轮先核对 impl 及 clean621 证据）
 
 ## 开放问题
 

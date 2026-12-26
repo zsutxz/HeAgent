@@ -34,7 +34,9 @@
 - `CancelCoordinator` 负责运行树取消、宽限、强制终止和结果确认。测试覆盖 HTTP、WS、子代理、Shell、Docker 和独立 Cron。
 - `RunEvent` 负责类型化、脱敏、持久化和兼容回放。测试覆盖 JSONL、CLI、WS、Cron 和旧消费者。
 
-真实 Docker、Firejail、WinJob、Cron、Windows/Linux Shell、CPU/内存限制和长时负载不能由单元测试完全覆盖，需作为集成或外部证据记录。
+2026-12-26 增量复核 AD-C02。引擎装配和只读查询不依赖本地安装 Firejail。新建、恢复及执行时按所需隔离能力准入。缺失能力不能授权宿主执行，拒绝路径要验证宿主命令零调用。保留既有 Firejail 实现，排除专项开发和实测。
+
+真实 Docker、WinJob、Cron、Windows/Linux Shell、CPU/内存限制和长时负载不能由单元测试完全覆盖，需作为集成或外部证据记录。
 
 ## 迁移、回滚与边界
 
